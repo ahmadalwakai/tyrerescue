@@ -10,7 +10,7 @@ import { customerChatHeaders, customerChatRequest, mergeCustomerChatMessages, ne
 import { loadBookingAccess } from '@/src/customer-booking-access';
 import { useBookingParamAccess } from '@/src/use-booking-param-access';
 import { colors, spacing, typography } from '@/src/theme';
-import { Card, Logo, PrimaryButton, ScreenHeader, useScreenContentInsets } from '@/src/ui';
+import { AppHeader, Card, PrimaryButton, ScreenHeader, useScreenContentInsets } from '@/src/ui';
 
 function single(value: string | string[] | undefined) { return Array.isArray(value) ? value[0] ?? '' : value ?? ''; }
 
@@ -174,7 +174,7 @@ function ChatSession({ token, access, bookingId, initialConversationId }: {
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, contentInsets]}
         onContentSizeChange={() => { if (scrollAfterLoad.current && conversation && messages.length) { scroll.current?.scrollToEnd({ animated: true }); scrollAfterLoad.current = false; } }}>
-        <Logo compact />
+        <AppHeader />
         <ScreenHeader eyebrow={conversation?.bookingRef || 'Support'} title="Chat with us" detail="Message the Tyre Rescue team about your booking. For urgent help, call us." />
         <PrimaryButton icon="phone" variant="secondary" onPress={() => Linking.openURL(`tel:${PHONE_TEL}`)}>Call Tyre Rescue</PrimaryButton>
         {loading ? <ActivityIndicator accessibilityLabel="Loading conversations" color={colors.accent} /> : null}
