@@ -9,6 +9,7 @@ import { StockInventory } from '@/components/StockInventory';
 import { StockLogin } from '@/components/StockLogin';
 import { StockMovements } from '@/components/StockMovements';
 import { StockShifts } from '@/components/StockShifts';
+import { StockTyreSizeScanner } from '@/components/StockTyreSizeScanner';
 import { Button, Message } from '@/components/StockPrimitives';
 import { useCityResource } from '@/hooks/useCityResource';
 import { useStockInventory } from '@/hooks/useStockInventory';
@@ -48,6 +49,8 @@ function StockWorkspace() {
   const [saleOpen, setSaleOpen] = useState(true);
   const [search, setSearch] = useState('');
   const [saleSearch, setSaleSearch] = useState('');
+  const [inventoryScan, setInventoryScan] = useState<string>();
+  const [saleScan, setSaleScan] = useState<string>();
   const [season, setSeason] = useState<StockSeasonFilter>('all');
   const [sort, setSort] = useState<StockSortOption>('size');
   const [selection, setSelection] = useState<InventoryItem | null>(null);
@@ -69,8 +72,8 @@ function StockWorkspace() {
   const cityRef = useRef(cityId);
   cityRef.current = cityId;
 
-  const inventory = useStockInventory(cityId, search, season, sort, revision);
-  const saleInventory = useStockInventory(cityId, saleSearch, 'all', 'size', revision, selection?.cityId === cityId ? selection.tyreProductId : undefined);
+  const inventory = useStockInventory(cityId, search, season, sort, revision, undefined, inventoryScan);
+  const saleInventory = useStockInventory(cityId, saleSearch, 'all', 'size', revision, selection?.cityId === cityId ? selection.tyreProductId : undefined, saleScan);
   const movements = useCityResource<StockMovement>(cityId, true, revision, fetchMovements);
   const workers = useCityResource<StockWorker>(cityId, sharedWorkerMode, revision, fetchWorkers);
   const city = cities.find((entry) => entry.id === cityId) ?? null;
@@ -157,12 +160,18 @@ function StockWorkspace() {
     if (writing.current || pending.current || restoringPending || recoveryError || (activeShift && activeShift.cityId !== nextCity.id)) return;
     setCityId(nextCity.id); setCityPickerOpen(false); setSelection(null);
     setSearch(''); setSaleSearch(''); setSeason('all'); setSelectedWorkerId(null);
+    setInventoryScan(undefined); setSaleScan(undefined);
     setSaleError(null); setNotice(null); setActionError(null);
   };
   const selectItem = (nextItem: InventoryItem) => {
     if (pending.current) { setSaleOpen(true); return; }
     if (writing.current || restoringPending || recoveryError || nextItem.cityId !== cityRef.current) return;
+    setSaleScan(undefined);
     setSelection(nextItem); setSaleSearch(nextItem.product.sizeDisplay); setSaleError(null); setSaleOpen(true);
+  };
+  const changeSaleSearch = (value: string, scannedSize?: string) => {
+    if (pending.current || writing.current) return;
+    setSaleSearch(value); setSaleScan(scannedSize); setSelection(null); setSaleError(null);
   };
   const submitMovement = async (draft: MovementDraft) => {
     if (writing.current) throw new Error('Please wait for the current operation.');
@@ -262,8 +271,12 @@ function StockWorkspace() {
           <View style={[{ flexShrink: 1 }, !saleOpen && styles.hidden]}>
             <SaleCard
               city={city} item={item} search={saleSearch}
-              onSearchChange={(value) => { if (!pending.current && !writing.current) { setSaleSearch(value); setSelection(null); setSaleError(null); } }}
-              results={saleInventory.items.slice(0, 4)} loading={saleInventory.loading}
+              onSearchChange={changeSaleSearch}
+              scanner={city && saleOpen && !restoringPending && !recoveryError ? <StockTyreSizeScanner
+                key={JSON.stringify([city.id, saleSearch, selection?.tyreProductId])}
+                onConfirm={({ search: size }) => changeSaleSearch(size, size)}
+              /> : undefined}
+              results={saleScan ? saleInventory.items : saleInventory.items.slice(0, 4)} loading={saleInventory.loading}
               error={saleError ?? saleInventory.error} onSelect={selectItem}
               onClose={() => { if (!saving && !uncertain) setSaleOpen(false); }}
               onSubmit={submitMovement} saving={saving} blockedReason={blockedReason}
@@ -284,7 +297,12 @@ function StockWorkspace() {
         {uncertain && !saleOpen ? <View style={styles.status}><Message text="A stock operation is awaiting confirmation. Reopen Sale to retry the same operation." tone="info" /><Button title="Resolve operation" onPress={() => setSaleOpen(true)} /></View> : null}
         <View style={styles.page}>
           {!city ? <View style={styles.noCity}><Text style={styles.noCityTitle}>{coreLoading ? 'Loading your stock cities…' : 'No stock city access'}</Text><Text style={styles.secondary}>{coreLoading ? 'Please wait.' : 'Ask your manager to enable access to a stock city.'}</Text></View>
-            : tab === 'inventory' ? <StockInventory items={inventory.items} summary={inventory.summary} search={search} onSearchChange={setSearch} season={season} onSeasonChange={setSeason} sort={sort} onSortChange={setSort} loading={inventory.loading} loadingMore={inventory.loadingMore} error={inventory.error} hasLoaded={inventory.hasLoaded} totalCount={inventory.totalCount} hasMore={inventory.hasMore} onLoadMore={inventory.loadMore} onRetry={inventory.reload} onSelect={selectItem} onMissing={recordMissing} canRecordMissing={city.roleInCity !== 'viewer' && !pending.current && !coreError && !coreLoading} missingSaving={missingSaving} onSeasonEdit={editSeason} canManage={canManage && !saving && !uncertain} />
+            : tab === 'inventory' ? <StockInventory items={inventory.items} summary={inventory.summary} search={search}
+              onSearchChange={(value) => { setSearch(value); setInventoryScan(undefined); }}
+              scanner={<StockTyreSizeScanner key={JSON.stringify([city.id, search])} onConfirm={({ search: size }) => {
+                setSearch(size); setInventoryScan(size); setSeason('all');
+              }} />}
+              season={season} onSeasonChange={setSeason} sort={sort} onSortChange={setSort} loading={inventory.loading} loadingMore={inventory.loadingMore} error={inventory.error} hasLoaded={inventory.hasLoaded} totalCount={inventory.totalCount} hasMore={inventory.hasMore} onLoadMore={inventory.loadMore} onRetry={inventory.reload} onSelect={selectItem} onMissing={recordMissing} canRecordMissing={city.roleInCity !== 'viewer' && !pending.current && !coreError && !coreLoading} missingSaving={missingSaving} onSeasonEdit={editSeason} canManage={canManage && !saving && !uncertain} />
               : tab === 'movements' ? <ScrollView keyboardShouldPersistTaps="handled"><StockMovements items={movements.items} loading={movements.loading} error={movements.error} onRetry={movements.reload} /></ScrollView>
                 : <ScrollView keyboardShouldPersistTaps="handled"><StockShifts city={city} activeShift={activeShift} workers={workers.items} selectedWorkerId={selectedWorkerId} sharedWorkerMode={sharedWorkerMode} loading={workers.loading || coreLoading} saving={saving || uncertain || restoringPending || Boolean(recoveryError) || Boolean(connectionError)} error={workers.error ?? actionError} onSelectWorker={(id) => { if (!writing.current && !pending.current) setSelectedWorkerId(id); }} onStart={() => { if (cityId) void runShiftAction(() => stockApi.startShift(cityId), 'Shift started'); }} onEnd={() => { if (activeShift) void runShiftAction(() => stockApi.endShift(activeShift.id), 'Shift ended'); }} onStartWorker={(worker) => { if (cityId && !writing.current && !pending.current) { setSelectedWorkerId(worker.userId); void runShiftAction(() => stockApi.startWorkerShift(cityId, worker.userId), worker.name + ' shift started'); } }} onEndWorker={(worker) => { if (worker.activeShift) void runShiftAction(() => stockApi.endWorkerShift(worker.activeShift!.id), worker.name + ' shift ended'); }} onRetry={refresh} /></ScrollView>}
         </View>

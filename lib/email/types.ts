@@ -29,8 +29,8 @@ export type EmailProviderName = 'zeptomail';
 export interface EmailProviderResult extends EmailResult {
   provider: EmailProviderName;
   statusCode?: number;
-  rawError?: string;
-  /** false = ambiguous failure (e.g. timeout after server may have accepted) — do NOT fall back */
+  retryAfterMs?: number;
+  /** Whether another immediate attempt may help without risking a duplicate. */
   retriable?: boolean;
 }
 

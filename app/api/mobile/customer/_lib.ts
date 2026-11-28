@@ -6,7 +6,8 @@ import { SignJWT, jwtVerify } from 'jose';
 
 import { getOutboundUrl } from '@/lib/config/site';
 import { db } from '@/lib/db';
-import { bookings, emailVerificationTokens, users } from '@/lib/db/schema';
+import { bookings, users } from '@/lib/db/schema';
+import { issueAccountRecoveryToken } from '@/lib/auth/account-recovery';
 import { createNotificationAndSend } from '@/lib/email/resend';
 import { verifyEmail, welcome } from '@/lib/email/templates';
 import { authMobile, signMobileToken } from '@/lib/auth';
@@ -47,6 +48,7 @@ export interface CustomerMobileUser {
   phone: string | null;
   role: string;
   emailVerified?: boolean | null;
+  customerSessionVersion?: number;
 }
 
 export interface CustomerMobileBooking {
@@ -80,9 +82,11 @@ export async function getCustomerMobileUser(request: Request): Promise<CustomerM
       phone: users.phone,
       role: users.role,
       emailVerified: users.emailVerified,
+      customerSessionVersion: users.customerSessionVersion,
     })
     .from(users)
-    .where(and(eq(users.id, session.user.id), eq(users.role, 'customer')))
+    .where(and(eq(users.id, session.user.id), eq(users.role, 'customer'),
+      isNull(users.customerSuspendedAt), eq(users.customerSessionVersion, session.user.sessionVersion ?? 0)))
     .limit(1);
 
   return user ?? null;
@@ -98,6 +102,7 @@ export async function buildCustomerSessionPayload(user: CustomerMobileUser) {
     email: user.email,
     name: user.name,
     role: 'customer',
+    sessionVersion: user.customerSessionVersion ?? 0,
   });
 
   return {
@@ -199,11 +204,13 @@ export async function listCustomerMobileBookings(userId: string): Promise<Custom
   );
 }
 
-export async function linkUnclaimedBookingsForEmail(userId: string, email: string) {
+export async function linkUnclaimedBookingsForEmail(userId: string, email: string, sessionVersion?: number) {
   const normalizedEmail = email.trim().toLowerCase();
 
   const [verifiedUser] = await db.select({ id: users.id }).from(users).where(and(
     eq(users.id, userId), eq(users.role, 'customer'), eq(users.emailVerified, true),
+    isNull(users.customerSuspendedAt),
+    sessionVersion === undefined ? undefined : eq(users.customerSessionVersion, sessionVersion),
     sql`lower(${users.email}) = ${normalizedEmail}`,
   )).limit(1);
   if (!verifiedUser) return;
@@ -219,25 +226,25 @@ export async function linkUnclaimedBookingsForEmail(userId: string, email: strin
         // sessions and a concurrently changed email can never claim history.
         sql`exists (select 1 from ${users} where ${users.id} = ${userId}
           and ${users.role} = 'customer' and ${users.emailVerified} = true
+          and ${users.customerSuspendedAt} IS NULL
+          ${sessionVersion === undefined ? sql`` : sql`and ${users.customerSessionVersion} = ${sessionVersion}`}
           and lower(${users.email}) = ${normalizedEmail})`,
       ),
     );
 }
 
-export async function sendCustomerVerification(user: { id: string; name: string; email: string }) {
+export async function sendCustomerVerification(
+  user: { id: string; name: string; email: string },
+  options: { includeWelcome?: boolean } = {},
+): Promise<boolean> {
   const verifyToken = uuidv4();
   const tokenHash = createHash('sha256').update(verifyToken).digest('hex');
-  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
-
-  await db.insert(emailVerificationTokens).values({
-    userId: user.id,
-    tokenHash,
-    expiresAt,
-  });
+  const tokenOwner = await issueAccountRecoveryToken('verification', user.id, user.email, tokenHash);
+  if (!tokenOwner) return false;
 
   const verifyUrl = `${getOutboundUrl()}/verify-email/${verifyToken}`;
 
-  try {
+  if (options.includeWelcome !== false) try {
     const welcomeEmail = welcome({
       name: user.name || 'Customer',
       verifyUrl,
@@ -260,15 +267,17 @@ export async function sendCustomerVerification(user: { id: string; name: string;
       verifyUrl,
     });
 
-    await createNotificationAndSend({
+    const result = await createNotificationAndSend({
       to: user.email,
       subject: verifyEmailContent.subject,
       html: verifyEmailContent.html,
       type: 'verify-email',
       userId: user.id,
     });
-  } catch (err) {
-    console.error('[mobile-customer] verification email failed:', err);
+    return result.success;
+  } catch {
+    console.error('[mobile-customer] verification email failed');
+    return false;
   }
 }
 

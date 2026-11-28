@@ -14,9 +14,10 @@ import {
   Button,
   Link as ChakraLink,
 } from '@chakra-ui/react';
-import { motion } from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
 import Link from 'next/link';
 import { Footer } from '@/components/ui/Footer';
+import { HomeConversionHero } from '@/components/home/HomeConversionHero';
 import { colorTokens, inputProps, textareaProps } from '@/lib/design-tokens';
 import { cities } from '@/lib/cities';
 import { services as seoServices, serviceCities } from '@/lib/areas';
@@ -27,7 +28,7 @@ import {
 } from '@/lib/pricing';
 import { homepageFAQItems } from '@/lib/content/faq';
 import { TrustpilotReviewCollector } from '@/components/ui/TrustpilotReviewCollector';
-import { trackCallClick, trackContactSubmit } from '@/lib/analytics/gtag';
+import { event, trackCallClick, trackContactSubmit } from '@/lib/analytics/gtag';
 import { AIOptimizedSection } from '@/components/seo/AIOptimizedSection';
 import { HONEYPOT_FIELD } from '@/lib/security/honeypot';
 import { SEO_RESPONSE_TIME_MINUTES, SEO_RESPONSE_TIME_LABEL } from '@/lib/seo/response-time';
@@ -42,23 +43,8 @@ const colors = {
   border: colorTokens.border,
 };
 
-const PHONE_NUMBER = '0141 266 0690';
+const PHONE_NUMBER = '0333 015 2519';
 const PHONE_HREF = `tel:${PHONE_NUMBER.replace(/\s/g, '')}`;
-const HERO_BACKGROUND_SRC = '/images/home/slide-2.webp';
-
-const heroHeadlineLines = [
-  ['Emergency', 'Mobile'],
-  ['Tyre', 'Fitting'],
-  ['Across', 'Scotland'],
-];
-
-const heroTrustChips = [
-  '★★★★★ 4.9 Google',
-  SEO_RESPONSE_TIME_LABEL,
-  'All of Scotland',
-  'Home & Work',
-];
-
 const heroMenuItems = [
   { label: 'Emergency', href: '/emergency' },
   { label: 'Book Online', href: '/book' },
@@ -159,149 +145,56 @@ const cssKeyframes = `
     from { width: 0; }
     to { width: 100%; }
   }
-  @keyframes trCallCardBreathe {
-    0%, 100% {
-      transform: translateZ(0) scale(1);
-      box-shadow: 0 24px 64px rgba(249,115,22,0.44), 0 0 0 1px rgba(255,255,255,0.22) inset;
-    }
-    50% {
-      transform: translateZ(0) scale(1.018);
-      box-shadow: 0 30px 82px rgba(249,115,22,0.66), 0 0 0 7px rgba(249,115,22,0.13), 0 0 0 1px rgba(255,255,255,0.28) inset;
-    }
+  /* Homepage only: this style block is mounted with HomePage and removed on navigation.
+     The hero Book card carries the page's main attention cue, so the always-on contact
+     controls drop their big glow pulse and their sweep here. The phone icon keeps its ring
+     (floatingPhoneRing in app/globals.css) so Call still feels alive. Delete these two
+     rules to restore the full pulse. */
+  .sticky-cta-bar .floating-call-btn,
+  .sticky-cta-bar .floating-wa-btn,
+  .floating-action-stack .floating-call-btn,
+  .floating-action-stack .floating-wa-btn { animation: none; will-change: auto; }
+  .sticky-cta-bar .floating-call-btn::after,
+  .floating-action-stack .floating-call-btn::after { content: none; }
+
+  /* Top capsule (ProgressiveCallBar): the Book Online button carries the same calm light
+     band as the hero Book card. One pass of about 1.1s in every 7s, hidden and paused while
+     the button is hovered or focused. Its Call Now button stays still. */
+  @keyframes trBookCue {
+    0% { transform: translateX(-60%); opacity: 0; }
+    4% { opacity: 0.85; }
+    16%, 100% { transform: translateX(60%); opacity: 0; }
   }
-  @keyframes trCallSweep {
-    0%, 38% { transform: translateX(-155%) skewX(-18deg); opacity: 0; }
-    48% { opacity: 0.65; }
-    68%, 100% { transform: translateX(255%) skewX(-18deg); opacity: 0; }
+  .tr-book-cue {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
   }
-  @keyframes trCallRing {
-    0% { opacity: 0.58; transform: scale(0.98); }
-    65%, 100% { opacity: 0; transform: scale(1.08); }
+  .tr-book-cue::before {
+    content: "";
+    position: absolute;
+    inset: -25% -50%;
+    z-index: -1;
+    pointer-events: none;
+    opacity: 0;
+    background: linear-gradient(110deg, transparent 42%, rgba(255,250,243,0.36) 50%, transparent 58%);
+    transform: translateX(-60%);
+    animation: trBookCue 7s ease-out 1s infinite;
   }
-  @keyframes trPhoneRing {
-    0%, 100% { transform: rotate(0deg) scale(1); }
-    8% { transform: rotate(-12deg) scale(1.05); }
-    16% { transform: rotate(12deg) scale(1.05); }
-    24% { transform: rotate(-8deg) scale(1.04); }
-    32% { transform: rotate(8deg) scale(1.04); }
-    42% { transform: rotate(0deg) scale(1); }
-  }
-  @keyframes trCallTextGlow {
-    0%, 100% { text-shadow: none; }
-    50% { text-shadow: 0 0 18px rgba(9,9,11,0.28); }
-  }
-  @keyframes trBookCardBreathe {
-    0%, 100% {
-      transform: translateZ(0) scale(1);
-      box-shadow: 0 16px 42px rgba(0,0,0,0.34), 0 0 0 1px rgba(249,115,22,0.48) inset;
-    }
-    50% {
-      transform: translateZ(0) scale(1.012);
-      box-shadow: 0 20px 56px rgba(249,115,22,0.28), 0 0 0 5px rgba(249,115,22,0.10), 0 0 0 1px rgba(249,115,22,0.72) inset;
-    }
-  }
-  @keyframes trBookIconLift {
-    0%, 100% { transform: translateY(0) rotate(0deg) scale(1); }
-    18% { transform: translateY(-2px) rotate(-3deg) scale(1.04); }
-    36% { transform: translateY(0) rotate(3deg) scale(1.02); }
-    52% { transform: translateY(-1px) rotate(0deg) scale(1); }
-  }
-  @keyframes trBookArrowNudge {
-    0%, 100% { transform: translateX(0); }
-    50% { transform: translateX(5px); }
-  }
-  @keyframes trBookTextGlow {
-    0%, 100% { text-shadow: none; }
-    50% { text-shadow: 0 0 16px rgba(249,115,22,0.5); }
-  }
-  .tr-call-attention-card {
-    animation: trCallCardBreathe 2.15s ease-in-out infinite;
-    will-change: transform, box-shadow;
-  }
-  .tr-call-attention-card:hover {
+  .tr-book-cue:focus-visible::before {
     animation-play-state: paused;
+    visibility: hidden;
   }
-  .tr-call-attention-sweep {
-    position: absolute;
-    top: -45%;
-    bottom: -45%;
-    left: 0;
-    width: 36%;
-    background: linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.42) 48%, transparent 100%);
-    pointer-events: none;
-    animation: trCallSweep 2.75s ease-in-out infinite;
-    z-index: 1;
-  }
-  .tr-call-attention-ring {
-    position: absolute;
-    inset: 5px;
-    border-radius: inherit;
-    border: 2px solid rgba(255,255,255,0.38);
-    pointer-events: none;
-    animation: trCallRing 2.15s ease-out infinite;
-    z-index: 1;
-  }
-  .tr-call-attention-icon {
-    animation: trPhoneRing 2.15s ease-in-out infinite;
-    transform-origin: center;
-    z-index: 2;
-  }
-  .tr-call-attention-text {
-    animation: trCallTextGlow 2.15s ease-in-out infinite;
-  }
-  .tr-book-attention-card {
-    animation: trBookCardBreathe 2.15s ease-in-out infinite;
-    will-change: transform, box-shadow;
-  }
-  .tr-book-attention-card:hover {
-    animation-play-state: paused;
-  }
-  .tr-book-attention-sweep {
-    position: absolute;
-    top: -45%;
-    bottom: -45%;
-    left: 0;
-    width: 34%;
-    background: linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.24) 40%, rgba(249,115,22,0.42) 52%, transparent 100%);
-    pointer-events: none;
-    animation: trCallSweep 2.75s ease-in-out infinite;
-    z-index: 1;
-  }
-  .tr-book-attention-ring {
-    position: absolute;
-    inset: 5px;
-    border-radius: inherit;
-    border: 1px solid rgba(249,115,22,0.48);
-    pointer-events: none;
-    animation: trCallRing 2.15s ease-out infinite;
-    z-index: 1;
-  }
-  .tr-book-attention-icon {
-    animation: trBookIconLift 2.15s ease-in-out infinite;
-    transform-origin: center;
-    z-index: 2;
-  }
-  .tr-book-attention-text {
-    animation: trBookTextGlow 2.15s ease-in-out infinite;
-  }
-  .tr-book-attention-arrow {
-    animation: trBookArrowNudge 1.2s ease-in-out infinite;
-    display: inline-flex;
-    transform-origin: center;
+  @media (hover: hover) {
+    .tr-book-cue:hover::before {
+      animation-play-state: paused;
+      visibility: hidden;
+    }
   }
   @media (prefers-reduced-motion: reduce) {
-    .tr-call-attention-card,
-    .tr-call-attention-sweep,
-    .tr-call-attention-ring,
-    .tr-call-attention-icon,
-    .tr-call-attention-text,
-    .tr-book-attention-card,
-    .tr-book-attention-sweep,
-    .tr-book-attention-ring,
-    .tr-book-attention-icon,
-    .tr-book-attention-text,
-    .tr-book-attention-arrow {
-      animation: none !important;
+    .tr-book-cue::before {
+      display: none;
+      animation: none;
     }
   }
 `;
@@ -598,18 +491,6 @@ function PhoneIcon({ size = 22 }: { size?: number }) {
   );
 }
 
-function BookingIcon({ size = 22 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M8 2v4" />
-      <path d="M16 2v4" />
-      <path d="M3.5 9.5h17" />
-      <path d="M6 4h12a2.5 2.5 0 0 1 2.5 2.5v12A2.5 2.5 0 0 1 18 21H6a2.5 2.5 0 0 1-2.5-2.5v-12A2.5 2.5 0 0 1 6 4z" />
-      <path d="m8 15 2.2 2.2L16.5 11" />
-    </svg>
-  );
-}
-
 function MenuIcon() {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" aria-hidden="true">
@@ -675,6 +556,28 @@ function LandingHeader() {
                 />
               </Link>
             </motion.div>
+
+            <ChakraLink
+              href={PHONE_HREF}
+              onClick={() => trackCallClick('home_header_phone')}
+              aria-label={`Call Tyre Rescue on ${PHONE_NUMBER}`}
+              display="inline-flex"
+              alignItems="center"
+              justifyContent="center"
+              gap={2}
+              ml="auto"
+              minW="44px"
+              minH="44px"
+              color={colors.textPrimary}
+              fontSize="13px"
+              fontWeight="800"
+              whiteSpace="nowrap"
+              textDecoration="none"
+              _hover={{ color: colors.accent, textDecoration: 'none' }}
+            >
+              <PhoneIcon size={18} />
+              <Box as="span" display={{ base: 'none', sm: 'inline' }}>{PHONE_NUMBER}</Box>
+            </ChakraLink>
 
             <Button
               type="button"
@@ -768,6 +671,7 @@ function LandingHeader() {
 
 function ProgressiveCallBar() {
   const [visible, setVisible] = useState(false);
+  const reduceMotion = useReducedMotion();
 
   useEffect(() => {
     const heroCallCard = document.getElementById('home-hero-call-card');
@@ -804,409 +708,87 @@ function ProgressiveCallBar() {
       px={4}
     >
       <motion.div
-        initial={{ opacity: 0, y: -14, scale: 0.98 }}
+        initial={reduceMotion ? false : { opacity: 0, y: -14, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-        style={{ width: 'min(78vw, 420px)', minWidth: '260px', pointerEvents: 'auto' }}
+        style={{ width: 'min(86vw, 440px)', minWidth: '260px', pointerEvents: 'auto' }}
       >
-        <ChakraLink
-          className="tr-call-attention-card"
-          href={PHONE_HREF}
-          onClick={() => trackCallClick('home_progressive_call_bar')}
-          display="flex"
-          alignItems="center"
-          justifyContent="center"
-          gap={3}
-          minH={{ base: '54px', md: '58px' }}
-          px={{ base: 4, md: 5 }}
+        <Flex
+          gap="8px"
+          p="6px"
           borderRadius="18px"
-          bg="linear-gradient(135deg, rgba(255,139,36,0.98) 0%, rgba(249,115,22,0.98) 52%, rgba(194,65,12,0.98) 100%)"
-          color="#09090B"
-          textDecoration="none"
-          boxShadow="0 18px 46px rgba(249,115,22,0.34), 0 0 0 1px rgba(255,255,255,0.22) inset"
-          _hover={{
-            textDecoration: 'none',
-            transform: 'translateY(-1px)',
-            boxShadow: '0 22px 56px rgba(249,115,22,0.44), 0 0 0 1px rgba(255,255,255,0.28) inset',
-          }}
-          _active={{ transform: 'scale(0.99)' }}
-          transition="transform 0.2s ease, box-shadow 0.2s ease"
-          position="relative"
-          overflow="hidden"
-          aria-label={`Call Tyre Rescue now on ${PHONE_NUMBER}`}
+          bg="rgba(13,16,21,0.94)"
+          borderWidth="1px"
+          borderColor="#343c47"
+          boxShadow="0 18px 46px rgba(0,0,0,0.38)"
+          style={{ backdropFilter: 'blur(18px)', WebkitBackdropFilter: 'blur(18px)' }}
         >
-          <Box className="tr-call-attention-sweep" aria-hidden="true" />
-          <Box className="tr-call-attention-ring" aria-hidden="true" />
-          <Box className="tr-call-attention-icon" position="relative" zIndex={2} display="inline-flex">
-            <PhoneIcon size={22} />
-          </Box>
-          <Box textAlign="left" position="relative" zIndex={2}>
-            <Text className="tr-call-attention-text" fontSize={{ base: '18px', md: '21px' }} fontWeight="900" lineHeight="1" style={{ fontFamily: 'var(--font-display)' }}>
-              Call Now
-            </Text>
-            <Text fontSize="11px" fontWeight="800" mt="3px" lineHeight="1">
-              Available 24/7
-            </Text>
-          </Box>
-        </ChakraLink>
+          <ChakraLink
+            asChild
+            className="tr-book-cue"
+            flex="1.3"
+            minH="48px"
+            display="flex"
+            alignItems="center"
+            justifyContent="center"
+            px={4}
+            borderRadius="12px"
+            bg="#fb842e"
+            color="#1b140d"
+            fontSize="16px"
+            fontWeight="800"
+            lineHeight="1"
+            whiteSpace="nowrap"
+            textDecoration="none"
+            transition="transform 0.2s ease"
+            _hover={{ textDecoration: 'none' }}
+            _active={{ transform: 'scale(0.98)' }}
+            _focusVisible={{ outline: '3px solid #fffaf3', outlineOffset: '2px' }}
+            style={{ fontFamily: 'var(--font-body)' }}
+          >
+            <Link
+              href="/book"
+              onClick={() => event({ action: 'home_booking_click', category: 'engagement', label: 'home_progressive_bar' })}
+            >
+              Book Online
+            </Link>
+          </ChakraLink>
+          <ChakraLink
+            href={PHONE_HREF}
+            onClick={() => trackCallClick('home_progressive_call_bar')}
+            aria-label={`Call Tyre Rescue now on ${PHONE_NUMBER}`}
+            display={{ base: 'none', md: 'flex' }}
+            flex="1"
+            minH="48px"
+            alignItems="center"
+            justifyContent="center"
+            gap="8px"
+            px={3}
+            borderRadius="12px"
+            borderWidth="2px"
+            borderColor="#fffaf3"
+            bg="transparent"
+            color="#fffaf3"
+            fontSize="16px"
+            fontWeight="800"
+            lineHeight="1"
+            whiteSpace="nowrap"
+            textDecoration="none"
+            transition="transform 0.2s ease, background 0.2s ease"
+            _hover={{ textDecoration: 'none', bg: 'rgba(255,250,243,0.10)' }}
+            _active={{ transform: 'scale(0.98)' }}
+            _focusVisible={{ outline: '3px solid #fb842e', outlineOffset: '2px' }}
+            style={{ fontFamily: 'var(--font-body)' }}
+          >
+            <PhoneIcon size={18} />
+            <Box as="span">Call Now</Box>
+          </ChakraLink>
+        </Flex>
       </motion.div>
     </Box>
   );
 }
 
-function LiveAvailability() {
-  const [nightResponse, setNightResponse] = useState(false);
-
-  useEffect(() => {
-    const update = () => {
-      const hour = new Date().getHours();
-      setNightResponse(hour < 6 || hour >= 22);
-    };
-    update();
-    const timer = window.setInterval(update, 60_000);
-    return () => window.clearInterval(timer);
-  }, []);
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.42, delay: 0.08 }}
-    >
-      <Flex
-        align="center"
-        gap={2}
-        w="fit-content"
-        maxW="100%"
-        px={3}
-        py={2}
-        borderRadius="999px"
-        bg="rgba(9,9,11,0.58)"
-        borderWidth="1px"
-        borderColor={nightResponse ? 'rgba(249,115,22,0.34)' : 'rgba(34,197,94,0.34)'}
-        color={colors.textPrimary}
-        boxShadow="0 10px 30px rgba(0,0,0,0.24)"
-        style={{
-          backdropFilter: 'blur(16px)',
-          WebkitBackdropFilter: 'blur(16px)',
-        }}
-      >
-        <Box
-          w="9px"
-          h="9px"
-          borderRadius="full"
-          bg={nightResponse ? '#F97316' : '#22C55E'}
-          boxShadow={nightResponse ? '0 0 14px rgba(249,115,22,0.72)' : '0 0 14px rgba(34,197,94,0.72)'}
-          flexShrink={0}
-        />
-        <Text fontSize={{ base: '13px', md: '14px' }} fontWeight="800">
-          {nightResponse ? 'Night Response Available' : 'Engineers Available Now'}
-        </Text>
-      </Flex>
-    </motion.div>
-  );
-}
-
-function ConversionHero() {
-  return (
-    <Box
-      as="section"
-      position="relative"
-      minH={{ base: '100svh', md: '100vh' }}
-      overflow="hidden"
-      display="flex"
-      alignItems="center"
-      pt={{ base: '96px', md: '112px' }}
-      pb={{ base: '112px', md: '74px' }}
-      bg="#09090B"
-    >
-      <Box
-        position="absolute"
-        inset={0}
-        bgImage={`url(${HERO_BACKGROUND_SRC})`}
-        bgSize="cover"
-        backgroundPosition={{ base: '60% center', md: 'center center' }}
-        transform="scale(1.02)"
-        filter="saturate(1.04) contrast(1.08)"
-        aria-hidden="true"
-      />
-      <Box
-        position="absolute"
-        inset={0}
-        bg="linear-gradient(90deg, rgba(5,5,7,0.94) 0%, rgba(5,5,7,0.82) 38%, rgba(5,5,7,0.58) 64%, rgba(5,5,7,0.38) 100%)"
-        aria-hidden="true"
-      />
-      <Box
-        position="absolute"
-        inset={0}
-        bg="radial-gradient(circle at 18% 38%, rgba(249,115,22,0.22) 0%, rgba(249,115,22,0.08) 26%, transparent 54%), linear-gradient(180deg, rgba(9,9,11,0.16) 0%, rgba(9,9,11,0.78) 100%)"
-        aria-hidden="true"
-      />
-
-      <Container maxW="7xl" position="relative" zIndex={1}>
-        <Box maxW={{ base: '100%', md: '760px', lg: '820px' }}>
-          <LiveAvailability />
-
-          <Text
-            mt={{ base: 5, md: 7 }}
-            mb={{ base: 3, md: 4 }}
-            color={colors.accent}
-            fontSize={{ base: '11px', md: '12px' }}
-            fontWeight="900"
-            letterSpacing="0.18em"
-            textTransform="uppercase"
-          >
-            Emergency mobile tyre fitting
-          </Text>
-
-          <Text
-            as="h1"
-            color={colors.textPrimary}
-            fontSize={{ base: '48px', md: '76px', lg: '92px' }}
-            lineHeight={{ base: '0.94', md: '0.9' }}
-            fontWeight="900"
-            letterSpacing="0"
-            maxW="850px"
-            style={{ fontFamily: 'var(--font-display)' }}
-          >
-            {heroHeadlineLines.map((line, lineIndex) => (
-              <Box key={line.join('-')} as="span" display="block">
-                {line.map((word, wordInLineIndex) => {
-                  const current = heroHeadlineLines
-                    .slice(0, lineIndex)
-                    .reduce((count, previousLine) => count + previousLine.length, wordInLineIndex);
-                  return (
-                    <motion.span
-                      key={`${lineIndex}-${word}`}
-                      initial={{ opacity: 0, y: 30, filter: 'blur(8px)' }}
-                      animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-                      transition={{ duration: 0.58, delay: 0.18 + current * 0.075, ease: [0.16, 1, 0.3, 1] }}
-                      style={{
-                        display: 'inline-block',
-                        marginRight: '0.18em',
-                        color: lineIndex === 2 ? colors.accent : undefined,
-                      }}
-                    >
-                      {word}
-                    </motion.span>
-                  );
-                })}
-              </Box>
-            ))}
-          </Text>
-
-          <motion.div
-            initial={{ opacity: 0, y: 18 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.72, ease: [0.16, 1, 0.3, 1] }}
-          >
-            <Text
-              mt={{ base: 4, md: 5 }}
-              color="rgba(250,250,250,0.88)"
-              fontSize={{ base: '17px', md: '21px' }}
-              lineHeight="1.45"
-              maxW="640px"
-            >
-              We come to you at home, work or roadside with emergency mobile fitting across all of Scotland — Glasgow to Shetland.
-            </Text>
-          </motion.div>
-
-          <Flex as="ul" listStyleType="none" wrap="wrap" gap={{ base: 2, md: 2.5 }} mt={{ base: 5, md: 6 }} maxW="720px">
-            {heroTrustChips.map((chip, index) => (
-              <motion.li
-                key={chip}
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.36, delay: 0.82 + index * 0.045 }}
-                style={{ listStyle: 'none' }}
-              >
-                <Flex
-                  align="center"
-                  minH="34px"
-                  px={{ base: 3, md: 3.5 }}
-                  borderRadius="999px"
-                  bg={chip.includes('★') ? 'rgba(250,204,21,0.13)' : 'rgba(255,255,255,0.08)'}
-                  borderWidth="1px"
-                  borderColor={chip.includes('★') ? 'rgba(250,204,21,0.28)' : 'rgba(255,255,255,0.13)'}
-                  color={chip.includes('★') ? '#FACC15' : 'rgba(250,250,250,0.88)'}
-                  fontSize={{ base: '12px', md: '13px' }}
-                  fontWeight="800"
-                  whiteSpace="nowrap"
-                  boxShadow="0 8px 28px rgba(0,0,0,0.18)"
-                  style={{
-                    backdropFilter: 'blur(14px)',
-                    WebkitBackdropFilter: 'blur(14px)',
-                  }}
-                >
-                  {chip}
-                </Flex>
-              </motion.li>
-            ))}
-          </Flex>
-
-          <Box mt={{ base: 6, md: 8 }} maxW="610px">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.96, y: 18 }}
-              animate={{
-                opacity: 1,
-                scale: [1, 1.012, 1],
-                y: 0,
-              }}
-              transition={{
-                opacity: { duration: 0.35, delay: 1.05 },
-                y: { duration: 0.35, delay: 1.05 },
-                scale: { duration: 3.8, repeat: Infinity, repeatDelay: 1.7, ease: 'easeInOut' },
-              }}
-              whileHover={{ scale: 1.018 }}
-              whileTap={{ scale: 0.985 }}
-            >
-              <ChakraLink
-                className="tr-call-attention-card"
-                id="home-hero-call-card"
-                href={PHONE_HREF}
-                onClick={() => trackCallClick('home_hero_primary_card')}
-                display="flex"
-                alignItems="center"
-                gap={{ base: 4, md: 5 }}
-                minH={{ base: '108px', md: '124px' }}
-                p={{ base: 5, md: 6 }}
-                borderRadius="22px"
-                color="#09090B"
-                textDecoration="none"
-                bg="linear-gradient(135deg, #FFB15D 0%, #F97316 44%, #B83B0A 100%)"
-                boxShadow="0 26px 68px rgba(249,115,22,0.42), 0 0 0 1px rgba(255,255,255,0.24) inset"
-                position="relative"
-                overflow="hidden"
-                _hover={{ textDecoration: 'none' }}
-                aria-label={`Call Tyre Rescue now on ${PHONE_NUMBER}`}
-              >
-                <Box position="absolute" inset={0} bg="linear-gradient(120deg, rgba(255,255,255,0.28) 0%, transparent 26%, transparent 72%, rgba(255,255,255,0.12) 100%)" aria-hidden="true" />
-                <Box className="tr-call-attention-sweep" aria-hidden="true" />
-                <Box className="tr-call-attention-ring" aria-hidden="true" />
-                <Flex
-                  className="tr-call-attention-icon"
-                  w={{ base: '56px', md: '68px' }}
-                  h={{ base: '56px', md: '68px' }}
-                  align="center"
-                  justify="center"
-                  borderRadius="18px"
-                  bg="rgba(9,9,11,0.14)"
-                  color="#09090B"
-                  borderWidth="1px"
-                  borderColor="rgba(255,255,255,0.28)"
-                  flexShrink={0}
-                  position="relative"
-                  zIndex={2}
-                >
-                  <PhoneIcon size={30} />
-                </Flex>
-                <Box position="relative" zIndex={2} minW={0}>
-                  <Text className="tr-call-attention-text" fontSize={{ base: '34px', md: '44px' }} fontWeight="900" lineHeight="0.92" style={{ fontFamily: 'var(--font-display)' }}>
-                    Call Now
-                  </Text>
-                  <Text fontSize={{ base: '14px', md: '16px' }} fontWeight="900" mt={2}>
-                    Available 24/7
-                  </Text>
-                  <Text fontSize={{ base: '12px', md: '13px' }} fontWeight="800" opacity={0.82} mt={1}>
-                    Average answer under 15 seconds
-                  </Text>
-                </Box>
-              </ChakraLink>
-            </motion.div>
-            <motion.div
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.34, delay: 1.18, ease: [0.16, 1, 0.3, 1] }}
-            >
-              <ChakraLink
-                asChild
-                className="tr-book-attention-card"
-                mt={3}
-                minH={{ base: '70px', md: '76px' }}
-                display="flex"
-                alignItems="center"
-                justifyContent="space-between"
-                gap={{ base: 3, md: 4 }}
-                px={{ base: 4, md: 5 }}
-                py={{ base: 3, md: 4 }}
-                borderRadius="18px"
-                bg="linear-gradient(135deg, rgba(9,9,11,0.88) 0%, rgba(24,24,27,0.9) 48%, rgba(67,28,11,0.9) 100%)"
-                color={colors.textPrimary}
-                borderWidth="1px"
-                borderColor="rgba(249,115,22,0.62)"
-                textDecoration="none"
-                boxShadow="0 16px 42px rgba(0,0,0,0.34), 0 0 0 1px rgba(249,115,22,0.48) inset"
-                position="relative"
-                overflow="hidden"
-                _hover={{
-                  bg: 'linear-gradient(135deg, rgba(18,18,20,0.92) 0%, rgba(38,24,14,0.94) 48%, rgba(92,37,9,0.94) 100%)',
-                  color: colors.textPrimary,
-                  textDecoration: 'none',
-                }}
-                _active={{ transform: 'scale(0.99)' }}
-                transition="background 0.2s ease, color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease"
-                aria-label="Book a tyre fitting online"
-              >
-                <Link href="/book">
-                  <Box className="tr-book-attention-sweep" aria-hidden="true" />
-                  <Box className="tr-book-attention-ring" aria-hidden="true" />
-                  <Flex
-                    className="tr-book-attention-icon"
-                    w={{ base: '44px', md: '50px' }}
-                    h={{ base: '44px', md: '50px' }}
-                    align="center"
-                    justify="center"
-                    borderRadius="15px"
-                    bg="rgba(249,115,22,0.18)"
-                    color={colors.accent}
-                    borderWidth="1px"
-                    borderColor="rgba(249,115,22,0.38)"
-                    flexShrink={0}
-                    position="relative"
-                    zIndex={2}
-                  >
-                    <BookingIcon size={24} />
-                  </Flex>
-                  <Box position="relative" zIndex={2} flex="1" minW={0}>
-                    <Text className="tr-book-attention-text" fontSize={{ base: '22px', md: '26px' }} fontWeight="900" lineHeight="1" style={{ fontFamily: 'var(--font-display)' }}>
-                      Book Online
-                    </Text>
-                    <Text fontSize={{ base: '12px', md: '13px' }} fontWeight="800" color={colors.textSecondary} mt={1}>
-                      Get a quote and reserve your slot
-                    </Text>
-                  </Box>
-                  <Text className="tr-book-attention-arrow" as="span" color={colors.accent} fontSize={{ base: '24px', md: '28px' }} fontWeight="900" position="relative" zIndex={2} aria-hidden="true">
-                    →
-                  </Text>
-                </Link>
-              </ChakraLink>
-            </motion.div>
-          </Box>
-        </Box>
-      </Container>
-
-      <motion.div
-        initial={{ opacity: 0, y: -6 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.6, delay: 1.38, repeat: Infinity, repeatType: 'reverse', repeatDelay: 0.8 }}
-        style={{
-          position: 'absolute',
-          left: '50%',
-          bottom: 22,
-          zIndex: 2,
-          transform: 'translateX(-50%)',
-        }}
-        aria-hidden="true"
-      >
-        <Box w="28px" h="44px" borderRadius="999px" borderWidth="1px" borderColor="rgba(255,255,255,0.32)" display={{ base: 'none', md: 'flex' }} alignItems="flex-start" justifyContent="center" p="7px">
-          <Box w="4px" h="8px" borderRadius="999px" bg={colors.accent} />
-        </Box>
-      </motion.div>
-    </Box>
-  );
-}
-
-// ─── Main Component ──────────────────────────────────────
 export function HomePage() {
   const [timelineVisible, setTimelineVisible] = useState(false);
   const timelineRef = useRef<HTMLDivElement>(null);
@@ -1235,7 +817,7 @@ export function HomePage() {
         {/* ═══════════════════════════════════════════════════
             SECTION 1: CONVERSION HERO
         ═══════════════════════════════════════════════════ */}
-        <ConversionHero />
+        <HomeConversionHero />
 
         {/* ═══════════════════════════════════════════════════
             SECTION 2: MARQUEE STRIP
@@ -1583,7 +1165,7 @@ export function HomePage() {
                 <Box mt={4}>
                   <Text fontSize="13px" color={colors.textSecondary} style={{ fontFamily: 'var(--font-body)' }}>
                     Call us anytime:{' '}
-                    <ChakraLink href="tel:01412660690" color={colors.accent} _hover={{ opacity: 0.8 }} onClick={() => trackCallClick('home_guarantee')}>0141 266 0690</ChakraLink>
+                    <ChakraLink href="tel:03330152519" color={colors.accent} _hover={{ opacity: 0.8 }} onClick={() => trackCallClick('home_guarantee')}>0333 015 2519</ChakraLink>
                   </Text>
                 </Box>
               </Flex>
@@ -1973,7 +1555,7 @@ export function HomePage() {
                     </Text>
                     <SimpleGrid columns={{ base: 1, md: 2 }} gap="16px">
                       {[
-                        { step: '1. Book Online or Call', text: 'Book in under 3 minutes via our website or call 0141 266 0690. Select your tyre size, location, and preferred time — or request an emergency callout.' },
+                        { step: '1. Book Online or Call', text: 'Book in under 3 minutes via our website or call 0333 015 2519. Select your tyre size, location, and preferred time — or request an emergency callout.' },
                         { step: '2. Fitter Dispatched', text: 'A certified mobile fitter is assigned with the correct tyres already in stock. You receive live tracking and ETA via email.' },
                         { step: '3. Professional Fitting On-Site', text: 'The fitter arrives with professional equipment: hydraulic jack, torque wrench, balancing machine. Fitting takes 30–45 minutes per tyre.' },
                         { step: '4. Payment & Warranty', text: 'Pay by card when the job is complete. All tyres come with manufacturer warranty and our satisfaction guarantee.' },

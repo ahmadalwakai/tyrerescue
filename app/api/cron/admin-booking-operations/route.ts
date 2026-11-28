@@ -1,0 +1,22 @@
+import { NextResponse } from 'next/server';
+import { isAuthorizedCronRequest } from '@/lib/security/cron-auth';
+import { processBookingEscalations } from '@/lib/admin/booking-ownership';
+import { processScheduledDriverReminders } from '@/lib/admin/scheduled-driver-reminders';
+
+export const dynamic = 'force-dynamic';
+export const maxDuration = 120;
+
+export async function GET(request: Request) {
+  if (!isAuthorizedCronRequest(request)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const now = new Date();
+  const [escalations, reminders] = await Promise.allSettled([
+    processBookingEscalations(now), processScheduledDriverReminders(now),
+  ]);
+  const failed = escalations.status === 'rejected' || reminders.status === 'rejected';
+  if (failed) console.error('[admin-booking-operations] notification processing unavailable');
+  return NextResponse.json({
+    ok: !failed,
+    escalations: escalations.status === 'fulfilled' ? escalations.value : { unavailable: true },
+    reminders: reminders.status === 'fulfilled' ? reminders.value : { unavailable: true },
+  }, { status: failed ? 503 : 200 });
+}

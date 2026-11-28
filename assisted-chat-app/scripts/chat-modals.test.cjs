@@ -62,6 +62,7 @@ function createChatHarness(kind = 'hub') {
     '@/hooks/useAdminSession': { getAdminSessionRevision: () => state.revision },
     '@/hooks/useChatSounds': { useChatSounds: () => sounds },
     '@/lib/chat-message-display': display,
+    '@/lib/chat-message-state': loadSource('lib/chat-message-state.ts', {}),
     '@/hooks/useDriverList': { useDriverList: () => ({ drivers: [{ id: 'driver-no-job', name: 'Hassan', phone: '+44 7700 900123', isOnline: false }], loading: false, error: null, reload: () => {} }) },
     '@/lib/chat-attachments': { uploadChatImageAttachment: async (asset) => { state.uploads.push(asset); return state.upload ? state.upload.promise : ({ url: 'https://example.invalid/photo.jpg', mimeType: 'image/jpeg' }); }, uploadChatVoiceAttachment: async (uri) => { state.voiceUploads.push(uri); return state.voiceUpload ? state.voiceUpload.promise : { url: 'https://example.invalid/voice.m4a', mimeType: 'audio/mp4', fileSize: 1234 }; } },
     '@/lib/chat-download': { saveChatAttachmentToDevice: async () => {} },

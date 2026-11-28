@@ -71,6 +71,7 @@ export function adminNewBooking(
 
   const scheduledDateStr = scheduledAt
     ? new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Europe/London',
         weekday: 'short',
         day: 'numeric',
         month: 'short',

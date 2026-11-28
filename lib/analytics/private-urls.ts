@@ -5,7 +5,7 @@ export function analyticsUrl(raw: string): string {
     const absolute = /^https?:\/\//i.test(raw);
     const url = new URL(raw, 'https://redacted.invalid');
     if (!['http:', 'https:'].includes(url.protocol)) return '';
-    if (/^\/(?:track\/(?:customer|driver|shared)\/|tracking\/|success\/|verify-email\/|reset-password\/)/i.test(url.pathname)) {
+    if (/^\/(?:track\/(?:customer|driver|shared)\/|tracking\/|success\/|verify-email\/|reset-password\/|confirm-email-change\/)/i.test(url.pathname)) {
       url.pathname = `/${url.pathname.split('/').filter(Boolean)[0]}/private`;
       url.search = '';
     } else {

@@ -5,7 +5,7 @@ import type { SQL } from 'drizzle-orm';
 const fixture = vi.hoisted(() => ({
   user: { id: '11111111-1111-4111-8111-111111111111' } as { id: string } | null,
   sessionId: '22222222-2222-4222-8222-222222222222' as string | null,
-  rows: [] as Array<{ userId: string; sessionId: string | null; token: string; revoked?: boolean }>,
+  rows: [] as Array<{ userId: string; sessionId: string | null; token: string; platform: 'ios' | 'android'; revoked?: boolean }>,
 }));
 const mocks = vi.hoisted(() => ({
   execute: vi.fn(), verifySession: vi.fn(), rateLimit: vi.fn(), send: vi.fn(), fetch: vi.fn(),
@@ -36,10 +36,10 @@ beforeEach(() => {
   fixture.user = { id: '11111111-1111-4111-8111-111111111111' };
   fixture.sessionId = '22222222-2222-4222-8222-222222222222';
   fixture.rows = [
-    { userId: fixture.user.id, sessionId: fixture.sessionId, token: 'ExpoPushToken[current-device]' },
-    { userId: fixture.user.id, sessionId: 'another-device', token: 'ExpoPushToken[other-phone]' },
-    { userId: fixture.user.id, sessionId: null, token: 'ExpoPushToken[legacy-phone]' },
-    { userId: 'other-admin', sessionId: fixture.sessionId, token: 'ExpoPushToken[other-admin]' },
+    { userId: fixture.user.id, sessionId: fixture.sessionId, token: 'ExpoPushToken[current-device]', platform: 'ios' },
+    { userId: fixture.user.id, sessionId: 'another-device', token: 'ExpoPushToken[other-phone]', platform: 'android' },
+    { userId: fixture.user.id, sessionId: null, token: 'ExpoPushToken[legacy-phone]', platform: 'ios' },
+    { userId: 'other-admin', sessionId: fixture.sessionId, token: 'ExpoPushToken[other-admin]', platform: 'android' },
   ];
   mocks.verifySession.mockImplementation(async () => fixture.sessionId);
   mocks.rateLimit.mockResolvedValue({ ok: true, remaining: 0, retryAfterSeconds: 0 });
@@ -55,14 +55,16 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe('explicit device-bound notification test (isolated database and transport)', () => {
-  it('sends one test only to the authenticated current device, without returning tokens', async () => {
+  it.each(['ios', 'android'] as const)('sends one test only to the authenticated current %s device, without returning tokens', async (platform) => {
+    fixture.rows[0].platform = platform;
     const result = await POST(request());
     expect(result.status).toBe(200);
     expect(result.headers.get('Cache-Control')).toBe('private, no-store');
     expect(await result.json()).toEqual({ ok: true, status: 'accepted' });
     expect(mocks.verifySession).toHaveBeenCalledWith('acs_v1.isolated-secret', fixture.user!.id);
-    expect(mocks.send).toHaveBeenCalledExactlyOnceWith('ExpoPushToken[current-device]');
+    expect(mocks.send).toHaveBeenCalledExactlyOnceWith('ExpoPushToken[current-device]', platform);
     const query = new PgDialect().sqlToQuery(mocks.execute.mock.calls[0][0]);
+    expect(query.sql).toContain('SELECT push.token, push.platform');
     expect(query.sql).toContain('push.user_id = $1::uuid AND push.device_session_id = $2::uuid');
     expect(query.sql).toContain('device.user_id = push.user_id');
     expect(query.sql).toContain("device.revoked_at IS NULL AND actor.role = 'admin' AND actor.email_verified = TRUE");
@@ -78,7 +80,7 @@ describe('explicit device-bound notification test (isolated database and transpo
     expect(mocks.send).not.toHaveBeenCalled();
   });
 
-  it.each([null, [], { token: 'ExpoPushToken[other-phone]' }, { userId: 'other-admin' }, { deviceSessionId: 'another-device' }, { message: 'custom' }])(
+  it.each([null, [], { token: 'ExpoPushToken[other-phone]' }, { userId: 'other-admin' }, { deviceSessionId: 'another-device' }, { message: 'custom' }, { platform: 'ios' }, { sound: 'custom.wav' }])(
     'rejects client-selected recipients or message fields: %j', async (body) => {
       expect((await POST(request(body))).status).toBe(400);
       expect(mocks.execute).not.toHaveBeenCalled();
@@ -153,7 +155,11 @@ describe('explicit device-bound notification test (isolated database and transpo
         return isolated.query(query.sql, query.params);
       });
       expect((await POST(request())).status).toBe(200);
-      expect(mocks.send).toHaveBeenCalledExactlyOnceWith('ExpoPushToken[real-isolated-device]');
+      expect(mocks.send).toHaveBeenCalledExactlyOnceWith('ExpoPushToken[real-isolated-device]', 'ios');
+      mocks.send.mockClear();
+      await isolated.exec("UPDATE admin_push_tokens SET platform = 'android' WHERE token = 'ExpoPushToken[real-isolated-device]'");
+      expect((await POST(request())).status).toBe(200);
+      expect(mocks.send).toHaveBeenCalledExactlyOnceWith('ExpoPushToken[real-isolated-device]', 'android');
       mocks.send.mockClear();
       await isolated.exec("UPDATE admin_device_sessions SET revoked_at = NOW() WHERE id = '22222222-2222-4222-8222-222222222222'");
       expect((await POST(request())).status).toBe(409);
@@ -177,9 +183,21 @@ describe('single-recipient push relay acceptance', () => {
     expect(await (await actualSender())('ExpoPushToken[isolated-current]')).toBe('accepted');
     const message = JSON.parse(mocks.fetch.mock.calls[0][1].body);
     expect(message).toHaveLength(1);
-    expect(message[0]).toEqual(expect.objectContaining({ to: 'ExpoPushToken[isolated-current]', data: { type: 'admin_notification_test' }, ttl: 60 }));
+    expect(message[0]).toEqual(expect.objectContaining({ to: 'ExpoPushToken[isolated-current]', data: { type: 'admin_notification_test' }, sound: 'default', ttl: 60 }));
     expect(message[0]).not.toHaveProperty('badge');
     expect(message[0].body).not.toContain('booking');
+  });
+
+  it.each([
+    ['ios', 'assisted_notification.wav'],
+    ['android', 'default'],
+    [undefined, 'default'],
+  ] as const)('uses the expected external notification sound for platform %s', async (platform, sound) => {
+    mocks.fetch.mockResolvedValue({ ok: true, json: async () => ({ data: [{ status: 'ok' }] }) });
+    expect(await (await actualSender())('ExpoPushToken[isolated-current]', platform)).toBe('accepted');
+    expect(JSON.parse(mocks.fetch.mock.calls[0][1].body)).toEqual([
+      expect.objectContaining({ to: 'ExpoPushToken[isolated-current]', sound }),
+    ]);
   });
 
   it.each([

@@ -23,13 +23,13 @@ beforeAll(async () => {
   state.pg = pg;
   await pg.exec(`
     CREATE TABLE users (id uuid PRIMARY KEY, role text NOT NULL, name text NOT NULL);
-    CREATE TABLE booking_conversations (id uuid PRIMARY KEY, updated_at timestamptz DEFAULT now());
+    CREATE TABLE booking_conversations (id uuid PRIMARY KEY, updated_at timestamptz DEFAULT now(), booking_id uuid, channel text NOT NULL DEFAULT 'customer_admin');
     CREATE TABLE conversation_participants (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), conversation_id uuid NOT NULL REFERENCES booking_conversations(id), user_id uuid NOT NULL REFERENCES users(id), role text NOT NULL);
     CREATE TABLE booking_messages (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), conversation_id uuid NOT NULL REFERENCES booking_conversations(id), sender_id uuid REFERENCES users(id), sender_role text NOT NULL, body text, message_type text NOT NULL, delivery_status text NOT NULL, created_at timestamptz DEFAULT now(), CHECK (sender_id IS NOT NULL OR sender_role = 'customer'));
     CREATE TABLE message_attachments (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), message_id uuid NOT NULL REFERENCES booking_messages(id), url text NOT NULL, mime_type text NOT NULL, file_size integer NOT NULL, file_name text);
     CREATE TABLE message_read_state (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), conversation_id uuid NOT NULL REFERENCES booking_conversations(id), user_id uuid NOT NULL REFERENCES users(id), unread_count integer DEFAULT 0, updated_at timestamptz DEFAULT now());
     INSERT INTO users VALUES ('${admin}', 'admin', 'Admin'), ('${otherAdmin}', 'admin', 'Other admin'), ('${customer}', 'customer', 'Customer'), ('${driver}', 'driver', 'Driver');
-    INSERT INTO booking_conversations VALUES ('${conversationId}', now());
+    INSERT INTO booking_conversations (id) VALUES ('${conversationId}');
     INSERT INTO conversation_participants (conversation_id, user_id, role) VALUES ('${conversationId}', '${admin}', 'admin'), ('${conversationId}', '${otherAdmin}', 'admin'), ('${conversationId}', '${customer}', 'customer'), ('${conversationId}', '${driver}', 'driver');
   `);
 }, 30_000);
@@ -52,7 +52,8 @@ describe('atomic chat message writes on disposable PostgreSQL', () => {
     await expect(sendBookingChatMessage(input)).rejects.toMatchObject({ code: '23505' });
     expect((await pg.query('SELECT * FROM booking_messages')).rows).toHaveLength(1);
     expect((await pg.query('SELECT * FROM message_attachments')).rows).toHaveLength(1);
-    expect((await pg.query('SELECT unread_count FROM message_read_state')).rows).toEqual([{ unread_count: 1 }, { unread_count: 1 }, { unread_count: 1 }]);
+    expect((await pg.query('SELECT unread_count FROM message_read_state')).rows).toEqual([{ unread_count: 1 }, { unread_count: 1 }]);
+    expect((await pg.query('SELECT unread_count FROM message_read_state WHERE user_id = $1', [driver])).rows).toHaveLength(0);
   });
   it('increments internal-note unread counts only for other administrators', async () => {
     await sendBookingChatMessage({ conversationId, senderId: admin, senderRole: 'admin', body: 'Internal', messageType: 'admin_note' });

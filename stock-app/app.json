@@ -2,7 +2,7 @@
   "expo": {
     "name": "Tyre Rescue Stock",
     "slug": "tyre-rescue-stock",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "scheme": "tyrerescuestock",
     "userInterfaceStyle": "dark",
@@ -10,7 +10,7 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "uk.tyrerescue.stock",
-      "buildNumber": "3",
+      "buildNumber": "4",
       "config": {
         "usesNonExemptEncryption": false
       }
@@ -32,6 +32,14 @@
     "plugins": [
       "expo-router",
       "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Allow Tyre Rescue Stock to photograph a tyre and read its size for stock lookup.",
+          "photosPermission": false,
+          "microphonePermission": false
+        }
+      ],
       [
         "expo-splash-screen",
         {

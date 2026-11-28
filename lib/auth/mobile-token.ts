@@ -23,6 +23,7 @@ export interface MobileTokenPayload {
   name: string;
   role: string;
   driverId?: string;
+  sessionVersion?: number;
   sub: string;
 }
 
@@ -41,8 +42,13 @@ export async function signMobileToken(payload: {
   name: string;
   role: string;
   driverId?: string;
+  sessionVersion?: number;
 }): Promise<string> {
-  return new SignJWT({ ...payload, purpose: PURPOSE })
+  const sessionVersion = payload.role === 'customer' ? payload.sessionVersion ?? 0 : undefined;
+  if (sessionVersion !== undefined && (!Number.isSafeInteger(sessionVersion) || sessionVersion < 0)) {
+    throw new Error('Invalid customer session version');
+  }
+  return new SignJWT({ ...payload, ...(sessionVersion === undefined ? {} : { sessionVersion }), purpose: PURPOSE })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuer(ISSUER)
     .setAudience(AUDIENCE)
@@ -57,6 +63,7 @@ function isSessionShape(payload: JWTPayload): boolean {
     && typeof payload.email === 'string'
     && typeof payload.role === 'string'
     && ROLES.has(payload.role)
+    && (payload.sessionVersion === undefined || (Number.isSafeInteger(payload.sessionVersion) && (payload.sessionVersion as number) >= 0))
     && payload.sub === payload.id;
 }
 

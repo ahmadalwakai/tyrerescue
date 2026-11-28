@@ -193,8 +193,8 @@ Create `c:\tyrerescue\247moglasgow\lib\seo-data.ts` with Glasgow-specific data:
 ```ts
 export const SITE_URL = 'https://www.247moglasgow.uk';
 export const BRAND_NAME = '247 Mo Glasgow';
-export const PHONE_DISPLAY = '0141 266 0690';
-export const PHONE_TEL = '01412660690';
+export const PHONE_DISPLAY = '0333 015 2519';
+export const PHONE_TEL = '03330152519';
 export const WHATSAPP = '447423262955';
 export const ADDRESS = '3 Gateside Street, Parkhead, Glasgow G31 1PD';
 
@@ -205,7 +205,7 @@ export const SERVICES = [
     h1: 'Mobile Tyre Fitting Glasgow',
     priceFrom: 'From £49',
     metaTitle: 'Mobile Tyre Fitting Glasgow | 24/7 | From £49 | 247 Mo Glasgow',
-    metaDesc: 'Mobile tyre fitting across all Glasgow postcodes 24/7. We come to you — home, work or roadside. Average 35 min response. Call 0141 266 0690.',
+    metaDesc: 'Mobile tyre fitting across all Glasgow postcodes 24/7. We come to you — home, work or roadside. Average 35 min response. Call 0333 015 2519.',
     heroText: 'We bring the tyre shop to your door. Home, work or roadside — anywhere in Glasgow.',
   },
   {
@@ -214,7 +214,7 @@ export const SERVICES = [
     h1: 'Emergency Tyre Fitting Glasgow',
     priceFrom: 'From £69',
     metaTitle: 'Emergency Tyre Fitting Glasgow | 24/7 | 35 Min Response | 247 Mo Glasgow',
-    metaDesc: '24/7 emergency tyre fitting across Glasgow. Average 35 minute response. Flat tyre on the M8 or A8? Call us now — 0141 266 0690.',
+    metaDesc: '24/7 emergency tyre fitting across Glasgow. Average 35 minute response. Flat tyre on the M8 or A8? Call us now — 0333 015 2519.',
     heroText: '24/7 emergency response across all Glasgow postcodes. Average 35 minutes from your call.',
   },
   {
@@ -223,7 +223,7 @@ export const SERVICES = [
     h1: 'Puncture Repair Glasgow',
     priceFrom: 'From £30',
     metaTitle: 'Puncture Repair Glasgow | Mobile | Same Day | 247 Mo Glasgow',
-    metaDesc: 'Mobile puncture repair service across Glasgow. We fix most punctures on-the-spot at your location. No garage visit needed. Call 0141 266 0690.',
+    metaDesc: 'Mobile puncture repair service across Glasgow. We fix most punctures on-the-spot at your location. No garage visit needed. Call 0333 015 2519.',
     heroText: 'We fix punctures at your location — no recovery truck, no waiting, no garage.',
   },
   {
@@ -232,7 +232,7 @@ export const SERVICES = [
     h1: 'Tyre Fitting Glasgow',
     priceFrom: 'From £20/tyre',
     metaTitle: 'Tyre Fitting Glasgow | Mobile | Budget to Premium | 247 Mo Glasgow',
-    metaDesc: 'Mobile tyre fitting service in Glasgow. We stock budget, mid-range and premium tyres. Fitted at your home or workplace. Call 0141 266 0690.',
+    metaDesc: 'Mobile tyre fitting service in Glasgow. We stock budget, mid-range and premium tyres. Fitted at your home or workplace. Call 0333 015 2519.',
     heroText: 'Choose your tyre, we deliver and fit — at home, at work, wherever suits you.',
   },
 ] as const;
@@ -278,7 +278,7 @@ export const GLASGOW_AREAS = [
 Create `c:\tyrerescue\247moglasgow\lib\schemas.ts`:
 
 ```ts
-const PHONE = '+441412660690';
+const PHONE = '+443330152519';
 const EMAIL = 'support@tyrerescue.uk';
 const BASE_URL = 'https://www.247moglasgow.uk';
 
@@ -395,7 +395,7 @@ export const metadata: Metadata = {
     default: '24/7 Mobile Tyre Fitting Glasgow | 35 Min Response | 247 Mo Glasgow',
     template: '%s | 247 Mo Glasgow',
   },
-  description: '24/7 mobile tyre fitting across all Glasgow postcodes. Emergency response, puncture repair and tyre fitting — we come to you. Average 35 min arrival. Call 0141 266 0690.',
+  description: '24/7 mobile tyre fitting across all Glasgow postcodes. Emergency response, puncture repair and tyre fitting — we come to you. Average 35 min arrival. Call 0333 015 2519.',
   keywords: [
     'mobile tyre fitting glasgow',
     '24 hour tyre fitting glasgow',
@@ -411,7 +411,7 @@ export const metadata: Metadata = {
   alternates: { canonical: 'https://www.247moglasgow.uk' },
   openGraph: {
     title: '247 Mo Glasgow — 24/7 Mobile Tyre Fitting',
-    description: '24/7 mobile tyre fitting across all Glasgow postcodes. Average 35 min response. Call 0141 266 0690.',
+    description: '24/7 mobile tyre fitting across all Glasgow postcodes. Average 35 min response. Call 0333 015 2519.',
     url: 'https://www.247moglasgow.uk',
     siteName: '247 Mo Glasgow',
     locale: 'en_GB',
@@ -539,7 +539,7 @@ export function Nav() {
         247 MO GLASGOW
       </Link>
       <div style={{ display: 'flex', gap: '16px', alignItems: 'center' }}>
-        <a href="tel:01412660690" style={{
+        <a href="tel:03330152519" style={{
           background: 'linear-gradient(135deg, #f97316, #ea580c)',
           color: '#fff',
           padding: '10px 20px',
@@ -583,7 +583,7 @@ export function Footer() {
           </div>
           <div>
             <p style={{ fontFamily: 'var(--font-display)', fontSize: '13px', color: '#f97316', marginBottom: '12px', letterSpacing: '0.1em' }}>CONTACT</p>
-            <a href="tel:01412660690" style={{ display: 'block', fontSize: '20px', color: '#fff', fontFamily: 'var(--font-display)', textDecoration: 'none', marginBottom: '8px' }}>0141 266 0690</a>
+            <a href="tel:03330152519" style={{ display: 'block', fontSize: '20px', color: '#fff', fontFamily: 'var(--font-display)', textDecoration: 'none', marginBottom: '8px' }}>0333 015 2519</a>
             <a href="https://wa.me/447423262955" target="_blank" rel="noopener noreferrer" style={{ fontSize: '13px', color: '#25D366', textDecoration: 'none' }}>WhatsApp Us</a>
           </div>
         </div>
@@ -651,7 +651,7 @@ Create `c:\tyrerescue\247moglasgow\app\page.tsx` as a **server component** for S
 
 8. **CTA BANNER** — full orange background
    - H2: `FLAT TYRE IN GLASGOW? WE'RE 35 MINUTES AWAY.`
-   - CALL 0141 266 0690 (big, white)
+   - CALL 0333 015 2519 (big, white)
    - Two buttons: CALL NOW, BOOK ONLINE
 
 ### Animation requirements (use Framer Motion):

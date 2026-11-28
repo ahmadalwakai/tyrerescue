@@ -49,6 +49,8 @@ export type PaymentReason =
   | 'booking_paid_without_payment_evidence'
   | 'conflicting_fields'
   | 'missing_payment_fields'
+  | 'refunded'
+  | 'partially_refunded'
   | 'unknown';
 
 export type PaymentTone = 'success' | 'warning' | 'danger' | 'neutral';
@@ -97,6 +99,8 @@ export type PaymentSummary = {
   linkOpenedAt: string | null;
   linkExpiresAt: string | null;
   reason: PaymentReason;
+  /** Confirmed refunds (refund_succeeded). paidPence is net of these. */
+  refundedPence?: number | null;
   /** Driver API only: true after exact, deduplicated server ledger settlement. */
   settlementVerified?: boolean;
   /** Driver API only: cash still due, never the deposit or original price. */
@@ -287,6 +291,8 @@ function latest(events: CanonicalEvent[], type: PaymentEventType): CanonicalEven
   return null;
 }
 
+// Rows read through a raw Neon Pool carry timestamps as strings: the
+// drizzle neon-http driver replaces the package's global timestamp parsers.
 function rowToCanonicalEvent(row: PaymentEvent): CanonicalEvent {
   return {
     eventType: row.eventType as PaymentEventType,
@@ -301,10 +307,10 @@ function rowToCanonicalEvent(row: PaymentEvent): CanonicalEvent {
     source: row.source,
     status: row.status,
     metadata: payloadObject(row.metadata),
-    occurredAt: row.occurredAt,
-    expiresAt: row.expiresAt,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
+    occurredAt: parseDate(row.occurredAt),
+    expiresAt: parseDate(row.expiresAt),
+    createdAt: parseDate(row.createdAt),
+    updatedAt: parseDate(row.updatedAt),
   };
 }
 
@@ -338,10 +344,10 @@ function legacyRowToCanonicalEvents(
     stripeCheckoutUrl,
     source: 'system',
     metadata: { legacyPaymentId: row.id, legacyPaymentStatus: row.status },
-    occurredAt: row.updatedAt ?? row.createdAt,
+    occurredAt: parseDate(row.updatedAt) ?? parseDate(row.createdAt),
     expiresAt: null,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
+    createdAt: parseDate(row.createdAt),
+    updatedAt: parseDate(row.updatedAt),
   } satisfies Omit<CanonicalEvent, 'eventType' | 'paidVia' | 'linkStatus' | 'status'>;
 
   if (SUCCEEDED_PAYMENT_STATUSES.has(row.status)) {
@@ -464,16 +470,33 @@ function newestEventDate(events: CanonicalEvent[]): Date | null {
   return newest;
 }
 
+const LINK_STATUS_BY_EVENT: Partial<Record<PaymentEventType, PaymentLinkStatus>> = {
+  payment_failed: 'failed',
+  link_expired: 'expired',
+  link_opened: 'opened',
+  link_sent: 'sent',
+  link_created: 'created',
+};
+
+/**
+ * The most recent link outcome wins: a new link created or sent after an
+ * earlier attempt failed or expired is the one the customer can pay now.
+ * (Events are sorted oldest first.)
+ */
+function latestLinkEvent(events: CanonicalEvent[]): CanonicalEvent | null {
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    if (LINK_STATUS_BY_EVENT[events[index].eventType]) return events[index];
+  }
+  return null;
+}
+
 function linkStatusFromEvents(
   events: CanonicalEvent[],
   hasPaidOnlineEvidence: boolean,
 ): PaymentLinkStatus {
   if (hasPaidOnlineEvidence) return 'paid';
-  if (latest(events, 'payment_failed')) return 'failed';
-  if (latest(events, 'link_expired')) return 'expired';
-  if (latest(events, 'link_opened')) return 'opened';
-  if (latest(events, 'link_sent')) return 'sent';
-  if (latest(events, 'link_created')) return 'created';
+  const link = latestLinkEvent(events);
+  if (link) return LINK_STATUS_BY_EVENT[link.eventType]!;
   return events.length > 0 ? 'unknown' : 'not_sent';
 }
 
@@ -513,6 +536,13 @@ function summaryText(input: {
     case 'failed':
       return { label: 'Payment failed', instruction: 'Call admin before fitting.', tone: 'danger' };
     case 'needs_checking':
+      if (input.reason === 'refunded' || input.reason === 'partially_refunded') {
+        return {
+          label: input.reason === 'refunded' ? 'Refunded' : 'Partially refunded',
+          instruction: 'Do not collect payment. Check with admin.',
+          tone: 'warning',
+        };
+      }
       return { label: 'Payment needs checking', instruction: 'Confirm payment with admin.', tone: 'warning' };
     case 'unknown':
     default:
@@ -601,20 +631,29 @@ export function buildPaymentSummary(
 
   const totalPence = toPence(booking.totalAmount);
   const depositAmountPence = normalisePence(booking.depositAmountPence);
-  const manualPaid = latest(events, 'manual_paid');
-  const cashConfirmed = latest(events, 'cash_confirmed');
+  // Every manual receipt is a separate collection (e.g. two part cash
+  // payments), so all of them count, not only the latest one.
+  const manualReceipts = events.filter((event) =>
+    event.eventType === 'manual_paid' || event.eventType === 'cash_confirmed');
+  const latestManualReceipt = manualReceipts.at(-1) ?? null;
   const fullPaidEvents = events.filter((event) => event.eventType === 'payment_succeeded');
   const depositEvents = events.filter((event) => event.eventType === 'deposit_succeeded');
   const onlinePaidEvents = [...fullPaidEvents, ...depositEvents];
-  const failedEvent = latest(events, 'payment_failed');
   const needsCheckingEvent = latest(events, 'payment_needs_checking');
-  const expiredEvent = latest(events, 'link_expired');
+  // Only the newest link outcome counts: a later link supersedes an earlier
+  // failed or expired attempt.
+  const latestLink = latestLinkEvent(events);
+  const failedEvent = latestLink?.eventType === 'payment_failed' ? latestLink : null;
+  const expiredEvent = latestLink?.eventType === 'link_expired' ? latestLink : null;
 
   const fullPaidPence = fullPaidEvents.reduce((sum, event) => sum + (event.amountPence ?? 0), 0);
   const depositPaidPenceFromEvents = depositEvents.reduce((sum, event) => sum + (event.amountPence ?? 0), 0);
-  const cashPaidPence = cashConfirmed?.amountPence ?? 0;
-  const manualPaidPence = manualPaid?.amountPence ?? 0;
-  const totalPaidPence = fullPaidPence + depositPaidPenceFromEvents + cashPaidPence + manualPaidPence;
+  const manualReceiptPence = manualReceipts.reduce((sum, event) => sum + (event.amountPence ?? 0), 0);
+  const collectedPence = fullPaidPence + depositPaidPenceFromEvents + manualReceiptPence;
+  const refundedPence = events
+    .filter((event) => event.eventType === 'refund_succeeded')
+    .reduce((sum, event) => sum + (event.amountPence ?? 0), 0);
+  const totalPaidPence = Math.max(0, collectedPence - refundedPence);
   const hasPaidOnlineEvidence = onlinePaidEvents.length > 0 || fullPaidPence > 0 || depositPaidPenceFromEvents > 0;
   const linkStatus = linkStatusFromEvents(events, hasPaidOnlineEvidence);
   const method = inferMethod(booking, events);
@@ -642,15 +681,20 @@ export function buildPaymentSummary(
   let paidVia: PaidVia = null;
   let amountToCollectPence: number | null = totalPence;
 
-  if (manualPaid) {
-    state = 'paid';
-    reason = 'manual_paid';
-    paidVia = 'manual';
+  if (refundedPence > 0) {
+    // Money went back to the customer: never invite another collection, and
+    // never show the booking as plainly paid.
+    state = 'needs_checking';
+    reason = refundedPence >= collectedPence ? 'refunded' : 'partially_refunded';
     amountToCollectPence = 0;
-  } else if (cashConfirmed) {
+  } else if (latestManualReceipt) {
+    // A staff confirmation still settles the booking whatever its amount
+    // (today every writer records the full total). Amount-aware part
+    // payments arrive with the payment ledger, together with an entry point
+    // that records them.
     state = 'paid';
-    reason = 'cash_confirmed';
-    paidVia = 'cash';
+    reason = latestManualReceipt.eventType === 'cash_confirmed' ? 'cash_confirmed' : 'manual_paid';
+    paidVia = latestManualReceipt.eventType === 'cash_confirmed' ? 'cash' : 'manual';
     amountToCollectPence = 0;
   } else if (amountCoversTotal(totalPence, totalPaidPence)) {
     state = 'paid';
@@ -728,6 +772,7 @@ export function buildPaymentSummary(
     linkOpenedAt: toIso(linkOpened ? eventTime(linkOpened) : null),
     linkExpiresAt: toIso(linkExpiringEvent?.expiresAt ?? null),
     reason,
+    refundedPence: refundedPence > 0 ? refundedPence : null,
   };
 }
 
@@ -912,9 +957,15 @@ export async function getBookingPaymentSummaryMap(
 }
 
 function metadataStripeEventId(metadata: JsonRecord | null | undefined): string | null {
-  const value = metadata?.stripeEventId;
+  return metadataString(metadata, 'stripeEventId');
+}
+
+function metadataString(metadata: JsonRecord | null | undefined, key: string): string | null {
+  const value = metadata?.[key];
   return typeof value === 'string' && value.trim() ? value : null;
 }
+
+const MANUAL_RECEIPT_EVENTS = new Set<PaymentEventType>(['manual_paid', 'cash_confirmed']);
 
 export async function recordPaymentEvent(input: RecordPaymentEventInput): Promise<void> {
   try {
@@ -924,24 +975,40 @@ export async function recordPaymentEvent(input: RecordPaymentEventInput): Promis
       eq(paymentEvents.eventType, input.eventType),
     ];
 
-    if (input.stripePaymentIntentId) {
+    const stripeRefundId = metadataString(input.metadata, 'stripeRefundId');
+    const idempotencyKey = metadataString(input.metadata, 'idempotencyKey');
+    let deduplicate = true;
+    if (stripeRefundId) {
+      // Several partial refunds can share one PaymentIntent; each refund is
+      // its own event.
+      duplicateChecks.push(sql`${paymentEvents.metadata}->>'stripeRefundId' = ${stripeRefundId}`);
+    } else if (input.stripePaymentIntentId) {
       duplicateChecks.push(eq(paymentEvents.stripePaymentIntentId, input.stripePaymentIntentId));
     } else if (input.stripeSessionId) {
       duplicateChecks.push(eq(paymentEvents.stripeSessionId, input.stripeSessionId));
     } else if (stripeEventId) {
       duplicateChecks.push(sql`${paymentEvents.metadata}->>'stripeEventId' = ${stripeEventId}`);
+    } else if (idempotencyKey) {
+      duplicateChecks.push(sql`${paymentEvents.metadata}->>'idempotencyKey' = ${idempotencyKey}`);
+    } else if (MANUAL_RECEIPT_EVENTS.has(input.eventType)) {
+      // Each manual receipt is a separate collection (part payments), so
+      // "same booking, type and source" is not a duplicate. Callers that can
+      // retry must pass metadata.idempotencyKey.
+      deduplicate = false;
     } else {
       duplicateChecks.push(eq(paymentEvents.source, input.source));
     }
 
-    const [existing] = await db
-      .select({ id: paymentEvents.id })
-      .from(paymentEvents)
-      .where(and(...duplicateChecks))
-      .orderBy(desc(paymentEvents.createdAt))
-      .limit(1);
+    if (deduplicate) {
+      const [existing] = await db
+        .select({ id: paymentEvents.id })
+        .from(paymentEvents)
+        .where(and(...duplicateChecks))
+        .orderBy(desc(paymentEvents.createdAt))
+        .limit(1);
 
-    if (existing) return;
+      if (existing) return;
+    }
 
     await db.insert(paymentEvents).values({
       bookingId: input.bookingId,

@@ -11,7 +11,7 @@ import {
   FALLBACK_WHATSAPP_MESSAGE,
 } from '@/lib/contact/whatsapp-options';
 
-const PHONE_NUMBER = process.env.NEXT_PUBLIC_PHONE_NUMBER || '0141 266 0690';
+const PHONE_NUMBER = process.env.NEXT_PUBLIC_PHONE_NUMBER || '0333 015 2519';
 const PHONE_TEL = PHONE_NUMBER.replace(/\s/g, '');
 const WHATSAPP_PHONE = DEFAULT_WHATSAPP_PHONE;
 // Href fallback used when JavaScript fails: still opens WhatsApp directly

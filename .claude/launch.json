@@ -1,0 +1,29 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "assisted-chat-web",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": ["/c", "cd assisted-chat-app && set CI=1&& npx expo start --web --port 8099 --clear"],
+      "port": 8099
+    },
+    {
+      "name": "customer-web",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": ["/c", "cd tyre-rescue && set CI=1&& npx expo start --web --port 8097"],
+      "port": 8097
+    },
+    {
+      "name": "assisted-chat-web-worktree",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": ["/c", "cd /d C:\\tyrerescue-acbuild\\assisted-chat-app && set CI=1&& npx expo start --web --port 8098 --clear"],
+      "port": 8098
+    },
+    {
+      "name": "tyrerescue-web",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev"],
+      "port": 3002
+    }
+  ]
+}

@@ -22,7 +22,7 @@ const faqs = [
   },
   {
     question: 'Can I still call for emergencies?',
-    answer: 'Yes. For urgent flat tyres, calling 0141 266 0690 is still the fastest option.',
+    answer: 'Yes. For urgent flat tyres, calling 0333 015 2519 is still the fastest option.',
   },
   {
     question: 'What details help you quote faster?',

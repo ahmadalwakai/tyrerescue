@@ -246,3 +246,37 @@ describe('downloaded chat sound assets', () => {
     expect(plugin[1].sounds).toContain(`./assets/sounds/${name}`);
   });
 });
+
+describe('iOS external notification sound asset', () => {
+  it('bundles the selected seven-second PCM WAV in native notification resources', () => {
+    const name = 'assisted_notification.wav';
+    const buffer = fs.readFileSync(path.resolve(__dirname, '../../assisted-chat-app/assets/sounds', name));
+    expect(buffer.subarray(0, 4).toString('ascii')).toBe('RIFF');
+    expect(buffer.subarray(8, 12).toString('ascii')).toBe('WAVE');
+
+    // Walk RIFF chunks: metadata can precede audio data in an exported WAV.
+    let format: Buffer | undefined;
+    let audio: Buffer | undefined;
+    for (let offset = 12; offset + 8 <= buffer.length;) {
+      const id = buffer.toString('ascii', offset, offset + 4);
+      const size = buffer.readUInt32LE(offset + 4);
+      expect(offset + 8 + size).toBeLessThanOrEqual(buffer.length);
+      const chunk = buffer.subarray(offset + 8, offset + 8 + size);
+      if (id === 'fmt ') format = chunk;
+      if (id === 'data') audio = chunk;
+      offset += 8 + size + (size % 2);
+    }
+    expect(format).toBeDefined();
+    expect(audio).toBeDefined();
+    expect(format!.readUInt16LE(0)).toBe(1); // Linear PCM, supported by iOS.
+    expect(format!.readUInt16LE(2)).toBe(1); // Mono.
+    expect(format!.readUInt32LE(4)).toBe(44100);
+    expect(format!.readUInt16LE(14)).toBe(16);
+    expect(audio!.length / format!.readUInt32LE(8)).toBe(7);
+    expect(audio!.some((value) => value !== 0)).toBe(true);
+
+    const config = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../assisted-chat-app/app.json'), 'utf8'));
+    const plugin = config.expo.plugins.find((entry: unknown) => Array.isArray(entry) && entry[0] === 'expo-notifications');
+    expect(plugin[1].sounds).toContain(`./assets/sounds/${name}`);
+  });
+});

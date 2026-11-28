@@ -9,8 +9,12 @@ function readSource(relativePath: string): string {
   return readFileSync(join(root, relativePath), 'utf8');
 }
 
-describe('assisted chat emergency pricing context', () => {
-  it('uses the emergency mobile fitting context in the assisted app', () => {
+describe('assisted chat booking pricing context', () => {
+  it('uses booking-specific mobile fitting context in the assisted app', async () => {
+    const { getAssistedChatPricingContext } = await import('../../assisted-chat-app/src/lib/pricing-context');
+    expect(getAssistedChatPricingContext({})).toBe('emergency_mobile_fitting');
+    expect(getAssistedChatPricingContext({ bookingType: 'emergency' })).toBe('emergency_mobile_fitting');
+    expect(getAssistedChatPricingContext({ bookingType: 'scheduled' })).toBe('scheduled_mobile_fitting');
     const contextSource = readSource('assisted-chat-app/src/lib/pricing-context.ts');
     expect(contextSource).toContain("'emergency_mobile_fitting'");
 
@@ -19,10 +23,9 @@ describe('assisted chat emergency pricing context', () => {
       'assisted-chat-app/src/hooks/useAssistedChatLocationShare.ts',
       'assisted-chat-app/src/hooks/useAssistedChatQuoteActions.ts',
       'assisted-chat-app/src/hooks/useAssistedChatDispatch.ts',
-      'assisted-chat-app/src/components/quote/EditQuotePriceModal.tsx',
     ]) {
       const source = readSource(file);
-      expect(source).toContain('ASSISTED_CHAT_PRICING_CONTEXT');
+      expect(source).toContain('getAssistedChatPricingContext(draft)');
       expect(source).toContain('ASSISTED_CHAT_ADMIN_DISTANCE_LIMIT_MILES');
       expect(source).not.toContain("pricingContext: 'assisted_chat'");
       expect(source).not.toContain('pricingContext: "assisted_chat"');

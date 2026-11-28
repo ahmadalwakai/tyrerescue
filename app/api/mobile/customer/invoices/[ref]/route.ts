@@ -19,7 +19,7 @@ export const dynamic = 'force-dynamic';
 const COMPANY = {
   name: 'Tyre Rescue',
   address: '3, 10 Gateside St, Glasgow G31 1PD',
-  phone: '0141 266 0690',
+  phone: '0333 015 2519',
   email: 'support@tyrerescue.uk',
 };
 
@@ -134,6 +134,8 @@ export async function GET(request: Request, props: Props) {
         'Content-Type': 'application/pdf',
         'Content-Disposition': `attachment; filename="INV-${booking.refNumber}.pdf"`,
         'Content-Length': String(pdfBytes.length),
+        'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff',
       },
     });
   } catch (error) {

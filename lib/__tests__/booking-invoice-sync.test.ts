@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   queries: [] as string[],
   failAudit: false,
   numberCollisions: 0,
+  validateSlot: vi.fn(),
   sendEmail: vi.fn(() => { throw new Error('Invoice synchronization must not send email'); }),
 }));
 vi.mock('@neondatabase/serverless', () => ({
@@ -28,6 +29,7 @@ vi.mock('@/lib/db', async () => ({
   db: new Proxy({}, { get() { throw new Error('Unexpected non-transactional database read'); } }),
 }));
 vi.mock('@/lib/email/resend', () => ({ sendEmail: state.sendEmail }));
+vi.mock('@/lib/availability', () => ({ validateScheduledSlotForBooking: state.validateSlot }));
 
 import {
   applyBookingEditAndSyncInvoices,
@@ -44,6 +46,7 @@ const actor = '10000000-0000-4000-8000-000000000001';
 const bookingId = '20000000-0000-4000-8000-000000000002';
 const invoiceId = '30000000-0000-4000-8000-000000000003';
 const otherBookingId = '40000000-0000-4000-8000-000000000004';
+const slotId = '50000000-0000-4000-8000-000000000005';
 const updatedAt = new Date('2026-10-22T10:00:00.000Z');
 const issueDate = new Date('2026-10-01T09:00:00.000Z');
 const sentAt = new Date('2026-10-02T09:00:00.000Z');
@@ -125,7 +128,7 @@ async function createTable(table: PgTable) {
 
 beforeAll(async () => {
   for (const table of [schema.users, schema.bookings, schema.invoices, schema.invoiceItems,
-    schema.paymentEvents, schema.payments, schema.auditLogs, schema.bookingStatusHistory]) await createTable(table);
+    schema.paymentEvents, schema.payments, schema.auditLogs, schema.bookingStatusHistory, schema.availabilitySlots]) await createTable(table);
   state.query = async (text, values) => {
     state.queries.push(text);
     if (/pg_advisory_(?:xact_)?lock\s*\(/i.test(text)) return { rows: [], rowCount: 1 };
@@ -141,12 +144,63 @@ beforeAll(async () => {
 beforeEach(async () => {
   state.failAudit = false; state.numberCollisions = 0; state.queries = [];
   state.sendEmail.mockClear();
-  await pg.exec('TRUNCATE booking_status_history,audit_logs,payment_events,payments,invoice_items,invoices,bookings,users');
+  state.validateSlot.mockReset();
+  state.validateSlot.mockImplementation(() => { throw new Error('Unexpected availability check for an unchanged appointment'); });
+  await pg.exec('TRUNCATE availability_slots,booking_status_history,audit_logs,payment_events,payments,invoice_items,invoices,bookings,users');
   await insert('users', { id: actor, email: 'admin@isolated.invalid', name: 'Synthetic Admin', role: 'admin' });
 });
 afterAll(async () => { await pg.close(); });
 
 describe('booking-linked invoice synchronisation with isolated PostgreSQL', () => {
+  it('rejects a reschedule when capacity fills while acquiring the shared slot lock, without changing booking or invoice', async () => {
+    const appointment = new Date('2030-06-01T10:00:00.000Z');
+    await seedBooking({ scheduledAt: new Date('2030-05-31T10:00:00.000Z') });
+    await seedInvoice();
+    await insert('availability_slots', { id: slotId, date: '2030-06-01', timeStart: '11:00', timeEnd: '12:00', maxBookings: 1 });
+    const before = await bookingRow(); const invoiceBefore = await invoiceRow();
+    state.validateSlot.mockResolvedValueOnce({ ok: true, slot: { id: slotId } })
+      .mockImplementationOnce(async () => {
+        expect(state.queries.some((query) => query.includes('availability_slots') && query.includes('FOR UPDATE'))).toBe(true);
+        return { ok: false, code: 'SLOT_FULL', message: 'Selected scheduled time is fully booked.' };
+      });
+    await expect(applyBookingEditAndSyncInvoices(bookingId,
+      { scheduledAt: appointment, addressLine: 'A concurrently edited address' },
+      { actorUserId: actor, expectedUpdatedAt: updatedAt })).rejects.toMatchObject({ status: 409 });
+    expect(await bookingRow()).toEqual(before); expect(await invoiceRow()).toEqual(invoiceBefore);
+    expect((await counts()).audits).toBe(0);
+    expect(state.queries).toContain('ROLLBACK');
+  });
+
+  it('holds the appointment lock through the booking and invoice commit and excludes the edited booking from occupancy', async () => {
+    const appointment = new Date('2030-06-01T10:00:00.000Z');
+    await seedBooking({ bookingType: 'emergency', scheduledAt: null }); await seedInvoice();
+    await insert('availability_slots', { id: slotId, date: '2030-06-01', timeStart: '11:00', timeEnd: '12:00', maxBookings: 1 });
+    state.validateSlot.mockResolvedValue({ ok: true, slot: { id: slotId } });
+    await applyBookingEditAndSyncInvoices(bookingId,
+      { bookingType: 'scheduled', scheduledAt: appointment, customerName: 'Rescheduled Customer' },
+      { actorUserId: actor, expectedUpdatedAt: updatedAt });
+    expect(await bookingRow()).toMatchObject({ booking_type: 'scheduled', scheduled_at: appointment, customer_name: 'Rescheduled Customer' });
+    expect(await invoiceRow()).toMatchObject({ customer_name: 'Rescheduled Customer' });
+    expect(state.validateSlot).toHaveBeenCalledTimes(2);
+    expect(state.validateSlot).toHaveBeenNthCalledWith(2, appointment, { excludeBookingId: bookingId });
+    const lockAt = state.queries.findIndex((query) => query.includes('availability_slots') && query.includes('FOR UPDATE'));
+    const writeAt = state.queries.findIndex((query) => query.startsWith('UPDATE bookings'));
+    expect(lockAt).toBeGreaterThan(state.queries.indexOf('BEGIN'));
+    expect(writeAt).toBeGreaterThan(lockAt);
+    expect(state.queries.indexOf('COMMIT')).toBeGreaterThan(writeAt);
+  });
+
+  it('does not revalidate capacity for an unchanged appointment or a move to emergency', async () => {
+    const appointment = new Date('2030-06-01T10:00:00.000Z');
+    await seedBooking({ scheduledAt: appointment });
+    const same = await applyBookingEditAndSyncInvoices(bookingId, { scheduledAt: appointment, notes: 'Changed note' },
+      { actorUserId: actor, expectedUpdatedAt: updatedAt });
+    await applyBookingEditAndSyncInvoices(bookingId, { bookingType: 'emergency', scheduledAt: null },
+      { actorUserId: actor, expectedUpdatedAt: same.booking.updatedAt });
+    expect(state.validateSlot).not.toHaveBeenCalled();
+    expect(await bookingRow()).toMatchObject({ booking_type: 'emergency', scheduled_at: null, notes: 'Changed note' });
+  });
+
   it('rolls back a concurrent standalone number collision and retries without duplicate invoices or audits', async () => {
     await seedBooking();
     state.numberCollisions = 1;

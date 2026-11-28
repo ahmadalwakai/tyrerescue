@@ -1,12 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getOutboundUrl } from '@/lib/config/site';
-import crypto from 'crypto';
 import { z } from 'zod';
 import { db } from '@/lib/db';
-import { users, passwordResetTokens } from '@/lib/db/schema';
+import { users } from '@/lib/db/schema';
 import { eq } from 'drizzle-orm';
-import { createNotificationAndSend } from '@/lib/email/resend';
-import { resetPassword } from '@/lib/email/templates';
+import { sendAccountPasswordReset } from '@/lib/auth/account-recovery';
 import { checkRateLimit, getClientIp, RATE_LIMITS, logSecurityRejection, rateLimitedResponse } from '@/lib/security';
 
 const forgotPasswordSchema = z.object({
@@ -51,46 +48,14 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // Generate secure token
-    const token = crypto.randomBytes(32).toString('hex');
-    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-    const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
-
-    // Store hashed token
-    await db.insert(passwordResetTokens).values({
-      userId: user.id,
-      tokenHash,
-      expiresAt,
-      used: false,
-    });
-
-    // Send password reset email
-    try {
-      const siteUrl = getOutboundUrl();
-      const resetUrl = `${siteUrl}/reset-password/${token}`;
-
-      const resetEmail = resetPassword({
-        name: user.name || 'Customer',
-        resetUrl,
-      });
-
-      await createNotificationAndSend({
-        to: user.email,
-        subject: resetEmail.subject,
-        html: resetEmail.html,
-        type: 'reset-password',
-        userId: user.id,
-      });
-    } catch (emailError) {
-      console.error('Failed to send password reset email:', emailError);
-    }
+    await sendAccountPasswordReset(user);
 
     return NextResponse.json({
       success: true,
       message: 'If an account with that email exists, we have sent a password reset link.',
     });
-  } catch (error) {
-    console.error('Forgot password error:', error);
+  } catch {
+    console.error('Forgot password request failed');
     // Return success even on error to prevent information leakage
     return NextResponse.json({
       success: true,

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import type Stripe from 'stripe';
 import { db } from '@/lib/db';
 import { payments } from '@/lib/db/schema';
-import { eq } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { stripe } from '@/lib/stripe';
 import { checkoutAndIntentAgree, stripePaymentIdentity } from '@/lib/payments/stripe-webhook';
 import { persistStripeWebhook, type VerifiedStripePayment } from '@/lib/payments/stripe-webhook-store';
@@ -18,7 +18,13 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const pendingPayments = await db.select().from(payments).where(eq(payments.status, 'pending')).limit(100);
+  // Least recently checked first, and every checked row is stamped below, so
+  // successive runs rotate through the whole pending queue instead of
+  // re-checking the same 100 rows forever.
+  const pendingPayments = await db.select().from(payments)
+    .where(eq(payments.status, 'pending'))
+    .orderBy(sql`${payments.updatedAt} ASC NULLS FIRST`, asc(payments.createdAt))
+    .limit(100);
   let reconciled = 0;
   let skipped = 0;
   let failed = 0;
@@ -72,6 +78,11 @@ export async function GET(request: Request) {
       console.error('[reconcile-payments] payment reconciliation failed', {
         errorType: error instanceof Error ? error.name : 'UnknownError',
       });
+    } finally {
+      // Rows Stripe cannot settle yet go to the back of the queue.
+      await db.update(payments).set({ updatedAt: new Date() })
+        .where(and(eq(payments.id, payment.id), eq(payments.status, 'pending')))
+        .catch(() => undefined);
     }
   }
 

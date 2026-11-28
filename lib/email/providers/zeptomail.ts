@@ -1,6 +1,42 @@
 import { emailConfig } from '../config';
 import type { EmailOptions, EmailProviderResult, EmailSender } from '../types';
 
+function readField(value: unknown, key: string): unknown {
+  return value !== null && typeof value === 'object'
+    ? (value as Record<string, unknown>)[key]
+    : undefined;
+}
+
+function providerCode(value: unknown): string | undefined {
+  return typeof value === 'string' && /^[A-Z]{2,8}_\d{2,6}$/.test(value)
+    ? value
+    : undefined;
+}
+
+function formatRejection(status: number, payload: unknown): string {
+  const error = readField(payload, 'error');
+  const details = readField(error, 'details');
+  const codes = [
+    providerCode(readField(error, 'code')),
+    providerCode(readField(readField(payload, 'data'), 'error_code')),
+    ...(Array.isArray(details) ? details.slice(0, 3).map((detail) => providerCode(readField(detail, 'code'))) : []),
+  ].filter(Boolean);
+
+  // Provider messages can echo recipient data. Record only machine-readable codes.
+  return `ZeptoMail error ${status}${codes.length ? ` (${[...new Set(codes)].join(', ')})` : ''}`;
+}
+
+function readRetryAfterMs(value: string | null): number | undefined {
+  if (!value) return undefined;
+  const delay = value.trim();
+  const milliseconds = /^\d+$/.test(delay)
+    ? Number(delay) * 1000
+    : /\bGMT$/i.test(delay)
+      ? Date.parse(delay) - Date.now()
+      : NaN;
+  return Number.isFinite(milliseconds) ? Math.max(0, milliseconds) : undefined;
+}
+
 /**
  * ZeptoMail provider — fetch-based, no SDK dependency.
  * API docs: https://www.zoho.com/zeptomail/help/api/email-sending.html
@@ -88,23 +124,15 @@ export class ZeptoMailProvider implements EmailSender {
         };
       }
 
-      // Non-2xx: email was NOT sent, safe to fall back
-      let errorMessage = `ZeptoMail error ${response.status}`;
-      let rawError: string | undefined;
-      try {
-        const json = (await response.json()) as Record<string, unknown>;
-        if (typeof json.message === 'string') errorMessage = json.message;
-        rawError = JSON.stringify(json);
-      } catch {
-        // Can't parse error body — use status code message
-      }
+      const payload: unknown = await response.json().catch(() => undefined);
+      const retryAfterMs = readRetryAfterMs(response.headers?.get('Retry-After') ?? null);
       return {
         success: false,
         provider: 'zeptomail',
         statusCode: response.status,
-        error: errorMessage,
-        rawError,
-        retriable: true,
+        error: formatRejection(response.status, payload),
+        retryAfterMs,
+        retriable: response.status >= 500 || (response.status === 429 && retryAfterMs !== undefined),
       };
     } catch (err) {
       const isAbort = err instanceof Error && err.name === 'AbortError';
@@ -117,7 +145,6 @@ export class ZeptoMailProvider implements EmailSender {
         success: false,
         provider: 'zeptomail',
         error: message,
-        rawError: message,
         // Timeout is ambiguous — server may have accepted the email.
         // Do NOT fall back to avoid duplicate sends.
         retriable: !isAbort,

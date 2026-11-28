@@ -1,11 +1,14 @@
 import { NextResponse } from 'next/server';
+import { QuickBookScheduleError, readQuickBookSchedule, resolveQuickBookSchedule, resolveQuickBookPricingContext, validateQuickBookSchedule, withQuickBookSchedule } from '@/lib/quick-book-schedule';
+import { QuickBookWorkspaceError, resolveQuickBookWorkspace, withQuickBookWorkspace } from '@/lib/quick-book-workspace';
+
 import { requireAdminMobile } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { auditLogs, quickBookings, virtualLandlineInteractions } from '@/lib/db/schema';
 import { desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { randomBytes } from 'crypto';
-import { geocodeAddress } from '@/lib/mapbox';
+import { geocodeAddress, resolveDistance } from '@/lib/mapbox';
 import { getOutboundUrl } from '@/lib/config/site';
 import {
   calculateQuickBookPricing,
@@ -61,6 +64,8 @@ const vehicleSnapshotSchema = z.object({
 type QuickBookVehicleSnapshot = NonNullable<z.infer<typeof vehicleSnapshotSchema>>;
 
 const createSchema = z.object({
+  bookingType: z.enum(['emergency', 'scheduled']).optional(),
+  scheduledAt: z.string().datetime({ offset: true }).nullable().optional(),
   customerName: z.string().min(1).max(255),
   customerPhone: z.preprocess(normalizeCustomerPhoneInput, z.string().min(5).max(20)),
   customerEmail: z.preprocess(
@@ -122,7 +127,7 @@ export async function GET(request: Request) {
     .orderBy(desc(quickBookings.createdAt))
     .limit(50);
 
-  return NextResponse.json({ bookings });
+  return NextResponse.json({ bookings: bookings.map((booking) => ({ ...booking, ...readQuickBookSchedule(booking.priceBreakdown) })) });
 }
 
 export async function POST(request: Request) {
@@ -148,6 +153,20 @@ export async function POST(request: Request) {
   }
 
   const data = parsed.data;
+  let workspace;
+  try { workspace = resolveQuickBookWorkspace(request); }
+  catch (error) {
+    if (error instanceof QuickBookWorkspaceError) return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
+    throw error;
+  }
+  let schedule;
+  try {
+    schedule = resolveQuickBookSchedule(data);
+    await validateQuickBookSchedule(schedule);
+  } catch (error) {
+    if (error instanceof QuickBookScheduleError) return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
+    throw error;
+  }
   const vehicleSnapshot = normalizeVehicleSnapshot(data.vehicle);
   if (VIRTUAL_LANDLINE_PREVIEW_ONLY && data.virtualLandlineInteractionId) {
     return NextResponse.json(
@@ -222,7 +241,7 @@ export async function POST(request: Request) {
   let selectedTyreSnapshot: Awaited<ReturnType<typeof calculateQuickBookPricing>>['selectedTyreSnapshot'] = null;
   let normalizedTyreSize: string | null = primaryTyreSize;
   let weatherContext: WeatherPricingContext | null = null;
-  const pricingContext: PricingContext = data.pricingContext ?? 'admin_quick_book';
+  const pricingContext: PricingContext = resolveQuickBookPricingContext(schedule, data.pricingContext);
 
   if (data.locationMethod === 'link') {
     linkToken = randomBytes(32).toString('hex');
@@ -254,7 +273,9 @@ export async function POST(request: Request) {
 
   if (lat && lng) {
     try {
-      const distResult = await resolveQuickBookDistance({ lat, lng });
+      const distResult = schedule.bookingType === 'scheduled'
+        ? await resolveDistance({ lat, lng }, [])
+        : await resolveQuickBookDistance({ lat, lng });
       distanceKm = distanceResultToKm(distResult);
       serviceDistanceMiles = distResult.distanceMiles;
       pricingDistanceMiles = distResult.pricingDistanceMiles;
@@ -272,7 +293,7 @@ export async function POST(request: Request) {
     } catch { /* fallback */ }
 
     try {
-      weatherContext = await getWeatherPricingContext({
+      weatherContext = schedule.bookingType === 'scheduled' ? null : await getWeatherPricingContext({
         latitude: lat,
         longitude: lng,
       });
@@ -286,6 +307,7 @@ export async function POST(request: Request) {
     try {
       const pricing = await calculateQuickBookPricing({
         serviceType: data.serviceType,
+        bookingDate: schedule.scheduledAt ? new Date(schedule.scheduledAt) : undefined,
         tyreSize: primaryTyreSize,
         tyreCount: primaryTyreCount,
         tyreLines,
@@ -296,7 +318,7 @@ export async function POST(request: Request) {
         adminAdjustmentReason: data.adminAdjustmentReason,
         adminDistanceLimitMiles: data.adminDistanceLimitMiles,
         pricingContext,
-        durationMinutes: pricingDurationMinutes,
+        durationMinutes: schedule.bookingType === 'scheduled' ? null : pricingDurationMinutes,
         weatherContext,
       });
 
@@ -445,7 +467,7 @@ export async function POST(request: Request) {
       basePrice: basePrice != null ? String(basePrice) : null,
       surchargePercent: '0.00',
       totalPrice: totalPrice != null ? String(totalPrice) : null,
-      priceBreakdown: priceBreakdown,
+      priceBreakdown: withQuickBookWorkspace(withQuickBookSchedule(priceBreakdown ?? {}, schedule), workspace),
       adminAdjustmentAmount: data.adminAdjustmentAmount != null ? String(data.adminAdjustmentAmount) : '0.00',
       adminAdjustmentReason: data.adminAdjustmentReason ?? null,
       status: initialStatus,
@@ -492,7 +514,7 @@ export async function POST(request: Request) {
     : null;
 
   return NextResponse.json({
-    booking: created,
+    booking: { ...created, ...schedule },
     locationLink,
     whatsappLink,
     whatsappText,

@@ -260,6 +260,48 @@
       "when": 1792627202000,
       "tag": "0036_customer_guest_chat",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1793188800000,
+      "tag": "0037_private_booking_chat_owner",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1793448000000,
+      "tag": "0038_customer_service_feedback",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1793448001000,
+      "tag": "0039_customer_live_activities",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1793448002000,
+      "tag": "0040_customer_saved_addresses",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1793448003000,
+      "tag": "0041_customer_push_outbox",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1793534400000,
+      "tag": "0042_customer_account_security",
+      "breakpoints": true
     }
   ]
 }

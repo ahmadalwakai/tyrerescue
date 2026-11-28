@@ -86,6 +86,7 @@ export async function POST(request: Request) {
         phone: users.phone,
         role: users.role,
         emailVerified: users.emailVerified,
+        customerSessionVersion: users.customerSessionVersion,
       });
 
     const user: CustomerMobileUser = newUser;

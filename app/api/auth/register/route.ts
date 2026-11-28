@@ -3,7 +3,8 @@ import { getOutboundUrl } from '@/lib/config/site';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { db } from '@/lib/db';
-import { users, emailVerificationTokens } from '@/lib/db/schema';
+import { users } from '@/lib/db/schema';
+import { issueAccountRecoveryToken } from '@/lib/auth/account-recovery';
 import { eq } from 'drizzle-orm';
 import { v4 as uuidv4 } from 'uuid';
 import { createNotificationAndSend } from '@/lib/email/resend';
@@ -78,13 +79,9 @@ export async function POST(request: NextRequest) {
     // Generate email verification token
     const verifyToken = uuidv4();
     const tokenHash = require('crypto').createHash('sha256').update(verifyToken).digest('hex');
-    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 hours
 
-    await db.insert(emailVerificationTokens).values({
-      userId: newUser.id,
-      tokenHash,
-      expiresAt,
-    });
+    const tokenOwner = await issueAccountRecoveryToken('verification', newUser.id, newUser.email, tokenHash);
+    if (!tokenOwner) return NextResponse.json({ success: true, message: 'Please sign in to manage email verification.' });
 
     const siteUrl = getOutboundUrl();
     const verifyUrl = `${siteUrl}/verify-email/${verifyToken}`;

@@ -11,11 +11,11 @@ import { PHONE_DISPLAY, PHONE_TEL, SITE_URL, WHATSAPP } from '@/lib/seo-data';
 export const metadata: Metadata = {
   title: { absolute: 'Emergency Tyre Fitting Glasgow | 24/7 | 35 Min | 247 Mo Glasgow' },
   description:
-    'Emergency tyre fitting in Glasgow 24/7. Call 0141 266 0690 for urgent mobile tyre replacement and puncture help across G1-G78.',
+    'Emergency tyre fitting in Glasgow 24/7. Call 0333 015 2519 for urgent mobile tyre replacement and puncture help across G1-G78.',
   alternates: { canonical: `${SITE_URL}/emergency` },
 };
 
-const steps = ['Call 0141 266 0690', 'Fitter dispatched', 'Tyre fitted'];
+const steps = ['Call 0333 015 2519', 'Fitter dispatched', 'Tyre fitted'];
 
 export default function EmergencyPage() {
   return (

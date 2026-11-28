@@ -319,7 +319,9 @@ describe('opt-in login and valid legacy credential upgrade', () => {
   });
   it('rejects legacy customer tokens and retains legacy role constraints', async () => {
     const token = await signMobileToken({ id: adminId, email: 'admin@isolated.invalid', name: 'Test', role: 'customer' });
-    expect((await verifyMobileToken(token)).role).toBe('customer');
+    // A signed customer role cannot borrow an admin account ID. The common
+    // verifier now checks the current customer identity and session generation.
+    await expect(verifyMobileToken(token)).rejects.toThrow('Customer account or session is no longer active');
     expect((await upgrade(request(undefined, token))).status).toBe(401);
     expect(fixture.sessions).toHaveLength(0);
   });

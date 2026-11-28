@@ -17,18 +17,31 @@ import { getCustomerBookingAccessToken, verifyCustomerBookingAccessToken } from 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+const newPasswordSchema = z.string()
+  .min(8, 'Password must be at least 8 characters')
+  .regex(/[A-Z]/, 'Password must contain an uppercase letter')
+  .regex(/[a-z]/, 'Password must contain a lowercase letter')
+  .regex(/[0-9]/, 'Password must contain a number');
+
 const claimBookingSchema = z.object({
+  // Older clients omit mode and keep the original create-or-link behavior.
+  mode: z.enum(['create', 'signin']).optional(),
   refNumber: z.string().min(3).max(30),
   bookingAccessToken: z.string().max(4096).optional(),
-  name: z.string().min(2).max(255).optional(),
+  name: z.string().max(255).optional(),
   email: z.string().email().max(255),
   phone: z.string().min(5).max(20).optional(),
-  password: z
-    .string()
-    .min(8, 'Password must be at least 8 characters')
-    .regex(/[A-Z]/, 'Password must contain an uppercase letter')
-    .regex(/[a-z]/, 'Password must contain a lowercase letter')
-    .regex(/[0-9]/, 'Password must contain a number'),
+  password: z.string().min(1, 'Enter your password'),
+}).superRefine((data, context) => {
+  // Sign-in checks the stored hash, including passwords from older account policies.
+  if (data.mode === 'signin') return;
+  if (data.name !== undefined && data.name.trim().length < 2) {
+    context.addIssue({ code: 'custom', path: ['name'], message: 'Name must be at least 2 characters' });
+  }
+  const password = newPasswordSchema.safeParse(data.password);
+  if (!password.success) {
+    context.addIssue({ code: 'custom', path: ['password'], message: password.error.issues[0].message });
+  }
 });
 
 export async function POST(request: Request) {
@@ -98,6 +111,16 @@ export async function POST(request: Request) {
           { status: 409 },
         );
       }
+      if (existingUser.customerSuspendedAt) {
+        return NextResponse.json({ error: 'Unable to sign in to this account. Please contact support.' }, { status: 401 });
+      }
+
+      if (data.mode === 'create') {
+        return NextResponse.json(
+          { error: 'Account already exists. Choose "Already have an account?" to sign in and link this booking.' },
+          { status: 409 },
+        );
+      }
 
       if (!existingUser.passwordHash) {
         return NextResponse.json(
@@ -114,6 +137,13 @@ export async function POST(request: Request) {
         );
       }
 
+      const [unchanged] = await db.select({ id: users.id }).from(users).where(and(
+        eq(users.id, existingUser.id), eq(users.role, 'customer'), isNull(users.customerSuspendedAt),
+        eq(users.customerSessionVersion, existingUser.customerSessionVersion),
+        eq(users.passwordHash, existingUser.passwordHash), eq(users.email, existingUser.email),
+      )).limit(1);
+      if (!unchanged) return NextResponse.json({ error: 'Account access changed. Please sign in again.' }, { status: 401 });
+
       if (booking.userId && booking.userId !== existingUser.id) {
         return NextResponse.json({ error: 'This booking is already linked to another account.' }, { status: 409 });
       }
@@ -128,18 +158,26 @@ export async function POST(request: Request) {
         phone: existingUser.phone,
         role: existingUser.role,
         emailVerified: existingUser.emailVerified,
+        customerSessionVersion: existingUser.customerSessionVersion,
       };
     } else {
+      if (data.mode === 'signin') {
+        return NextResponse.json({ error: 'Unable to sign in with these details. Check your password or create an account.' }, { status: 401 });
+      }
       // Knowing a reference and email is not proof that a guest paid for it.
       // The checkout device receives this capability only for its own booking.
       if (!hasBookingAccess || booking.userId) {
         return NextResponse.json({ error: 'Verify your email or return to the device used to book before linking this booking.' }, { status: 403 });
       }
+      const accountName = (data.name ?? booking.customerName).trim();
+      if (accountName.length < 2) {
+        return NextResponse.json({ error: 'Name must be at least 2 characters' }, { status: 400 });
+      }
       const passwordHash = await bcrypt.hash(data.password, 12);
       const [newUser] = await db
         .insert(users)
         .values({
-          name: data.name?.trim() || booking.customerName,
+          name: accountName,
           email,
           passwordHash,
           phone: data.phone?.trim() || booking.customerPhone,
@@ -153,6 +191,7 @@ export async function POST(request: Request) {
           phone: users.phone,
           role: users.role,
           emailVerified: users.emailVerified,
+          customerSessionVersion: users.customerSessionVersion,
         });
 
       user = newUser;
@@ -169,14 +208,17 @@ export async function POST(request: Request) {
 
     const linked = await db.update(bookings)
       .set({ userId: user.id, updatedAt: new Date() })
-      .where(and(eq(bookings.id, booking.id), or(isNull(bookings.userId), eq(bookings.userId, user.id))))
+      .where(and(eq(bookings.id, booking.id), or(isNull(bookings.userId), eq(bookings.userId, user.id)),
+        sql`EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = ${user.id}::uuid
+          AND ${users.role} = 'customer' AND ${users.customerSuspendedAt} IS NULL
+          AND ${users.customerSessionVersion} = ${user.customerSessionVersion ?? 0})`))
       .returning({ id: bookings.id });
     if (linked.length === 0) {
       return NextResponse.json({ error: 'This booking is already linked to another account.' }, { status: 409 });
     }
     // The helper independently checks current DB verification. A paid guest
     // capability grants this booking only, never other bookings with its email.
-    if (user.emailVerified === true) await linkUnclaimedBookingsForEmail(user.id, email);
+    if (user.emailVerified === true) await linkUnclaimedBookingsForEmail(user.id, email, user.customerSessionVersion);
     const payload = await buildCustomerSessionPayload(user);
 
     return NextResponse.json({

@@ -1,0 +1,11 @@
+{
+  "file": "C:\\tyrerescue\\artifacts\\customer-notification-audio-preview\\tyre-rescue-chime-preview-v1.wav",
+  "duration": 1.85,
+  "sampleRate": 44100,
+  "channels": 1,
+  "bitsPerSample": 16,
+  "peakDbFS": -6,
+  "rmsDbFS": -19.79,
+  "sizeBytes": 163214,
+  "purpose": "Standalone sound audition only; not integrated into the app."
+}

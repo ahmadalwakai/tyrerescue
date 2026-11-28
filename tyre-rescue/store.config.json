@@ -1,7 +1,7 @@
 {
   "configVersion": 0,
   "apple": {
-    "version": "1.0.3",
+    "version": "1.0.6",
     "copyright": "2026 Tyre Rescue",
     "release": {
       "automaticRelease": false
@@ -69,7 +69,7 @@
       "developerAgeRatingInfoUrl": null,
       "gunsOrOtherWeapons": "NONE",
       "healthOrWellnessTopics": false,
-      "messagingAndChat": false,
+      "messagingAndChat": true,
       "parentalControls": false,
       "userGeneratedContent": false
     },
@@ -77,9 +77,9 @@
       "firstName": "Ahmad",
       "lastName": "Alwakai",
       "email": "support@tyrerescue.uk",
-      "phone": "+441412660690",
+      "phone": "+443330152519",
       "demoRequired": false,
-      "notes": "Sign-in is not required. Reviewers can create a booking without an account. After a successful booking/payment, the customer is offered an optional account so they can view bookings, tracking, invoices, and reuse their contact details.\n\nTo test payment, use Stripe test card 4242 4242 4242 4242 with any future expiry date, any CVC, and any UK postcode.\n\nThe app uses Stripe only to collect payment for real-world mobile tyre repair, tyre fitting, and emergency roadside tyre services consumed outside the app. No digital content, subscriptions, credits, or app functionality are sold or unlocked. This payment flow follows App Review Guideline 3.1.3(e).\n\nLocation permission is requested only while the customer creates or tracks a booking. It is used to confirm the service address, check Tyre Rescue coverage, calculate distance-based pricing, show the driver route/ETA, and help the assigned driver reach the customer. The app does not request background location.\n\nPush notifications are optional and are used only for booking/payment/driver-status updates, such as booking confirmation, driver assignment, and tracking progress. They are not used for advertising or marketing.\n\nThe Help tab provides phone, WhatsApp, and email contact: support@tyrerescue.uk."
+      "notes": "Sign-in is not required to start a booking. After a successful booking/payment, the customer is offered an optional account so they can view bookings, tracking, invoices, and reuse their contact details.\n\nThis release uses Stripe's live payment environment; Stripe test cards are not supported. If a review step cannot be tested without a real purchase, stop before payment and contact support@tyrerescue.uk or +443330152519 for review assistance. Do not complete a live purchase for review.\n\nThe app uses Stripe only to collect payment for real-world mobile tyre repair, tyre fitting, and emergency roadside tyre services consumed outside the app. No digital content, subscriptions, credits, or app functionality are sold or unlocked. This payment flow follows App Review Guideline 3.1.3(e).\n\nCustomers can message the support team or their assigned driver within their booking's chat.\n\nLocation permission is requested only while the customer creates or tracks a booking. It is used to confirm the service address, check Tyre Rescue coverage, calculate distance-based pricing, show the driver route/ETA, and help the assigned driver reach the customer. The app does not request background location.\n\nPush notifications are optional and are used for booking, payment, driver-status, and booking chat updates. They are not used for advertising or marketing.\n\nThe Help tab provides phone, WhatsApp, and email contact: support@tyrerescue.uk."
     }
   }
 }

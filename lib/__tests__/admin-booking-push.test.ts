@@ -73,7 +73,7 @@ describe('admin booking push relay (no real network or device)', () => {
     await sendAdminExpoPush({ title: 'Fixture', body: 'Fixture', platforms: ['ios'] });
     expect(mocks.fetch).toHaveBeenCalledOnce();
     expect(sentMessages().map((message) => message.to)).toEqual([iosToken, modernIosToken]);
-    expect(sentMessages()).toEqual(expect.arrayContaining([expect.objectContaining({ badge: 0, sound: 'default', priority: 'high' })]));
+    expect(sentMessages()).toEqual(expect.arrayContaining([expect.objectContaining({ badge: 0, sound: 'assisted_notification.wav', priority: 'high' })]));
   });
 
   it('awaits the complete Expo send when FCM is not configured', async () => {
@@ -96,7 +96,7 @@ describe('admin booking push relay (no real network or device)', () => {
     expect(mocks.directFcm).toHaveBeenCalledExactlyOnceWith('isolated-native-fcm', expect.anything(), expect.anything());
     expect(mocks.topicFcm).not.toHaveBeenCalled();
     expect(mocks.fetch).toHaveBeenCalledOnce();
-    expect(sentMessages()[0]).toMatchObject({ to: iosToken, sound: 'urgent_booking.mp3' });
+    expect(sentMessages()[0]).toMatchObject({ to: iosToken, sound: 'assisted_notification.wav' });
   });
 
   it('sends scheduled bookings as ordinary notifications without an emergency FCM/full-screen alert', async () => {
@@ -106,9 +106,37 @@ describe('admin booking push relay (no real network or device)', () => {
     expect(mocks.directFcm).not.toHaveBeenCalled();
     expect(mocks.topicFcm).not.toHaveBeenCalled();
     expect(sentMessages()[0]).toMatchObject({
-      title: 'Scheduled booking received', sound: 'default', channelId: 'admin_bookings',
+      title: 'Scheduled booking received', sound: 'assisted_notification.wav', channelId: 'admin_bookings',
       data: expect.objectContaining({ type: 'urgent_booking', bookingType: 'scheduled', scheduledAt: scheduled.scheduledAt, urgency: 'normal' }),
     });
+  });
+
+  it.each([
+    [undefined, 'default'],
+    ['default', 'default'],
+    ['urgent_booking.mp3', 'urgent_booking.mp3'],
+  ])('uses the chosen iOS sound while preserving Android sound %s', async (sound, androidSound) => {
+    mocks.tokens = [{ token: iosToken, platform: 'ios' }, { token: androidToken, platform: 'android' }];
+    await sendAdminExpoPush({ title: 'Fixture', body: 'Fixture', sound });
+    expect(sentMessages()).toEqual([
+      expect.objectContaining({ to: iosToken, sound: 'assisted_notification.wav' }),
+      expect.objectContaining({ to: androidToken, sound: androidSound }),
+    ]);
+  });
+
+  it('keeps explicitly silent notifications silent on both platforms', async () => {
+    mocks.tokens = [{ token: iosToken, platform: 'ios' }, { token: androidToken, platform: 'android' }];
+    await sendAdminExpoPush({ title: 'Fixture', body: 'Fixture', sound: null });
+    expect(sentMessages().map((message) => message.sound)).toEqual([null, null]);
+  });
+
+  it.each([true, false])('routes urgent=%s booking audio independently for iOS and Android', async (urgent) => {
+    mocks.tokens = [{ token: iosToken, platform: 'ios' }, { token: androidToken, platform: 'android' }];
+    await sendUrgentBookingTopicPush({ ...booking, urgent });
+    expect(sentMessages()).toEqual([
+      expect.objectContaining({ to: iosToken, sound: 'assisted_notification.wav' }),
+      expect.objectContaining({ to: androidToken, sound: urgent ? 'urgent_booking.mp3' : 'default' }),
+    ]);
   });
 
   it('logs safe ticket error codes without printing tokens, provider messages or details', async () => {

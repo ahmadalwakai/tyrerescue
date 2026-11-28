@@ -62,7 +62,7 @@ export function extractNotificationResponseData(response: unknown): unknown | nu
 export function parseUrgentBookingNotificationOpenRequest(
   data: unknown,
 ): UrgentBookingNotificationOpenRequest | null {
-  if (!isRecord(data) || data.type !== 'urgent_booking') return null;
+  if (!isRecord(data) || !['urgent_booking', 'booking_escalation', 'scheduled_driver_assignment'].includes(String(data.type))) return null;
   const bookingId = readNonEmptyString(data.bookingId);
   if (!bookingId) return null;
   const refNumber = readNonEmptyString(data.refNumber) ?? readNonEmptyString(data.jobRef);

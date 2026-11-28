@@ -80,4 +80,19 @@ describe('sendWithFallback', () => {
 
     expect(result.messageId).toBe('msg-abc');
   });
+
+  it('does not retry before a long provider cooldown expires', async () => {
+    zeptoSend.mockResolvedValue({
+      success: false,
+      provider: 'zeptomail',
+      statusCode: 429,
+      retriable: true,
+      retryAfterMs: 60_000,
+    });
+
+    const result = await sendWithFallback(baseEmail);
+
+    expect(result.success).toBe(false);
+    expect(zeptoSend).toHaveBeenCalledTimes(1);
+  });
 });

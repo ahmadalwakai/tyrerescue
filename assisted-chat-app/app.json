@@ -37,7 +37,7 @@
     },
     "ios": {
       "bundleIdentifier": "uk.tyrerescue.assistedchat",
-      "buildNumber": "51",
+      "buildNumber": "52",
       "supportsTablet": true,
       "icon": "./assets/administration-icon.jpg",
       "infoPlist": {
@@ -92,6 +92,7 @@
         "expo-notifications",
         {
           "sounds": [
+            "./assets/sounds/assisted_notification.wav",
             "./assets/sounds/urgent_booking.mp3",
             "./assets/sounds/chat-send.wav",
             "./assets/sounds/chat-receive.wav"

@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 
 import { authMobile } from '@/lib/auth';
 import { authorizeCustomerBooking } from '@/lib/customer-booking-access';
@@ -12,7 +12,7 @@ export interface ChatActor {
   name: string;
 }
 
-/** A guest proof can open only the customer/admin thread for its exact booking. */
+/** A guest proof can open customer-facing threads for its exact booking only. */
 export async function resolveChatActor(request: Request, conversationId: string): Promise<ChatActor | null> {
   const session = await authMobile(request);
   if (session && ['admin', 'customer', 'driver'].includes(session.user.role)) {
@@ -23,7 +23,8 @@ export async function resolveChatActor(request: Request, conversationId: string)
   }
   const [booking] = await db.select({ id: bookings.id, refNumber: bookings.refNumber, userId: bookings.userId })
     .from(bookingConversations).innerJoin(bookings, eq(bookings.id, bookingConversations.bookingId))
-    .where(and(eq(bookingConversations.id, conversationId), eq(bookingConversations.channel, 'customer_admin'))).limit(1);
+    .where(and(eq(bookingConversations.id, conversationId),
+      inArray(bookingConversations.channel, ['customer_admin', 'customer_driver']))).limit(1);
   if (!booking || !await authorizeCustomerBooking(request, booking)) return null;
   return { id: null, role: 'customer', name: 'Guest customer' };
 }

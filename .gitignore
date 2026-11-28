@@ -77,3 +77,9 @@ tmp-*/
 
 # chat attachments saved by the local upload fallback (customer data)
 public/uploads/
+
+# Local native build outputs
+builds/
+*.apk
+*.aab
+*.ipa

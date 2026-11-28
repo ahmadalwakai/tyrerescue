@@ -1,6 +1,22 @@
 {
   "crons": [
     {
+      "path": "/api/cron/admin-booking-operations",
+      "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/cron/customer-push",
+      "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/cron/customer-live-activities",
+      "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/cron/app-store-downloads",
+      "schedule": "20 */4 * * *"
+    },
+    {
       "path": "/api/cron/release-reservations",
       "schedule": "0 0 * * *"
     },

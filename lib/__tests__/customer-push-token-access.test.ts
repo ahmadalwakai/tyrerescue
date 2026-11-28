@@ -7,7 +7,7 @@ vi.mock('@/app/api/mobile/customer/_lib', () => ({ getCustomerMobileUser: async 
 vi.mock('@/lib/customer-booking-access', () => ({ authorizeCustomerBooking: async () => mocks.access }));
 vi.mock('@/lib/db', () => ({ db: {
   select: () => ({ from() { return this; }, where() { return this; }, limit: async () => mocks.rows.shift() ?? [] }),
-  execute: async (statement: unknown) => { mocks.writes.push(statement); return { rows: [] }; },
+  execute: async (statement: unknown) => { mocks.writes.push(statement); return { rows: [{ id: 'synthetic-device' }] }; },
   // Interactive transactions are intentionally absent: production uses Neon HTTP.
 } }));
 import { POST, DELETE } from '@/app/api/mobile/customer/push-token/route';
@@ -34,15 +34,16 @@ describe('customer device subscription access', () => {
     mocks.rows.push([{ id: 'booking-a', refNumber: 'TR-A', userId: 'owner-a' }]);
     expect((await POST(request('POST', { token, refNumber: 'TR-A' }))).status).toBe(200);
     expect(mocks.writes).toHaveLength(1);
-    expect(query().params).toEqual([null, token, 'ios', 'booking-a', null, 'booking-a']);
-    expect(query().sql).toContain('WITH device AS');
+    expect(query().sql).toContain('WITH locked_users AS MATERIALIZED');
+    expect(query().sql).toContain('SELECT id FROM device');
     expect(query().sql).toContain('ON CONFLICT (push_token_id, booking_id)');
-    expect(query().params).not.toContain('owner-a');
+    expect(query().params).toContain('owner-a'); // Checked for suspension, never adopted as device identity.
   });
   it('binds an authenticated device without requiring one latest booking', async () => {
     mocks.user = { id: 'owner-a' };
     expect((await POST(request('POST', { token }))).status).toBe(200);
-    expect(query().params).toEqual(['owner-a', token, 'ios', null, 'owner-a', null]);
+    expect(query().params).toContain('owner-a');
+    expect(query().sql).toContain('customer_session_version =');
   });
   it('requires the current device token for logout and clears only its account subscriptions atomically', async () => {
     mocks.user = { id: 'owner-a' };

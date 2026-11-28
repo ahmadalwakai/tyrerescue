@@ -67,7 +67,7 @@ export async function POST(req: NextRequest) {
 
   // Authorization checks
   const ownerId = session?.user.role === 'customer' && booking.userId === session.user.id ? session.user.id : null;
-  if (role === 'customer' && !ownerId && (channel !== 'customer_admin' || !await authorizeCustomerBooking(req, booking))) {
+  if (role === 'customer' && !ownerId && !await authorizeCustomerBooking(req, booking)) {
     return NextResponse.json({ error: 'Access denied' }, { status: 403 });
   }
 

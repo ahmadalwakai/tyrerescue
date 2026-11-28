@@ -34,7 +34,7 @@ p = Path(os.environ['CUSTOMER_CI_TEMP']) / 'customer-ios20-signing'
 meta = json.loads((p / 'metadata.json').read_text())
 assert meta['certificateSha1'] in (p / 'identities.txt').read_text(), 'The imported signing identity is unavailable'
 PY
-unset CUSTOMER_IOS_P12_BASE64 CUSTOMER_IOS_P12_PASSWORD CUSTOMER_IOS_PROFILE_BASE64 keychain_password
+unset CUSTOMER_IOS_P12_BASE64 CUSTOMER_IOS_P12_PASSWORD CUSTOMER_IOS_PROFILE_BASE64 CUSTOMER_IOS_LIVE_ACTIVITY_PROFILE_BASE64 keychain_password
 rm -f -- "$signing/distribution.p12" "$signing/keychain-password.txt"
 ruby "$ci_dir/configure-signing.rb"
 workspace="$(python3 -c 'import json,os; print(json.load(open(os.path.join(os.environ["CUSTOMER_CI_TEMP"],"customer-ios20-signing/xcode-target.json")))["workspace"])')"
@@ -58,7 +58,8 @@ import json, os, plistlib
 from pathlib import Path
 t = Path(os.environ['CUSTOMER_CI_TEMP'])
 m = json.loads((t / 'customer-ios20-signing/metadata.json').read_text())
-options = {'method': 'app-store-connect', 'destination': 'export', 'signingStyle': 'manual', 'teamID': m['team'], 'signingCertificate': m['certificateSha1'], 'provisioningProfiles': {m['bundle']: m['uuid']}, 'manageAppVersionAndBuildNumber': False, 'stripSwiftSymbols': True, 'uploadSymbols': False}
+profiles = {bundle: entry['uuid'] for bundle, entry in m.get('profiles', {m['bundle']: m}).items()}
+options = {'method': 'app-store-connect', 'destination': 'export', 'signingStyle': 'manual', 'teamID': m['team'], 'signingCertificate': m['certificateSha1'], 'provisioningProfiles': profiles, 'manageAppVersionAndBuildNumber': False, 'stripSwiftSymbols': True, 'uploadSymbols': False}
 (t / 'customer-ios20-work/ExportOptions.plist').write_bytes(plistlib.dumps(options))
 PY
 run_logged export xcodebuild -exportArchive -archivePath "$work/TyreRescue.xcarchive" -exportPath "$work/export" -exportOptionsPlist "$work/ExportOptions.plist"

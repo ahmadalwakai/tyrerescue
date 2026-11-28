@@ -1,0 +1,246 @@
+// Disposable PostgreSQL and real route handlers; no live account, Stripe or messages.
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PGlite } from '@electric-sql/pglite';
+import { drizzle, type PgliteDatabase } from 'drizzle-orm/pglite';
+import { PgDialect, getTableConfig } from 'drizzle-orm/pg-core';
+import * as schema from '../db/schema';
+
+const state = vi.hoisted(() => ({
+  db: null as unknown as PgliteDatabase<typeof schema>, activeTx: null as unknown as PgliteDatabase<typeof schema> | null,
+  auth: vi.fn(), pricing: vi.fn(), checkout: vi.fn(), retire: vi.fn(), push: vi.fn(), tracking: vi.fn(), weather: vi.fn(),
+  beforeTransaction: null as (() => Promise<void>) | null, slotLocks: 0,
+}));
+vi.mock('@/lib/db', () => ({ db: new Proxy({}, { get(_, key) {
+  const current = state.activeTx ?? state.db;
+  const value = Reflect.get(current, key);
+  return typeof value === 'function' ? value.bind(current) : value;
+} }) }));
+vi.mock('@/lib/auth', () => ({ requireAdminMobile: state.auth }));
+vi.mock('@/lib/quick-book-pricing', async (importOriginal) => ({ ...await importOriginal<object>(), calculateQuickBookPricing: state.pricing }));
+vi.mock('@/lib/stripe', () => ({ createCheckoutSession: state.checkout, retireBookingStripePayment: state.retire, getStripePaymentSource: () => 'admin', StripePaymentConflict: class extends Error {} }));
+vi.mock('@/lib/payments/stripe-payment-lock', () => ({ withStripePaymentLock: async (_key: string, work: (client: object) => unknown) => work({}) }));
+vi.mock('drizzle-orm/neon-serverless', () => ({ drizzle: () => ({ transaction: async (work: (tx: unknown) => unknown) => {
+  await state.beforeTransaction?.();
+  return state.db.transaction(async (tx) => {
+    state.activeTx = tx as unknown as PgliteDatabase<typeof schema>;
+    try { return await work(new Proxy(tx, { get(target, key) {
+      if (key === 'execute') return (...args: Parameters<typeof tx.execute>) => { state.slotLocks += 1; return tx.execute(...args); };
+      const value = Reflect.get(target, key); return typeof value === 'function' ? value.bind(target) : value;
+    } })); } finally { state.activeTx = null; }
+  });
+} }) }));
+vi.mock('@/lib/config/site', () => ({ getAppOrigin: () => 'https://isolated.invalid', getOutboundUrl: () => 'https://isolated.invalid' }));
+vi.mock('@/lib/mapbox', () => ({ geocodeAddress: vi.fn(), resolveDistance: vi.fn(async () => ({ distanceMiles: 5, pricingDistanceMiles: 5, garageDistanceMiles: 5, durationMinutes: 15, distanceSource: 'garage', pricingDistanceSource: 'garage', originLat: 55.8, originLng: -4.2, distanceFloorApplied: false })) }));
+vi.mock('@/lib/quick-book-distance', () => ({ resolveQuickBookDistance: vi.fn(async () => ({ distanceMiles: 5, pricingDistanceMiles: 5, garageDistanceMiles: 5, durationMinutes: 15, distanceSource: 'garage', pricingDistanceSource: 'garage', originLat: 55.8, originLng: -4.2 })), distanceResultToKm: () => 8.05 }));
+vi.mock('@/lib/driver-distance-candidates', () => ({ loadAvailableDriverDistanceCandidates: vi.fn(async () => []) }));
+vi.mock('@/lib/weather', () => ({ getWeatherPricingContext: state.weather }));
+vi.mock('@/lib/notifications', () => ({ createAdminNotification: vi.fn(async () => undefined) }));
+vi.mock('@/lib/notifications/urgent-booking-push', () => ({ sendUrgentBookingTopicPush: state.push }));
+vi.mock('@/lib/tracking-session', () => ({ ensureTrackingSession: state.tracking }));
+vi.mock('@/lib/inventory/stock-service', () => ({ commitReservationsForBooking: vi.fn(async () => ({ success: true })) }));
+vi.mock('@/lib/payments/payment-summary', () => ({ recordPaymentEvent: vi.fn(async () => undefined) }));
+vi.mock('@/lib/email/resend', () => ({ sendBookingEmailOnce: vi.fn(async () => undefined) }));
+
+import { POST as create } from '../../app/api/admin/quick-book/route';
+import { GET as read, PATCH } from '../../app/api/admin/quick-book/[id]/route';
+import { GET as recover, POST as finalize } from '../../app/api/admin/quick-book/[id]/finalize/route';
+import { readQuickBookSchedule, resolveQuickBookSchedule, validateQuickBookSchedule } from '../quick-book-schedule';
+
+const pg = new PGlite();
+const adminId = '10000000-0000-4000-8000-000000000001';
+const quickId = '20000000-0000-4000-8000-000000000001';
+const slotId = '30000000-0000-4000-8000-000000000001';
+const appointment = '2026-06-02T09:00:00.000Z'; // 10 am London during BST.
+const schedule = { bookingType: 'scheduled' as const, scheduledAt: appointment };
+const context = { params: Promise.resolve({ id: quickId }) };
+const request = (method: string, body?: unknown, workspace?: string) => new Request(`https://isolated.invalid/api/admin/quick-book/${quickId}`, {
+  method, headers: { 'Content-Type': 'application/json', ...(workspace === undefined ? {} : { 'x-workspace-source-app': workspace }) },
+  ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+});
+const baseBody = { customerName: 'Isolated caller', customerPhone: '07700900123', locationMethod: 'address', locationLat: 55.8, locationLng: -4.2, locationAddress: 'Isolated road', serviceType: 'assess', pricingContext: 'emergency_mobile_fitting' };
+const priceResult = () => ({ breakdown: { subtotal: 100, vatAmount: 20, total: 120, distanceMiles: 5, lineItems: [{ label: 'Inspection', amount: 100, type: 'service' }] }, tyreSelections: [], tyreLineSelections: [], selectedTyreSnapshot: null, normalizedTyreSize: null });
+
+beforeAll(async () => {
+  await pg.exec('CREATE SEQUENCE admin_quote_ref_seq');
+  const dialect = new PgDialect();
+  for (const table of [schema.quickBookings, schema.bookings, schema.adminQuoteDrafts, schema.availabilitySlots, schema.bookingTyres, schema.bookingStatusHistory, schema.invoices, schema.invoiceItems, schema.payments]) {
+    const { name, columns } = getTableConfig(table);
+    const definitions = columns.map((column) => {
+      let defaultSql = '';
+      if (column.default !== undefined) defaultSql = ` DEFAULT ${typeof column.default === 'object'
+        ? dialect.sqlToQuery(column.default as Parameters<PgDialect['sqlToQuery']>[0]).sql
+        : typeof column.default === 'string' ? `'${column.default}'` : column.default}`;
+      return `"${column.name}" ${column.getSQLType()}${column.primary ? ' PRIMARY KEY' : ''}${column.notNull ? ' NOT NULL' : ''}${defaultSql}`;
+    });
+    await pg.exec(`CREATE TABLE "${name}" (${definitions.join(',')})`);
+  }
+  state.db = drizzle(pg, { schema });
+}, 30_000);
+beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-06-01T08:00:00Z'));
+  vi.clearAllMocks(); state.activeTx = null; state.beforeTransaction = null; state.slotLocks = 0;
+  state.auth.mockResolvedValue({ user: { id: adminId } });
+  state.pricing.mockImplementation(priceResult); state.push.mockResolvedValue(undefined); state.tracking.mockResolvedValue(undefined); state.weather.mockResolvedValue(null); state.retire.mockResolvedValue(undefined);
+  state.checkout.mockResolvedValue({ checkoutUrl: 'https://checkout.isolated.invalid/pay', sessionId: 'cs_isolated', paymentIntentId: null, expiresAt: null, amountInPence: 12000 });
+  await pg.exec('TRUNCATE quick_bookings, bookings, admin_quote_drafts, availability_slots, booking_tyres, booking_status_history, invoices, invoice_items, payments');
+  await state.db.insert(schema.availabilitySlots).values({ id: slotId, date: '2026-06-02', timeStart: '10:00', timeEnd: '11:00', maxBookings: 1, active: true });
+});
+afterAll(async () => { vi.useRealTimers(); await pg.close(); });
+
+async function seedQuick(timing: object = schedule) {
+  await state.db.insert(schema.quickBookings).values({ id: quickId, adminId, customerName: 'Isolated caller', customerPhone: '07700900123', locationLat: '55.8', locationLng: '-4.2', locationAddress: 'Isolated road', serviceType: 'assess', priceBreakdown: { ...priceResult().breakdown, pricingContext: 'scheduled_mobile_fitting', ...timing } });
+}
+async function occupySlot() {
+  await state.db.insert(schema.bookings).values({ refNumber: 'OTHER-CALLER', status: 'awaiting_payment', bookingType: 'scheduled', scheduledAt: new Date(appointment), serviceType: 'locking_nut_removal', addressLine: 'Other road', lat: '55', lng: '-4', customerName: 'Other caller', customerEmail: 'other@isolated.invalid', customerPhone: '07700900456', priceSnapshot: {}, subtotal: '100', vatAmount: '20', totalAmount: '120' });
+}
+
+describe('scheduled quick booking route lifecycle', () => {
+  it('retains the chosen workspace through creation, repricing and finalization under the same admin identity', async () => {
+    const created = await create(request('POST', { ...baseBody, ...schedule }, 'duke_street_tyres'));
+    expect(created.status).toBe(201);
+    const draft = (await created.json()).booking;
+    expect(draft.adminId).toBe(adminId);
+    expect(draft.priceBreakdown).toMatchObject({ workspaceSourceApp: 'duke_street_tyres', workspaceSourceLabel: 'Duke Street Tyres' });
+    const createdContext = { params: Promise.resolve({ id: draft.id }) };
+    const repriced = await PATCH(request('PATCH', { adminAdjustmentAmount: 5 }, 'duke_street_tyres'), createdContext);
+    expect(repriced.status).toBe(200);
+    expect((await repriced.json()).booking.priceBreakdown.workspaceSourceApp).toBe('duke_street_tyres');
+    const finalized = await finalize(request('POST', { paymentMethod: 'cash', ...schedule }, 'duke_street_tyres'), createdContext);
+    expect(finalized.status).toBe(200);
+    const [booking] = await state.db.select().from(schema.bookings);
+    expect(booking).toMatchObject({ sourceApp: 'duke_street_tyres', sourceLabel: 'Duke Street Tyres' });
+    expect(booking.priceSnapshot).toMatchObject({ workspaceSourceApp: 'duke_street_tyres' });
+    const [history] = await state.db.select().from(schema.bookingStatusHistory);
+    const [invoice] = await state.db.select().from(schema.invoices);
+    expect(history).toMatchObject({ actorUserId: adminId, actorRole: 'admin' });
+    expect(invoice).toMatchObject({ createdBy: adminId, updatedBy: adminId });
+  });
+  it('rejects an unknown workspace and prevents another workspace from relabeling a saved draft', async () => {
+    const invalid = await create(request('POST', baseBody, 'untrusted-workspace'));
+    expect(invalid.status).toBe(400); expect((await invalid.json()).code).toBe('INVALID_WORKSPACE');
+    expect(state.pricing).not.toHaveBeenCalled();
+    await seedQuick({ ...schedule, workspaceSourceApp: 'fitmytyre', workspaceSourceLabel: 'Forged label' });
+    const changed = await PATCH(request('PATCH', { adminAdjustmentAmount: 5 }, 'duke_street_tyres'), context);
+    expect(changed.status).toBe(409); expect((await changed.json()).code).toBe('WORKSPACE_CHANGED');
+    const finalizeChanged = await finalize(request('POST', { paymentMethod: 'stripe', ...schedule }, 'duke_street_tyres'), context);
+    expect(finalizeChanged.status).toBe(409); expect((await finalizeChanged.json()).code).toBe('WORKSPACE_CHANGED');
+    expect(state.checkout).not.toHaveBeenCalled(); expect(await state.db.select().from(schema.bookings)).toHaveLength(0);
+    const allowed = await finalize(request('POST', { paymentMethod: 'cash', ...schedule }), context);
+    expect(allowed.status).toBe(200);
+    expect((await state.db.select().from(schema.bookings))[0]).toMatchObject({ sourceApp: 'fitmytyre', sourceLabel: 'FitMyTyre' });
+  });
+  it('keeps old drafts in Tyre Rescue and does not treat a workspace header as authentication', async () => {
+    await seedQuick();
+    expect((await finalize(request('POST', { paymentMethod: 'cash', ...schedule }, 'fitmytyre'), context)).status).toBe(409);
+    state.auth.mockRejectedValue(new Error('Unauthorized'));
+    expect((await create(request('POST', baseBody, 'duke_street_tyres'))).status).toBe(401);
+    expect((await PATCH(request('PATCH', { adminAdjustmentAmount: 1 }, 'duke_street_tyres'), context)).status).toBe(401);
+    expect((await finalize(request('POST', { paymentMethod: 'stripe' }, 'duke_street_tyres'), context)).status).toBe(401);
+    expect(state.pricing).not.toHaveBeenCalled(); expect(state.checkout).not.toHaveBeenCalled();
+  });
+  it('requires a valid appointment and cannot create a scheduled quote with emergency pricing', async () => {
+    expect((await create(request('POST', { ...baseBody, bookingType: 'scheduled' }))).status).toBe(400);
+    expect(state.pricing).not.toHaveBeenCalled();
+    const response = await create(request('POST', { ...baseBody, ...schedule }));
+    expect(response.status).toBe(201);
+    expect((await response.json()).booking).toMatchObject({ ...schedule, priceBreakdown: schedule });
+    expect(state.pricing).toHaveBeenCalledWith(expect.objectContaining({ pricingContext: 'scheduled_mobile_fitting', bookingDate: new Date(appointment), weatherContext: null, durationMinutes: null }));
+    expect(state.weather).not.toHaveBeenCalled();
+  });
+  it('retains timing while repricing and expires linked saved quotes when the appointment changes', async () => {
+    await seedQuick();
+    await state.db.insert(schema.availabilitySlots).values({ date: '2026-06-03', timeStart: '10:00', timeEnd: '11:00', maxBookings: 1, active: true });
+    await state.db.insert(schema.adminQuoteDrafts).values({ quoteRef: 'ISOLATED-QUOTE', quickBookingId: quickId, quoteStatus: 'CONFIRMED_BY_PHONE', priceAmount: 12000, expiresAt: new Date('2026-06-04'), confirmedAt: new Date(), selectedPaymentOption: 'CASH_ON_ARRIVAL' });
+    const next = '2026-06-03T09:00:00.000Z';
+    const response = await PATCH(request('PATCH', { ...schedule, scheduledAt: next, adminAdjustmentAmount: 5 }), context);
+    expect(response.status).toBe(200); expect((await response.json()).booking.scheduledAt).toBe(next);
+    const [quote] = await state.db.select().from(schema.adminQuoteDrafts);
+    expect(quote).toMatchObject({ quoteStatus: 'EXPIRED', confirmedAt: null, selectedPaymentOption: null });
+    expect((await (await read(request('GET'), context)).json()).booking.scheduledAt).toBe(next);
+  });
+  it('rejects full slots before creating a Stripe session or booking', async () => {
+    await seedQuick(); await occupySlot();
+    const response = await finalize(request('POST', { paymentMethod: 'stripe', ...schedule }), context);
+    expect(response.status).toBe(409); expect((await response.json()).code).toBe('SLOT_FULL');
+    expect(state.checkout).not.toHaveBeenCalled(); expect((await state.db.select().from(schema.bookings))).toHaveLength(1);
+  });
+  it('rechecks capacity after taking the shared slot row lock before preparing Stripe', async () => {
+    await seedQuick(); state.beforeTransaction = occupySlot;
+    const response = await finalize(request('POST', { paymentMethod: 'stripe', ...schedule }), context);
+    expect(response.status).toBe(409); expect((await response.json()).code).toBe('SLOT_FULL');
+    expect(state.slotLocks).toBe(1); expect(state.checkout).not.toHaveBeenCalled();
+    expect((await state.db.select().from(schema.bookings))).toHaveLength(1);
+  });
+  it('saves a scheduled cash booking, retains the appointment on recovery, and sends no emergency/tracking action', async () => {
+    await seedQuick();
+    const response = await finalize(request('POST', { paymentMethod: 'cash', ...schedule }), context);
+    expect(response.status).toBe(200); expect(await response.json()).toMatchObject(schedule);
+    const [booking] = await state.db.select().from(schema.bookings);
+    expect(booking.bookingType).toBe('scheduled'); expect(booking.scheduledAt?.toISOString()).toBe(appointment);
+    expect(booking.driverId).toBeNull(); expect(state.slotLocks).toBe(1);
+    expect(state.push).not.toHaveBeenCalled(); expect(state.tracking).not.toHaveBeenCalled();
+    expect((await (await recover(request('GET'), context)).json()).response).toMatchObject(schedule);
+    expect((await finalize(request('POST', { paymentMethod: 'cash', ...schedule }), context)).status).toBe(409);
+    expect((await state.db.select().from(schema.bookings))).toHaveLength(1);
+  });
+  it('creates a scheduled card link only while the slot is locked and persists the same appointment', async () => {
+    await seedQuick();
+    state.checkout.mockImplementation(async () => {
+      expect(state.activeTx).not.toBeNull(); expect(state.slotLocks).toBe(1);
+      return { checkoutUrl: 'https://checkout.isolated.invalid/pay', sessionId: 'cs_isolated', paymentIntentId: null, expiresAt: null, amountInPence: 12000 };
+    });
+    const response = await finalize(request('POST', { paymentMethod: 'stripe', ...schedule }), context);
+    expect(response.status).toBe(200); expect(await response.json()).toMatchObject({ ...schedule, paymentUrl: 'https://checkout.isolated.invalid/pay' });
+    const [booking] = await state.db.select().from(schema.bookings);
+    expect(booking.stripePiId).toBe('cs_isolated'); expect(booking.scheduledAt?.toISOString()).toBe(appointment);
+    expect(state.retire).not.toHaveBeenCalled(); expect(state.push).not.toHaveBeenCalled();
+  });
+  it('retires an undisclosed card link if its appointment expires during checkout setup', async () => {
+    await seedQuick();
+    state.checkout.mockImplementation(async () => {
+      vi.setSystemTime(new Date('2026-06-02T09:01:00Z'));
+      return { checkoutUrl: 'https://checkout.isolated.invalid/pay', sessionId: 'cs_isolated', paymentIntentId: null, expiresAt: null, amountInPence: 12000 };
+    });
+    const response = await finalize(request('POST', { paymentMethod: 'stripe', ...schedule }), context);
+    expect(response.status).toBe(409); expect((await response.json()).code).toBe('SLOT_EXPIRED');
+    expect(state.retire).toHaveBeenCalledWith('cs_isolated', 120, expect.objectContaining({ customerEmail: 'phone-booking@tyrerescue.uk' }));
+    expect((await state.db.select().from(schema.bookings))).toHaveLength(0);
+    expect((await state.db.select().from(schema.quickBookings))[0].bookingId).toBeNull();
+  });
+  it('keeps the existing emergency booking path and immediate tracking behaviour', async () => {
+    await seedQuick({ bookingType: 'emergency', scheduledAt: null, pricingContext: 'emergency_mobile_fitting' });
+    const response = await finalize(request('POST', { paymentMethod: 'cash' }), context);
+    expect(response.status).toBe(200); expect(await response.json()).toMatchObject({ bookingType: 'emergency', scheduledAt: null });
+    expect(state.slotLocks).toBe(0); expect(state.tracking).toHaveBeenCalledTimes(1); expect(state.push).toHaveBeenCalledTimes(1);
+    expect(state.pricing).toHaveBeenCalledWith(expect.objectContaining({ pricingContext: 'emergency_mobile_fitting', bookingDate: undefined }));
+  });
+  it('preserves emergency defaults and rejects stale timing changes at finalize', async () => {
+    const response = await create(request('POST', baseBody));
+    expect(response.status).toBe(201); expect((await response.json()).booking).toMatchObject({ bookingType: 'emergency', scheduledAt: null });
+    await seedQuick();
+    const changed = await finalize(request('POST', { paymentMethod: 'cash', bookingType: 'emergency', scheduledAt: null }), context);
+    expect(changed.status).toBe(409); expect((await changed.json()).code).toBe('BOOKING_TIMING_CHANGED');
+    expect((await state.db.select().from(schema.bookings))).toHaveLength(0);
+  });
+  it('requires an explicit reviewed appointment from the client before finalizing a scheduled draft', async () => {
+    await seedQuick();
+    const response = await finalize(request('POST', { paymentMethod: 'cash' }), context);
+    expect(response.status).toBe(409); expect((await response.json()).code).toBe('BOOKING_TIMING_REQUIRED');
+    expect(state.checkout).not.toHaveBeenCalled(); expect((await state.db.select().from(schema.bookings))).toHaveLength(0);
+  });
+  it('does not alter a paid quote or finalized booking timing', async () => {
+    await seedQuick();
+    await state.db.insert(schema.adminQuoteDrafts).values({ quoteRef: 'PAID-QUOTE', quickBookingId: quickId, quoteStatus: 'PAID', priceAmount: 12000, expiresAt: new Date('2026-06-04') });
+    const response = await PATCH(request('PATCH', { bookingType: 'emergency', scheduledAt: null }), context);
+    expect(response.status).toBe(409); expect((await response.json()).code).toBe('PAID_QUOTE_LOCKED');
+    expect(readQuickBookSchedule((await state.db.select().from(schema.quickBookings))[0].priceBreakdown)).toEqual(schedule);
+  });
+  it(' rejects past, too-far, and non-slot-start appointments, including London BST conversion', async () => {
+    await expect(validateQuickBookSchedule({ ...schedule, scheduledAt: '2026-05-31T09:00:00Z' })).rejects.toMatchObject({ code: 'SLOT_EXPIRED' });
+    await expect(validateQuickBookSchedule({ ...schedule, scheduledAt: '2026-06-20T09:00:00Z' })).rejects.toMatchObject({ code: 'SLOT_EXPIRED' });
+    await expect(validateQuickBookSchedule({ ...schedule, scheduledAt: '2026-06-02T09:30:00Z' })).rejects.toMatchObject({ code: 'SLOT_NOT_FOUND' });
+    await expect(validateQuickBookSchedule(schedule)).resolves.toEqual({ slotId });
+    expect(resolveQuickBookSchedule({ bookingType: 'scheduled', scheduledAt: '2026-06-02T10:00:00+01:00' })).toEqual(schedule);
+    expect(() => resolveQuickBookSchedule({ pricingContext: 'scheduled_mobile_fitting' })).toThrow(/available date and time/);
+  });
+});

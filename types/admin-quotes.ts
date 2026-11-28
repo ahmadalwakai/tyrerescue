@@ -72,6 +72,9 @@ export interface AdminQuoteListItem {
   confirmationMethod: AdminQuoteConfirmationMethod | null;
   selectedPaymentOption: AdminQuotePaymentOption | null;
   quickBookingId: string | null;
+  bookingType?: 'emergency' | 'scheduled';
+  scheduledAt?: string | null;
+  scheduleNeedsReview?: boolean;
   createdByAdminId: string | null;
   internalNotes: string | null;
   createdAt: string;
@@ -86,6 +89,8 @@ export type AdminQuote = AdminQuoteListItem;
 
 export interface CreateAdminQuoteInput {
   quickBookingId?: string | null;
+  bookingType?: 'emergency' | 'scheduled';
+  scheduledAt?: string | null;
   customerName?: string | null;
   customerPhone?: string | null;
   address?: string | null;
@@ -107,6 +112,8 @@ export interface CreateAdminQuoteInput {
 
 export interface UpdateAdminQuoteInput {
   quickBookingId?: string | null;
+  bookingType?: 'emergency' | 'scheduled';
+  scheduledAt?: string | null;
   customerName?: string | null;
   customerPhone?: string | null;
   address?: string | null;
@@ -128,6 +135,8 @@ export interface UpdateAdminQuoteInput {
 
 export interface ConfirmAdminQuoteInput {
   selectedPaymentOption: AdminQuotePaymentOption;
+  bookingType?: 'emergency' | 'scheduled';
+  scheduledAt?: string | null;
   operatorNote?: string | null;
   idempotencyKey?: string | null;
 }

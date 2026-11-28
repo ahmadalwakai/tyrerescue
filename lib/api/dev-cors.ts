@@ -61,7 +61,7 @@ export function withExpoDevCors<R extends NextResponse>(request: Request, respon
   if (origin) {
     response.headers.set('Access-Control-Allow-Origin', origin);
     response.headers.set('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
-    response.headers.set('Access-Control-Allow-Headers', 'Authorization, Content-Type, Accept, x-visit-count');
+    response.headers.set('Access-Control-Allow-Headers', 'Authorization, Content-Type, Accept, x-visit-count, x-workspace-source-app');
     response.headers.set('Access-Control-Max-Age', '86400');
     response.headers.append('Vary', 'Origin');
   }

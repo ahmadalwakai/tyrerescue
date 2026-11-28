@@ -187,10 +187,10 @@ export default function DriverAppPage() {
           <p className="text-zinc-400">
             Having trouble?{' '}
             <a
-              href="tel:01412660690"
+              href="tel:03330152519"
               className="font-medium text-orange-500 underline-offset-4 hover:underline"
             >
-              Call 0141 266 0690
+              Call 0333 015 2519
             </a>{' '}
             or email{' '}
             <a

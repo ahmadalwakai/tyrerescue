@@ -24,7 +24,7 @@ export const metadata: Metadata = {
     template: '%s | 247 Mo Glasgow',
   },
   description:
-    '24/7 mobile tyre fitting across all Glasgow postcodes. Emergency response, puncture repair and tyre fitting - we come to you. Average 35 min arrival. Call 0141 266 0690.',
+    '24/7 mobile tyre fitting across all Glasgow postcodes. Emergency response, puncture repair and tyre fitting - we come to you. Average 35 min arrival. Call 0333 015 2519.',
   keywords: [
     'mobile tyre fitting glasgow',
     '24 hour tyre fitting glasgow',
@@ -44,7 +44,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: '247 Mo Glasgow - 24/7 Mobile Tyre Fitting',
     description:
-      '24/7 mobile tyre fitting across all Glasgow postcodes. Average 35 min response. Call 0141 266 0690.',
+      '24/7 mobile tyre fitting across all Glasgow postcodes. Average 35 min response. Call 0333 015 2519.',
     url: 'https://www.247moglasgow.uk',
     siteName: '247 Mo Glasgow',
     locale: 'en_GB',

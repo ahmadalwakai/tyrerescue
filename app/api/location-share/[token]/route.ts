@@ -1,4 +1,8 @@
 import { NextResponse } from 'next/server';
+import { readQuickBookWorkspace, withQuickBookWorkspace } from '@/lib/quick-book-workspace';
+import { readQuickBookSchedule, resolveQuickBookPricingContext, validateQuickBookSchedule, QuickBookScheduleError } from '@/lib/quick-book-schedule';
+import { withStripePaymentLock } from '@/lib/payments/stripe-payment-lock';
+import { resolveDistance } from '@/lib/mapbox';
 import { db } from '@/lib/db';
 import { quickBookings } from '@/lib/db/schema';
 import { eq } from 'drizzle-orm';
@@ -144,174 +148,193 @@ export async function POST(
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
-  const [booking] = await db
+  const [initialBooking] = await db
     .select()
     .from(quickBookings)
     .where(eq(quickBookings.locationLinkToken, token))
     .limit(1);
 
-  if (!booking) {
+  if (!initialBooking) {
     return NextResponse.json({ error: 'Invalid link' }, { status: 404 });
   }
 
-  if (booking.locationLinkUsed) {
-    return NextResponse.json({ error: 'Location already shared' }, { status: 409 });
-  }
-
-  if (booking.locationLinkExpiry && new Date() > new Date(booking.locationLinkExpiry)) {
-    return NextResponse.json({ error: 'Link expired' }, { status: 410 });
-  }
-
-  // Calculate distance from nearest available driver, fallback to garage.
-  let distanceKm: number | null = null;
-  let serviceOriginLat: number | null = null;
-  let serviceOriginLng: number | null = null;
-  let serviceOriginSource: 'driver' | 'garage' | null = null;
-  let serviceOriginDriverId: string | null = null;
-  let durationMinutes: number | null = null;
-  let serviceDistanceMiles: number | null = null;
-  let pricingDistanceMiles: number | null = null;
-  let pricingDurationMinutes: number | null = null;
-  let garageDistanceMiles: number | null = null;
-  let pricingDistanceSource: 'driver' | 'garage' | 'garage_floor' | null = null;
-  let distanceFloorApplied: boolean | null = null;
-  
   try {
-    const result = await resolveQuickBookDistance({ lat: parsed.data.lat, lng: parsed.data.lng });
-    distanceKm = distanceResultToKm(result);
-    serviceDistanceMiles = result.distanceMiles;
-    pricingDistanceMiles = result.pricingDistanceMiles;
-    pricingDurationMinutes = result.distanceFloorApplied
-      ? result.garageDurationMinutes ?? result.durationMinutes ?? null
-      : result.durationMinutes ?? null;
-    garageDistanceMiles = result.garageDistanceMiles;
-    pricingDistanceSource = result.pricingDistanceSource;
-    distanceFloorApplied = result.distanceFloorApplied;
-    serviceOriginLat = result.originLat;
-    serviceOriginLng = result.originLng;
-    serviceOriginSource = result.distanceSource as 'driver' | 'garage';
-    serviceOriginDriverId = result.selectedDriverId ?? null;
-    durationMinutes = result.durationMinutes ?? null;
-  } catch {
-    // Keep null; pricing falls back safely.
-  }
+    return await withStripePaymentLock(`quick-book:${initialBooking.id}`, async () => {
+      const [booking] = await db.select().from(quickBookings).where(eq(quickBookings.id, initialBooking.id)).limit(1);
+      if (!booking || booking.locationLinkToken !== token) return NextResponse.json({ error: 'Invalid link' }, { status: 404 });
+      if (booking.bookingId || booking.status === 'dispatched') return NextResponse.json({ error: 'This booking has already been created.' }, { status: 409 });
+      const schedule = readQuickBookSchedule(booking.priceBreakdown);
+      await validateQuickBookSchedule(schedule);
+      if (booking.locationLinkUsed) {
+        return NextResponse.json({ error: 'Location already shared' }, { status: 409 });
+      }
 
-  // Recalculate pricing with actual distance
-  let basePrice: number | null = booking.basePrice ? Number(booking.basePrice) : null;
-  let totalPrice: number | null = booking.totalPrice ? Number(booking.totalPrice) : null;
-  let priceBreakdown: Record<string, unknown> | null = booking.priceBreakdown as Record<string, unknown> | null;
+      if (booking.locationLinkExpiry && new Date() > new Date(booking.locationLinkExpiry)) {
+        return NextResponse.json({ error: 'Link expired' }, { status: 410 });
+      }
 
-  const distanceMiles = pricingDistanceMiles ?? (distanceKm != null ? distanceKm * 0.621371 : 5);
-  const serviceType = (booking.serviceType ?? 'fit') as QuickBookServiceType;
-  const isServiceOnly = serviceType === 'assess' || serviceType === 'locking_nut';
-  const pricingContext = resolvePricingContext(booking, priceBreakdown);
-  const adminDistanceLimitMiles = getStoredAdminDistanceLimitMiles(priceBreakdown);
-  if (durationMinutes == null) {
-    durationMinutes = getStoredDurationMinutes(priceBreakdown);
-  }
-  if (pricingDurationMinutes == null) {
-    pricingDurationMinutes = durationMinutes;
-  }
+      // Calculate distance from nearest available driver, fallback to garage.
+      let distanceKm: number | null = null;
+      let serviceOriginLat: number | null = null;
+      let serviceOriginLng: number | null = null;
+      let serviceOriginSource: 'driver' | 'garage' | null = null;
+      let serviceOriginDriverId: string | null = null;
+      let durationMinutes: number | null = null;
+      let serviceDistanceMiles: number | null = null;
+      let pricingDistanceMiles: number | null = null;
+      let pricingDurationMinutes: number | null = null;
+      let garageDistanceMiles: number | null = null;
+      let pricingDistanceSource: 'driver' | 'garage' | 'garage_floor' | null = null;
+      let distanceFloorApplied: boolean | null = null;
 
-  let weatherContext: WeatherPricingContext | null = null;
-  try {
-    weatherContext = await getWeatherPricingContext({
-      latitude: parsed.data.lat,
-      longitude: parsed.data.lng,
+      try {
+        const customerLocation = { lat: parsed.data.lat, lng: parsed.data.lng };
+        const result = schedule.bookingType === 'scheduled'
+          ? await resolveDistance(customerLocation, [])
+          : await resolveQuickBookDistance(customerLocation);
+        distanceKm = distanceResultToKm(result);
+        serviceDistanceMiles = result.distanceMiles;
+        pricingDistanceMiles = result.pricingDistanceMiles;
+        pricingDurationMinutes = result.distanceFloorApplied
+          ? result.garageDurationMinutes ?? result.durationMinutes ?? null
+          : result.durationMinutes ?? null;
+        garageDistanceMiles = result.garageDistanceMiles;
+        pricingDistanceSource = result.pricingDistanceSource;
+        distanceFloorApplied = result.distanceFloorApplied;
+        serviceOriginLat = result.originLat;
+        serviceOriginLng = result.originLng;
+        serviceOriginSource = result.distanceSource as 'driver' | 'garage';
+        serviceOriginDriverId = result.selectedDriverId ?? null;
+        durationMinutes = result.durationMinutes ?? null;
+      } catch {
+        // Keep null; pricing falls back safely.
+      }
+
+      // Recalculate pricing with actual distance
+      let basePrice: number | null = booking.basePrice ? Number(booking.basePrice) : null;
+      let totalPrice: number | null = booking.totalPrice ? Number(booking.totalPrice) : null;
+      let priceBreakdown: Record<string, unknown> | null = booking.priceBreakdown as Record<string, unknown> | null;
+
+      const distanceMiles = pricingDistanceMiles ?? (distanceKm != null ? distanceKm * 0.621371 : 5);
+      const serviceType = (booking.serviceType ?? 'fit') as QuickBookServiceType;
+      const isServiceOnly = serviceType === 'assess' || serviceType === 'locking_nut';
+      const pricingContext = resolveQuickBookPricingContext(schedule, resolvePricingContext(booking, priceBreakdown));
+      const adminDistanceLimitMiles = getStoredAdminDistanceLimitMiles(priceBreakdown);
+      if (durationMinutes == null) {
+        durationMinutes = getStoredDurationMinutes(priceBreakdown);
+      }
+      if (pricingDurationMinutes == null) {
+        pricingDurationMinutes = durationMinutes;
+      }
+
+      let weatherContext: WeatherPricingContext | null = null;
+      try {
+        weatherContext = schedule.bookingType === 'scheduled' ? null : await getWeatherPricingContext({
+          latitude: parsed.data.lat,
+          longitude: parsed.data.lng,
+        });
+      } catch {
+        weatherContext = null;
+      }
+
+      try {
+        const tyreSnapshot = extractQuickBookTyreSnapshot({
+          selectedTyreProductId: booking.selectedTyreProductId,
+          selectedTyreUnitPrice: booking.selectedTyreUnitPrice,
+          selectedTyreBrand: booking.selectedTyreBrand,
+          selectedTyrePattern: booking.selectedTyrePattern,
+          selectedTyreSizeDisplay: booking.tyreSize,
+        });
+
+        const priced = await calculateQuickBookPricing({
+          serviceType,
+          tyreSize: isServiceOnly ? null : booking.tyreSize ?? null,
+          tyreCount: isServiceOnly ? 1 : booking.tyreCount ?? 1,
+          distanceMiles,
+          selectedTyreSnapshot: isServiceOnly ? null : tyreSnapshot,
+          resolveTyreFromSize: !isServiceOnly && !tyreSnapshot && Boolean(booking.tyreSize?.trim()),
+          requireTyreForFit: false, // Don't fail if tyre not found - keep existing pricing
+          adminAdjustmentAmount: Number(booking.adminAdjustmentAmount ?? 0),
+          adminAdjustmentReason: booking.adminAdjustmentReason,
+          adminDistanceLimitMiles,
+          pricingContext,
+          durationMinutes: schedule.bookingType === 'scheduled' ? null : pricingDurationMinutes,
+          weatherContext,
+          bookingDate: schedule.scheduledAt ? new Date(schedule.scheduledAt) : undefined,
+        });
+
+        basePrice = priced.breakdown.subtotal;
+        totalPrice = priced.breakdown.total;
+        priceBreakdown = {
+          ...priced.breakdown,
+          ...schedule,
+          pricingContext,
+          ...(adminDistanceLimitMiles != null ? { adminDistanceLimitMiles } : {}),
+          weatherContext,
+          durationMinutes: pricingDurationMinutes,
+          serviceDistanceMiles,
+          pricingDistanceMiles: priced.breakdown.distanceMiles,
+          pricingDurationMinutes,
+          garageDistanceMiles,
+          pricingDistanceSource,
+          distanceFloorApplied,
+          serviceOrigin: serviceOriginLat && serviceOriginLng ? {
+            lat: serviceOriginLat,
+            lng: serviceOriginLng,
+            source: serviceOriginSource,
+            driverId: serviceOriginDriverId,
+            etaMinutes: durationMinutes,
+          } : null,
+        };
+      } catch (pricingError) {
+        console.error('[location-share] pricing error, keeping existing price', pricingError);
+        // Keep existing price but update service origin
+        if (priceBreakdown) {
+          priceBreakdown = {
+            ...priceBreakdown,
+            ...schedule,
+            pricingContext,
+            ...(adminDistanceLimitMiles != null ? { adminDistanceLimitMiles } : {}),
+            weatherContext,
+            durationMinutes: pricingDurationMinutes,
+            serviceDistanceMiles,
+            pricingDistanceMiles: priceBreakdown.pricingDistanceMiles ?? pricingDistanceMiles,
+            pricingDurationMinutes,
+            garageDistanceMiles,
+            pricingDistanceSource,
+            distanceFloorApplied,
+            serviceOrigin: serviceOriginLat && serviceOriginLng ? {
+              lat: serviceOriginLat,
+              lng: serviceOriginLng,
+              source: serviceOriginSource,
+              driverId: serviceOriginDriverId,
+              etaMinutes: durationMinutes,
+            } : null,
+          };
+        }
+      }
+
+      await db
+        .update(quickBookings)
+        .set({
+          locationLat: String(parsed.data.lat),
+          locationLng: String(parsed.data.lng),
+          locationAddress: parsed.data.address ?? null,
+          locationLinkUsed: true,
+          distanceKm: distanceKm != null ? String(distanceKm) : null,
+          basePrice: basePrice != null ? basePrice.toFixed(2) : booking.basePrice,
+          totalPrice: totalPrice != null ? totalPrice.toFixed(2) : booking.totalPrice,
+          priceBreakdown: withQuickBookWorkspace(priceBreakdown ?? {}, readQuickBookWorkspace(booking.priceBreakdown)),
+          status: 'location_received',
+          updatedAt: new Date(),
+        })
+        .where(eq(quickBookings.id, booking.id));
+
+      return NextResponse.json({ success: true, distanceKm, ...schedule });
     });
-  } catch {
-    weatherContext = null;
+  } catch (error) {
+    if (error instanceof QuickBookScheduleError) return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
+    console.error('[location-share] update failed', error);
+    return NextResponse.json({ error: 'Could not save this location. Please try again.' }, { status: 503 });
   }
-
-  try {
-    const tyreSnapshot = extractQuickBookTyreSnapshot({
-      selectedTyreProductId: booking.selectedTyreProductId,
-      selectedTyreUnitPrice: booking.selectedTyreUnitPrice,
-      selectedTyreBrand: booking.selectedTyreBrand,
-      selectedTyrePattern: booking.selectedTyrePattern,
-      selectedTyreSizeDisplay: booking.tyreSize,
-    });
-
-    const priced = await calculateQuickBookPricing({
-      serviceType,
-      tyreSize: isServiceOnly ? null : booking.tyreSize ?? null,
-      tyreCount: isServiceOnly ? 1 : booking.tyreCount ?? 1,
-      distanceMiles,
-      selectedTyreSnapshot: isServiceOnly ? null : tyreSnapshot,
-      resolveTyreFromSize: !isServiceOnly && !tyreSnapshot && Boolean(booking.tyreSize?.trim()),
-      requireTyreForFit: false, // Don't fail if tyre not found - keep existing pricing
-      adminAdjustmentAmount: Number(booking.adminAdjustmentAmount ?? 0),
-      adminAdjustmentReason: booking.adminAdjustmentReason,
-      adminDistanceLimitMiles,
-      pricingContext,
-      durationMinutes: pricingDurationMinutes,
-      weatherContext,
-    });
-
-    basePrice = priced.breakdown.subtotal;
-    totalPrice = priced.breakdown.total;
-    priceBreakdown = {
-      ...priced.breakdown,
-      pricingContext,
-      ...(adminDistanceLimitMiles != null ? { adminDistanceLimitMiles } : {}),
-      weatherContext,
-      durationMinutes: pricingDurationMinutes,
-      serviceDistanceMiles,
-      pricingDistanceMiles: priced.breakdown.distanceMiles,
-      pricingDurationMinutes,
-      garageDistanceMiles,
-      pricingDistanceSource,
-      distanceFloorApplied,
-      serviceOrigin: serviceOriginLat && serviceOriginLng ? {
-        lat: serviceOriginLat,
-        lng: serviceOriginLng,
-        source: serviceOriginSource,
-        driverId: serviceOriginDriverId,
-        etaMinutes: durationMinutes,
-      } : null,
-    };
-  } catch (pricingError) {
-    console.error('[location-share] pricing error, keeping existing price', pricingError);
-    // Keep existing price but update service origin
-    if (priceBreakdown) {
-      priceBreakdown = {
-        ...priceBreakdown,
-        pricingContext,
-        ...(adminDistanceLimitMiles != null ? { adminDistanceLimitMiles } : {}),
-        weatherContext,
-        durationMinutes: pricingDurationMinutes,
-        serviceDistanceMiles,
-        pricingDistanceMiles: priceBreakdown.pricingDistanceMiles ?? pricingDistanceMiles,
-        pricingDurationMinutes,
-        garageDistanceMiles,
-        pricingDistanceSource,
-        distanceFloorApplied,
-        serviceOrigin: serviceOriginLat && serviceOriginLng ? {
-          lat: serviceOriginLat,
-          lng: serviceOriginLng,
-          source: serviceOriginSource,
-          driverId: serviceOriginDriverId,
-          etaMinutes: durationMinutes,
-        } : null,
-      };
-    }
-  }
-
-  await db
-    .update(quickBookings)
-    .set({
-      locationLat: String(parsed.data.lat),
-      locationLng: String(parsed.data.lng),
-      locationAddress: parsed.data.address ?? null,
-      locationLinkUsed: true,
-      distanceKm: distanceKm != null ? String(distanceKm) : null,
-      basePrice: basePrice != null ? basePrice.toFixed(2) : booking.basePrice,
-      totalPrice: totalPrice != null ? totalPrice.toFixed(2) : booking.totalPrice,
-      priceBreakdown,
-      status: 'location_received',
-      updatedAt: new Date(),
-    })
-    .where(eq(quickBookings.id, booking.id));
-
-  return NextResponse.json({ success: true, distanceKm });
 }

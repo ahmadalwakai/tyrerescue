@@ -1,8 +1,11 @@
 import { NextResponse } from 'next/server';
+import { QuickBookWorkspaceError, resolveQuickBookWorkspace, withQuickBookWorkspace } from '@/lib/quick-book-workspace';
+import { QuickBookScheduleError, readQuickBookSchedule, resolveQuickBookSchedule, resolveQuickBookPricingContext, validateQuickBookSchedule, withQuickBookSchedule } from '@/lib/quick-book-schedule';
 import { requireAdminMobile } from '@/lib/auth';
 import { db } from '@/lib/db';
-import { quickBookings } from '@/lib/db/schema';
-import { eq } from 'drizzle-orm';
+import { quickBookings, adminQuoteDrafts } from '@/lib/db/schema';
+import { drizzle } from 'drizzle-orm/neon-serverless';
+import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   calculateQuickBookPricing,
@@ -16,6 +19,7 @@ import type { PricingContext } from '@/lib/pricing-engine';
 import { getWeatherPricingContext, type WeatherPricingContext } from '@/lib/weather';
 import { distanceResultToKm, resolveQuickBookDistance } from '@/lib/quick-book-distance';
 import { GARAGE_ADDRESS } from '@/lib/garage';
+import { resolveDistance } from '@/lib/mapbox';
 import { ASSISTED_CHAT_AUTO_PRICING_MAX_MILES } from '@/lib/fitting-location-pricing';
 import { normalizeCustomerPhoneInput, normalizeRecipientEmailInput } from '@/lib/contact-normalization';
 import { withStripePaymentLock } from '@/lib/payments/stripe-payment-lock';
@@ -43,6 +47,8 @@ const tyreLineSchema = z.object({
 });
 
 const updateSchema = z.object({
+  bookingType: z.enum(['emergency', 'scheduled']).optional(),
+  scheduledAt: z.string().datetime({ offset: true }).nullable().optional(),
   customerName: z.string().min(1).max(255).optional(),
   customerPhone: z.preprocess(normalizeCustomerPhoneInput, z.string().min(5).max(20)).optional(),
   customerEmail: z.preprocess(
@@ -147,7 +153,7 @@ export async function GET(
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
   }
 
-  return NextResponse.json({ booking });
+  return NextResponse.json({ booking: { ...booking, ...readQuickBookSchedule(booking.priceBreakdown) } });
 }
 
 export async function PATCH(
@@ -182,7 +188,7 @@ export async function PATCH(
 
   // Share finalization's lock across the complete read/reprice/write sequence.
   // A concurrent finalize must not commit in the middle of a price refresh.
-  return withStripePaymentLock(`quick-book:${id}`, async () => {
+  return withStripePaymentLock(`quick-book:${id}`, async (lockClient) => {
   const [existing] = await db
     .select()
     .from(quickBookings)
@@ -203,6 +209,27 @@ export async function PATCH(
   const vehicleSnapshot = normalizeVehicleSnapshot(data.vehicle);
   const updateData: Record<string, unknown> = { updatedAt: new Date() };
   const existingBreakdown = existing.priceBreakdown as Record<string, unknown> | null;
+  let workspace;
+  try { workspace = resolveQuickBookWorkspace(request, existingBreakdown); }
+  catch (error) {
+    if (error instanceof QuickBookWorkspaceError) return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
+    throw error;
+  }
+  let schedule;
+  try {
+    schedule = resolveQuickBookSchedule(data, existingBreakdown);
+    await validateQuickBookSchedule(schedule);
+  } catch (error) {
+    if (error instanceof QuickBookScheduleError) return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
+    throw error;
+  }
+  const previousSchedule = readQuickBookSchedule(existingBreakdown);
+  const timingChanged = schedule.bookingType !== previousSchedule.bookingType || schedule.scheduledAt !== previousSchedule.scheduledAt;
+  if (timingChanged) {
+    const [paidQuote] = await db.select({ id: adminQuoteDrafts.id }).from(adminQuoteDrafts)
+      .where(and(eq(adminQuoteDrafts.quickBookingId, id), eq(adminQuoteDrafts.quoteStatus, 'PAID'))).limit(1);
+    if (paidQuote) return NextResponse.json({ error: 'A paid quote cannot be rescheduled from this draft.', code: 'PAID_QUOTE_LOCKED' }, { status: 409 });
+  }
   const hasTyreLinesField = hasField('tyreLines') || hasField('items');
   const incomingTyreLines = hasField('tyreLines')
     ? data.tyreLines ?? []
@@ -338,7 +365,9 @@ export async function PATCH(
 
   if (mergedLat != null && mergedLng != null && data.distanceKm === undefined) {
     try {
-      const distResult = await resolveQuickBookDistance({ lat: mergedLat, lng: mergedLng });
+      const distResult = schedule.bookingType === 'scheduled'
+        ? await resolveDistance({ lat: mergedLat, lng: mergedLng }, [])
+        : await resolveQuickBookDistance({ lat: mergedLat, lng: mergedLng });
       mergedDistanceKm = distanceResultToKm(distResult);
       updateData.distanceKm = mergedDistanceKm != null ? String(mergedDistanceKm) : null;
       serviceDistanceMiles = distResult.distanceMiles;
@@ -367,11 +396,9 @@ export async function PATCH(
     data.adminAdjustmentReason !== undefined
       ? data.adminAdjustmentReason
       : existing.adminAdjustmentReason;
-  const mergedPricingContext =
-    data.pricingContext ??
-    (typeof existingBreakdown?.pricingContext === 'string'
-      ? (existingBreakdown.pricingContext as PricingContext)
-      : 'admin_quick_book');
+  const mergedPricingContext = resolveQuickBookPricingContext(schedule,
+    data.pricingContext ?? (typeof existingBreakdown?.pricingContext === 'string'
+      ? existingBreakdown.pricingContext as PricingContext : undefined));
   const existingAdminDistanceLimitMiles =
     typeof existingBreakdown?.adminDistanceLimitMiles === 'number' && Number.isFinite(existingBreakdown.adminDistanceLimitMiles)
       ? existingBreakdown.adminDistanceLimitMiles
@@ -391,7 +418,7 @@ export async function PATCH(
   let weatherContext: WeatherPricingContext | null = null;
   if (mergedLat != null && mergedLng != null) {
     try {
-      weatherContext = await getWeatherPricingContext({
+      weatherContext = schedule.bookingType === 'scheduled' ? null : await getWeatherPricingContext({
         latitude: mergedLat,
         longitude: mergedLng,
       });
@@ -412,6 +439,8 @@ export async function PATCH(
     'adminAdjustmentAmount',
     'adminDistanceLimitMiles',
     'pricingContext',
+    'bookingType',
+    'scheduledAt',
   ].some(hasField);
 
   if (shouldRecalculate) {
@@ -428,6 +457,7 @@ export async function PATCH(
     try {
       const priced = await calculateQuickBookPricing({
         serviceType: mergedServiceType,
+        bookingDate: schedule.scheduledAt ? new Date(schedule.scheduledAt) : undefined,
         tyreSize: primaryTyreSize,
         tyreCount: primaryTyreCount,
         tyreLines: mergedTyreLines,
@@ -440,7 +470,7 @@ export async function PATCH(
         adminAdjustmentReason: mergedAdminAdjustmentReason,
         adminDistanceLimitMiles: mergedAdminDistanceLimitMiles,
         pricingContext: mergedPricingContext,
-        durationMinutes: pricingDurationMinutes,
+        durationMinutes: schedule.bookingType === 'scheduled' ? null : pricingDurationMinutes,
         weatherContext,
       });
 
@@ -498,7 +528,19 @@ export async function PATCH(
     );
   }
 
-  await db.update(quickBookings).set(updateData).where(eq(quickBookings.id, id));
+  updateData.priceBreakdown = withQuickBookWorkspace(withQuickBookSchedule(
+    (updateData.priceBreakdown ?? existingBreakdown ?? {}) as Record<string, unknown>, schedule,
+  ), workspace);
+  if (timingChanged) {
+    await drizzle(lockClient).transaction(async (tx) => {
+      await tx.update(quickBookings).set(updateData).where(eq(quickBookings.id, id));
+      await tx.update(adminQuoteDrafts).set({ quoteStatus: 'EXPIRED', confirmedAt: null,
+        selectedPaymentOption: null, confirmationMethod: null, expiresAt: new Date(), updatedAt: new Date() })
+        .where(eq(adminQuoteDrafts.quickBookingId, id));
+    });
+  } else {
+    await db.update(quickBookings).set(updateData).where(eq(quickBookings.id, id));
+  }
 
   const [updated] = await db
     .select()
@@ -506,6 +548,6 @@ export async function PATCH(
     .where(eq(quickBookings.id, id))
     .limit(1);
 
-  return NextResponse.json({ booking: updated });
+  return NextResponse.json({ booking: { ...updated, ...schedule } });
   });
 }

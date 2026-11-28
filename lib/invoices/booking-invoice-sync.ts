@@ -4,6 +4,7 @@ import { buildDriverPaymentSummary } from '@/lib/payments/payment-summary';
 import { GARAGE_ADDRESS } from '@/lib/garage';
 import { InvoiceDomainError } from './invoice-domain';
 import { parseInvoicePresentation, withInvoicePresentation } from './invoice-presentation';
+import { validateScheduledSlotForBooking } from '@/lib/availability';
 
 type QueryClient = Pick<PoolClient, 'query'>;
 type LegacyReceipt = NonNullable<Parameters<typeof buildDriverPaymentSummary>[2]>[number];
@@ -185,12 +186,35 @@ function assertBookingEditVersion(booking: Booking, expectedUpdatedAt: Date | st
   if (TERMINAL_BOOKING_STATUSES.has(booking.status)) throw new InvoiceDomainError(`Cannot edit booking in ${booking.status} status`, 400);
 }
 
+async function lockChangedAppointment(client: QueryClient, booking: Booking, updates: Record<string, unknown>): Promise<void> {
+  if (updates.bookingType === undefined && updates.scheduledAt === undefined) return;
+  const nextType = updates.bookingType ?? booking.bookingType;
+  const nextTime = updates.scheduledAt === undefined ? booking.scheduledAt : updates.scheduledAt;
+  const scheduledAt = nextTime == null ? null : new Date(nextTime as string | Date);
+  const previousTime = booking.scheduledAt == null ? null : new Date(booking.scheduledAt).getTime();
+  if (nextType !== 'scheduled'
+    || (booking.bookingType === 'scheduled' && (scheduledAt?.getTime() ?? null) === previousTime)) return;
+
+  const selected = await validateScheduledSlotForBooking(scheduledAt, { excludeBookingId: booking.id });
+  if (!selected.ok) throw new InvoiceDomainError(selected.message, 409);
+  // Public checkout and assisted booking creation lock this same row. Keep it
+  // until the appointment update (and invoice projection) commits so moving an
+  // existing booking cannot take capacity concurrently with a new booking.
+  const locked = await client.query('SELECT id FROM availability_slots WHERE id = $1::uuid FOR UPDATE', [selected.slot.id]);
+  const current = await validateScheduledSlotForBooking(scheduledAt, { excludeBookingId: booking.id });
+  if (!current.ok) throw new InvoiceDomainError(current.message, 409);
+  if (locked.rows.length !== 1 || current.slot.id !== selected.slot.id) {
+    throw new InvoiceDomainError('Appointment availability changed. Refresh before saving.', 409);
+  }
+}
+
 export async function applyBookingEditAndSyncInvoices(bookingId: string, updates: Record<string, unknown>, options: EditOptions): Promise<BookingInvoiceSyncResult> {
   return withInvoiceTransaction(async (client) => {
     const booking = await lockedBooking(client, bookingId);
     assertBookingEditVersion(booking, options.expectedUpdatedAt);
     const fields = Object.keys(updates).filter((field) => field !== 'updatedAt');
     if (fields.length === 0 || fields.some((field) => !EDIT_COLUMNS[field])) throw new InvoiceDomainError('Invalid booking edit fields.', 400);
+    await lockChangedAppointment(client, booking, updates);
     const values = fields.map((field) => field === 'priceSnapshot' ? JSON.stringify(updates[field]) : updates[field]);
     const assignments = fields.map((field, index) => `${EDIT_COLUMNS[field]}=$${index + 2}${field === 'priceSnapshot' ? '::jsonb' : ''}`);
     const result = await client.query(`UPDATE bookings SET ${assignments.join(',')}, updated_at=NOW() WHERE id=$1 RETURNING *`, [bookingId, ...values]);
@@ -261,7 +285,7 @@ async function ensureBookingInvoiceOnce(bookingRef: string, options: SyncOptions
       (invoice_number,booking_id,user_id,status,customer_name,customer_email,customer_phone,customer_address,
        company_name,company_address,company_phone,company_email,issue_date,due_date,subtotal,vat_rate,vat_amount,
        total_amount,notes,internal_notes,created_by,updated_by)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'Tyre Rescue',$9,'0141 266 0690','support@tyrerescue.uk',NOW(),NOW(),$13,$14,$15,$10,NULL,$11,$12,$12)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'Tyre Rescue',$9,'0333 015 2519','support@tyrerescue.uk',NOW(),NOW(),$13,$14,$15,$10,NULL,$11,$12,$12)
       RETURNING *`, [invoiceNumber, booking.id, booking.userId, paid ? 'paid' : 'issued', booking.customerName,
       booking.customerEmail, booking.customerPhone, booking.addressLine, GARAGE_ADDRESS, totalAmount,
       `Generated from booking ${booking.refNumber} final payable amount.`, options.actorUserId,

@@ -77,11 +77,11 @@ describe('ZeptoMailProvider', () => {
     expect(result.messageId).toBeUndefined();
   });
 
-  it('handles 4xx errors as retriable', async () => {
+  it('keeps the provider code but does not retry invalid requests', async () => {
     mockFetch.mockResolvedValue({
       ok: false,
       status: 400,
-      json: async () => ({ message: 'Invalid from address' }),
+      json: async () => ({ data: { error_code: 'TM_3004', message: 'Invalid request' } }),
     });
 
     const result = await provider.send(baseEmail);
@@ -89,8 +89,28 @@ describe('ZeptoMailProvider', () => {
     expect(result.success).toBe(false);
     expect(result.provider).toBe('zeptomail');
     expect(result.statusCode).toBe(400);
-    expect(result.error).toBe('Invalid from address');
-    expect(result.retriable).toBe(true);
+    expect(result.error).toBe('ZeptoMail error 400 (TM_3004)');
+    expect(result.retriable).toBe(false);
+  });
+
+  it('reports the reason code for throttling without storing recipient data', async () => {
+    mockFetch.mockResolvedValue(new Response(JSON.stringify({
+      error: { code: 'TM_3601', details: [{ code: 'SMI_115', message: 'Limit for recipient@example.com' }] },
+    }), { status: 429, headers: { 'Retry-After': '120' } }));
+
+    const result = await provider.send(baseEmail);
+
+    expect(result.error).toBe('ZeptoMail error 429 (TM_3601, SMI_115)');
+    expect(result.retryAfterMs).toBe(120_000);
+  });
+
+  it('does not recommend retrying an unexplained 429 immediately', async () => {
+    mockFetch.mockResolvedValue(new Response('Too Many Requests', { status: 429 }));
+
+    const result = await provider.send(baseEmail);
+
+    expect(result.error).toBe('ZeptoMail error 429');
+    expect(result.retriable).toBe(false);
   });
 
   it('handles 5xx errors as retriable', async () => {
@@ -104,7 +124,7 @@ describe('ZeptoMailProvider', () => {
 
     expect(result.success).toBe(false);
     expect(result.statusCode).toBe(502);
-    expect(result.error).toBe('Bad Gateway');
+    expect(result.error).toBe('ZeptoMail error 502');
     expect(result.retriable).toBe(true);
   });
 

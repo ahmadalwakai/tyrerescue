@@ -6,7 +6,7 @@ import { pageview } from '../analytics/gtag';
 afterEach(() => vi.unstubAllGlobals());
 describe('booking capability privacy in analytics', () => {
   it('redacts both path and query capabilities while preserving public campaign parameters', () => {
-    for (const url of ['/tracking/TR-123?accessToken=private-booking', '/track/shared/private-family-jwt', '/track/customer/private-location-token', '/success/TR-123?accessToken=private-booking', '/verify-email/private-email-token']) {
+    for (const url of ['/tracking/TR-123?accessToken=private-booking', '/track/shared/private-family-jwt', '/track/customer/private-location-token', '/success/TR-123?accessToken=private-booking', '/verify-email/private-email-token', '/confirm-email-change/private-change-token']) {
       expect(analyticsUrl(url)).not.toMatch(/private-booking|private-family-jwt|private-location-token|private-email-token|TR-123/);
     }
     expect(analyticsUrl('/book?utm_source=google&accessToken=private&payment_intent_client_secret=secret#private')).toBe('/book?utm_source=google');

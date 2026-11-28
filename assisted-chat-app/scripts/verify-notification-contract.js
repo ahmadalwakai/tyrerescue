@@ -261,7 +261,10 @@ assert.match(assistedChatScreenSource, /NOTIFICATIONS_INIT_COMPLETE/);
 assert.match(assistedChatScreenSource, /isNotificationStartupDisabled\(\)/);
 assert.match(assistedChatScreenSource, /getUrgentBookingNotificationOpenRequest/);
 assert.match(assistedChatScreenSource, /missing-route-or-booking-id/);
-assert.match(assistedChatScreenSource, /getLastAdminNotificationResponseData\(\)\s*\r?\n\s*\.then/);
+assert.match(assistedChatScreenSource, /let cachedStartupNotificationResponse: Promise<unknown \| null> \| null = null/);
+assert.match(assistedChatScreenSource, /let startupNotificationResponseHandled = false/);
+assert.match(assistedChatScreenSource, /cachedStartupNotificationResponse \?\? getLastAdminNotificationResponseData\(\)/);
+assert.match(assistedChatScreenSource, /pending\.then\(\(data\) => \{\s*if \(cancelled \|\| startupNotificationResponseHandled\) return/);
 assert.doesNotMatch(assistedChatScreenSource, /void \(async \(\) => \{\r?\n\s*const pending = await consumePendingOpenBookings/);
 
 const bookingAlertHookSource = fs.readFileSync(bookingAlertHookPath, 'utf8');
@@ -673,6 +676,8 @@ async function verifyConfirmedRegistrationAndIosReadiness() {
         Linking: {}, Pressable: 'Pressable', Text: 'Text', View: 'View', StyleSheet: { create: (value) => value } },
       '@/lib/notifications': notifications, '@/lib/notification-startup-config': startupConfig,
       '@/lib/api': { ...api, ApiError: class ApiError extends Error {} },
+      // Inert like the react mock above: the ref holds this render's value.
+      '@/hooks/useLatestRef': { useLatestRef: (current) => ({ current }) },
       '../theme': { colors: {}, fontSize: {}, radius: {}, space: {} },
     }),
   });
@@ -744,6 +749,8 @@ async function verifyConfirmedRegistrationAndIosReadiness() {
   const apiFacade = loadTsModule(path.join(projectRoot, 'src/lib/api.ts'), {
     __DEV__: false,
     process: { env: { NODE_ENV: 'production' } },
+    // The facade bounds every request with a timeout.
+    AbortController, setTimeout, clearTimeout,
     require: requireMocks({
       'expo-constants': { expoConfig: {} }, 'react-native': { Platform: platform },
       './startup-logging': startupLogging,

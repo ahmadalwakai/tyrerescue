@@ -4,9 +4,12 @@ import { z } from 'zod';
 import { db } from '@/lib/db';
 import { adminQuoteDrafts, quickBookings } from '@/lib/db/schema';
 import {
+  AdminQuoteError,
   authenticateAdminQuoteRequest,
   buildAdminQuoteWhatsAppMessage,
-  serializeAdminQuote,
+  serializeAdminQuoteWithSchedule,
+  validateAdminQuoteScheduleForConfirmation,
+  withAdminQuoteScheduleLock,
 } from '@/lib/admin-quotes';
 import { extractQuickBookTyreLineSelections } from '@/lib/quick-book-pricing';
 import { sendVoodooSms } from '@/lib/voodoo-sms';
@@ -54,38 +57,52 @@ export async function POST(
     return NextResponse.json({ error: 'Quote not found' }, { status: 404 });
   }
 
-  const quote = serializeAdminQuote(row);
-  if (!quote.smsAvailable) {
-    return NextResponse.json(
-      { error: quote.smsUnavailableReason ?? 'SMS is not available for this quote', quote },
-      { status: 400 },
-    );
-  }
-  if (!quote.customerPhone) {
-    return NextResponse.json({ error: 'Customer phone is required', quote }, { status: 400 });
-  }
+  try {
+    return await withAdminQuoteScheduleLock(row.quickBookingId, async () => {
+      const current = await loadQuote(row.id);
+      if (!current || current.quickBookingId !== row.quickBookingId) throw new AdminQuoteError('Quote changed. Reload before sending.', 409);
+      await validateAdminQuoteScheduleForConfirmation(current);
+      const quote = await serializeAdminQuoteWithSchedule(current);
+      if (quote.isExpired || quote.quoteStatus === 'CANCELLED') throw new AdminQuoteError('Refresh this quote before sending it.', 409);
+      if (!quote.smsAvailable) {
+        return NextResponse.json(
+          { error: quote.smsUnavailableReason ?? 'SMS is not available for this quote', quote },
+          { status: 400 },
+        );
+      }
+      if (!quote.customerPhone) {
+        return NextResponse.json({ error: 'Customer phone is required', quote }, { status: 400 });
+      }
 
-  const tyreLines = await loadLinkedTyreLines(row.quickBookingId);
-  const message = buildAdminQuoteWhatsAppMessage({
-    quoteRef: row.quoteRef,
-    priceAmount: row.priceAmount,
-    quantity: row.quantity,
-    tyreSize: row.tyreSize,
-    tyreLines,
-    expiresAt: row.expiresAt,
-  });
-  const result = await sendVoodooSms({ to: quote.customerPhone, message });
-  if (!result.ok) {
-    return NextResponse.json(
-      { error: result.error ?? 'SMS send failed', provider: result.provider, quote },
-      { status: result.error?.includes('not configured') ? 400 : 502 },
-    );
-  }
+      const tyreLines = await loadLinkedTyreLines(current.quickBookingId);
+      const message = buildAdminQuoteWhatsAppMessage({
+        quoteRef: current.quoteRef,
+        priceAmount: current.priceAmount,
+        quantity: current.quantity,
+        tyreSize: current.tyreSize,
+        tyreLines,
+        expiresAt: current.expiresAt,
+        bookingType: quote.bookingType,
+        scheduledAt: quote.scheduledAt,
+      });
+      const result = await sendVoodooSms({ to: quote.customerPhone, message });
+      if (!result.ok) {
+        return NextResponse.json(
+          { error: result.error ?? 'SMS send failed', provider: result.provider, quote },
+          { status: result.error?.includes('not configured') ? 400 : 502 },
+        );
+      }
 
-  return NextResponse.json({
-    ok: true,
-    provider: result.provider,
-    providerMessageId: result.providerMessageId ?? null,
-    quote,
-  });
+      return NextResponse.json({
+        ok: true,
+        provider: result.provider,
+        providerMessageId: result.providerMessageId ?? null,
+        quote,
+      });
+    });
+  } catch (error) {
+    if (error instanceof AdminQuoteError) return NextResponse.json({ error: error.message }, { status: error.status });
+    console.error('[admin-quotes:send-sms] failed', error);
+    return NextResponse.json({ error: 'Could not send this quote. Check its status before retrying.' }, { status: 503 });
+  }
 }

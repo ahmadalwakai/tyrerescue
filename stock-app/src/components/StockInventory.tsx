@@ -1,5 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useCallback, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { colors, radius } from '@/theme';
 import type { InventoryItem, InventorySummary, StockSeasonFilter, StockSortOption, TyreSeason } from '@/types';
@@ -10,6 +11,7 @@ export interface StockInventoryProps {
   summary: InventorySummary | null;
   search: string;
   onSearchChange: (value: string) => void;
+  scanner?: ReactNode;
   season: StockSeasonFilter;
   onSeasonChange: (value: StockSeasonFilter) => void;
   sort: StockSortOption;
@@ -47,7 +49,7 @@ function Metric({ label, value, warning = false }: { label: string; value: numbe
   return <View style={styles.metric}><Text style={[styles.metricValue, warning && { color: colors.warning }]}>{value}</Text><Text style={styles.metricLabel}>{label}</Text></View>;
 }
 
-export function StockInventory({ items, summary, search, onSearchChange, season, onSeasonChange, sort, onSortChange, loading, loadingMore, error, hasLoaded, totalCount, hasMore, onLoadMore, onRetry, onSelect, onMissing, canRecordMissing, missingSaving }: StockInventoryProps) {
+export function StockInventory({ items, summary, search, onSearchChange, scanner, season, onSeasonChange, sort, onSortChange, loading, loadingMore, error, hasLoaded, totalCount, hasMore, onLoadMore, onRetry, onSelect, onMissing, canRecordMissing, missingSaving }: StockInventoryProps) {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [requestedSize, setRequestedSize] = useState<string | null>(null);
   const [missingError, setMissingError] = useState<{ size: string; message: string } | null>(null);
@@ -116,6 +118,7 @@ export function StockInventory({ items, summary, search, onSearchChange, season,
         <MaterialCommunityIcons name="magnify" size={22} color={colors.muted} />
         <TextInput accessibilityLabel="Search stock by tyre size, brand or pattern" value={search} onChangeText={onSearchChange} placeholder="Size, brand or pattern" placeholderTextColor={colors.muted} autoCapitalize="none" autoCorrect={false} returnKeyType="search" selectionColor={colors.primary} style={styles.searchInput} />
         {search ? <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => onSearchChange('')} style={styles.clear}><MaterialCommunityIcons name="close-circle" size={21} color={colors.muted} /></Pressable> : null}
+        {scanner}
       </View>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: filtersOpen }} onPress={() => setFiltersOpen((open) => !open)} style={styles.filterToggle}>
         <MaterialCommunityIcons name="tune-variant" size={19} color={filtersActive ? colors.primary : colors.muted} />

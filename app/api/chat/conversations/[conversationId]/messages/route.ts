@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { ensureParticipant } from '@/lib/chat/permissions';
+import { ensureParticipant, getConversationDriver } from '@/lib/chat/permissions';
 import { getMessageById, getMessages, sendMessage } from '@/lib/chat/queries';
+import { ChatSendAccessError } from '@/lib/chat/booking-message';
 import type { MessageType } from '@/lib/chat/types';
 import { createAdminNotification } from '@/lib/notifications';
 import { notifyDriverNewMessage } from '@/lib/notifications/driver-push';
-import { db, bookingConversations, bookings, conversationParticipants, drivers } from '@/lib/db';
-import { and, eq } from 'drizzle-orm';
+import { db, bookingConversations, bookings } from '@/lib/db';
+import { eq } from 'drizzle-orm';
 import { canChatActorSend, resolveChatActor } from '@/lib/chat/customer-access';
 import { sendAdminExpoPush } from '@/lib/notifications/expo-admin-push';
 import { notifyCustomerChatMessage } from '@/lib/notifications/customer-push';
@@ -154,6 +155,9 @@ export async function POST(req: NextRequest, ctx: RouteContext) {
     attachment,
     clientMessageId,
   ); } catch (error) {
+    if (error instanceof ChatSendAccessError) {
+      return NextResponse.json({ error: 'Access denied' }, { status: 403 });
+    }
     // A retried or overlapping send keeps the same ID and never inserts twice.
     const duplicate = clientMessageId ? await findReplay() : null;
     if (duplicate) return duplicate;
@@ -165,7 +169,6 @@ export async function POST(req: NextRequest, ctx: RouteContext) {
       bookingId: bookingConversations.bookingId,
       channel: bookingConversations.channel,
       bookingRef: bookings.refNumber,
-      driverId: bookings.driverId,
       customerName: bookings.customerName,
       customerPhone: bookings.customerPhone,
     })
@@ -203,15 +206,19 @@ export async function POST(req: NextRequest, ctx: RouteContext) {
         adminPath: adminLink,
       },
     }));
-    if (convContext?.channel === 'customer_admin') notificationTasks.push(sendAdminExpoPush({
-      title: 'Customer message', body: 'A customer has sent a message to Tyre Rescue.',
+    if (convContext) notificationTasks.push(sendAdminExpoPush({
+      title: role === 'driver' ? 'Driver message' : 'Customer message',
+      body: role === 'driver' ? 'A driver has sent a message to Tyre Rescue.' : 'A customer has sent a message to Tyre Rescue.',
       platforms: ['ios'], channelId: 'messages_v2', ttl: 600,
-      data: { type: 'chat_message', conversationId, bookingId: convContext.bookingId, refNumber: convContext.bookingRef },
+      data: { type: 'chat_message', conversationId, bookingId: convContext.bookingId, refNumber: convContext.bookingRef,
+        channel: convContext.channel, senderRole: role },
     }));
   }
 
-  if (role === 'admin' && messageType !== 'admin_note' && convContext?.channel === 'customer_admin' && convContext.bookingId) {
-    notificationTasks.push(notifyCustomerChatMessage({ bookingId: convContext.bookingId, conversationId }));
+  if (messageType !== 'admin_note' && convContext?.bookingId &&
+      ((role === 'admin' && convContext.channel === 'customer_admin') ||
+        (role !== 'customer' && convContext.channel === 'customer_driver'))) {
+    notificationTasks.push(notifyCustomerChatMessage({ bookingId: convContext.bookingId, conversationId, eventKey: `chat:${message.id}` }));
   }
 
   // A customer/admin conversation never sends its content to a driver.
@@ -219,26 +226,12 @@ export async function POST(req: NextRequest, ctx: RouteContext) {
       (convContext?.channel === 'admin_driver' || convContext?.channel === 'customer_driver')) {
     notificationTasks.push((async () => {
       try {
-        const [directDriver] = convContext?.bookingId === null ? await db
-          .select({ driverId: bookingConversations.directDriverId })
-          .from(bookingConversations)
-          .where(eq(bookingConversations.id, conversationId))
-          .limit(1) : [];
-        const [participantDriver] = convContext?.bookingId !== null ? await db
-          .select({ driverId: drivers.id })
-          .from(conversationParticipants)
-          .innerJoin(drivers, eq(drivers.userId, conversationParticipants.userId))
-          .where(
-            and(
-              eq(conversationParticipants.conversationId, conversationId),
-              eq(conversationParticipants.role, 'driver'),
-            ),
-          )
-          .limit(1) : [];
-        const notifyDriverId = directDriver?.driverId ?? participantDriver?.driverId ?? convContext?.driverId;
-        if (!notifyDriverId) return;
+        // Resolve the same driver that can read this channel. Historical
+        // customer/driver participants must never receive reassigned job chats.
+        const recipient = await getConversationDriver(conversationId);
+        if (!recipient) return;
         await notifyDriverNewMessage(
-          notifyDriverId,
+          recipient.id,
           conversationId,
           actor.name,
           msgBody?.slice(0, 100) || attachmentPreview(messageType),

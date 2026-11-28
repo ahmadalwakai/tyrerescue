@@ -1,7 +1,8 @@
 import { db } from '@/lib/db';
 import { adminPushTokens, bookings } from '@/lib/db/schema';
-import { eq, count } from 'drizzle-orm';
+import { eq, count, sql } from 'drizzle-orm';
 import { activeAdminPushSession } from './admin-device-push';
+import { resolveAdminNotificationSound } from './admin-notification-sound';
 
 interface ExpoPushPayload {
   title: string;
@@ -12,6 +13,9 @@ interface ExpoPushPayload {
   channelId?: string;
   ttl?: number;
   platforms?: Array<'android' | 'ios'>;
+  /** Omitted broadcasts; an empty list intentionally selects no recipients. */
+  recipientUserIds?: string[];
+  excludeUserIds?: string[];
 }
 
 interface ExpoPushMessage {
@@ -70,14 +74,19 @@ export async function sendAdminExpoPushWithResult(payload: ExpoPushPayload): Pro
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const rows = await db
-      .select({ token: adminPushTokens.token, platform: adminPushTokens.platform })
+      .select({ token: adminPushTokens.token, platform: adminPushTokens.platform, userId: adminPushTokens.userId })
       .from(adminPushTokens)
-      .where(activeAdminPushSession());
+      .where(sql`${activeAdminPushSession()} AND EXISTS (
+        SELECT 1 FROM users push_owner WHERE push_owner.id = ${adminPushTokens.userId}
+          AND push_owner.role = 'admin' AND push_owner.email_verified = TRUE
+      )`);
     if (rows.length === 0) return { accepted: 0, failed: 0, unavailable: true };
 
     const badge = payload.badge ?? (await getAdminBadgeCount());
 
     const messages: ExpoPushMessage[] = rows
+      .filter((row) => payload.recipientUserIds === undefined || payload.recipientUserIds.includes(row.userId))
+      .filter((row) => !payload.excludeUserIds?.includes(row.userId))
       .filter((row) => row.token.startsWith('ExponentPushToken[') || row.token.startsWith('ExpoPushToken['))
       .filter((row) => (
         payload.platforms?.length
@@ -90,7 +99,7 @@ export async function sendAdminExpoPushWithResult(payload: ExpoPushPayload): Pro
         body: payload.body,
         data: payload.data,
         badge,
-        sound: payload.sound ?? 'default',
+        sound: resolveAdminNotificationSound(row.platform, payload.sound),
         channelId: payload.channelId ?? 'admin_bookings',
         ttl: payload.ttl,
         priority: 'high',

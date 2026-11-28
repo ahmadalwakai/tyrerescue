@@ -1,0 +1,253 @@
+<style>
+  #tyre-rescue-hero-lab .tr-product {
+    --tr-paper: light-dark(#fffaf4, #0c0e12);
+    --tr-ink: light-dark(#17191e, #faf8f4);
+    --tr-muted: light-dark(#565b65, #afb3bd);
+    --tr-panel: light-dark(#ffffff, #16191f);
+    --tr-soft: light-dark(#f0ebe4, #20242c);
+    --tr-line: light-dark(#ddd6cc, #333842);
+    --tr-orange: #fb812b;
+    --tr-orange-ink: #18120c;
+    --tr-radius: 18px;
+    background: var(--tr-paper);
+    color: var(--tr-ink);
+    font: 400 14px/1.5 Arial, Helvetica, sans-serif;
+    min-height: 850px;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--tr-line);
+    overflow: hidden;
+    border-radius: 20px;
+    text-align: left;
+    direction: ltr;
+  }
+  #tyre-rescue-hero-lab .tr-product * { box-sizing: border-box; }
+  #tyre-rescue-hero-lab .tr-product h1,
+  #tyre-rescue-hero-lab .tr-product h2,
+  #tyre-rescue-hero-lab .tr-product h3,
+  #tyre-rescue-hero-lab .tr-product p { margin: 0; }
+  #tyre-rescue-hero-lab .tr-product a { color: inherit; text-decoration: none; }
+  #tyre-rescue-hero-lab .tr-product button { font: inherit; color: inherit; }
+  #tyre-rescue-hero-lab .tr-product button:focus-visible,
+  #tyre-rescue-hero-lab .tr-product a:focus-visible { outline: 3px solid var(--tr-orange); outline-offset: 4px; }
+  #tyre-rescue-hero-lab .tr-header { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; padding: 24px 30px; border-bottom: 1px solid var(--tr-line); }
+  #tyre-rescue-hero-lab .tr-logo { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 800; letter-spacing: -.7px; }
+  #tyre-rescue-hero-lab .tr-logo-mark { width: 30px; height: 30px; border: 7px solid var(--tr-orange); border-radius: 50%; }
+  #tyre-rescue-hero-lab .tr-header-note { margin-left: auto; color: var(--tr-muted); font-size: 11px; letter-spacing: 1.4px; font-weight: 700; }
+  #tyre-rescue-hero-lab .tr-main { padding: 38px 30px 26px; flex: 1; }
+  #tyre-rescue-hero-lab .tr-eyebrow { color: var(--tr-muted); font-size: 11px; font-weight: 800; letter-spacing: 1.5px; text-transform: uppercase; }
+  #tyre-rescue-hero-lab .tr-product h1 { font-size: var(--tr-headline, 54px); line-height: 1.01; font-weight: 850; letter-spacing: -2.8px; margin-top: 18px; }
+  #tyre-rescue-hero-lab .tr-orange { color: light-dark(#bc4700, #fb812b); }
+  #tyre-rescue-hero-lab .tr-intro { margin-top: 20px !important; color: var(--tr-muted); max-width: 450px; font-size: 15px; }
+  #tyre-rescue-hero-lab .tr-layout { display: grid; grid-template-columns: 1.2fr .85fr; align-items: center; gap: 28px; }
+  #tyre-rescue-hero-lab .tr-digital { display: grid; gap: 10px; margin-top: 28px; }
+  #tyre-rescue-hero-lab .tr-action { min-height: 58px; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 18px; border-radius: var(--tr-radius); font-size: 15px; font-weight: 750; border: 1px solid var(--tr-line); background: var(--tr-panel); }
+  #tyre-rescue-hero-lab .tr-action-primary { background: var(--tr-orange); border-color: var(--tr-orange); color: var(--tr-orange-ink) !important; }
+  #tyre-rescue-hero-lab .tr-action:hover { filter: brightness(.96); }
+  #tyre-rescue-hero-lab .tr-action-content { display: flex; align-items: center; gap: 10px; }
+  #tyre-rescue-hero-lab .tr-action small { font-size: 11px; font-weight: 400; display: block; }
+  #tyre-rescue-hero-lab .tr-action svg { flex-shrink: 0; }
+  #tyre-rescue-hero-lab .tr-product .tr-detail { color: var(--tr-muted); font-size: 11px; margin-top: 10px; }
+  #tyre-rescue-hero-lab .tr-phone-wrap { padding: 16px; border-radius: 34px; background: var(--tr-soft); }
+  #tyre-rescue-hero-lab .tr-phone { background: var(--tr-panel); border: 1px solid var(--tr-line); border-radius: 25px; padding: 19px 17px; min-height: 354px; }
+  #tyre-rescue-hero-lab .tr-phone-notch { margin: -8px auto 20px; height: 5px; width: 42px; border-radius: 6px; background: var(--tr-line); }
+  #tyre-rescue-hero-lab .tr-preview-label { font-size: 10px; text-transform: uppercase; letter-spacing: 1.5px; color: var(--tr-muted); }
+  #tyre-rescue-hero-lab .tr-phone h2 { font-size: 23px; line-height: 1.13; letter-spacing: -.6px; font-weight: 750; margin: 10px 0 20px; }
+  #tyre-rescue-hero-lab .tr-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: 22px; }
+  #tyre-rescue-hero-lab .tr-steps button { border: 0; background: var(--tr-soft); border-radius: 7px; padding: 9px 2px; font-size: 11px; min-height: 38px; }
+  #tyre-rescue-hero-lab .tr-steps button[aria-pressed="true"] { background: var(--tr-orange); color: var(--tr-orange-ink); font-weight: 750; }
+  #tyre-rescue-hero-lab .tr-demo-icon { width: 42px; height: 42px; border-radius: 12px; background: var(--tr-soft); display: grid; place-items: center; color: light-dark(#bc4700, #fb812b); margin-bottom: 12px; }
+  #tyre-rescue-hero-lab .tr-demo h3 { font-size: 16px; font-weight: 700; line-height: 1.25; }
+  #tyre-rescue-hero-lab .tr-demo p { margin-top: 8px; color: var(--tr-muted); font-size: 12px; }
+  #tyre-rescue-hero-lab .tr-demo-bottom { padding: 11px 0 0; margin-top: 15px; border-top: 1px solid var(--tr-line); font-size: 11px; display: flex; align-items: center; gap: 6px; color: var(--tr-muted); }
+  #tyre-rescue-hero-lab .tr-capabilities { display: flex; flex-wrap: wrap; gap: 12px 22px; margin-top: 30px; padding-top: 20px; border-top: 1px solid var(--tr-line); }
+  #tyre-rescue-hero-lab .tr-capabilities span { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--tr-muted); }
+  #tyre-rescue-hero-lab .tr-call { margin: 0 30px 28px; padding: 18px 20px; display: flex; gap: 13px; align-items: center; flex-wrap: wrap; border-radius: var(--tr-radius); border: 1px solid var(--tr-line); background: var(--tr-panel); }
+  #tyre-rescue-hero-lab .tr-call-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--tr-soft); flex-shrink: 0; }
+  #tyre-rescue-hero-lab .tr-call-label { color: var(--tr-muted); font-size: 12px; }
+  #tyre-rescue-hero-lab .tr-call-number { font-size: 23px; font-weight: 800; letter-spacing: -.6px; white-space: nowrap; }
+  #tyre-rescue-hero-lab .tr-call-tag { margin-left: auto; font-size: 11px; color: var(--tr-muted); max-width: 130px; }
+  #tyre-rescue-hero-lab .tr-product[data-call="stronger"] .tr-call { background: var(--tr-ink); color: var(--tr-paper); border-color: var(--tr-ink); }
+  #tyre-rescue-hero-lab .tr-product[data-call="stronger"] .tr-call-label,
+  #tyre-rescue-hero-lab .tr-product[data-call="stronger"] .tr-call-tag { color: var(--tr-paper); }
+  #tyre-rescue-hero-lab .tr-product[data-call="stronger"] .tr-call-icon { background: var(--tr-orange); color: var(--tr-orange-ink); }
+  #tyre-rescue-hero-lab .tr-product-b .tr-main { padding-top: 32px; }
+  #tyre-rescue-hero-lab .tr-product-b .tr-top-copy { text-align: center; }
+  #tyre-rescue-hero-lab .tr-product-b h1 { font-size: var(--tr-headline, 57px); }
+  #tyre-rescue-hero-lab .tr-product-b .tr-intro { margin-left: auto; margin-right: auto; max-width: 480px; }
+  #tyre-rescue-hero-lab .tr-route-grid { margin-top: 28px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  #tyre-rescue-hero-lab .tr-route { padding: 22px; border-radius: var(--tr-radius); background: var(--tr-panel); border: 1px solid var(--tr-line); display: flex; flex-direction: column; gap: 12px; }
+  #tyre-rescue-hero-lab .tr-route-feature { background: var(--tr-orange); border-color: var(--tr-orange); color: var(--tr-orange-ink); }
+  #tyre-rescue-hero-lab .tr-route h2 { font-size: 25px; font-weight: 800; line-height: 1.08; letter-spacing: -.8px; }
+  #tyre-rescue-hero-lab .tr-route p { font-size: 12px; }
+  #tyre-rescue-hero-lab .tr-route .tr-route-icon { width: 36px; height: 36px; display: grid; place-items: center; border: 1px solid currentColor; border-radius: 11px; }
+  #tyre-rescue-hero-lab .tr-route .tr-action { margin-top: auto; min-height: 49px; font-size: 13px; }
+  #tyre-rescue-hero-lab .tr-route-feature .tr-action { color: #fffaf4; background: #18120c; border-color: #18120c; }
+  #tyre-rescue-hero-lab .tr-route-footnote { font-size: 11px; }
+  #tyre-rescue-hero-lab .tr-product-b .tr-capabilities { justify-content: center; margin-top: 22px; padding-top: 16px; }
+  @media(max-width: 600px) {
+    #tyre-rescue-hero-lab .tr-product { min-height: 1050px; }
+    #tyre-rescue-hero-lab .tr-header { padding: 20px; gap: 9px; }
+    #tyre-rescue-hero-lab .tr-header-note { font-size: 10px; }
+    #tyre-rescue-hero-lab .tr-main { padding: 28px 20px 22px; }
+    #tyre-rescue-hero-lab .tr-product h1 { font-size: 44px; letter-spacing: -2px; }
+    #tyre-rescue-hero-lab .tr-layout { grid-template-columns: 1fr; gap: 24px; }
+    #tyre-rescue-hero-lab #tr-rescue-direction .tr-main,
+    #tyre-rescue-hero-lab #tr-rescue-direction .tr-layout { display: contents; }
+    #tyre-rescue-hero-lab #tr-rescue-direction .tr-layout > div:first-child { order: 1; padding: 28px 20px 22px; }
+    #tyre-rescue-hero-lab #tr-rescue-direction .tr-call { order: 2; }
+    #tyre-rescue-hero-lab #tr-rescue-direction .tr-phone-wrap { order: 3; margin: 0 20px; }
+    #tyre-rescue-hero-lab #tr-rescue-direction .tr-capabilities { order: 4; margin: 24px 20px; }
+    #tyre-rescue-hero-lab .tr-phone-wrap { padding: 12px; border-radius: 20px; }
+    #tyre-rescue-hero-lab .tr-phone { min-height: 240px; border-radius: 14px; }
+    #tyre-rescue-hero-lab .tr-phone-notch { display: none; }
+    #tyre-rescue-hero-lab .tr-phone h2 { font-size: 20px; margin: 6px 0 12px; }
+    #tyre-rescue-hero-lab .tr-steps { margin-bottom: 14px; }
+    #tyre-rescue-hero-lab .tr-demo-icon { display: none; }
+    #tyre-rescue-hero-lab .tr-call { margin: 0 20px 24px; padding: 16px; }
+    #tyre-rescue-hero-lab .tr-call-tag { margin-left: 57px; max-width: none; }
+    #tyre-rescue-hero-lab .tr-call-number { font-size: 21px; }
+    #tyre-rescue-hero-lab .tr-route-grid { grid-template-columns: 1fr; }
+    #tyre-rescue-hero-lab .tr-route { padding: 20px; gap: 10px; }
+    #tyre-rescue-hero-lab .tr-route h2 { font-size: 23px; }
+    #tyre-rescue-hero-lab .tr-route .tr-route-icon { display: none; }
+    #tyre-rescue-hero-lab .tr-product-b h1 { font-size: 44px; }
+  }
+  @media(max-width: 370px) {
+    #tyre-rescue-hero-lab .tr-header-note { width: 100%; margin-left: 40px; }
+    #tyre-rescue-hero-lab .tr-product { min-height: 1170px; }
+    #tyre-rescue-hero-lab .tr-product h1 { font-size: 38px; }
+    #tyre-rescue-hero-lab .tr-call { gap: 8px; padding: 13px; }
+    #tyre-rescue-hero-lab .tr-call-icon { width: 34px; height: 34px; }
+    #tyre-rescue-hero-lab .tr-call-tag { margin-left: 42px; }
+    #tyre-rescue-hero-lab .tr-call-number { font-size: 19px; }
+  }
+</style>
+<div id="tyre-rescue-hero-lab" class="viz-carousel viz-dotted-background" aria-label="تصوران لقسم الحجز في الصفحة الرئيسية" data-previous-label="السابق" data-next-label="التالي">
+  <section data-variant="الإنقاذ بيدك" aria-label="الإنقاذ بيدك">
+    <div class="tr-product" id="tr-rescue-direction" aria-label="الإنقاذ بيدك" data-call="stronger">
+      <header class="tr-header">
+        <div class="tr-logo"><span class="tr-logo-mark" aria-hidden="true"></span>TYRE RESCUE</div>
+        <span class="tr-header-note">SCOTLAND · 24/7</span>
+      </header>
+      <main class="tr-main">
+        <div class="tr-layout">
+          <div>
+            <p class="tr-eyebrow">Emergency mobile tyre fitting</p>
+            <h1>Flat tyre.<br>Take back<br><span class="tr-orange">control.</span></h1>
+            <p class="tr-intro">See your price. Book your rescue. Follow your booking — online or in the Tyre Rescue app.</p>
+            <div class="tr-digital">
+              <a class="tr-action tr-action-primary cursor-interaction" href="https://www.tyrerescue.uk/book" target="_blank" rel="noopener noreferrer"><span>Book emergency help online</span><i data-lucide="arrow-up-right" aria-hidden="true"></i></a>
+              <a class="tr-action cursor-interaction" href="https://apps.apple.com/gb/app/tyre-rescue/id6782555222" target="_blank" rel="noopener noreferrer"><span class="tr-action-content"><i data-lucide="smartphone" aria-hidden="true"></i><span>Get the iPhone app<small>Book · Pay · Track</small></span></span><i data-lucide="arrow-up-right" aria-hidden="true"></i></a>
+            </div>
+            <p class="tr-detail">Emergency booking available online, in-app and by phone.</p>
+          </div>
+          <div class="tr-phone-wrap">
+            <div class="tr-phone">
+              <div class="tr-phone-notch" aria-hidden="true"></div>
+              <p class="tr-preview-label">Booking preview</p>
+              <h2>Your rescue.<br>In your hands.</h2>
+              <div class="tr-steps" aria-label="Explore the booking experience">
+                <button type="button" class="cursor-interaction" data-stage="book" aria-pressed="true" aria-controls="tr-booking-preview">Book</button>
+                <button type="button" class="cursor-interaction" data-stage="pay" aria-pressed="false" aria-controls="tr-booking-preview">Pay</button>
+                <button type="button" class="cursor-interaction" data-stage="track" aria-pressed="false" aria-controls="tr-booking-preview">Track</button>
+              </div>
+              <div class="tr-demo" id="tr-booking-preview" aria-live="polite">
+                <div class="tr-demo-icon"><i data-lucide="map-pin" aria-hidden="true"></i></div>
+                <h3 id="tr-preview-title">Help at your location</h3>
+                <p id="tr-preview-description">Choose emergency call-out and confirm where you need us.</p>
+                <div class="tr-demo-bottom"><i data-lucide="check" aria-hidden="true"></i><span id="tr-preview-footer">Home, work or roadside</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="tr-capabilities"><span><i data-lucide="receipt-text" aria-hidden="true"></i>See your price before you pay</span><span><i data-lucide="shield-check" aria-hidden="true"></i>Secure payment</span><span><i data-lucide="navigation" aria-hidden="true"></i>Booking updates</span></div>
+      </main>
+      <a class="tr-call cursor-interaction" href="tel:03330152519" aria-label="Call the rescue team 24 hours a day on 0333 015 2519">
+        <span class="tr-call-icon"><i data-lucide="phone" aria-hidden="true"></i></span>
+        <div><p class="tr-call-label">Talk to the rescue team · 24/7</p><p class="tr-call-number">0333 015 2519</p></div>
+        <span class="tr-call-tag">Call us to arrange your rescue ↗</span>
+      </a>
+    </div>
+  </section>
+  <section data-variant="من الحجز إلى الطريق" aria-label="من الحجز إلى الطريق" hidden>
+    <div class="tr-product tr-product-b" id="tr-journey-direction" aria-label="من الحجز إلى الطريق" data-call="stronger">
+      <header class="tr-header">
+        <div class="tr-logo"><span class="tr-logo-mark" aria-hidden="true"></span>TYRE RESCUE</div>
+        <span class="tr-header-note">SCOTLAND · 24/7</span>
+      </header>
+      <main class="tr-main">
+        <div class="tr-top-copy">
+          <p class="tr-eyebrow">Emergency mobile tyre fitting</p>
+          <h1>Book it. Track it.<br><span class="tr-orange">Get moving.</span></h1>
+          <p class="tr-intro">A flat tyre is enough to deal with.<br>See your price, book your fitting and follow your rescue.</p>
+        </div>
+        <div class="tr-route-grid">
+          <div class="tr-route tr-route-feature">
+            <span class="tr-route-icon"><i data-lucide="globe" aria-hidden="true"></i></span>
+            <h2>Your rescue.<br>Right here.</h2>
+            <p>Arrange emergency tyre fitting directly on our website.</p>
+            <a class="tr-action cursor-interaction" href="https://www.tyrerescue.uk/book" target="_blank" rel="noopener noreferrer"><span>Book online</span><i data-lucide="arrow-up-right" aria-hidden="true"></i></a>
+            <span class="tr-route-footnote">Choose your service · Confirm your location</span>
+          </div>
+          <div class="tr-route">
+            <span class="tr-route-icon"><i data-lucide="smartphone" aria-hidden="true"></i></span>
+            <h2>Your rescue.<br>In your pocket.</h2>
+            <p>Emergency booking, secure payment and tracking in the iPhone app.</p>
+            <a class="tr-action cursor-interaction" href="https://apps.apple.com/gb/app/tyre-rescue/id6782555222" target="_blank" rel="noopener noreferrer"><span>Get the iPhone app</span><i data-lucide="arrow-up-right" aria-hidden="true"></i></a>
+            <span class="tr-route-footnote">Book · Pay · Track</span>
+          </div>
+        </div>
+        <div class="tr-capabilities"><span><i data-lucide="map-pin" aria-hidden="true"></i>Home, work or roadside</span><span><i data-lucide="clock-3" aria-hidden="true"></i>24/7 emergency tyre help</span></div>
+      </main>
+      <a class="tr-call cursor-interaction" href="tel:03330152519" aria-label="Call the rescue team 24 hours a day on 0333 015 2519">
+        <span class="tr-call-icon"><i data-lucide="phone" aria-hidden="true"></i></span>
+        <div><p class="tr-call-label">A real team. One call away.</p><p class="tr-call-number">0333 015 2519</p></div>
+        <span class="tr-call-tag">Book your rescue by phone · 24/7 ↗</span>
+      </a>
+    </div>
+  </section>
+</div>
+<script>
+(() => {
+  const root = document.getElementById('tyre-rescue-hero-lab');
+  const stages = {
+    book: { title: 'Help at your location', description: 'Choose emergency call-out and confirm where you need us.', footer: 'Home, work or roadside' },
+    pay: { title: 'Your price, before you pay', description: 'Review your booking and complete your payment securely.', footer: 'Know what you are booking' },
+    track: { title: 'Follow your booking', description: 'Check your booking status and follow your fitter on the way.', footer: 'Updates in your hands' }
+  };
+  function renderStage(stage) {
+    const value = stages[stage] || stages.book;
+    root.querySelector('#tr-preview-title').textContent = value.title;
+    root.querySelector('#tr-preview-description').textContent = value.description;
+    root.querySelector('#tr-preview-footer').textContent = value.footer;
+    root.querySelectorAll('[data-stage]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.stage === stage)));
+  }
+  const saved = window.openai && window.openai.widgetState;
+  renderStage(saved && saved.modelContent && stages[saved.modelContent.stage] ? saved.modelContent.stage : 'book');
+  root.querySelectorAll('[data-stage]').forEach(button => button.addEventListener('click', () => {
+    const stage = button.dataset.stage;
+    renderStage(stage);
+    if (window.openai && window.openai.setWidgetState) window.openai.setWidgetState({ modelContent: { stage }, privateContent: null }).catch(() => {});
+  }));
+  window.addEventListener('openai:set_globals', event => {
+    const state = event.detail && event.detail.globals && event.detail.globals.widgetState;
+    if (state && state.modelContent && stages[state.modelContent.stage]) renderStage(state.modelContent.stage);
+  });
+  if (globalThis.Tweak) {
+    ['tr-rescue-direction', 'tr-journey-direction'].forEach(id => {
+      const surface = document.getElementById(id);
+      const design = { headlineSize: id === 'tr-rescue-direction' ? 54 : 57, radius: 18, callEmphasis: 'stronger' };
+      const render = () => {
+        surface.style.setProperty('--tr-headline', design.headlineSize + 'px');
+        surface.style.setProperty('--tr-radius', design.radius + 'px');
+        surface.dataset.call = design.callEmphasis;
+      };
+      const tweak = new Tweak({ container: surface, onChange: render });
+      tweak.addSlider(design, 'headlineSize', { label: 'حجم العنوان', min: 42, max: 60, unit: 'px' });
+      tweak.addSlider(design, 'radius', { label: 'استدارة الأزرار', min: 8, max: 22, unit: 'px' });
+      tweak.addSelect(design, 'callEmphasis', { label: 'إبراز الاتصال', options: [{ label: 'قوي', value: 'stronger' }, { label: 'هادئ', value: 'balanced' }] });
+    });
+  }
+})();
+</script>

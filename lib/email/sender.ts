@@ -26,10 +26,11 @@ export interface FallbackEmailResult extends EmailProviderResult {
   fallbackUsed: boolean;
 }
 
-// Retry policy for transient ZeptoMail failures (5xx, network errors).
+// Retry policy for transient failures, with a bounded wait for provider throttling.
 // Tuned to recover from brief upstream blips without delaying API responses too long.
 const MAX_RETRIES = 2; // total attempts = 1 + MAX_RETRIES = 3
 const RETRY_BACKOFF_MS = [500, 1500] as const;
+const MAX_INLINE_RETRY_DELAY_MS = 2000;
 
 /**
  * Send email via ZeptoMail with retry on transient failures.
@@ -76,7 +77,8 @@ export async function sendWithFallback(
   let attempt = 0;
 
   while (!result.success && result.retriable && attempt < MAX_RETRIES) {
-    const wait = RETRY_BACKOFF_MS[attempt] ?? 1500;
+    const wait = Math.max(RETRY_BACKOFF_MS[attempt] ?? 1500, result.retryAfterMs ?? 0);
+    if (wait > MAX_INLINE_RETRY_DELAY_MS) break;
     await new Promise((resolve) => setTimeout(resolve, wait));
     attempt++;
     console.warn(

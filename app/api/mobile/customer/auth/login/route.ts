@@ -1,5 +1,5 @@
 import bcrypt from 'bcryptjs';
-import { sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 
@@ -49,7 +49,7 @@ export async function POST(request: Request) {
       .where(sql`lower(${users.email}) = ${email}`)
       .limit(1);
 
-    if (!userRow || userRow.role !== 'customer' || !userRow.passwordHash) {
+    if (!userRow || userRow.role !== 'customer' || !userRow.passwordHash || userRow.customerSuspendedAt) {
       return NextResponse.json({ error: 'Invalid email or password' }, { status: 401 });
     }
 
@@ -58,6 +58,13 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Invalid email or password' }, { status: 401 });
     }
 
+    const [unchanged] = await db.select({ id: users.id }).from(users).where(and(
+      eq(users.id, userRow.id), eq(users.role, 'customer'), isNull(users.customerSuspendedAt),
+      eq(users.customerSessionVersion, userRow.customerSessionVersion),
+      eq(users.passwordHash, userRow.passwordHash), eq(users.email, userRow.email),
+    )).limit(1);
+    if (!unchanged) return NextResponse.json({ error: 'Account access changed. Please sign in again.' }, { status: 401 });
+
     const user: CustomerMobileUser = {
       id: userRow.id,
       email: userRow.email,
@@ -65,9 +72,10 @@ export async function POST(request: Request) {
       phone: userRow.phone,
       role: userRow.role,
       emailVerified: userRow.emailVerified,
+      customerSessionVersion: userRow.customerSessionVersion,
     };
 
-    await linkUnclaimedBookingsForEmail(user.id, user.email);
+    await linkUnclaimedBookingsForEmail(user.id, user.email, user.customerSessionVersion);
 
     return NextResponse.json({
       success: true,

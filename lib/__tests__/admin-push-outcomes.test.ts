@@ -200,7 +200,7 @@ describe('status notification outcome and canonical event payload', () => {
     };
     await expect(sendAdminStatusUpdatePushWithResult(args)).resolves.toEqual({ accepted: 1, failed: 0, unavailable: false });
     const expectedData = { ...statusArgs, type: 'driver_journey_confirmation', sourceLabel: 'TyreRescue', eventId, journeyId };
-    expect(sentMessages()).toEqual([expect.objectContaining({ to: iosToken, sound: 'default', channelId: 'booking_updates', ttl: 600, data: expectedData })]);
+    expect(sentMessages()).toEqual([expect.objectContaining({ to: iosToken, sound: 'assisted_notification.wav', channelId: 'booking_updates', ttl: 600, data: expectedData })]);
     expect(mocks.topicFcm).toHaveBeenCalledExactlyOnceWith('booking_updates', statusArgs.title, statusArgs.body, expectedData, {
       priority: 'NORMAL', ttl: '600s', includeNotification: true, channelId: 'booking_updates',
     });

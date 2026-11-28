@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { isOlderLocationSample, parseLocationSampleTimestamp } from '@/lib/tracking/tracking-format';
 import { logTrackingDiagnostic } from '@/lib/tracking/diagnostic-log';
 import { processDriverJourneyFix } from '@/lib/tracking/driver-journeys';
+import { notifyCustomerDriverNearby } from '@/lib/notifications/customer-nearby';
 
 const ACTIVE_STATUSES = ['driver_assigned', 'en_route', 'arrived', 'in_progress'] as const;
 const MAX_ACCEPTED_ACCURACY_METERS = 100;
@@ -447,6 +448,18 @@ export async function POST(request: Request) {
       httpStatus: 200,
       acceptedLocationTimestamp: sampleAt.toISOString(),
     });
+
+    // Customer proximity is evaluated from the accepted primary GPS even when
+    // the customer app is closed. A failed push must not undo this location write.
+    if (shouldUpdatePrimary && targetedBooking && process.env.CUSTOMER_PUSH_OUTBOX_ENABLED === 'true') {
+      after(async () => {
+        try {
+          await notifyCustomerDriverNearby(driver.id, targetedBooking.id);
+        } catch {
+          console.error('[customer-nearby] evaluation unavailable');
+        }
+      });
+    }
 
     // Inference is admin-only and independent of assignment. Never infer from
     // a receipt-time fallback or a web sample superseded by native GPS.

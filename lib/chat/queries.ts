@@ -1,5 +1,6 @@
 import { sendBookingChatMessage } from './booking-message';
 import { getOrCreateBookingConversation } from './booking-conversation';
+import { canAccessConversation, getConversationDriver, isPrivateOwnerSchemaUnavailable } from './permissions';
 import { db } from '@/lib/db';
 import {
   bookingConversations,
@@ -100,57 +101,41 @@ export async function listConversations(
     if (bookingIds.length === 0) return [];
     conditions.push(inArray(bookingConversations.bookingId, bookingIds));
     conditions.push(sql`${bookingConversations.channel} != 'admin_driver'`);
-  } else if (role === 'driver') {
-    const [driver] = await db
-      .select({ id: drivers.id })
-      .from(drivers)
-      .where(eq(drivers.userId, userId))
-      .limit(1);
-    if (!driver) return [];
-    const bookingRows = await db
-      .select({ id: bookings.id })
-      .from(bookings)
-      .where(eq(bookings.driverId, driver.id));
-    const participantRows = await db
-      .select({ conversationId: conversationParticipants.conversationId })
-      .from(conversationParticipants)
-      .where(eq(conversationParticipants.userId, userId));
-    const bookingIds = bookingRows.map((r) => r.id);
-    const participantConversationIds = participantRows.map((r) => r.conversationId);
-    const driverVisibility: SQL[] = [];
-    if (bookingIds.length > 0) driverVisibility.push(inArray(bookingConversations.bookingId, bookingIds));
-    if (participantConversationIds.length > 0) {
-      driverVisibility.push(inArray(bookingConversations.id, participantConversationIds));
-    }
-    if (driverVisibility.length === 0) return [];
-    conditions.push(driverVisibility.length === 1 ? driverVisibility[0] : or(...driverVisibility)!);
-    conditions.push(sql`${bookingConversations.channel} in ('customer_driver', 'admin_driver')`);
-  } else if (filters?.driverId) {
+  } else if (role === 'driver' || filters?.driverId) {
     const [driver] = await db
       .select({ id: drivers.id, userId: drivers.userId })
       .from(drivers)
-      .where(eq(drivers.id, filters.driverId))
+      .where(role === 'driver' ? eq(drivers.userId, userId) : eq(drivers.id, filters!.driverId!))
       .limit(1);
-    if (!driver) return [];
+    if (!driver?.userId) return [];
     const bookingRows = await db
       .select({ id: bookings.id })
       .from(bookings)
       .where(eq(bookings.driverId, driver.id));
-    const participantRows = driver.userId
-      ? await db
-          .select({ conversationId: conversationParticipants.conversationId })
-          .from(conversationParticipants)
-          .where(eq(conversationParticipants.userId, driver.userId))
-      : [];
     const bookingIds = bookingRows.map((r) => r.id);
-    const participantConversationIds = participantRows.map((r) => r.conversationId);
-    const driverFilter: SQL[] = [];
-    if (bookingIds.length > 0) driverFilter.push(inArray(bookingConversations.bookingId, bookingIds));
-    if (participantConversationIds.length > 0) {
-      driverFilter.push(inArray(bookingConversations.id, participantConversationIds));
+    const driverVisibility: SQL[] = [];
+    const privateRows = await db.select({ id: bookingConversations.id }).from(bookingConversations)
+      .where(and(sql`${bookingConversations.bookingId} IS NOT NULL`, eq(bookingConversations.channel, 'admin_driver'),
+        eq(bookingConversations.privateDriverUserId, driver.userId))).catch((error: unknown) => {
+        if (isPrivateOwnerSchemaUnavailable(error)) return [];
+        throw error;
+      });
+    if (privateRows.length > 0) driverVisibility.push(inArray(bookingConversations.id, privateRows.map((row) => row.id)));
+    // Only touch the additive direct-owner column when direct rows exist, so
+    // booking chats remain usable during a staged schema deployment.
+    const directRows = await db.select({ id: bookingConversations.id }).from(bookingConversations)
+      .where(sql`${bookingConversations.bookingId} IS NULL`);
+    if (directRows.length > 0) {
+      const ownedDirectRows = await db.select({ id: bookingConversations.id }).from(bookingConversations)
+        .where(and(sql`${bookingConversations.bookingId} IS NULL`, eq(bookingConversations.channel, 'admin_driver'),
+          eq(bookingConversations.directDriverId, driver.id)));
+      if (ownedDirectRows.length > 0) driverVisibility.push(inArray(bookingConversations.id, ownedDirectRows.map((row) => row.id)));
     }
-    if (driverFilter.length === 0) return [];
-    conditions.push(driverFilter.length === 1 ? driverFilter[0] : or(...driverFilter)!);
+    if (bookingIds.length > 0) driverVisibility.push(and(
+      eq(bookingConversations.channel, 'customer_driver'), inArray(bookingConversations.bookingId, bookingIds),
+    )!);
+    if (driverVisibility.length === 0) return [];
+    conditions.push(or(...driverVisibility)!);
   }
   // admin without driverId: no booking filter
 
@@ -196,53 +181,14 @@ export async function listConversations(
       .where(eq(bookings.id, conv.bookingId))
       .limit(1) : [];
 
-    const [directDriver] = !conv.bookingId ? await db.select({ id: drivers.id, userId: drivers.userId, name: users.name })
-      .from(bookingConversations)
-      .innerJoin(drivers, eq(drivers.id, bookingConversations.directDriverId))
-      .innerJoin(users, eq(users.id, drivers.userId))
-      .where(and(eq(bookingConversations.id, conv.id), eq(users.role, 'driver'))).limit(1) : [];
+    const conversationDriver = await getConversationDriver(conv.id);
     if (!conv.bookingId && (
-      conv.channel !== 'admin_driver' || !directDriver || role === 'customer' ||
-      (role === 'driver' && directDriver.userId !== userId) ||
-      (filters?.driverId && directDriver.id !== filters.driverId)
+      conv.channel !== 'admin_driver' || !conversationDriver || role === 'customer'
     )) continue;
-
-    let driverId: string | null = directDriver?.id ?? booking?.driverId ?? null;
-    let driverName: string | null = directDriver?.name ?? null;
-    const [participantDriver] = await db
-      .select({
-        driverId: drivers.id,
-        name: users.name,
-      })
-      .from(conversationParticipants)
-      .innerJoin(users, eq(users.id, conversationParticipants.userId))
-      .innerJoin(drivers, eq(drivers.userId, users.id))
-      .where(
-        and(
-          eq(conversationParticipants.conversationId, conv.id),
-          eq(conversationParticipants.role, 'driver'),
-        ),
-      )
-      .limit(1);
-
-    if (!directDriver && participantDriver) {
-      driverId = participantDriver.driverId;
-      driverName = participantDriver.name ?? null;
-    } else if (!directDriver && booking?.driverId) {
-      const [d] = await db
-        .select({ userId: drivers.userId })
-        .from(drivers)
-        .where(eq(drivers.id, booking.driverId))
-        .limit(1);
-      if (d?.userId) {
-        const [u] = await db
-          .select({ name: users.name })
-          .from(users)
-          .where(eq(users.id, d.userId))
-          .limit(1);
-        driverName = u?.name ?? null;
-      }
-    }
+    if (role === 'driver' && conversationDriver?.userId !== userId) continue;
+    if (filters?.driverId && conversationDriver?.id !== filters.driverId) continue;
+    const driverId = conversationDriver?.id ?? null;
+    const driverName = conversationDriver?.name ?? null;
 
     // Last message (excluding admin notes for non-admin)
     const msgConditions = [eq(bookingMessages.conversationId, conv.id)];
@@ -274,12 +220,13 @@ export async function listConversations(
       .limit(1);
 
     let unreadCount = readState?.unreadCount ?? 0;
-    if (!readState && conv.channel === 'customer_admin') {
+    if (!readState && (conv.channel === 'customer_admin' || conv.channel === 'customer_driver')) {
       // A new guest thread has no staff participants yet. A claimed guest
       // booking also has no account read state until its owner first opens it.
       const unreadConditions = [eq(bookingMessages.conversationId, conv.id),
         sql`${bookingMessages.senderId} IS DISTINCT FROM ${userId}::uuid`];
       if (role === 'customer') unreadConditions.push(sql`${bookingMessages.senderRole} != 'customer'`);
+      if (role === 'driver') unreadConditions.push(sql`${bookingMessages.senderRole} != 'driver'`);
       if (role !== 'admin') unreadConditions.push(sql`${bookingMessages.messageType} != 'admin_note'`);
       const [unread] = await db.select({ count: sql<number>`count(*)::int` }).from(bookingMessages).where(and(...unreadConditions));
       unreadCount = unread?.count ?? 0;
@@ -340,8 +287,10 @@ export async function getConversationDetail(
     .from(conversationParticipants)
     .where(eq(conversationParticipants.conversationId, conversationId));
 
+  const conversationDriver = await getConversationDriver(conversationId);
   const participantsWithNames = [];
   for (const p of parts) {
+    if (p.role === 'driver' && p.userId !== conversationDriver?.userId) continue;
     const [u] = await db
       .select({ name: users.name })
       .from(users)
@@ -352,6 +301,9 @@ export async function getConversationDetail(
       name: u?.name ?? 'Unknown',
       role: p.role as ChatRole,
     });
+  }
+  if (conversationDriver?.userId && !participantsWithNames.some((p) => p.userId === conversationDriver.userId)) {
+    participantsWithNames.push({ userId: conversationDriver.userId, name: conversationDriver.name ?? 'Driver', role: 'driver' as const });
   }
 
   return {
@@ -426,7 +378,7 @@ export async function markGuestConversationRead(conversationId: string, messageI
 
 export async function getGuestUnreadCount(conversationId: string) {
   const [state] = await db.select().from(guestChatReadState).where(eq(guestChatReadState.conversationId, conversationId)).limit(1);
-  const conditions = [eq(bookingMessages.conversationId, conversationId), eq(bookingMessages.senderRole, 'admin'),
+  const conditions = [eq(bookingMessages.conversationId, conversationId), inArray(bookingMessages.senderRole, ['admin', 'driver']),
     sql`${bookingMessages.messageType} != 'admin_note'`];
   if (state?.lastReadAt && state.lastReadMessageId) conditions.push(sql`(${bookingMessages.createdAt}, ${bookingMessages.id}) >
     (${state.lastReadAt.toISOString()}::timestamptz, ${state.lastReadMessageId}::uuid)`);
@@ -549,10 +501,18 @@ export async function markConversationRead(
 /* ─── Get total unread count for a user ────────────────────────── */
 
 export async function getTotalUnread(userId: string): Promise<number> {
+  const [user] = await db.select({ role: users.role }).from(users).where(eq(users.id, userId)).limit(1);
+  if (!user || !['admin', 'customer', 'driver'].includes(user.role)) return 0;
   const rows = await db
-    .select({ unreadCount: messageReadState.unreadCount })
+    .select({ conversationId: messageReadState.conversationId, unreadCount: messageReadState.unreadCount })
     .from(messageReadState)
     .where(eq(messageReadState.userId, userId));
 
-  return rows.reduce((sum, r) => sum + (r.unreadCount ?? 0), 0);
+  let unread = 0;
+  for (const row of rows) {
+    if (await canAccessConversation({ id: userId, role: user.role as ChatRole }, row.conversationId)) {
+      unread += row.unreadCount ?? 0;
+    }
+  }
+  return unread;
 }

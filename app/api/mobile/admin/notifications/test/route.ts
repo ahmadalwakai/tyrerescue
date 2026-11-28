@@ -39,8 +39,8 @@ export async function POST(request: Request) {
 
     // Recheck ownership, role and revocation in the recipient query as well as
     // credential verification. Unlinked legacy tokens are never eligible.
-    const result = await db.execute<{ token: string }>(sql`
-      SELECT push.token FROM admin_push_tokens push
+    const result = await db.execute<{ token: string; platform: string }>(sql`
+      SELECT push.token, push.platform FROM admin_push_tokens push
       JOIN admin_device_sessions device ON device.id = push.device_session_id
         AND device.user_id = push.user_id
       JOIN users actor ON actor.id = device.user_id
@@ -49,10 +49,10 @@ export async function POST(request: Request) {
         AND push.platform IN ('ios','android') AND push.token ~ ${expoTokenPattern}
       ORDER BY push.updated_at DESC LIMIT 1
     `);
-    const token = result.rows[0]?.token;
-    if (!token) return response({ error: 'Enable notifications on this device, then try the test again.' }, 409);
+    const recipient = result.rows[0];
+    if (!recipient?.token) return response({ error: 'Enable notifications on this device, then try the test again.' }, 409);
 
-    const outcome = await sendAdminSelfTestPush(token);
+    const outcome = await sendAdminSelfTestPush(recipient.token, recipient.platform);
     if (outcome === 'accepted') return response({ ok: true, status: 'accepted' });
     if (outcome === 'rejected') return response({ error: 'The push service did not accept this device. Enable notifications again and retry.' }, 502);
     return response({ error: 'The notification service is unavailable. Please try again later.' }, 503);

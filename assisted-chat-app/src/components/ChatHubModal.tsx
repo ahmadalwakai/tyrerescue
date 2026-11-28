@@ -16,6 +16,7 @@ import { getAdminSessionRevision } from '@/hooks/useAdminSession';
 import { useChatSounds } from '@/hooks/useChatSounds';
 import { useChatVoiceRecorder } from '@/hooks/useChatVoiceRecorder';
 import { chatMessageDisplayText } from '@/lib/chat-message-display';
+import { mergeChatMessages, pendingChatSend, type PendingChatSend } from '@/lib/chat-message-state';
 import { AppButton, StatusBanner } from './ui';
 import { colors, fontSize, radius, space } from './theme';
 import { ChatScreenLayout, useChatBottomPadding } from './chat/ChatScreenLayout';
@@ -52,6 +53,8 @@ interface ConversationSummary {
 }
 
 interface ConversationDetail {
+  scope?: 'booking' | 'direct_driver';
+  participants?: Array<{ role: ChatRole; name: string; userId: string }>;
   id: string;
   bookingId: string | null;
   bookingRef: string | null;
@@ -169,8 +172,11 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
   const [selected, setSelected] = useState<ConversationSummary | null>(null);
   const [detail, setDetail] = useState<ConversationDetail | null>(null);
   const [messages, setMessages] = useState<MessageView[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [retryImage, setRetryImage] = useState<ChatLocalAsset | null>(null);
   const [query, setQuery] = useState('');
-  const [channel, setChannel] = useState<'all' | ChatChannel>('all');
+  const [channel, setChannel] = useState<'all' | ChatChannel>('customer_admin');
   const [loadingList, setLoadingList] = useState(false);
   const [loadingChat, setLoadingChat] = useState(false);
   const [openingDriverChat, setOpeningDriverChat] = useState(false);
@@ -187,15 +193,26 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
   const [previewUri, setPreviewUri] = useState<string | null>(null);
   const scrollRef = useRef<ScrollView>(null);
   const sendRequestRef = useRef<object | null>(null);
+  const pendingTextRef = useRef<PendingChatSend | null>(null);
+  const pendingVoiceRef = useRef<PendingChatSend | null>(null);
+  const pendingImageRef = useRef<PendingChatSend | null>(null);
+  const olderRequestRef = useRef<object | null>(null);
+  const paginationInitializedRef = useRef(false);
+  const followLatestRef = useRef(true);
   const messageFetchRef = useRef(0);
   const acceptedMessagesRef = useRef<{ id: string; messages: MessageView[] } | null>(null);
   const notificationTargetRef = useRef<string | null>(null);
   const bottomPadding = useChatBottomPadding();
   const scopeKey = `${getAdminSessionRevision()}:${getApiContextRevision()}`;
   const scopeRef = useRef({ visible, scopeKey, generation: 0, conversationId: null as string | null });
-  if (scopeRef.current.visible !== visible || scopeRef.current.scopeKey !== scopeKey) {
-    scopeRef.current = { visible, scopeKey, generation: scopeRef.current.generation + 1, conversationId: null };
-  }
+  // Start a new fence generation when visibility or account scope changes.
+  // Done in a layout effect (refs must not be written during render); it
+  // still runs before any passive effect or user event of this commit.
+  useLayoutEffect(() => {
+    if (scopeRef.current.visible !== visible || scopeRef.current.scopeKey !== scopeKey) {
+      scopeRef.current = { visible, scopeKey, generation: scopeRef.current.generation + 1, conversationId: null };
+    }
+  }, [visible, scopeKey]);
   const driverRequestRef = useRef<object | null>(null);
   const listRequestRef = useRef(0);
   const { observeMessages, playSent } = useChatSounds({ visible, conversationId: selected?.id ?? null, scopeKey });
@@ -215,7 +232,10 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
     scopeRef.current.conversationId = null;
     driverRequestRef.current = null;
     setOpeningDriverChat(false);
-    setSelected(null); setDetail(null); setMessages([]); setText(''); setSending(false); setMediaBusy(false); setVoiceBusy(false);
+    setSelected(null); setDetail(null); setMessages([]);
+    setNextCursor(null); setLoadingOlder(false); setRetryImage(null);
+    olderRequestRef.current = null; paginationInitializedRef.current = false; followLatestRef.current = true;
+    pendingTextRef.current = null; pendingVoiceRef.current = null; pendingImageRef.current = null; setText(''); setSending(false); setMediaBusy(false); setVoiceBusy(false);
     setActionTarget(null); setEditTarget(null); setActionBusy(false); setError(null);
   }, [cancelRecording]);
 
@@ -294,15 +314,59 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
   const fetchMessages = useCallback(async (conversationId: string) => {
     const scope = captureScope();
     const request = ++messageFetchRef.current;
-    const data = await api.get<MessagesResponse>(
+    let data = await api.get<MessagesResponse>(
       `/api/chat/conversations/${encodeURIComponent(conversationId)}/messages?limit=60`,
     );
     if (!isCurrent(scope, conversationId) || request !== messageFetchRef.current) return;
+    const previous = acceptedMessagesRef.current;
+    const knownIds = new Set(previous?.id === conversationId ? previous.messages.map((message) => message.id) : []);
+    // A busy room can receive more than one page between polls. Fill that gap
+    // before merging, so the older-history cursor never skips those messages.
+    const visitedCursors = new Set<string>();
+    while (knownIds.size > 0 && data.nextCursor && !data.messages.some((message) => knownIds.has(message.id))) {
+      if (visitedCursors.has(data.nextCursor)) break;
+      visitedCursors.add(data.nextCursor);
+      const page = await api.get<MessagesResponse>(
+        `/api/chat/conversations/${encodeURIComponent(conversationId)}/messages?limit=60&cursor=${encodeURIComponent(data.nextCursor)}`,
+      );
+      if (!isCurrent(scope, conversationId) || request !== messageFetchRef.current) return;
+      data = { messages: mergeChatMessages(page.messages ?? [], data.messages ?? []), nextCursor: page.nextCursor };
+    }
     acceptedMessagesRef.current = { id: conversationId, messages: data.messages ?? [] };
-    setMessages(data.messages ?? []);
+    setMessages((items) => mergeChatMessages(items, data.messages ?? []));
+    if (!paginationInitializedRef.current || (previous?.id === conversationId && previous.messages.length === 0)) {
+      paginationInitializedRef.current = true;
+      setNextCursor(data.nextCursor);
+    }
     observeMessages(data.messages ?? [], conversationId);
     markRead(conversationId);
   }, [captureScope, isCurrent, markRead, observeMessages]);
+
+  const loadOlderMessages = useCallback(async () => {
+    if (!selected || !nextCursor || olderRequestRef.current) return;
+    const id = selected.id;
+    const scope = captureScope();
+    if (!isCurrent(scope, id)) return;
+    const request = {};
+    olderRequestRef.current = request;
+    setLoadingOlder(true);
+    setError(null);
+    try {
+      const data = await api.get<MessagesResponse>(
+        `/api/chat/conversations/${encodeURIComponent(id)}/messages?limit=60&cursor=${encodeURIComponent(nextCursor)}`,
+      );
+      if (!isCurrent(scope, id) || olderRequestRef.current !== request) return;
+      followLatestRef.current = false;
+      // Keep fresher edits/deletions from polling when the pages overlap.
+      setMessages((items) => mergeChatMessages(data.messages ?? [], items));
+      setNextCursor(data.nextCursor);
+    } catch (err) {
+      if (isCurrent(scope, id)) setError(err instanceof Error ? err.message : 'Could not load older messages.');
+    } finally {
+      if (olderRequestRef.current === request) olderRequestRef.current = null;
+      if (isCurrent(scope, id)) setLoadingOlder(false);
+    }
+  }, [captureScope, isCurrent, nextCursor, selected]);
 
   // A fast response can finish before the new chat's layout effect installs its sound scope.
   // Replay only the accepted snapshot after commit; the tracker suppresses duplicate observations.
@@ -321,6 +385,9 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
     setSelected(conversation);
     setDetail(null);
     setMessages([]);
+    setNextCursor(null); setLoadingOlder(false); setRetryImage(null);
+    olderRequestRef.current = null; paginationInitializedRef.current = false; followLatestRef.current = true;
+    pendingTextRef.current = null; pendingVoiceRef.current = null; pendingImageRef.current = null;
     setText('');
     setError(null);
     setLoadingChat(true);
@@ -402,13 +469,17 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
     setSelected(null);
     setDetail(null);
     setMessages([]);
+    setNextCursor(null); setLoadingOlder(false); setRetryImage(null);
+    olderRequestRef.current = null; paginationInitializedRef.current = false; followLatestRef.current = true;
+    pendingTextRef.current = null; pendingVoiceRef.current = null; pendingImageRef.current = null;
     setText('');
     setError(null);
     setSelectedDriverId(null);
     setActionTarget(null);
     setEditTarget(null);
     setEditText('');
-    if (visible) setChannel(entryMode === 'drivers' ? 'admin_driver' : 'all');
+    // Preserve the operator's explicit audience choice across modal openings.
+    // The drivers entry point uses its own channel without changing this preference.
     return () => { scopeRef.current.visible = false; scopeRef.current.generation += 1; };
   }, [entryMode, scopeKey, visible]);
 
@@ -420,10 +491,11 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
     const scope = captureScope();
     void api.get<ConversationDetail>(`/api/chat/conversations/${encodeURIComponent(initialConversationId)}`)
       .then(async (target) => {
-        if (!active || !isCurrent(scope) || target.channel !== 'customer_admin') return;
-        await openConversation({ ...target, scope: 'booking', customerName: '', driverId: null, driverName: null,
+        if (!active || !isCurrent(scope) || !['customer_admin', 'admin_driver', 'customer_driver'].includes(target.channel)) return;
+        await openConversation({ ...target, scope: target.bookingId ? 'booking' : 'direct_driver', customerName: '', driverId: null,
+          driverName: target.participants?.find((participant) => participant.role === 'driver')?.name ?? null,
           lastMessageBody: null, lastMessageAt: null, lastMessageSenderRole: null, unreadCount: 0, createdAt: '' });
-      }).catch((reason) => { if (active && isCurrent(scope)) setError(reason instanceof Error ? reason.message : 'Could not open customer chat.'); });
+      }).catch((reason) => { if (active && isCurrent(scope)) setError(reason instanceof Error ? reason.message : 'Could not open chat.'); });
     return () => { active = false; };
   }, [captureScope, initialConversationId, isCurrent, openConversation, scopeKey, visible]);
 
@@ -440,15 +512,19 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
     sendRequestRef.current = request;
     setSending(true);
     setError(null);
+    const pending = pendingChatSend(pendingTextRef.current, body);
+    pendingTextRef.current = pending;
     try {
       const sent = await api.post<MessageView>(
         `/api/chat/conversations/${encodeURIComponent(selected.id)}/messages`,
-        { body, messageType: 'text' },
+        { body, messageType: 'text', clientMessageId: pending.clientMessageId },
       );
       if (!isCurrent(scope, selected.id)) return;
       messageFetchRef.current += 1;
       setMessages((items) => items.some((item) => item.id === sent.id) ? items : [...items, sent]);
+      followLatestRef.current = true;
       playSent(sent.id);
+      pendingTextRef.current = null;
       setText('');
       markRead(selected.id);
       void fetchConversations();
@@ -481,6 +557,7 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
   }, [captureScope, inputDisabled, isCurrent, voiceBusy, startRecording]);
 
   const cancelVoiceRecording = useCallback(async () => {
+    pendingVoiceRef.current = null;
     await cancelRecording();
     setVoiceBusy(false);
   }, [cancelRecording]);
@@ -496,18 +573,23 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
     try {
       const uri = await finishRecording();
       if (!uri || !isCurrent(scope, selected.id)) return;
-      const attachment = await uploadChatVoiceAttachment(uri);
+      const pending = pendingChatSend(pendingVoiceRef.current, uri);
+      pendingVoiceRef.current = pending;
+      const attachment = pending.attachment ?? await uploadChatVoiceAttachment(uri);
+      pending.attachment = attachment;
       if (!isCurrent(scope, selected.id) || getRecordingState().phase !== 'ready') return;
       const sent = await api.post<MessageView>(
         `/api/chat/conversations/${encodeURIComponent(selected.id)}/messages`,
-        { body: null, messageType: 'audio', attachment },
+        { body: null, messageType: 'audio', attachment, clientMessageId: pending.clientMessageId },
       );
       if (!isCurrent(scope, selected.id)) return;
       messageFetchRef.current += 1;
       setMessages((items) => items.some((item) => item.id === sent.id) ? items : [...items, sent]);
+      followLatestRef.current = true;
       playSent(sent.id);
       markRead(selected.id);
       void fetchConversations();
+      pendingVoiceRef.current = null;
       await cancelRecording();
     } catch (err) {
       if (isCurrent(scope, selected.id)) setError(err instanceof Error ? err.message : 'Could not send voice message. Tap Send voice to retry.');
@@ -527,20 +609,29 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
     setSending(true);
     setError(null);
     try {
-      const attachment = await uploadChatImageAttachment(asset);
+      const pending = pendingChatSend(pendingImageRef.current, asset.uri);
+      pendingImageRef.current = pending;
+      const attachment = pending.attachment ?? await uploadChatImageAttachment(asset);
+      pending.attachment = attachment;
       if (!isCurrent(scope, selected.id)) return;
       const sent = await api.post<MessageView>(
         `/api/chat/conversations/${encodeURIComponent(selected.id)}/messages`,
-        { body: null, messageType: 'image', attachment },
+        { body: null, messageType: 'image', attachment, clientMessageId: pending.clientMessageId },
       );
       if (!isCurrent(scope, selected.id)) return;
       messageFetchRef.current += 1;
       setMessages((items) => items.some((item) => item.id === sent.id) ? items : [...items, sent]);
+      followLatestRef.current = true;
       playSent(sent.id);
+      pendingImageRef.current = null;
+      setRetryImage(null);
       markRead(selected.id);
       void fetchConversations();
     } catch (err) {
-      if (isCurrent(scope, selected.id)) setError(err instanceof Error ? err.message : 'Could not send photo.');
+      if (isCurrent(scope, selected.id)) {
+        setRetryImage(asset);
+        setError(err instanceof Error ? err.message : 'Could not send photo. Tap Retry photo.');
+      }
     } finally {
       if (sendRequestRef.current === request) sendRequestRef.current = null;
       if (isCurrent(scope, selected.id)) { setSending(false); setMediaBusy(false); }
@@ -714,8 +805,15 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
                 contentContainerStyle={styles.messagesContent}
                 keyboardShouldPersistTaps="handled"
                 keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
-                onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}
+                maintainVisibleContentPosition={{ minIndexForVisible: 1 }}
+                scrollEventThrottle={100}
+                onScroll={({ nativeEvent }) => {
+                  followLatestRef.current = nativeEvent.contentOffset.y + nativeEvent.layoutMeasurement.height >= nativeEvent.contentSize.height - 80;
+                }}
+                onContentSizeChange={() => { if (followLatestRef.current) scrollRef.current?.scrollToEnd({ animated: true }); }}
               >
+                {nextCursor ? <AppButton label={loadingOlder ? 'Loading older messages...' : 'Load older messages'}
+                  variant="secondary" onPress={() => { void loadOlderMessages(); }} loading={loadingOlder} disabled={loadingOlder} /> : null}
                 {loadingChat && messages.length === 0 ? (
                   <View style={styles.loading}>
                     <ActivityIndicator color={colors.accent} />
@@ -794,6 +892,8 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
                 {inputDisabled && !loadingChat && !recordingComposerActive ? (
                   <Text style={styles.inputHint}>This conversation cannot accept new messages right now.</Text>
                 ) : null}
+                {retryImage ? <AppButton label="Retry photo" variant="secondary"
+                  onPress={() => { void sendImageAsset(retryImage); }} disabled={inputDisabled} /> : null}
                 {recordingComposerActive ? (
                   <View style={styles.recordingRow}>
                     <View style={styles.recordingPill}>
@@ -928,6 +1028,8 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
                     <Pressable
                       key={item.value}
                       onPress={() => setChannel(item.value)}
+                      accessibilityLabel={item.label}
+                      accessibilityState={{ selected: active }}
                       accessibilityRole="button"
                       style={({ pressed }) => [
                         styles.filterPill,

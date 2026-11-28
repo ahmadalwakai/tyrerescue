@@ -5,6 +5,7 @@ import {
   uniqueIndex,
   check,
   foreignKey,
+  primaryKey,
   uuid,
   varchar,
   text,
@@ -17,6 +18,7 @@ import {
   jsonb,
   inet,
   real,
+  doublePrecision,
   customType,
 } from 'drizzle-orm/pg-core';
 
@@ -35,6 +37,29 @@ import type {
 
 export type TyreSeason = 'allseason' | 'summer' | 'winter';
 
+// Aggregate App Store counts only; no Apple account or device identities.
+export const appStoreDownloadDays = pgTable('app_store_download_days', {
+  appId: varchar('app_id', { length: 30 }).notNull(),
+  reportDate: date('report_date').notNull(),
+  firstTimeDownloads: integer('first_time_downloads').notNull(),
+  processingDate: date('processing_date').notNull(),
+  instanceId: text('instance_id').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.appId, table.reportDate] }),
+  check('app_store_download_days_nonnegative', sql`${table.firstTimeDownloads} >= 0`),
+]);
+
+export const appStoreDownloadSync = pgTable('app_store_download_sync', {
+  appId: varchar('app_id', { length: 30 }).primaryKey(),
+  payload: jsonb('payload'),
+  processedInstanceIds: jsonb('processed_instance_ids').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  nextSyncAt: timestamp('next_sync_at', { withTimezone: true }),
+  leaseToken: varchar('lease_token', { length: 36 }),
+  leaseUntil: timestamp('lease_until', { withTimezone: true }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 // Users table
 export const users = pgTable('users', {
   id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
@@ -44,9 +69,33 @@ export const users = pgTable('users', {
   phone: varchar('phone', { length: 20 }),
   role: text('role').notNull().default('customer'),
   emailVerified: boolean('email_verified').default(false),
+  customerSessionVersion: integer('customer_session_version').notNull().default(0),
+  customerSuspendedAt: timestamp('customer_suspended_at', { withTimezone: true }),
+  customerSuspensionReason: varchar('customer_suspension_reason', { length: 500 }),
   createdAt: timestamp('created_at', { withTimezone: true }).default(sql`NOW()`),
   updatedAt: timestamp('updated_at', { withTimezone: true }).default(sql`NOW()`),
 });
+
+// Customer-owned address book. Bounded slots enforce the limit even when two
+// devices create addresses concurrently through the Neon HTTP driver.
+export const customerSavedAddresses = pgTable('customer_saved_addresses', {
+  id: uuid('id').primaryKey(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  slot: integer('slot').notNull(),
+  label: varchar('label', { length: 40 }).notNull(),
+  addressLine: varchar('address_line', { length: 500 }).notNull(),
+  lat: doublePrecision('lat').notNull(),
+  lng: doublePrecision('lng').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex('customer_saved_addresses_owner_slot_idx').on(table.userId, table.slot),
+  check('customer_saved_addresses_slot_check', sql`${table.slot} BETWEEN 1 AND 20`),
+  check('customer_saved_addresses_lat_check', sql`${table.lat} BETWEEN -90 AND 90`),
+  check('customer_saved_addresses_lng_check', sql`${table.lng} BETWEEN -180 AND 180`),
+  check('customer_saved_addresses_label_check', sql`length(trim(${table.label})) BETWEEN 1 AND 40`),
+  check('customer_saved_addresses_address_check', sql`length(trim(${table.addressLine})) BETWEEN 5 AND 500`),
+]);
 
 // Explicitly opted-in Assisted Chat installations. No automatic expiry or idle
 // timeout; revocation is scoped to one opaque device credential.
@@ -391,6 +440,35 @@ export const bookingStatusHistory = pgTable('booking_status_history', {
   createdAt: timestamp('created_at', { withTimezone: true }).default(sql`NOW()`),
 });
 
+// Private feedback for a completed booking; never published as a testimonial.
+export const customerServiceFeedback = pgTable('customer_service_feedback', {
+  bookingId: uuid('booking_id').primaryKey().references(() => bookings.id, { onDelete: 'cascade' }),
+  rating: integer('rating').notNull(),
+  comment: varchar('comment', { length: 1000 }).notNull().default(''),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().default(sql`NOW()`),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().default(sql`NOW()`),
+}, (table) => [
+  check('customer_service_feedback_rating_check', sql`${table.rating} BETWEEN 1 AND 5`),
+]);
+
+// Per-activity APNs tokens are private delivery credentials and expire with the rescue.
+export const customerLiveActivities = pgTable('customer_live_activities', {
+  activityId: varchar('activity_id', { length: 128 }).primaryKey(),
+  bookingId: uuid('booking_id').notNull().references(() => bookings.id, { onDelete: 'cascade' }),
+  ownerUserId: uuid('owner_user_id').references(() => users.id),
+  customerSessionVersion: integer('customer_session_version'),
+  pushToken: varchar('push_token', { length: 512 }).notNull(),
+  environment: varchar('environment', { length: 10 }).notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  lastSentAt: timestamp('last_sent_at', { withTimezone: true }),
+  lastStatus: varchar('last_status', { length: 40 }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().default(sql`NOW()`),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().default(sql`NOW()`),
+}, (table) => [
+  index('customer_live_activities_booking_idx').on(table.bookingId),
+  check('customer_live_activities_environment_check', sql`${table.environment} IN ('production', 'sandbox')`),
+]);
+
 // Signed customer consent for locking wheel nut extraction / wheel damage risk.
 export const wheelNutConsents = pgTable('wheel_nut_consents', {
   id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
@@ -727,6 +805,8 @@ export const passwordResetTokens = pgTable('password_reset_tokens', {
   id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
   userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
   tokenHash: varchar('token_hash', { length: 255 }).notNull(),
+  email: varchar('email', { length: 255 }),
+  sessionVersion: integer('session_version'),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   used: boolean('used').default(false),
   createdAt: timestamp('created_at', { withTimezone: true }).default(sql`NOW()`),
@@ -737,10 +817,27 @@ export const emailVerificationTokens = pgTable('email_verification_tokens', {
   id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
   userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
   tokenHash: varchar('token_hash', { length: 255 }).notNull(),
+  email: varchar('email', { length: 255 }),
+  sessionVersion: integer('session_version'),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   used: boolean('used').default(false),
   createdAt: timestamp('created_at', { withTimezone: true }).default(sql`NOW()`),
 });
+
+// A requested address only becomes the account address after possession of a
+// single-use token is proved. Bind the token to the old address and session
+// generation so suspension, forced sign-out and other account changes revoke it.
+export const customerEmailChanges = pgTable('customer_email_changes', {
+  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+  userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  tokenHash: varchar('token_hash', { length: 64 }).notNull().unique(),
+  previousEmail: varchar('previous_email', { length: 255 }).notNull(),
+  newEmail: varchar('new_email', { length: 255 }).notNull(),
+  sessionVersion: integer('session_version').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  usedAt: timestamp('used_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().default(sql`NOW()`),
+}, (table) => [index('customer_email_changes_user_idx').on(table.userId)]);
 
 // AI phone receptionist call sessions
 export const aiCallSessions = pgTable('ai_call_sessions', {
@@ -821,6 +918,9 @@ export const bookingConversations = pgTable('booking_conversations', {
   id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
   bookingId: uuid('booking_id').references(() => bookings.id, { onDelete: 'cascade' }),
   directDriverId: uuid('direct_driver_id').references(() => drivers.id, { onDelete: 'cascade' }),
+  // Immutable identity snapshot; deliberately no FK, so deleting an account
+  // cannot transfer its private booking history to a remaining participant.
+  privateDriverUserId: uuid('private_driver_user_id'),
   channel: text('channel').notNull(), // customer_admin | customer_driver | admin_driver
   status: text('status').notNull().default('open'), // open | closed | archived
   locked: boolean('locked').default(false),
@@ -1270,9 +1370,11 @@ export const adminPushTokens = pgTable('admin_push_tokens', {
 export const customerPushTokens = pgTable('customer_push_tokens', {
   id: uuid('id').defaultRandom().primaryKey(),
   userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),
+  customerSessionVersion: integer('customer_session_version'),
   bookingId: uuid('booking_id').references(() => bookings.id, { onDelete: 'cascade' }),
   token: text('token').notNull().unique(),
   platform: text('platform').notNull().default('ios'),
+  notificationVersion: integer('notification_version').notNull().default(0),
   lastRefNumber: varchar('last_ref_number', { length: 20 }),
   isActive: boolean('is_active').default(true).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -1290,6 +1392,40 @@ export const customerPushSubscriptions = pgTable('customer_push_subscriptions', 
 }, (table) => [
   uniqueIndex('customer_push_subscriptions_device_booking_idx').on(table.pushTokenId, table.bookingId),
   index('customer_push_subscriptions_booking_idx').on(table.bookingId),
+]);
+
+// Durable per-device notification work. Provider acceptance is not device delivery.
+// Frozen recipient fields deliberately have no FK actions that could turn a
+// deleted identity into a guest identity while a notification is waiting.
+export const customerPushOutbox = pgTable('customer_push_outbox', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  eventKey: varchar('event_key', { length: 64 }).notNull(),
+  bookingId: uuid('booking_id').notNull().references(() => bookings.id, { onDelete: 'cascade' }),
+  pushTokenId: uuid('push_token_id').notNull().references(() => customerPushTokens.id, { onDelete: 'cascade' }),
+  recipientUserId: uuid('recipient_user_id'),
+  bookingOwnerId: uuid('booking_owner_id'),
+  subscriptionId: uuid('subscription_id'),
+  expectedDriverId: uuid('expected_driver_id'),
+  statusRevision: uuid('status_revision'),
+  bookingUpdatedAt: timestamp('booking_updated_at', { withTimezone: true }),
+  notificationStatus: varchar('notification_status', { length: 40 }).notNull(),
+  payload: jsonb('payload').notNull(),
+  state: varchar('state', { length: 24 }).notNull().default('pending'),
+  attempts: integer('attempts').notNull().default(0),
+  receiptAttempts: integer('receipt_attempts').notNull().default(0),
+  availableAt: timestamp('available_at', { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  leaseToken: uuid('lease_token'),
+  leaseUntil: timestamp('lease_until', { withTimezone: true }),
+  ticketId: varchar('ticket_id', { length: 200 }),
+  ticketAt: timestamp('ticket_at', { withTimezone: true }),
+  lastErrorCode: varchar('last_error_code', { length: 80 }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex('customer_push_outbox_event_device_idx').on(table.eventKey, table.pushTokenId),
+  index('customer_push_outbox_due_idx').on(table.state, table.availableAt),
+  check('customer_push_outbox_state_check', sql`${table.state} IN ('pending', 'receipt_pending', 'provider_accepted', 'failed', 'expired', 'suppressed', 'receipt_unknown')`),
 ]);
 
 // ──────────────────────────────────────────────

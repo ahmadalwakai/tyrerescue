@@ -1,5 +1,7 @@
 import { z } from 'zod';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
+import { readQuickBookSchedule, resolveQuickBookPricingContext, validateQuickBookSchedule, QuickBookScheduleError, type QuickBookSchedule } from '@/lib/quick-book-schedule';
+import type { PricingContext } from '@/lib/pricing-engine';
 import { authMobile } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { quickBookings, type AdminQuoteDraft, type NewAdminQuoteDraft, type QuickBooking } from '@/lib/db/schema';
@@ -12,6 +14,7 @@ import {
   type QuickBookServiceType,
 } from '@/lib/quick-book-pricing';
 import { distanceResultToKm, resolveQuickBookDistance } from '@/lib/quick-book-distance';
+import { resolveDistance } from '@/lib/mapbox';
 import { normalizeUkPhoneNumber } from '@/lib/voodoo-sms';
 import {
   ADMIN_QUOTE_PAYMENT_OPTIONS,
@@ -69,6 +72,8 @@ export const adminQuotePaymentOptionSchema = z.enum(ADMIN_QUOTE_PAYMENT_OPTIONS)
 
 export const createAdminQuoteSchema = z.object({
   quickBookingId: z.string().uuid().nullable().optional(),
+  bookingType: z.enum(['emergency', 'scheduled']).optional(),
+  scheduledAt: z.string().datetime({ offset: true }).nullable().optional(),
   customerName: nullableText(255),
   customerPhone: phoneSchema,
   address: nullableText(1_000),
@@ -90,6 +95,8 @@ export const createAdminQuoteSchema = z.object({
 
 export const updateAdminQuoteSchema = z.object({
   quickBookingId: z.string().uuid().nullable().optional(),
+  bookingType: z.enum(['emergency', 'scheduled']).optional(),
+  scheduledAt: z.string().datetime({ offset: true }).nullable().optional(),
   customerName: nullableText(255),
   customerPhone: phoneSchema,
   address: nullableText(1_000),
@@ -111,6 +118,8 @@ export const updateAdminQuoteSchema = z.object({
 
 export const confirmAdminQuoteSchema = z.object({
   selectedPaymentOption: adminQuotePaymentOptionSchema,
+  bookingType: z.enum(['emergency', 'scheduled']).optional(),
+  scheduledAt: z.string().datetime({ offset: true }).nullable().optional(),
   operatorNote: nullableText(2_000),
   idempotencyKey: z.string().trim().max(128).nullable().optional(),
 });
@@ -285,6 +294,8 @@ export function buildAdminQuoteWhatsAppMessage(input: {
     commercial?: boolean | null;
   }> | null;
   expiresAt: Date;
+  bookingType?: QuickBookSchedule['bookingType'];
+  scheduledAt?: string | null;
 }): string {
   const tyreLines = (input.tyreLines ?? []).flatMap((line) => {
     const size = line.sizeDisplay?.trim() || line.normalizedSize?.trim() || line.requestedSize?.trim();
@@ -307,6 +318,7 @@ export function buildAdminQuoteWhatsAppMessage(input: {
   return [
     `Your quote is ${formatAdminQuotePrice(input.priceAmount)} ${tyreText}`,
     `Quote ref: ${input.quoteRef}.`,
+    ...adminQuoteScheduleMessage(input),
     `This quote is valid until ${formatQuoteExpiry(input.expiresAt)}.`,
     'Call or WhatsApp us to confirm.',
   ].join('\n');
@@ -315,18 +327,22 @@ export function buildAdminQuoteWhatsAppMessage(input: {
 export function buildAdminQuoteConfirmationWhatsAppMessages(input: {
   quoteRef: string;
   priceAmount: number;
+  bookingType?: QuickBookSchedule['bookingType'];
+  scheduledAt?: string | null;
 }): Record<AdminQuotePaymentOption, string> {
   const formattedPrice = formatAdminQuotePrice(input.priceAmount);
   const deposit = calculateAdminQuoteDeposit(input.priceAmount);
   const formattedDeposit = formatAdminQuotePrice(deposit.depositAmountPence);
   const formattedRemaining = formatAdminQuotePrice(deposit.remainingBalancePence);
+  const scheduleText = adminQuoteScheduleMessage(input).join(' ');
+  const suffix = scheduleText ? ` ${scheduleText}` : '';
 
   return {
-    FULL_PAYMENT: `Your quote ${input.quoteRef} is confirmed. The total is ${formattedPrice}. Please complete payment to secure the job.`,
-    DEPOSIT_20: `Your quote ${input.quoteRef} is confirmed. Deposit: ${formattedDeposit}. Remaining balance: ${formattedRemaining}. Please complete the deposit to secure the job.`,
-    DEPOSIT_15: `Your quote ${input.quoteRef} is confirmed. Deposit: ${formattedDeposit}. Remaining balance: ${formattedRemaining}. Please complete the deposit to secure the job.`,
-    CASH_ON_ARRIVAL: `Your quote ${input.quoteRef} is confirmed for ${formattedPrice}. Payment is marked as cash on arrival.`,
-    PAYMENT_LINK: `Your quote ${input.quoteRef} is confirmed for ${formattedPrice}. Please use the payment link provided to secure the job.`,
+    FULL_PAYMENT: `Your quote ${input.quoteRef} is confirmed. The total is ${formattedPrice}. Please complete payment to secure the job.${suffix}`,
+    DEPOSIT_20: `Your quote ${input.quoteRef} is confirmed. Deposit: ${formattedDeposit}. Remaining balance: ${formattedRemaining}. Please complete the deposit to secure the job.${suffix}`,
+    DEPOSIT_15: `Your quote ${input.quoteRef} is confirmed. Deposit: ${formattedDeposit}. Remaining balance: ${formattedRemaining}. Please complete the deposit to secure the job.${suffix}`,
+    CASH_ON_ARRIVAL: `Your quote ${input.quoteRef} is confirmed for ${formattedPrice}. Payment is marked as cash on arrival.${suffix}`,
+    PAYMENT_LINK: `Your quote ${input.quoteRef} is confirmed for ${formattedPrice}. Please use the payment link provided to secure the job.${suffix}`,
   };
 }
 
@@ -347,13 +363,18 @@ function getSmsAvailability(customerPhone: string | null): { available: boolean;
   return { available: true, reason: null };
 }
 
-export function serializeAdminQuote(row: AdminQuoteDraft): AdminQuote {
-  const quoteStatus = getEffectiveAdminQuoteStatus(row);
+export function serializeAdminQuote(row: AdminQuoteDraft, timing: QuickBookSchedule & { scheduleNeedsReview?: boolean } = { bookingType: 'emergency', scheduledAt: null }): AdminQuote {
+  const scheduleNeedsReview = Boolean(timing.scheduleNeedsReview || (timing.bookingType === 'scheduled' && !timing.scheduledAt));
+  const effectiveStatus = getEffectiveAdminQuoteStatus(row);
+  const quoteStatus = scheduleNeedsReview && effectiveStatus !== 'CANCELLED' && effectiveStatus !== 'PAID' ? 'EXPIRED' : effectiveStatus;
   const latitude = row.latitude == null ? null : Number(row.latitude);
   const longitude = row.longitude == null ? null : Number(row.longitude);
   const currency = row.currency === 'GBP' ? 'GBP' : 'GBP';
   const sms = getSmsAvailability(row.customerPhone);
   const selectedPaymentOption = isAdminQuotePaymentOption(row.selectedPaymentOption) ? row.selectedPaymentOption : null;
+  const inactiveMessage = quoteStatus === 'EXPIRED'
+    ? `Quote ${row.quoteRef} has expired. Please request a refreshed quote before confirming your booking.`
+    : quoteStatus === 'CANCELLED' ? `Quote ${row.quoteRef} has been cancelled. Please contact us for a new quote.` : null;
 
   return {
     id: row.id,
@@ -377,24 +398,101 @@ export function serializeAdminQuote(row: AdminQuoteDraft): AdminQuote {
     confirmationMethod: row.confirmationMethod === 'PHONE' ? 'PHONE' : null,
     selectedPaymentOption,
     quickBookingId: row.quickBookingId,
+    bookingType: timing.bookingType,
+    scheduledAt: timing.scheduledAt,
+    scheduleNeedsReview,
     createdByAdminId: row.createdByAdminId,
     internalNotes: row.internalNotes,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
-    whatsappMessage: buildAdminQuoteWhatsAppMessage({
+    whatsappMessage: inactiveMessage ?? buildAdminQuoteWhatsAppMessage({
       quoteRef: row.quoteRef,
       priceAmount: row.priceAmount,
       quantity: row.quantity,
       tyreSize: row.tyreSize,
       expiresAt: row.expiresAt,
+      bookingType: timing.bookingType,
+      scheduledAt: timing.scheduledAt,
     }),
-    confirmationWhatsAppMessages: buildAdminQuoteConfirmationWhatsAppMessages({
+    confirmationWhatsAppMessages: inactiveMessage
+      ? Object.fromEntries(ADMIN_QUOTE_PAYMENT_OPTIONS.map((option) => [option, inactiveMessage])) as Record<AdminQuotePaymentOption, string>
+      : buildAdminQuoteConfirmationWhatsAppMessages({
       quoteRef: row.quoteRef,
       priceAmount: row.priceAmount,
+      bookingType: timing.bookingType,
+      scheduledAt: timing.scheduledAt,
     }),
     smsAvailable: sms.available,
     smsUnavailableReason: sms.reason,
   };
+}
+
+function adminQuoteScheduleMessage(input: { bookingType?: QuickBookSchedule['bookingType']; scheduledAt?: string | null }): string[] {
+  if (input.bookingType !== 'scheduled') return [];
+  if (!input.scheduledAt || !Number.isFinite(Date.parse(input.scheduledAt))) return ['Scheduled appointment needs a date and time before booking.'];
+  return [`Scheduled service: ${formatQuoteExpiry(new Date(input.scheduledAt))} (UK time).`];
+}
+
+/** Share the quick-book lock with appointment edits and finalization. */
+export async function withAdminQuoteScheduleLock<T>(quickBookingId: string | null | undefined, work: () => Promise<T>): Promise<T> {
+  if (!quickBookingId) return work();
+  const { withStripePaymentLock } = await import('@/lib/payments/stripe-payment-lock');
+  return withStripePaymentLock(`quick-book:${quickBookingId}`, work);
+}
+
+/** Fetch linked timing in a batch so list and detail responses describe the actual booking draft. */
+export async function serializeAdminQuotes(rows: AdminQuoteDraft[]): Promise<AdminQuote[]> {
+  const ids = [...new Set(rows.flatMap((row) => row.quickBookingId ? [row.quickBookingId] : []))];
+  const linked = ids.length ? await db.select({ id: quickBookings.id, priceBreakdown: quickBookings.priceBreakdown, updatedAt: quickBookings.updatedAt, bookingId: quickBookings.bookingId })
+    .from(quickBookings).where(inArray(quickBookings.id, ids)) : [];
+  const byId = new Map(linked.map((row) => [row.id, row]));
+  return rows.map((row) => {
+    const booking = row.quickBookingId ? byId.get(row.quickBookingId) : null;
+    const timing = readQuickBookSchedule(booking?.priceBreakdown);
+    const scheduleNeedsReview = timing.bookingType === 'scheduled' && !booking?.bookingId
+      && Boolean(booking?.updatedAt && booking.updatedAt.getTime() > row.updatedAt.getTime());
+    return serializeAdminQuote(row, { ...timing, scheduleNeedsReview });
+  });
+}
+
+export async function serializeAdminQuoteWithSchedule(row: AdminQuoteDraft): Promise<AdminQuote> {
+  return (await serializeAdminQuotes([row]))[0];
+}
+
+function assertReviewedQuoteTiming(input: Partial<QuickBookSchedule>, timing: QuickBookSchedule): void {
+  if (timing.bookingType === 'scheduled' && (input.bookingType !== 'scheduled' || input.scheduledAt == null)) {
+    throw new AdminQuoteError('Reload and review the scheduled appointment before using this quote.', 409);
+  }
+  const requestedAt = input.scheduledAt == null ? null : new Date(input.scheduledAt);
+  if ((requestedAt && !Number.isFinite(requestedAt.getTime()))
+    || (input.bookingType !== undefined && input.bookingType !== timing.bookingType)
+    || (input.scheduledAt !== undefined && (requestedAt?.toISOString() ?? null) !== timing.scheduledAt)) {
+    throw new AdminQuoteError('The appointment changed. Reprice the current draft before using its quote.', 409);
+  }
+}
+
+async function assertQuoteTiming(input: QuotePricingInput, booking: QuickBooking | null): Promise<QuickBookSchedule> {
+  const timing = readQuickBookSchedule(booking?.priceBreakdown);
+  if (input.bookingType === 'scheduled' && !booking) throw new AdminQuoteError('Price the scheduled booking before saving its quote.', 409);
+  assertReviewedQuoteTiming(input, timing);
+  if (booking?.bookingId) throw new AdminQuoteError('This booking is already created. Start a new draft for another quote.', 409);
+  try { await validateQuickBookSchedule(timing); }
+  catch (error) { if (error instanceof QuickBookScheduleError) throw new AdminQuoteError(error.message, error.status); throw error; }
+  return timing;
+}
+
+/** Only final booking creation reserves capacity; a phone confirmation must still check current availability. */
+export async function validateAdminQuoteScheduleForConfirmation(row: AdminQuoteDraft, reviewedTiming?: Partial<QuickBookSchedule>): Promise<void> {
+  const booking = await findQuickBooking(row.quickBookingId);
+  const timing = readQuickBookSchedule(booking?.priceBreakdown);
+  if (reviewedTiming) assertReviewedQuoteTiming(reviewedTiming, timing);
+  if (timing.bookingType !== 'scheduled') return;
+  if (!booking?.bookingId && booking?.updatedAt && booking.updatedAt.getTime() > row.updatedAt.getTime()) {
+    throw new AdminQuoteError('The booking changed after this quote was saved. Recalculate and review the quote before confirming.', 409);
+  }
+  if (booking?.bookingId) return;
+  try { await validateQuickBookSchedule(timing); }
+  catch (error) { if (error instanceof QuickBookScheduleError) throw new AdminQuoteError(error.message, error.status); throw error; }
 }
 
 function optionalString(value: string | null | undefined): string | null {
@@ -515,7 +613,10 @@ async function calculateQuotePrice(input: QuotePricingInput, quickBooking: Quick
   const postcode = optionalString(input.postcode) ?? quickBooking?.locationPostcode ?? null;
   const explicitFinalPayablePence = normalizePriceAmountPence(input.priceAmount);
   const forceRecalculation = 'refreshPrice' in input && input.refreshPrice === true;
-  const hasExplicitLockingNutCharge = Object.prototype.hasOwnProperty.call(input, 'lockingWheelNutChargePence');
+  // Linked quote refreshes follow the draft already repriced by the booking API,
+  // including any agreed final-price adjustment. A copied quote charge must not replace it.
+  const hasExplicitLockingNutCharge = Object.prototype.hasOwnProperty.call(input, 'lockingWheelNutChargePence')
+    && !(forceRecalculation && quickBooking);
   const lockingWheelNutChargePence = hasExplicitLockingNutCharge ? input.lockingWheelNutChargePence ?? 0 : 0;
   const quickBookingAdminAdjustmentAmount = optionalNumber(quickBooking?.adminAdjustmentAmount);
   const recalculationAdminAdjustmentAmount =
@@ -541,7 +642,7 @@ async function calculateQuotePrice(input: QuotePricingInput, quickBooking: Quick
     };
   }
 
-  const canCalculate = Boolean((tyreLines.length > 0 || tyreSize) && (quickBooking || (latitude != null && longitude != null)));
+  const canCalculate = Boolean(quickBooking || ((tyreLines.length > 0 || tyreSize) && latitude != null && longitude != null));
 
   if (!canCalculate) {
     if (explicitFinalPayablePence == null) {
@@ -560,6 +661,7 @@ async function calculateQuotePrice(input: QuotePricingInput, quickBooking: Quick
 
   const serviceType = (quickBooking?.serviceType ?? 'fit') as QuickBookServiceType;
   const quickBreakdown = quickBooking?.priceBreakdown as Record<string, unknown> | null | undefined;
+  const schedule = readQuickBookSchedule(quickBreakdown);
   let distanceKm = optionalNumber(quickBooking?.distanceKm);
   let pricingDistanceMiles =
     typeof quickBreakdown?.pricingDistanceMiles === 'number' && Number.isFinite(quickBreakdown.pricingDistanceMiles)
@@ -568,7 +670,10 @@ async function calculateQuotePrice(input: QuotePricingInput, quickBooking: Quick
       ? distanceKm * 0.621371
       : null;
   if (distanceKm == null && latitude != null && longitude != null) {
-    const distanceResult = await resolveQuickBookDistance({ lat: latitude, lng: longitude });
+    const location = { lat: latitude, lng: longitude };
+    const distanceResult = schedule.bookingType === 'scheduled'
+      ? await resolveDistance(location, [])
+      : await resolveQuickBookDistance(location);
     distanceKm = distanceResultToKm(distanceResult);
     pricingDistanceMiles = distanceResult.pricingDistanceMiles;
   }
@@ -604,7 +709,10 @@ async function calculateQuotePrice(input: QuotePricingInput, quickBooking: Quick
       adminAdjustmentAmount: recalculationAdminAdjustmentAmount,
       adminAdjustmentReason: recalculationAdminAdjustmentReason,
       adminDistanceLimitMiles,
-      pricingContext: 'manual_quote',
+      pricingContext: quickBooking && forceRecalculation
+        ? resolveQuickBookPricingContext(schedule, typeof quickBreakdown?.pricingContext === 'string' ? quickBreakdown.pricingContext as PricingContext : undefined)
+        : schedule.bookingType === 'scheduled' ? 'scheduled_mobile_fitting' : 'manual_quote',
+      bookingDate: schedule.scheduledAt ? new Date(schedule.scheduledAt) : undefined,
     });
 
     return {
@@ -626,6 +734,7 @@ async function calculateQuotePrice(input: QuotePricingInput, quickBooking: Quick
 
 export async function buildAdminQuoteInsert(input: CreateAdminQuoteInput, createdByAdminId: string): Promise<NewAdminQuoteDraft> {
   const quickBooking = await findQuickBooking(input.quickBookingId);
+  await assertQuoteTiming(input, quickBooking);
   const priced = await calculateQuotePrice(input, quickBooking);
   const expiresAt = input.expiresAt ? new Date(input.expiresAt) : getDefaultQuoteExpiresAt();
 
@@ -653,7 +762,19 @@ export async function buildAdminQuoteInsert(input: CreateAdminQuoteInput, create
 
 export async function buildAdminQuoteUpdate(input: UpdateAdminQuoteInput, existing: AdminQuoteDraft): Promise<Partial<NewAdminQuoteDraft>> {
   const requestedQuickBookingId = input.quickBookingId === undefined ? existing.quickBookingId : input.quickBookingId;
+  if (existing.quickBookingId && requestedQuickBookingId !== existing.quickBookingId) throw new AdminQuoteError('Create a new quote to use a different booking draft.', 409);
   const quickBooking = await findQuickBooking(requestedQuickBookingId);
+  if (input.quoteStatus !== 'CANCELLED') await assertQuoteTiming(input, quickBooking);
+  const linkedScheduleChanged = Boolean(quickBooking && !quickBooking.bookingId
+    && readQuickBookSchedule(quickBooking.priceBreakdown).bookingType === 'scheduled'
+    && (!quickBooking.updatedAt || quickBooking.updatedAt.getTime() > existing.updatedAt.getTime()));
+  const needsRepricing = Boolean(quickBooking && (getEffectiveAdminQuoteStatus(existing) === 'EXPIRED' || linkedScheduleChanged));
+  const requestsActivation = (input.quoteStatus !== undefined && input.quoteStatus !== 'EXPIRED' && input.quoteStatus !== 'CANCELLED')
+    || input.expiresAt !== undefined;
+  if (needsRepricing && requestsActivation && input.refreshPrice !== true) {
+    throw new AdminQuoteError('Recalculate this expired quote against the current booking draft before using it again.', 409);
+  }
+  const refreshFromLinkedDraft = needsRepricing && input.refreshPrice === true;
   const explicitFinalPayablePence = normalizePriceAmountPence(input.priceAmount);
   const hasExplicitFinalPayable = explicitFinalPayablePence != null && input.refreshPrice !== true;
   const shouldRefreshPrice = Boolean(
@@ -662,6 +783,8 @@ export async function buildAdminQuoteUpdate(input: UpdateAdminQuoteInput, existi
       input.quickBookingId !== undefined ||
       input.tyreSize !== undefined ||
       input.quantity !== undefined ||
+      input.tyreLines !== undefined ||
+      input.items !== undefined ||
       input.latitude !== undefined ||
       input.longitude !== undefined ||
       input.lockingWheelNutChargePence !== undefined),
@@ -671,14 +794,18 @@ export async function buildAdminQuoteUpdate(input: UpdateAdminQuoteInput, existi
     quickBookingId: requestedQuickBookingId,
     customerName: input.customerName ?? existing.customerName,
     customerPhone: input.customerPhone ?? existing.customerPhone,
-    address: input.address ?? existing.address,
-    postcode: input.postcode ?? existing.postcode,
-    latitude: input.latitude ?? optionalNumber(existing.latitude),
-    longitude: input.longitude ?? optionalNumber(existing.longitude),
-    tyreSize: input.tyreSize ?? existing.tyreSize,
-    quantity: input.quantity ?? existing.quantity,
+    address: input.address ?? (refreshFromLinkedDraft ? quickBooking?.locationAddress : existing.address),
+    postcode: input.postcode ?? (refreshFromLinkedDraft ? quickBooking?.locationPostcode : existing.postcode),
+    latitude: input.latitude ?? optionalNumber(refreshFromLinkedDraft ? quickBooking?.locationLat : existing.latitude),
+    longitude: input.longitude ?? optionalNumber(refreshFromLinkedDraft ? quickBooking?.locationLng : existing.longitude),
+    tyreSize: input.tyreSize ?? (refreshFromLinkedDraft ? quickBooking?.tyreSize : existing.tyreSize),
+    quantity: input.quantity ?? (refreshFromLinkedDraft ? quickBooking?.tyreCount ?? 1 : existing.quantity),
+    ...(input.tyreLines !== undefined ? { tyreLines: input.tyreLines } : {}),
+    ...(input.items !== undefined ? { items: input.items } : {}),
     lockingWheelNutStatus: input.lockingWheelNutStatus ?? existing.lockingWheelNutStatus,
-    lockingWheelNutChargePence: input.lockingWheelNutChargePence ?? existing.lockingWheelNutChargePence ?? 0,
+    ...(input.lockingWheelNutChargePence !== undefined
+      ? { lockingWheelNutChargePence: input.lockingWheelNutChargePence }
+      : !quickBooking ? { lockingWheelNutChargePence: existing.lockingWheelNutChargePence ?? 0 } : {}),
     ...(input.refreshPrice === true ? { refreshPrice: true } : {}),
     ...(explicitFinalPayablePence != null ? { priceAmount: explicitFinalPayablePence } : {}),
   };
@@ -699,6 +826,8 @@ export async function buildAdminQuoteUpdate(input: UpdateAdminQuoteInput, existi
   if (input.expiresAt !== undefined) update.expiresAt = new Date(input.expiresAt);
   if (input.internalNotes !== undefined) update.internalNotes = optionalString(input.internalNotes);
   if (input.quickBookingId !== undefined) update.quickBookingId = quickBooking?.id ?? null;
+  // Notes-only edits cannot make a stale quote current by advancing updatedAt.
+  if (needsRepricing && input.refreshPrice !== true && input.quoteStatus !== 'CANCELLED') update.quoteStatus = 'EXPIRED';
 
   if (shouldRefreshPrice) {
     const priced = await calculateQuotePrice(mergedForPricing, quickBooking);
@@ -711,8 +840,11 @@ export async function buildAdminQuoteUpdate(input: UpdateAdminQuoteInput, existi
     update.postcode = priced.postcode;
     if (input.refreshPrice) {
       update.expiresAt = getDefaultQuoteExpiresAt();
-      if (getEffectiveAdminQuoteStatus(existing) === 'EXPIRED') {
+      if (getEffectiveAdminQuoteStatus(existing) === 'EXPIRED' || linkedScheduleChanged) {
         update.quoteStatus = 'QUOTED';
+        update.confirmedAt = null;
+        update.confirmationMethod = null;
+        update.selectedPaymentOption = null;
       }
     }
   } else if (explicitFinalPayablePence != null) {

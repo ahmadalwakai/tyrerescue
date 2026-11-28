@@ -22,8 +22,9 @@ vi.mock('@/lib/notifications/customer-push', () => ({ notifyCustomerChatMessage:
 
 import { authMobile } from '../auth';
 import { getOrCreateDirectDriverConversation, isDirectChatSchemaUnavailable } from '../chat/direct-driver';
-import { canAccessConversation } from '../chat/permissions';
-import { getConversationDetail, getMessages, listConversations, markConversationRead } from '../chat/queries';
+import { canAccessConversation, getConversationDriver } from '../chat/permissions';
+import { getConversationDetail, getMessages, getTotalUnread, listConversations, markConversationRead } from '../chat/queries';
+import { ChatSendAccessError } from '../chat/booking-message';
 import { POST as openRoute } from '../../app/api/chat/conversations/direct-driver/route';
 import { GET as listRoute, POST as bookingRoute } from '../../app/api/chat/conversations/route';
 import { GET as readMessages, POST as sendRoute } from '../../app/api/chat/conversations/[conversationId]/messages/route';
@@ -61,7 +62,7 @@ beforeAll(async () => {
   for (const table of [schema.users, schema.drivers, schema.bookings, schema.bookingConversations, schema.auditLogs,
     schema.conversationParticipants, schema.bookingMessages, schema.messageAttachments, schema.messageReadState]) {
     const { name, columns } = getTableConfig(table);
-    const definitions = columns.filter((column) => column.name !== 'direct_driver_id').map((column) => {
+    const definitions = columns.filter((column) => !['direct_driver_id', 'private_driver_user_id'].includes(column.name)).map((column) => {
       let defaultSql = '';
       if (column.default !== undefined) defaultSql = ` DEFAULT ${typeof column.default === 'object'
         ? dialect.sqlToQuery(column.default as Parameters<PgDialect['sqlToQuery']>[0]).sql
@@ -77,6 +78,9 @@ beforeAll(async () => {
   const guestMigration = readFileSync('drizzle/migrations/0036_customer_guest_chat.sql', 'utf8');
   await pg.exec(guestMigration);
   await pg.exec(guestMigration);
+  const privateOwnerMigration = readFileSync('drizzle/migrations/0037_private_booking_chat_owner.sql', 'utf8');
+  await pg.exec(privateOwnerMigration);
+  await pg.exec(privateOwnerMigration);
   vi.stubEnv('CUSTOMER_BOOKING_ACCESS_SECRET', 'isolated-customer-booking-secret-32-characters-minimum');
   state.db = drizzle(pg, { schema });
 }, 30_000);
@@ -268,6 +272,122 @@ describe('direct driver chat with real isolated PostgreSQL', () => {
     } finally { await pg.exec('ALTER TABLE booking_conversations RENAME COLUMN isolated_hidden_column TO direct_driver_id'); }
   });
 
+  async function reassignmentFixture() {
+    await state.db.insert(schema.bookings).values({ id: bookingId, refNumber: 'ISOLATED-HANDOFF', userId: customer, driverId,
+      bookingType: 'emergency', serviceType: 'tyre_replacement', status: 'paid', addressLine: 'Synthetic address', lat: '55', lng: '-4',
+      customerName: 'Private customer', customerEmail: 'customer@isolated.invalid', customerPhone: '000000000',
+      priceSnapshot: {}, subtotal: '100', vatAmount: '20', totalAmount: '120' });
+    const open = async (channel: 'admin_driver' | 'customer_driver') => {
+      const response = await bookingRoute(request({ bookingId, channel }));
+      expect(response.status).toBe(201);
+      return (await response.json()).conversationId as string;
+    };
+    const privateId = await open('admin_driver');
+    const customerId = await open('customer_driver');
+    await sendMessage(privateId, admin, 'admin', 'Private history for the original driver');
+    await sendMessage(customerId, customer, 'customer', 'Customer location');
+    await state.db.update(schema.bookings).set({ driverId: otherDriverId }).where(eq(schema.bookings.id, bookingId));
+    return { privateId, customerId, open };
+  }
+
+  it('revokes a former driver from customer chat reads, sends, lists and badges immediately on reassignment', async () => {
+    const { privateId, customerId } = await reassignmentFixture();
+    expect(await canAccessConversation({ id: driverUser, role: 'driver' }, customerId)).toBe(false);
+    expect(await canAccessConversation({ id: otherDriverUser, role: 'driver' }, customerId)).toBe(true);
+    expect(await getConversationDriver(customerId)).toMatchObject({ id: otherDriverId, userId: otherDriverUser });
+    login(driverUser, 'driver');
+    expect((await readMessages(request(), context(customerId))).status).toBe(403);
+    expect((await detailRoute(request(), context(customerId))).status).toBe(403);
+    expect((await readRoute(request({}), context(customerId))).status).toBe(403);
+    expect((await sendRoute(request({ body: 'Stale driver send', messageType: 'text' }), context(customerId))).status).toBe(403);
+    expect((await listConversations(driverUser, 'driver')).map((row) => row.id)).toEqual([privateId]);
+    expect(await getTotalUnread(driverUser)).toBe(1);
+    expect((await listConversations(otherDriverUser, 'driver'))[0]).toMatchObject({ id: customerId, driverId: otherDriverId, driverName: 'Other driver', unreadCount: 1 });
+    expect((await getConversationDetail(customerId))?.participants.filter((p) => p.role === 'driver')).toEqual([
+      { userId: otherDriverUser, name: 'Other driver', role: 'driver' },
+    ]);
+  });
+
+  it('keeps private history with the original driver even when a later driver participant exists', async () => {
+    const { privateId, customerId, open } = await reassignmentFixture();
+    await state.db.insert(schema.conversationParticipants).values({ conversationId: privateId, userId: otherDriverUser, role: 'driver', joinedAt: new Date('2099-01-01T00:00:00Z') });
+    expect(await canAccessConversation({ id: driverUser, role: 'driver' }, privateId)).toBe(true);
+    expect(await canAccessConversation({ id: otherDriverUser, role: 'driver' }, privateId)).toBe(false);
+    login(otherDriverUser, 'driver');
+    expect((await readMessages(request(), context(privateId))).status).toBe(403);
+    expect((await sendRoute(request({ body: 'Inherit private history', messageType: 'text' }), context(privateId))).status).toBe(403);
+    const newPrivateId = await open('admin_driver');
+    expect(newPrivateId).not.toBe(privateId);
+    expect(await open('admin_driver')).toBe(newPrivateId);
+    expect(await canAccessConversation({ id: driverUser, role: 'driver' }, newPrivateId)).toBe(false);
+    expect((await listConversations(otherDriverUser, 'driver')).map((row) => row.id).sort()).toEqual([newPrivateId, customerId].sort());
+    expect((await listConversations(admin, 'admin', { driverId: driverId })).map((row) => row.id)).toEqual([privateId]);
+    expect((await listConversations(admin, 'admin', { driverId: otherDriverId })).map((row) => row.id).sort()).toEqual([newPrivateId, customerId].sort());
+  });
+
+  it('routes customer chat pushes only to the current driver and private pushes only to the original driver', async () => {
+    const { privateId, customerId } = await reassignmentFixture();
+    expect((await sendRoute(request({ body: 'Customer thread update', messageType: 'text' }), context(customerId))).status).toBe(201);
+    expect(notifyDriverNewMessage).toHaveBeenCalledExactlyOnceWith(otherDriverId, customerId, 'admin', 'Customer thread update');
+    vi.mocked(notifyDriverNewMessage).mockClear();
+    expect((await sendRoute(request({ body: 'Original driver only', messageType: 'text' }), context(privateId))).status).toBe(201);
+    expect(notifyDriverNewMessage).toHaveBeenCalledExactlyOnceWith(driverId, privateId, 'admin', 'Original driver only');
+    await state.db.update(schema.bookings).set({ driverId: null }).where(eq(schema.bookings.id, bookingId));
+    vi.mocked(notifyDriverNewMessage).mockClear();
+    expect(await canAccessConversation({ id: otherDriverUser, role: 'driver' }, customerId)).toBe(false);
+    expect((await sendRoute(request({ body: 'No driver assigned', messageType: 'text' }), context(customerId))).status).toBe(201);
+    expect(notifyDriverNewMessage).not.toHaveBeenCalled();
+  });
+
+  it('never transfers private history to a stale participant after the original driver account is removed', async () => {
+    const { privateId, open } = await reassignmentFixture();
+    await state.db.insert(schema.conversationParticipants).values({ conversationId: privateId, userId: otherDriverUser, role: 'driver' });
+    // This fixture omits FKs; explicitly apply the production ON DELETE CASCADE
+    // effects. The migration suite separately verifies the actual cascade.
+    await state.db.delete(schema.conversationParticipants).where(eq(schema.conversationParticipants.userId, driverUser));
+    await state.db.delete(schema.drivers).where(eq(schema.drivers.id, driverId));
+    await state.db.delete(schema.users).where(eq(schema.users.id, driverUser));
+    expect(await getConversationDriver(privateId)).toBeNull();
+    expect(await canAccessConversation({ id: otherDriverUser, role: 'driver' }, privateId)).toBe(false);
+    login(otherDriverUser, 'driver');
+    expect((await readMessages(request(), context(privateId))).status).toBe(403);
+    expect((await sendRoute(request({ body: 'Surviving participant', messageType: 'text' }), context(privateId))).status).toBe(403);
+    expect(await open('admin_driver')).not.toBe(privateId);
+    expect((await listConversations(otherDriverUser, 'driver')).some((row) => row.id === privateId)).toBe(false);
+    login(admin, 'admin');
+    expect((await sendRoute(request({ body: 'Retained admin history', messageType: 'text' }), context(privateId))).status).toBe(201);
+    expect(notifyDriverNewMessage).not.toHaveBeenCalled();
+  });
+
+  it('rechecks driver authority inside the write transaction and does not increment stale driver subscriptions', async () => {
+    const { privateId, customerId } = await reassignmentFixture();
+    await expect(sendMessage(customerId, driverUser, 'driver', 'Request authorized before handoff')).rejects.toBeInstanceOf(ChatSendAccessError);
+    await expect(sendMessage(privateId, otherDriverUser, 'driver', 'Wrong private recipient')).rejects.toBeInstanceOf(ChatSendAccessError);
+    await expect(sendMessage(customerId, otherDriverUser, 'driver', 'Current driver')).resolves.toMatchObject({ senderId: otherDriverUser });
+    await sendMessage(customerId, admin, 'admin', 'Current customer chat');
+    const states = await state.db.select().from(schema.messageReadState);
+    expect(states.find((row) => row.conversationId === customerId && row.userId === driverUser)?.unreadCount).toBe(1);
+    expect((await getMessages(customerId, 'admin')).messages.map((message) => message.body)).not.toContain('Request authorized before handoff');
+  });
+
+  it('fails closed for private booking history before migration without blocking customer or direct chat lists', async () => {
+    const { privateId, customerId } = await reassignmentFixture();
+    const direct = await getOrCreateDirectDriverConversation(admin, otherDriverId);
+    await pg.exec('ALTER TABLE booking_conversations RENAME COLUMN private_driver_user_id TO isolated_hidden_private_owner');
+    try {
+      expect(await canAccessConversation({ id: driverUser, role: 'driver' }, privateId)).toBe(false);
+      expect(await canAccessConversation({ id: otherDriverUser, role: 'driver' }, privateId)).toBe(false);
+      expect((await listConversations(otherDriverUser, 'driver')).map((row) => row.id).sort()).toEqual([customerId, direct.conversationId].sort());
+      expect((await listConversations(customer, 'customer')).map((row) => row.id)).toEqual([customerId]);
+      login(otherDriverUser, 'driver');
+      expect((await readMessages(request(), context(privateId))).status).toBe(403);
+      expect((await readMessages(request(), context(customerId))).status).toBe(200);
+      expect((await readMessages(request(), context(direct.conversationId))).status).toBe(200);
+    } finally {
+      await pg.exec('ALTER TABLE booking_conversations RENAME COLUMN isolated_hidden_private_owner TO private_driver_user_id');
+    }
+  });
+
   async function guestFixture() {
     await state.db.insert(schema.bookings).values({ id: bookingId, refNumber: 'ISOLATED-GUEST', userId: null, driverId,
       bookingType: 'emergency', serviceType: 'tyre_replacement', status: 'paid', addressLine: 'Synthetic address', lat: '55', lng: '-4',
@@ -299,7 +419,7 @@ describe('direct driver chat with real isolated PostgreSQL', () => {
     expect((await readMessages(guestRequest(undefined, '/api/chat/messages', wrongProof), context(conversationId))).status).toBe(403);
     expect((await readMessages(request(), context(conversationId))).status).toBe(403);
     expect((await bookingRoute(guestRequest({ bookingId, channel: 'admin_driver' }))).status).toBe(403);
-    expect((await bookingRoute(guestRequest({ bookingId, channel: 'customer_driver' }))).status).toBe(403);
+    expect((await bookingRoute(guestRequest({ bookingId, channel: 'customer_driver' }))).status).toBe(201);
     login(driverUser, 'driver');
     await state.db.insert(schema.conversationParticipants).values({ conversationId, userId: driverUser, role: 'driver' });
     expect((await readMessages(request(), context(conversationId))).status).toBe(403);
@@ -309,7 +429,7 @@ describe('direct driver chat with real isolated PostgreSQL', () => {
     const { conversationId, guestRequest } = await guestFixture();
     login(admin, 'admin');
     expect((await sendRoute(request({ body: 'Private reply', messageType: 'text' }), context(conversationId))).status).toBe(201);
-    expect(notifyCustomerChatMessage).toHaveBeenCalledExactlyOnceWith({ bookingId, conversationId });
+    expect(notifyCustomerChatMessage).toHaveBeenCalledExactlyOnceWith({ bookingId, conversationId, eventKey: expect.stringMatching(/^chat:[0-9a-f-]{36}$/) });
     expect(notifyDriverNewMessage).not.toHaveBeenCalled();
     expect((await sendRoute(request({ body: 'Internal only', messageType: 'admin_note' }), context(conversationId))).status).toBe(201);
     expect(notifyCustomerChatMessage).toHaveBeenCalledTimes(1);
@@ -351,6 +471,16 @@ describe('direct driver chat with real isolated PostgreSQL', () => {
     const direct = await getOrCreateDirectDriverConversation(admin, driverId);
     const other = await sendMessage(direct.conversationId, admin, 'admin', 'Another private thread');
     await readRoute(guestRequest({ lastReadMessageId: other.id }), context(conversationId));
+    expect(await getGuestUnreadCount(conversationId)).toBe(0);
+  });
+
+  it('counts driver replies in guest customer/driver chat and clears them with the normal read marker', async () => {
+    const { guestRequest } = await guestFixture();
+    const response = await bookingRoute(guestRequest({ bookingId, channel: 'customer_driver' }));
+    const { conversationId } = await response.json();
+    const message = await sendMessage(conversationId, driverUser, 'driver', 'Driver arrival update');
+    expect(await getGuestUnreadCount(conversationId)).toBe(1);
+    expect((await readRoute(guestRequest({ lastReadMessageId: message.id }), context(conversationId))).status).toBe(200);
     expect(await getGuestUnreadCount(conversationId)).toBe(0);
   });
 

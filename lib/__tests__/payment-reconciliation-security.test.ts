@@ -2,10 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   rows: [] as unknown[], retrieveIntent: vi.fn(), retrieveSession: vi.fn(),
-  persist: vi.fn(), commit: vi.fn(),
+  persist: vi.fn(), commit: vi.fn(), touched: 0, ordered: false,
 }));
 vi.mock('@/lib/db', () => ({ db: {
-  select: () => ({ from: () => ({ where: () => ({ limit: async () => mocks.rows }) }) }),
+  select: () => ({ from: () => ({ where: () => ({
+    orderBy: () => { mocks.ordered = true; return { limit: async () => mocks.rows }; },
+  }) }) }),
+  update: () => ({ set: () => ({ where: async () => { mocks.touched += 1; } }) }),
 } }));
 vi.mock('@/lib/stripe', () => ({ stripe: {
   paymentIntents: { retrieve: mocks.retrieveIntent },
@@ -31,6 +34,17 @@ describe('server scheduled Stripe reconciliation', () => {
     mocks.retrieveIntent.mockResolvedValue(intent);
     mocks.persist.mockResolvedValue({ state: 'applied', bookingId });
     mocks.commit.mockResolvedValue({ success: true });
+    mocks.touched = 0;
+    mocks.ordered = false;
+  });
+
+  it('checks the least recently checked rows first and stamps every row it checks', async () => {
+    mocks.rows = [{ id: 'a', bookingId, stripePiId: intent.id }, { id: 'b', bookingId, stripePiId: 'pi_still_processing' }];
+    mocks.retrieveIntent.mockImplementation(async (id: string) => (id === intent.id ? intent : { ...intent, id, status: 'processing' }));
+    await GET(request());
+    expect(mocks.ordered).toBe(true);
+    // Settled or not, each row moves to the back of the queue.
+    expect(mocks.touched).toBe(2);
   });
   afterEach(() => vi.unstubAllEnvs());
 

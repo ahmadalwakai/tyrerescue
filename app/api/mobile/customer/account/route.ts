@@ -40,8 +40,11 @@ export async function DELETE(request: Request) {
     const result = await db.execute(sql`
       WITH deleted AS (
         UPDATE users SET name = 'Deleted customer', email = ${anonymousEmail},
-          phone = NULL, password_hash = NULL, email_verified = false, role = 'deleted_customer', updated_at = NOW()
+          phone = NULL, password_hash = NULL, email_verified = false, role = 'deleted_customer',
+          customer_session_version = customer_session_version + 1,
+          customer_suspended_at = NULL, customer_suspension_reason = NULL, updated_at = NOW()
         WHERE id = ${user.id}::uuid AND role = 'customer' AND password_hash = ${credentials.passwordHash}
+          AND customer_suspended_at IS NULL AND customer_session_version = ${user.customerSessionVersion ?? 0}
         RETURNING id
       ), oauth_removed AS (
         DELETE FROM accounts WHERE user_id IN (SELECT id FROM deleted)
@@ -49,6 +52,8 @@ export async function DELETE(request: Request) {
         DELETE FROM password_reset_tokens WHERE user_id IN (SELECT id FROM deleted)
       ), verification_removed AS (
         DELETE FROM email_verification_tokens WHERE user_id IN (SELECT id FROM deleted)
+      ), email_changes_removed AS (
+        DELETE FROM customer_email_changes WHERE user_id IN (SELECT id FROM deleted)
       ), subscriptions_removed AS (
         DELETE FROM customer_push_subscriptions WHERE owner_user_id IN (SELECT id FROM deleted)
           OR push_token_id IN (SELECT id FROM customer_push_tokens WHERE user_id IN (SELECT id FROM deleted))

@@ -1,6 +1,6 @@
 {
   "name": "tyre-rescue-stock",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "main": "expo-router/entry",
   "engines": {
@@ -19,6 +19,7 @@
     "expo": "~55.0.28",
     "expo-constants": "~55.0.17",
     "expo-font": "~55.0.8",
+    "expo-image-picker": "~55.0.22",
     "expo-linking": "~55.0.16",
     "expo-router": "~55.0.17",
     "expo-secure-store": "~55.0.15",

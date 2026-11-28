@@ -9,12 +9,19 @@ export interface BookingConversationClient {
 export async function openBookingConversation(client: BookingConversationClient, input: {
   bookingId: string; channel: ChatChannel; initiatorUserId: string | null; initiatorRole: ChatRole; targetDriverUserId?: string | null;
 }) {
+  if (input.channel === 'admin_driver' && !input.targetDriverUserId) {
+    throw new Error('A private booking conversation requires a driver recipient');
+  }
   await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`booking-chat:${input.bookingId}:${input.channel}`]);
   const found = input.targetDriverUserId && input.channel === 'admin_driver'
-    ? await client.query(`SELECT c.id FROM booking_conversations c JOIN conversation_participants p ON p.conversation_id = c.id
-      WHERE c.booking_id = $1 AND c.channel = $2 AND p.user_id = $3 ORDER BY c.created_at, c.id LIMIT 1`, [input.bookingId, input.channel, input.targetDriverUserId])
+    ? await client.query(`SELECT c.id FROM booking_conversations c
+      WHERE c.booking_id = $1 AND c.channel = $2 AND c.private_driver_user_id = $3::uuid
+      ORDER BY c.created_at, c.id LIMIT 1`, [input.bookingId, input.channel, input.targetDriverUserId])
     : await client.query('SELECT id FROM booking_conversations WHERE booking_id = $1 AND channel = $2 ORDER BY created_at, id LIMIT 1', [input.bookingId, input.channel]);
-  const created = found.rows[0] ? found : await client.query('INSERT INTO booking_conversations (booking_id, channel) VALUES ($1, $2) RETURNING id', [input.bookingId, input.channel]);
+  const created = found.rows[0] ? found : input.channel === 'admin_driver'
+    ? await client.query('INSERT INTO booking_conversations (booking_id, channel, private_driver_user_id) VALUES ($1, $2, $3) RETURNING id',
+      [input.bookingId, input.channel, input.targetDriverUserId])
+    : await client.query('INSERT INTO booking_conversations (booking_id, channel) VALUES ($1, $2) RETURNING id', [input.bookingId, input.channel]);
   const conversationId = created.rows[0]?.id;
   if (typeof conversationId !== 'string') throw new Error('Could not open booking conversation');
   const participants: [string, ChatRole][] = [];

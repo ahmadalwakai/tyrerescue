@@ -26,13 +26,16 @@ describe('customer release migrations on isolated PostgreSQL', () => {
     state.db = drizzle(pg, { schema });
     try {
       await pg.exec(`
-        CREATE TABLE users (id uuid PRIMARY KEY);
+        CREATE TABLE users (id uuid PRIMARY KEY, role text NOT NULL DEFAULT 'customer');
+        CREATE TABLE password_reset_tokens (id uuid PRIMARY KEY);
+        CREATE TABLE email_verification_tokens (id uuid PRIMARY KEY);
         CREATE TABLE bookings (id uuid PRIMARY KEY, user_id uuid REFERENCES users(id), ref_number text UNIQUE NOT NULL);
         CREATE TABLE booking_conversations (id uuid PRIMARY KEY, booking_id uuid REFERENCES bookings(id));
         CREATE TABLE booking_messages (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), conversation_id uuid NOT NULL REFERENCES booking_conversations(id) ON DELETE CASCADE, sender_id uuid NOT NULL REFERENCES users(id), sender_role text NOT NULL, body text);
         CREATE TABLE tracking_sessions (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), booking_id uuid NOT NULL REFERENCES bookings(id), customer_token text NOT NULL);
         CREATE TABLE customer_push_tokens (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid REFERENCES users(id), booking_id uuid REFERENCES bookings(id), token text NOT NULL UNIQUE, platform text NOT NULL DEFAULT 'ios', last_ref_number varchar(20), is_active boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
-        INSERT INTO users VALUES ('${user}');
+        CREATE TABLE customer_live_activities (activity_id text PRIMARY KEY, booking_id uuid REFERENCES bookings(id));
+        INSERT INTO users(id) VALUES ('${user}');
         INSERT INTO bookings VALUES ('${bookingA}', NULL, 'TR-A'), ('${bookingB}', NULL, 'TR-B');
         INSERT INTO booking_conversations VALUES ('${conversation}', '${bookingA}');
         INSERT INTO booking_messages VALUES ('${originalMessage}', '${conversation}', '${user}', 'admin', 'Existing staff message');
@@ -42,6 +45,7 @@ describe('customer release migrations on isolated PostgreSQL', () => {
       await pg.exec(readFileSync('drizzle/migrations/0035_customer_push_subscriptions.sql', 'utf8'));
       await pg.exec(readFileSync('drizzle/migrations/0036_customer_guest_chat.sql', 'utf8'));
       await pg.exec(readFileSync('drizzle/migrations/0036_customer_guest_chat.sql', 'utf8'));
+      await pg.exec(readFileSync('drizzle/migrations/0042_customer_account_security.sql', 'utf8'));
       expect((await pg.query('SELECT body, sender_id FROM booking_messages')).rows).toEqual([{ body: 'Existing staff message', sender_id: user }]);
       expect((await pg.query('SELECT is_active, user_id, booking_id FROM customer_push_tokens')).rows).toEqual([{ is_active: false, user_id: null, booking_id: null }]);
       expect((await pg.query('SELECT share_version FROM tracking_sessions')).rows).toEqual([{ share_version: 0 }]);

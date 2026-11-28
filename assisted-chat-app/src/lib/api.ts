@@ -115,6 +115,9 @@ function inferBaseUrl(): string {
 
 let resolvedApiBaseUrl: string;
 let apiContextRevision = 0;
+let workspaceSourceApp: string | null = null;
+let workspaceSourceToken: string | null = null;
+let workspaceSourceBaseUrl: string | null = null;
 try {
   resolvedApiBaseUrl = inferBaseUrl();
   logStartupModuleCompleted('API config module', {
@@ -143,12 +146,39 @@ export function getApiContextRevision(): number {
   return apiContextRevision;
 }
 
-// EXPO_PUBLIC_API_BASE_URL always wins (dev LAN override).
-// In production, calling setApiBaseUrl switches the active project backend.
+/** Workspaces are booking sources on the central service, never foreign APIs. */
+export function isCentralAdminApiBaseUrl(value = resolvedApiBaseUrl): boolean {
+  try {
+    const url = new URL(value);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password
+      || url.search || url.hash || !['', '/'].includes(url.pathname)) return false;
+    return url.origin === PRODUCTION_API_URL || (__DEV__ && isLocalDevHost(url.hostname));
+  } catch { return false; }
+}
+
+export function getWorkspaceSourceApp(): string | null {
+  return currentToken && workspaceSourceToken === currentToken && workspaceSourceBaseUrl === resolvedApiBaseUrl
+    && isCentralAdminApiBaseUrl() ? workspaceSourceApp : null;
+}
+
+export function setWorkspaceSourceApp(sourceApp: string | null): void {
+  if (sourceApp !== null && !/^[a-z0-9][a-z0-9_]{0,59}$/.test(sourceApp)) throw new Error('Invalid workspace.');
+  const next = currentToken && isCentralAdminApiBaseUrl() ? sourceApp : null;
+  if (next !== getWorkspaceSourceApp()) apiContextRevision += 1;
+  workspaceSourceApp = next;
+  workspaceSourceToken = next ? currentToken : null;
+  workspaceSourceBaseUrl = next ? resolvedApiBaseUrl : null;
+}
+
+// A development override keeps the local API fixed. In release builds the env
+// URL is only the startup default; workspace selection controls the backend.
 export function setApiBaseUrl(url: string): void {
-  if (process.env.EXPO_PUBLIC_API_BASE_URL?.trim()) return;
+  if (__DEV__ && process.env.EXPO_PUBLIC_API_BASE_URL?.trim()) return;
   const next = url.replace(/\/$/, '');
-  if (next !== resolvedApiBaseUrl) apiContextRevision += 1;
+  if (next !== resolvedApiBaseUrl) {
+    setWorkspaceSourceApp(null);
+    apiContextRevision += 1;
+  }
   resolvedApiBaseUrl = next;
 }
 
@@ -167,12 +197,17 @@ if (__DEV__) {
 // and stored locally by `useAdminSession` after the login screen.
 //
 // EXPO_PUBLIC_ADMIN_TOKEN remains as an optional dev-only fallback so the
-// app still works when no one has logged in yet.
+// app still works when no one has logged in yet. Release builds ignore it:
+// an EXPO_PUBLIC_ value is compiled into the bundle, so a token set by
+// mistake in an EAS environment would otherwise ship inside the app.
 let currentToken: string | null =
-  process.env.EXPO_PUBLIC_ADMIN_TOKEN?.trim() || null;
+  (__DEV__ && process.env.EXPO_PUBLIC_ADMIN_TOKEN?.trim()) || null;
 export function setAdminToken(token: string | null): void {
   const next = token && token.trim() ? token.trim() : null;
-  if (next !== currentToken) apiContextRevision += 1;
+  if (next !== currentToken) {
+    setWorkspaceSourceApp(null);
+    apiContextRevision += 1;
+  }
   currentToken = next;
 }
 
@@ -201,10 +236,40 @@ export class ApiError extends Error {
   }
 }
 
+export const REQUEST_TIMEOUT_ERROR = 'The server took too long to respond. Check your connection and retry.';
+const DEFAULT_REQUEST_TIMEOUT_MS = 20_000;
+
+/**
+ * An AbortSignal that fires when the caller's signal aborts or after
+ * `timeoutMs`. Built by hand because Hermes lacks AbortSignal.timeout/any.
+ * Call `dispose()` once the request settles.
+ */
+export function createRequestSignal(signal: AbortSignal | undefined, timeoutMs: number) {
+  const controller = new AbortController();
+  let timedOut = false;
+  const onCallerAbort = () => controller.abort();
+  if (signal?.aborted) controller.abort();
+  else signal?.addEventListener('abort', onCallerAbort);
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  return {
+    signal: controller.signal,
+    timedOut: () => timedOut,
+    dispose: () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onCallerAbort);
+    },
+  };
+}
+
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 interface RequestOptions {
   signal?: AbortSignal;
+  /** Defaults to 20 seconds; covers the response body as well. */
+  timeoutMs?: number;
 }
 
 async function request<T>(
@@ -213,17 +278,42 @@ async function request<T>(
   body?: unknown,
   options: RequestOptions = {},
 ): Promise<T> {
+  const deadline = createRequestSignal(options.signal, options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS);
+  try {
+    return await requestWithSignal<T>(method, path, body, options.signal, deadline.signal);
+  } catch (error) {
+    // A caller's own abort keeps its original error; only our deadline is
+    // reported as a timeout.
+    if (deadline.timedOut() && !options.signal?.aborted) {
+      throw new ApiError(REQUEST_TIMEOUT_ERROR, 0);
+    }
+    throw error;
+  } finally {
+    deadline.dispose();
+  }
+}
+
+async function requestWithSignal<T>(
+  method: Method,
+  path: string,
+  body: unknown,
+  callerSignal: AbortSignal | undefined,
+  signal: AbortSignal,
+): Promise<T> {
+  const options = { signal: callerSignal };
+  normalizeDevWebApiBaseUrl();
+  const sourceApp = getWorkspaceSourceApp();
   const requestInit: RequestInit = {
     method,
     headers: {
       'Content-Type': 'application/json',
       ...(currentToken ? { Authorization: `Bearer ${currentToken}` } : {}),
+      ...(sourceApp ? { 'x-workspace-source-app': sourceApp } : {}),
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
-    signal: options.signal,
+    signal,
   };
 
-  normalizeDevWebApiBaseUrl();
   const requestContextRevision = apiContextRevision;
 
   let res: Response | null = null;
@@ -237,7 +327,7 @@ async function request<T>(
       if (requestContextRevision === apiContextRevision) resolvedApiBaseUrl = baseUrl;
       break;
     } catch (error) {
-      if (options.signal?.aborted) throw error;
+      if (options.signal?.aborted || signal.aborted) throw error;
       lastNetworkError = error;
       const nextBaseUrl = baseUrls[index + 1];
       if (__DEV__ && nextBaseUrl) {
@@ -258,7 +348,7 @@ async function request<T>(
   try {
     payload = ct.includes('application/json') ? await res.json() : await res.text();
   } catch (error) {
-    if (res.status !== 401 || options.signal?.aborted) throw error;
+    if (res.status !== 401 || options.signal?.aborted || signal.aborted) throw error;
     // Even an invalid proxy/error body must surface the same retryable 401.
     payload = null;
   }

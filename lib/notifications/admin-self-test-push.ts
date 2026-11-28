@@ -1,9 +1,10 @@
 import 'server-only';
+import { resolveAdminNotificationSound } from './admin-notification-sound';
 
 export type AdminTestPushOutcome = 'accepted' | 'rejected' | 'unavailable';
 
 /** Test messages are sent only after the route resolves a device-bound token. */
-export async function sendAdminSelfTestPush(token: string): Promise<AdminTestPushOutcome> {
+export async function sendAdminSelfTestPush(token: string, platform?: string | null): Promise<AdminTestPushOutcome> {
   if (!/^(?:Exponent|Expo)PushToken\[[A-Za-z0-9_-]+\]$/.test(token)) return 'unavailable';
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8_000);
@@ -16,7 +17,7 @@ export async function sendAdminSelfTestPush(token: string): Promise<AdminTestPus
         title: 'Assisted Chat notification test',
         body: 'This is the test notification you requested from your account settings.',
         data: { type: 'admin_notification_test' },
-        sound: 'default',
+        sound: resolveAdminNotificationSound(platform),
         channelId: 'admin_bookings',
         priority: 'high',
         ttl: 60,

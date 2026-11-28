@@ -1,20 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
-import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
-import { db } from '@/lib/db';
-import { users, passwordResetTokens } from '@/lib/db/schema';
-import { eq, and, gt } from 'drizzle-orm';
+import { consumePasswordReset, hashAccountToken } from '@/lib/auth/account-recovery';
 import { checkRateLimit, getClientIp, RATE_LIMITS, logSecurityRejection, rateLimitedResponse } from '@/lib/security';
 
 const resetPasswordSchema = z.object({
-  token: z.string().min(1, 'Token is required'),
+  token: z.string().min(1, 'Token is required').max(256),
   password: z
     .string()
+    .max(72, 'Password must be no more than 72 characters')
     .min(8, 'Password must be at least 8 characters')
     .regex(/[A-Z]/, 'Password must contain an uppercase letter')
     .regex(/[a-z]/, 'Password must contain a lowercase letter')
-    .regex(/[0-9]/, 'Password must contain a number'),
+    .regex(/[0-9]/, 'Password must contain a number')
+    .refine((value) => Buffer.byteLength(value, 'utf8') <= 72, 'Password is too long. Use fewer characters.'),
 });
 
 export async function POST(request: NextRequest) {
@@ -39,53 +38,20 @@ export async function POST(request: NextRequest) {
 
     const { token, password } = validation.data;
 
-    // Hash the token to compare with stored hash
-    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-
-    // Find valid, unused token
-    const [resetToken] = await db
-      .select()
-      .from(passwordResetTokens)
-      .where(
-        and(
-          eq(passwordResetTokens.tokenHash, tokenHash),
-          eq(passwordResetTokens.used, false),
-          gt(passwordResetTokens.expiresAt, new Date())
-        )
-      )
-      .limit(1);
-
-    if (!resetToken) {
+    const passwordHash = await bcrypt.hash(password, 12);
+    if (!await consumePasswordReset(hashAccountToken(token), passwordHash)) {
       return NextResponse.json(
         { error: 'Invalid or expired reset link. Please request a new one.' },
         { status: 400 }
       );
     }
 
-    // Hash new password
-    const passwordHash = await bcrypt.hash(password, 12);
-
-    // Update user password
-    await db
-      .update(users)
-      .set({
-        passwordHash,
-        updatedAt: new Date(),
-      })
-      .where(eq(users.id, resetToken.userId));
-
-    // Mark token as used
-    await db
-      .update(passwordResetTokens)
-      .set({ used: true })
-      .where(eq(passwordResetTokens.id, resetToken.id));
-
     return NextResponse.json({
       success: true,
       message: 'Password reset successfully. You can now sign in with your new password.',
     });
-  } catch (error) {
-    console.error('Reset password error:', error);
+  } catch {
+    console.error('Reset password failed');
     return NextResponse.json(
       { error: 'Failed to reset password' },
       { status: 500 }

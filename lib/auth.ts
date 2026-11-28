@@ -11,7 +11,7 @@ import { db, users, accounts, drivers } from '@/lib/db';
 import { errors as joseErrors } from 'jose';
 import { signMobileToken, verifySignedMobileToken } from './auth/mobile-token';
 import { decideGoogleSignIn } from './auth/google-link';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, isNull, sql } from 'drizzle-orm';
 import {
   hashPassword as hashPasswordValue,
   verifyPassword as verifyPasswordValue,
@@ -25,6 +25,7 @@ declare module 'next-auth' {
       email: string;
       name: string;
       role: 'customer' | 'driver' | 'admin';
+      sessionVersion?: number;
     };
   }
 
@@ -33,7 +34,42 @@ declare module 'next-auth' {
     email: string;
     name: string;
     role: 'customer' | 'driver' | 'admin';
+    sessionVersion?: number;
   }
+}
+
+function customerVersion(value: unknown): number | null {
+  // Tokens issued before account controls existed belong to generation zero.
+  if (value === undefined) return 0;
+  return Number.isSafeInteger(value) && (value as number) >= 0 ? value as number : null;
+}
+
+async function currentCustomer(id: string, version: unknown) {
+  const expected = customerVersion(version);
+  if (expected === null) return null;
+  const [customer] = await db.select({ id: users.id, name: users.name, email: users.email,
+    sessionVersion: users.customerSessionVersion }).from(users)
+    .where(and(eq(users.id, id), eq(users.role, 'customer'), isNull(users.customerSuspendedAt),
+      eq(users.customerSessionVersion, expected))).limit(1);
+  return customer ?? null;
+}
+
+async function linkGoogleIdentity(user: typeof users.$inferSelect, providerAccountId: string, type: string) {
+  // Lock the account while linking so a concurrent email change or suspension
+  // cannot leave behind a fresh link to the old identity after its cleanup.
+  const result = await db.execute<{ id: string }>(sql`
+    WITH eligible AS MATERIALIZED (
+      SELECT id FROM users WHERE id = ${user.id}::uuid AND email = ${user.email}
+        AND role = 'customer' AND customer_suspended_at IS NULL
+        AND customer_session_version = ${user.customerSessionVersion}
+      FOR UPDATE
+    ) INSERT INTO accounts (user_id, type, provider, provider_account_id)
+      SELECT id, ${type}, 'google', ${providerAccountId} FROM eligible
+      WHERE NOT EXISTS (SELECT 1 FROM accounts WHERE provider = 'google'
+        AND provider_account_id = ${providerAccountId} AND user_id <> eligible.id)
+      RETURNING id
+  `);
+  return result.rows.length > 0;
 }
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
@@ -63,7 +99,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           .where(eq(users.email, email.toLowerCase()))
           .limit(1);
 
-        if (!user || !user.passwordHash) {
+        if (!user || !user.passwordHash || !['customer', 'driver', 'admin'].includes(user.role)
+          || (user.role === 'customer' && user.customerSuspendedAt)) {
           return null;
         }
 
@@ -77,11 +114,24 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           throw new Error('Please verify your email address');
         }
 
+        // Verify against the generation captured alongside the password hash.
+        // A concurrent reset, suspension or forced sign-out cannot issue a
+        // fresh-generation session for credentials checked before that action.
+        if (user.role === 'customer') {
+          const [unchanged] = await db.select({ id: users.id }).from(users).where(and(
+            eq(users.id, user.id), eq(users.role, 'customer'), isNull(users.customerSuspendedAt),
+            eq(users.customerSessionVersion, user.customerSessionVersion),
+            eq(users.passwordHash, user.passwordHash), eq(users.email, user.email), eq(users.emailVerified, true),
+          )).limit(1);
+          if (!unchanged) return null;
+        }
+
         return {
           id: user.id,
           email: user.email,
           name: user.name,
           role: user.role as 'customer' | 'driver' | 'admin',
+          ...(user.role === 'customer' ? { sessionVersion: user.customerSessionVersion } : {}),
         };
       },
     }),
@@ -107,6 +157,14 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         .where(eq(users.email, email))
         .limit(1);
 
+      if (existing && (!['customer', 'driver', 'admin'].includes(existing.role)
+        || (existing.role === 'customer' && existing.customerSuspendedAt))) return false;
+      // Resolve an existing provider identity before considering email linking.
+      // It must never be silently reassigned to a different customer by email.
+      const [providerLink] = await db.select({ userId: accounts.userId }).from(accounts)
+        .where(and(eq(accounts.provider, 'google'), eq(accounts.providerAccountId, account.providerAccountId))).limit(1);
+      if (providerLink && providerLink.userId !== existing?.id) return false;
+
       const [linked] = existing
         ? await db
             .select({ providerAccountId: accounts.providerAccountId })
@@ -122,60 +180,47 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         providerAccountId: account.providerAccountId,
       });
       if (decision === 'deny') return false;
-      if (decision === 'allow') return true;
-
-      // Sign-in only needs the Google identity, so no OAuth tokens are stored.
-      const accountRow = {
-        type: account.type ?? 'oauth',
-        provider: 'google',
-        providerAccountId: account.providerAccountId,
-      };
-
-      if (decision === 'link') {
-        await db.insert(accounts).values({ ...accountRow, userId: existing!.id });
-        return true;
+      let authenticated = existing;
+      if (decision === 'create') {
+        [authenticated] = await db.insert(users).values({ email, name: user.name ?? email.split('@')[0],
+          role: 'customer', emailVerified: true }).returning();
       }
-
-      // Create new customer from Google profile
-      const [newUser] = await db
-        .insert(users)
-        .values({
-          email,
-          name: user.name ?? email.split('@')[0],
-          role: 'customer',
-          emailVerified: true,
-        })
-        .returning();
-
-      await db.insert(accounts).values({ ...accountRow, userId: newUser.id });
-
+      if (!authenticated) return false;
+      if (decision === 'link' || decision === 'create') {
+        if (!await linkGoogleIdentity(authenticated, account.providerAccountId, account.type ?? 'oauth')) return false;
+      }
+      // Pin the identity and version accepted by this actual sign-in. The JWT
+      // callback never re-resolves an old email into another customer account.
+      user.id = authenticated.id;
+      user.email = authenticated.email;
+      user.name = authenticated.name;
+      user.role = authenticated.role as 'customer' | 'driver' | 'admin';
+      user.sessionVersion = authenticated.role === 'customer' ? authenticated.customerSessionVersion : undefined;
       return true;
     },
     async jwt({ token, user, account }) {
-      if (user && account?.provider === 'credentials') {
+      if (user && (account?.provider === 'credentials' || account?.provider === 'google')) {
+        if (account.provider === 'google') {
+          const [linked] = await db.select({ id: accounts.id }).from(accounts)
+            .where(and(eq(accounts.userId, user.id), eq(accounts.provider, 'google'),
+              eq(accounts.providerAccountId, account.providerAccountId))).limit(1);
+          if (!linked) return null;
+        }
         token.id = user.id;
         token.email = user.email;
         token.name = user.name;
-        token.role = (user as { role: string }).role;
-      } else if (account?.provider === 'google') {
-        // Look up the user from DB to get id and role
-        const email = token.email?.toLowerCase();
-        if (email) {
-          const [dbUser] = await db
-            .select()
-            .from(users)
-            .where(eq(users.email, email))
-            .limit(1);
-          if (dbUser) {
-            token.id = dbUser.id;
-            token.role = dbUser.role;
-          }
-        }
+        token.role = user.role;
+        if (user.role === 'customer') token.sessionVersion = user.sessionVersion;
       }
       if (token.role === 'customer') {
-        const [customer] = await db.select({ id: users.id }).from(users)
-          .where(and(eq(users.id, token.id as string), eq(users.role, 'customer'))).limit(1);
+        if (typeof token.id !== 'string') return null;
+        const customer = await currentCustomer(token.id, token.sessionVersion);
         if (!customer) return null;
+        token.email = customer.email;
+        token.name = customer.name;
+        // This is the validated existing generation, never the latest DB
+        // version assigned to a rolling/renewed session after revocation.
+        token.sessionVersion = customer.sessionVersion;
       }
       return token;
     },
@@ -185,6 +230,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         session.user.email = token.email as string;
         session.user.name = token.name as string;
         session.user.role = token.role as 'customer' | 'driver' | 'admin';
+        if (token.role === 'customer') session.user.sessionVersion = customerVersion(token.sessionVersion) ?? undefined;
       }
       return session;
     },
@@ -252,6 +298,12 @@ export async function verifyMobileToken(token: string) {
   }
   const payload = await verifySignedMobileToken(token);
 
+  if (payload.role === 'customer') {
+    const customer = await currentCustomer(payload.id, payload.sessionVersion);
+    if (!customer) throw new joseErrors.JWTInvalid('Customer account or session is no longer active');
+    return { ...payload, ...customer };
+  }
+
   // A signed token stays valid for 7 days, so re-check staff accounts on every
   // use: removing the admin/driver role (or the driver record) must lock the
   // app out immediately, as it already does for device-session tokens.
@@ -298,22 +350,16 @@ export async function authMobile(request?: Request) {
         if (await isMobileAuthRejection(error)) return null;
         throw error;
       }
-      // A database outage must remain a server failure, never a false 401 that
-      // would erase an otherwise valid offline customer session.
-      if (payload.role === 'customer') {
-        const [customer] = await db.select({ id: users.id }).from(users)
-          .where(and(eq(users.id, payload.id), eq(users.role, 'customer'))).limit(1);
-        if (!customer) return null;
-      }
-      return { user: { id: payload.id, email: payload.email, name: payload.name, role: payload.role as 'customer' | 'driver' | 'admin' } };
+      return { user: { id: payload.id, email: payload.email, name: payload.name, role: payload.role as 'customer' | 'driver' | 'admin',
+        ...(payload.role === 'customer' ? { sessionVersion: customerVersion((payload as { sessionVersion?: number }).sessionVersion) ?? undefined } : {}) } };
     }
   }
   // Fall back to web session
   const session = await auth();
   if (session?.user.role === 'customer') {
-    const [customer] = await db.select({ id: users.id }).from(users)
-      .where(and(eq(users.id, session.user.id), eq(users.role, 'customer'))).limit(1);
+    const customer = await currentCustomer(session.user.id, session.user.sessionVersion);
     if (!customer) return null;
+    return { ...session, user: { ...session.user, ...customer } };
   }
   return session;
 }

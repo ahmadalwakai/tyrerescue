@@ -1,7 +1,7 @@
 export const SITE_URL = 'https://www.247moglasgow.uk';
 export const BRAND_NAME = '247 Mo Glasgow';
-export const PHONE_DISPLAY = '0141 266 0690';
-export const PHONE_TEL = '01412660690';
+export const PHONE_DISPLAY = '0333 015 2519';
+export const PHONE_TEL = '03330152519';
 export const WHATSAPP = '447423262955';
 export const ADDRESS = '3 Gateside Street, Parkhead, Glasgow G31 1PD';
 
@@ -13,7 +13,7 @@ export const SERVICES = [
     priceFrom: 'From £49',
     metaTitle: 'Mobile Tyre Fitting Glasgow | 24/7 | From £49 | 247 Mo Glasgow',
     metaDesc:
-      'Mobile tyre fitting across all Glasgow postcodes 24/7. We come to you - home, work or roadside. Average 35 min response. Call 0141 266 0690.',
+      'Mobile tyre fitting across all Glasgow postcodes 24/7. We come to you - home, work or roadside. Average 35 min response. Call 0333 015 2519.',
     heroText: 'We bring the tyre shop to your door. Home, work or roadside - anywhere in Glasgow.',
   },
   {
@@ -23,7 +23,7 @@ export const SERVICES = [
     priceFrom: 'From £69',
     metaTitle: 'Emergency Tyre Fitting Glasgow | 24/7 | 35 Min Response | 247 Mo Glasgow',
     metaDesc:
-      '24/7 emergency tyre fitting across Glasgow. Average 35 minute response. Flat tyre on the M8 or A8? Call us now - 0141 266 0690.',
+      '24/7 emergency tyre fitting across Glasgow. Average 35 minute response. Flat tyre on the M8 or A8? Call us now - 0333 015 2519.',
     heroText: '24/7 emergency response across all Glasgow postcodes. Average 35 minutes from your call.',
   },
   {
@@ -33,7 +33,7 @@ export const SERVICES = [
     priceFrom: 'From £30',
     metaTitle: 'Puncture Repair Glasgow | Mobile | Same Day | 247 Mo Glasgow',
     metaDesc:
-      'Mobile puncture repair service across Glasgow. We fix most punctures on-the-spot at your location. No garage visit needed. Call 0141 266 0690.',
+      'Mobile puncture repair service across Glasgow. We fix most punctures on-the-spot at your location. No garage visit needed. Call 0333 015 2519.',
     heroText: 'We fix punctures at your location - no recovery truck, no waiting, no garage.',
   },
   {
@@ -43,7 +43,7 @@ export const SERVICES = [
     priceFrom: 'From £20/tyre',
     metaTitle: 'Tyre Fitting Glasgow | Mobile | Budget to Premium | 247 Mo Glasgow',
     metaDesc:
-      'Mobile tyre fitting service in Glasgow. We stock budget, mid-range and premium tyres. Fitted at your home or workplace. Call 0141 266 0690.',
+      'Mobile tyre fitting service in Glasgow. We stock budget, mid-range and premium tyres. Fitted at your home or workplace. Call 0333 015 2519.',
     heroText: 'Choose your tyre, we deliver and fit - at home, at work, wherever suits you.',
   },
 ] as const;

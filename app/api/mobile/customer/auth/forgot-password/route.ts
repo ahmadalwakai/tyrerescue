@@ -1,13 +1,10 @@
-import crypto from 'crypto';
 import { eq } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 
-import { getOutboundUrl } from '@/lib/config/site';
 import { db } from '@/lib/db';
-import { passwordResetTokens, users } from '@/lib/db/schema';
-import { createNotificationAndSend } from '@/lib/email/resend';
-import { resetPassword } from '@/lib/email/templates';
+import { users } from '@/lib/db/schema';
+import { sendAccountPasswordReset } from '@/lib/auth/account-recovery';
 import { checkRateLimit, getClientIp, RATE_LIMITS, logSecurityRejection } from '@/lib/security';
 
 export const runtime = 'nodejs';
@@ -50,38 +47,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true, message: SUCCESS_MESSAGE });
     }
 
-    const token = crypto.randomBytes(32).toString('hex');
-    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-    const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
-
-    await db.insert(passwordResetTokens).values({
-      userId: user.id,
-      tokenHash,
-      expiresAt,
-      used: false,
-    });
-
-    try {
-      const resetUrl = `${getOutboundUrl()}/reset-password/${token}`;
-      const resetEmail = resetPassword({
-        name: user.name || 'Customer',
-        resetUrl,
-      });
-
-      await createNotificationAndSend({
-        to: user.email,
-        subject: resetEmail.subject,
-        html: resetEmail.html,
-        type: 'reset-password',
-        userId: user.id,
-      });
-    } catch (emailError) {
-      console.error('[mobile-customer:forgot-password] email failed:', emailError);
-    }
+    await sendAccountPasswordReset(user);
 
     return NextResponse.json({ success: true, message: SUCCESS_MESSAGE });
-  } catch (error) {
-    console.error('[mobile-customer:forgot-password] error:', error);
+  } catch {
+    console.error('[mobile-customer:forgot-password] request failed');
     return NextResponse.json({ success: true, message: SUCCESS_MESSAGE });
   }
 }

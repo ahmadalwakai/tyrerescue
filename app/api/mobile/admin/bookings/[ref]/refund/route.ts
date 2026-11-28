@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { eq } from 'drizzle-orm';
-import { db, bookings, refunds, bookingStatusHistory } from '@/lib/db';
+import { db, bookings, bookingStatusHistory } from '@/lib/db';
+import { fullRefundIdempotencyKey, recordStripeRefund } from '@/lib/payments/refund-record';
 import { createRefund } from '@/lib/stripe';
 import { restoreBookingStock } from '@/lib/inventory/stock-service';
 import { getMobileAdminUser, unauthorizedResponse } from '@/app/api/mobile/admin/_lib';
@@ -49,14 +50,20 @@ export async function POST(request: Request, { params }: Props) {
   await db.update(bookings).set({ status: pendingStatus, updatedAt: new Date() }).where(eq(bookings.id, booking.id));
 
   try {
-    const stripeRefund = await createRefund(booking.stripePiId, undefined, reason);
-
-    await db.insert(refunds).values({
-      bookingId: booking.id,
-      stripeRefundId: stripeRefund.id,
-      amount: booking.totalAmount.toString(),
+    const stripeRefund = await createRefund(
+      booking.stripePiId,
+      undefined,
       reason,
-      issuedBy: user.id,
+      fullRefundIdempotencyKey(booking.id, booking.stripePiId),
+    );
+
+    // Legacy row + payment ledger, at the amount Stripe actually refunded.
+    await recordStripeRefund({
+      booking,
+      refund: stripeRefund,
+      reason,
+      actorUserId: user.id,
+      source: 'admin',
     });
 
     const finalStatus: BookingStatus = currentStatus === 'completed' ? 'refunded_partial' : 'refunded';

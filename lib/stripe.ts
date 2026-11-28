@@ -295,7 +295,12 @@ export async function retireBookingStripePayment(
 export async function createRefund(
   paymentIntentId: string,
   amount?: number,
-  reason?: string
+  reason?: string,
+  /**
+   * Makes a retried request return the original refund instead of issuing a
+   * second one (e.g. when a later database write failed and the admin retries).
+   */
+  idempotencyKey?: string,
 ) {
   const refundData: Stripe.RefundCreateParams = {
     payment_intent: paymentIntentId,
@@ -311,7 +316,7 @@ export async function createRefund(
     refundData.metadata = { reason };
   }
 
-  return stripe.refunds.create(refundData);
+  return stripe.refunds.create(refundData, idempotencyKey ? { idempotencyKey } : undefined);
 }
 
 /**

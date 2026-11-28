@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { QuickBookWorkspaceError, resolveQuickBookWorkspace, withQuickBookWorkspace } from '@/lib/quick-book-workspace';
 import { buildCustomerBookingTrackingUrl } from '@/lib/customer-booking-access';
 import { getAppOrigin, getOutboundUrl } from '@/lib/config/site';
 import { requireAdminMobile } from '@/lib/auth';
@@ -13,7 +14,8 @@ import {
   payments,
   tyreProducts,
 } from '@/lib/db/schema';
-import { eq, count, ilike } from 'drizzle-orm';
+import { eq, count, ilike, sql } from 'drizzle-orm';
+import { QuickBookScheduleError, resolveQuickBookSchedule, resolveQuickBookPricingContext, validateQuickBookSchedule, type QuickBookSchedule } from '@/lib/quick-book-schedule';
 import { generateRefNumber } from '@/lib/utils';
 import {
   calculateQuickBookPricing,
@@ -56,18 +58,18 @@ const WALK_IN_DB_EMAIL = 'phone-booking@tyrerescue.uk';
 const COMPANY = {
   name: 'Tyre Rescue',
   address: GARAGE_ADDRESS,
-  phone: '0141 266 0690',
+  phone: '0333 015 2519',
   email: 'support@tyrerescue.uk',
 };
 
 const MIN_STRIPE_CHECKOUT_AMOUNT_PENCE = 30;
 
-function formatPence(amountPence: number): string {
-  return `£${(amountPence / 100).toFixed(2)}`;
+class FinalizeCheckoutError extends Error {
+  constructor(message: string, public readonly code: string, public readonly status: number) { super(message); }
 }
 
-function getErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : 'Unknown error';
+function formatPence(amountPence: number): string {
+  return `£${(amountPence / 100).toFixed(2)}`;
 }
 
 function readVehicleSnapshot(value: unknown): {
@@ -143,6 +145,8 @@ export async function GET(
     response: {
       bookingId: booking.id,
       refNumber: booking.refNumber,
+      bookingType: booking.bookingType,
+      scheduledAt: booking.scheduledAt?.toISOString() ?? null,
       paymentMethod: booking.paymentType === 'full' ? 'stripe' : booking.paymentType,
       // A read never recreates or claims a Stripe session is still payable.
       // The existing checkout endpoints safely reuse or refresh it on retry.
@@ -181,8 +185,15 @@ export async function POST(
   let depositPercent = 0.20;
   let customerEmailMode: CustomerEmailMode = 'walk_in_customer';
   let bodyTyreLines: QuickBookTyreLineInput[] | null = null;
+  let bodyTiming: Partial<QuickBookSchedule> | null = null;
+  let timingInputInvalid = false;
   try {
     const body = await request.json();
+    if (body && (Object.prototype.hasOwnProperty.call(body, 'bookingType') || Object.prototype.hasOwnProperty.call(body, 'scheduledAt'))) {
+      timingInputInvalid = (body.bookingType !== undefined && body.bookingType !== 'emergency' && body.bookingType !== 'scheduled')
+        || (body.scheduledAt !== undefined && body.scheduledAt !== null && typeof body.scheduledAt !== 'string');
+      if (!timingInputInvalid) bodyTiming = { bookingType: body.bookingType, scheduledAt: body.scheduledAt };
+    }
     if (body.paymentMethod === 'cash') paymentMethod = 'cash';
     if (body.paymentMethod === 'deposit') paymentMethod = 'deposit';
     if (typeof body.depositPercent === 'number' && Number.isFinite(body.depositPercent)) {
@@ -226,6 +237,8 @@ export async function POST(
     // empty body → defaults
   }
 
+  if (timingInputInvalid) return NextResponse.json({ error: 'Invalid booking timing.', code: 'INVALID_BOOKING_TIMING' }, { status: 400 });
+
   // Load the quick booking
   const [qb] = await db
     .select()
@@ -242,6 +255,31 @@ export async function POST(
       { error: 'Already finalized', bookingId: qb.bookingId },
       { status: 409 }
     );
+  }
+
+  let schedule: QuickBookSchedule;
+  let workspace;
+  try { workspace = resolveQuickBookWorkspace(request, qb.priceBreakdown); }
+  catch (error) {
+    if (error instanceof QuickBookWorkspaceError) return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
+    throw error;
+  }
+  let selectedSlot: { slotId: string } | null;
+  try {
+    schedule = resolveQuickBookSchedule({}, qb.priceBreakdown);
+    if (bodyTiming) {
+      const requested = resolveQuickBookSchedule(bodyTiming, qb.priceBreakdown);
+      if (requested.bookingType !== schedule.bookingType || requested.scheduledAt !== schedule.scheduledAt) {
+        throw new QuickBookScheduleError('The booking time changed. Refresh the price and review it before saving.', 'BOOKING_TIMING_CHANGED', 409);
+      }
+    }
+    if (schedule.bookingType === 'scheduled' && (bodyTiming?.bookingType !== 'scheduled' || !bodyTiming.scheduledAt)) {
+      throw new QuickBookScheduleError('Review the scheduled date and time in an updated app before saving.', 'BOOKING_TIMING_REQUIRED', 409);
+    }
+    selectedSlot = await validateQuickBookSchedule(schedule);
+  } catch (error) {
+    if (error instanceof QuickBookScheduleError) return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
+    throw error;
   }
 
   // Must have location to finalize
@@ -282,7 +320,7 @@ export async function POST(
   let usedFreshDistanceResult = false;
 
   try {
-    const driverCandidates = await loadAvailableDriverDistanceCandidates();
+    const driverCandidates = schedule.bookingType === 'scheduled' ? [] : await loadAvailableDriverDistanceCandidates();
     const distanceResult = await resolveDistance({ lat, lng }, driverCandidates);
     resolvedServiceDistanceMiles = distanceResult.distanceMiles;
     resolvedPricingDistanceMiles = distanceResult.pricingDistanceMiles;
@@ -341,17 +379,15 @@ export async function POST(
 
   let weatherContext: WeatherPricingContext | null = null;
   try {
-    weatherContext = await getWeatherPricingContext({
+    weatherContext = schedule.bookingType === 'scheduled' ? null : await getWeatherPricingContext({
       latitude: lat,
       longitude: lng,
     });
   } catch {
     weatherContext = null;
   }
-  const pricingContext: PricingContext =
-    typeof quickBreakdown?.pricingContext === 'string'
-      ? (quickBreakdown.pricingContext as PricingContext)
-      : 'admin_quick_book';
+  const pricingContext: PricingContext = resolveQuickBookPricingContext(schedule,
+    typeof quickBreakdown?.pricingContext === 'string' ? quickBreakdown.pricingContext as PricingContext : undefined);
   const adminDistanceLimitMiles =
     typeof quickBreakdown?.adminDistanceLimitMiles === 'number' && Number.isFinite(quickBreakdown.adminDistanceLimitMiles)
       ? quickBreakdown.adminDistanceLimitMiles
@@ -416,6 +452,7 @@ export async function POST(
   try {
     priced = await calculateQuickBookPricing({
       serviceType,
+      bookingDate: schedule.scheduledAt ? new Date(schedule.scheduledAt) : undefined,
       tyreSize: qb.tyreSize ?? null,
       tyreCount: totalQuantity,
       tyreLines: fallbackTyreLines,
@@ -428,7 +465,7 @@ export async function POST(
       adminAdjustmentReason: qb.adminAdjustmentReason,
       adminDistanceLimitMiles,
       pricingContext,
-      durationMinutes: resolvedPricingDurationMinutes,
+      durationMinutes: schedule.bookingType === 'scheduled' ? null : resolvedPricingDurationMinutes,
       weatherContext,
     });
   } catch (error) {
@@ -454,8 +491,10 @@ export async function POST(
     }
   }
 
-  const breakdown = {
+  const breakdown = withQuickBookWorkspace({
     ...priced.breakdown,
+    ...schedule,
+    pricingContext,
     tyreLines: priced.tyreLineSelections,
     ...(vehicleSnapshot ? { vehicle: vehicleSnapshot } : {}),
     ...(adminDistanceLimitMiles != null ? { adminDistanceLimitMiles } : {}),
@@ -465,7 +504,7 @@ export async function POST(
     garageDistanceMiles: resolvedGarageDistanceMiles,
     pricingDistanceSource: resolvedPricingDistanceSource,
     distanceFloorApplied: resolvedDistanceFloorApplied,
-  };
+  }, workspace);
   const tyreSummaryLines = priced.tyreLineSelections.length > 0
     ? priced.tyreLineSelections.map((line) => {
         const size = line.sizeDisplay ?? line.normalizedSize ?? line.requestedSize ?? 'Tyre';
@@ -557,48 +596,27 @@ export async function POST(
     ? 'Quick booking finalized by admin — awaiting deposit payment'
     : 'Quick booking finalized by admin — cash to collect on arrival';
 
-  if (paymentMethod === 'stripe') {
+  const prepareCheckout = async () => {
+    if (paymentMethod !== 'stripe') return;
     try {
       const baseUrl = getAppOrigin();
-      const checkout = await createCheckoutSession(
-        breakdown.total,
-        {
-          bookingId,
-          refNumber,
-          customerEmail: dbCustomerEmail,
-          source: getStripePaymentSource(request),
-        },
-        {
-          successUrl: `${baseUrl}/admin/bookings/${refNumber}?stripe=success`,
-          cancelUrl: `${baseUrl}/admin/bookings/${refNumber}?stripe=cancelled`,
-        }
-      );
-      if (checkout.amountInPence !== totalInPence) {
-        return NextResponse.json(
-          {
-            error: 'Payment amount mismatch',
-            code: 'PAYMENT_AMOUNT_MISMATCH',
-          },
-          { status: 500 },
-        );
-      }
-
+      const checkout = await createCheckoutSession(breakdown.total, {
+        bookingId, refNumber, customerEmail: dbCustomerEmail, source: getStripePaymentSource(request),
+      }, {
+        successUrl: `${baseUrl}/admin/bookings/${refNumber}?stripe=success`,
+        cancelUrl: `${baseUrl}/admin/bookings/${refNumber}?stripe=cancelled`,
+      });
       checkoutUrl = checkout.checkoutUrl;
       checkoutSessionId = checkout.sessionId;
       checkoutPaymentIntentId = checkout.paymentIntentId;
       checkoutExpiresAt = checkout.expiresAt;
+      if (checkout.amountInPence !== totalInPence) throw new FinalizeCheckoutError('Payment amount mismatch', 'PAYMENT_AMOUNT_MISMATCH', 500);
     } catch (error) {
+      if (error instanceof FinalizeCheckoutError) throw error;
       console.error('[quick-book:finalize] Stripe checkout failed', error);
-      return NextResponse.json(
-        {
-          error: 'Stripe could not create the payment link. Check the quote amount and Stripe configuration, then try again.',
-          code: 'STRIPE_CHECKOUT_FAILED',
-          detail: process.env.NODE_ENV === 'production' ? undefined : getErrorMessage(error),
-        },
-        { status: 502 },
-      );
+      throw new FinalizeCheckoutError('Stripe could not create the payment link. Check the quote amount and Stripe configuration, then try again.', 'STRIPE_CHECKOUT_FAILED', 502);
     }
-  }
+  };
 
   type BookingWriteExecutor = Pick<typeof executor, 'insert' | 'update'>;
 
@@ -606,12 +624,14 @@ export async function POST(
     await executor.insert(bookings).values({
       id: bookingId,
       refNumber,
+      sourceApp: workspace.app,
+      sourceLabel: workspace.label,
       userId: null,
       status: initialStatus,
       paymentType: paymentMethod,
       depositAmountPence,
       remainingBalancePence,
-      bookingType: 'emergency',
+      bookingType: schedule.bookingType,
       serviceType: SERVICE_MAP[serviceType] || 'puncture_repair',
       addressLine,
       lat: String(lat),
@@ -627,7 +647,7 @@ export async function POST(
       customerName: qb.customerName,
       customerEmail: dbCustomerEmail,
       customerPhone: qb.customerPhone,
-      scheduledAt: null,
+      scheduledAt: schedule.scheduledAt ? new Date(schedule.scheduledAt) : null,
       priceSnapshot: breakdown,
       subtotal: breakdown.subtotal.toFixed(2),
       vatAmount: breakdown.vatAmount.toFixed(2),
@@ -747,9 +767,26 @@ export async function POST(
 
   try {
     await executor.transaction(async (tx) => {
+      if (selectedSlot) {
+        // Public checkout locks this same row. Recheck after waiting for it,
+        // and retain the lock through checkout setup and the booking insert.
+        await tx.execute(sql`SELECT id FROM availability_slots WHERE id = ${selectedSlot.slotId}::uuid FOR UPDATE`);
+        const liveSlot = await validateQuickBookSchedule(schedule);
+        if (liveSlot?.slotId !== selectedSlot.slotId) throw new QuickBookScheduleError('The selected appointment changed. Choose another time.', 'SLOT_NOT_FOUND', 409);
+      }
+      await prepareCheckout();
+      if (selectedSlot) await validateQuickBookSchedule(schedule);
       await persistFinalizeWrites(tx);
     });
   } catch (error) {
+    // A failed transaction must not leave an undisclosed payable checkout.
+    if (checkoutSessionId) {
+      try { await retireBookingStripePayment(checkoutSessionId, breakdown.total, { bookingId, refNumber, customerEmail: dbCustomerEmail }); }
+      catch (cleanupError) { console.error('[quick-book:finalize] unused checkout could not be retired', cleanupError); }
+    }
+    if (error instanceof QuickBookScheduleError || error instanceof FinalizeCheckoutError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
+    }
     if (error instanceof Error && error.message === 'PAYMENT_AMOUNT_MISMATCH') {
       return NextResponse.json(
         {
@@ -807,7 +844,8 @@ export async function POST(
         const email = bookingConfirmed({
           customerName: qb.customerName,
           refNumber,
-          bookingType: 'emergency',
+          bookingType: schedule.bookingType,
+          scheduledAt: schedule.scheduledAt ? new Date(schedule.scheduledAt) : undefined,
           serviceType: SERVICE_MAP[serviceType] || 'Tyre service',
           address: addressLine,
           tyreSummary,
@@ -831,7 +869,7 @@ export async function POST(
 
   // Assisted Chat created this booking in the foreground, so do not
   // interrupt the same operator with an urgent popup/push for their own work.
-  if (pricingContext !== 'assisted_chat') {
+  if (schedule.bookingType === 'emergency' && pricingContext !== 'assisted_chat') {
     void sendUrgentBookingTopicPush({
       bookingId,
       customerPhone: qb.customerPhone,
@@ -853,9 +891,9 @@ export async function POST(
     createdBy: 'system',
     metadata: {
       refNumber,
-      bookingType: 'emergency',
+      bookingType: schedule.bookingType,
       serviceType: SERVICE_MAP[serviceType] || 'puncture_repair',
-      scheduledAt: null,
+      scheduledAt: schedule.scheduledAt,
       customerName: qb.customerName,
       customerPhone: qb.customerPhone,
       important: true,
@@ -864,15 +902,18 @@ export async function POST(
     },
   }).catch(console.error);
 
-  ensureTrackingSession(bookingId).catch((err) =>
-    console.error('[finalize] ensureTracking failed:', err),
-  );
+  if (schedule.bookingType === 'emergency') {
+    ensureTrackingSession(bookingId).catch((err) =>
+      console.error('[finalize] ensureTracking failed:', err),
+    );
+  }
 
   const paymentUrl = checkoutUrl;
 
   return NextResponse.json({
     bookingId,
     refNumber,
+    ...schedule,
     invoiceNumber,
     paymentMethod,
     paymentUrl,

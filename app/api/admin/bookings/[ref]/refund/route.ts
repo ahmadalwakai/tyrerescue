@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/auth';
-import { db, bookings, refunds, bookingStatusHistory, payments } from '@/lib/db';
+import { db, bookings, bookingStatusHistory, payments } from '@/lib/db';
 import { eq } from 'drizzle-orm';
 import { createRefund } from '@/lib/stripe';
+import { fullRefundIdempotencyKey, recordStripeRefund } from '@/lib/payments/refund-record';
 import { executeTransition, BookingStatus } from '@/lib/state-machine';
 import { createNotificationAndSend } from '@/lib/email/resend';
 import { refundIssued } from '@/lib/email/templates';
@@ -94,17 +95,20 @@ export async function POST(request: Request, { params }: Props) {
       const stripeRefund = await createRefund(
         booking.stripePiId,
         undefined, // Full refund
-        reason
+        reason,
+        fullRefundIdempotencyKey(booking.id, booking.stripePiId),
       );
 
-      // Record the refund in our database
-      await db.insert(refunds).values({
-        bookingId: booking.id,
-        stripeRefundId: stripeRefund.id,
-        amount: booking.totalAmount.toString(),
+      // Record the refund (legacy row + payment ledger) at the amount Stripe
+      // actually refunded, which can differ from the current booking total.
+      const { amountPence: refundedPence } = await recordStripeRefund({
+        booking,
+        refund: stripeRefund,
         reason: reason.trim(),
-        issuedBy: session.user.id,
+        actorUserId: session.user.id,
+        source: 'admin',
       });
+      const refundedAmount = refundedPence / 100;
 
       // Update to final refunded status
       const finalStatus: BookingStatus = currentStatus === 'completed' 
@@ -144,7 +148,7 @@ export async function POST(request: Request, { params }: Props) {
       await createAdminNotification({
         type: 'booking.updated',
         title: 'Refund Issued',
-        body: `£${parseFloat(booking.totalAmount.toString()).toFixed(2)} refunded for ${booking.refNumber}`,
+        body: `£${refundedAmount.toFixed(2)} refunded for ${booking.refNumber}`,
         entityType: 'booking',
         entityId: booking.id,
         link: `/admin/bookings/${booking.refNumber}`,
@@ -184,7 +188,7 @@ export async function POST(request: Request, { params }: Props) {
 
         const refundEmail = refundIssued({
           customerName: booking.customerName,
-          amount: parseFloat(booking.totalAmount.toString()),
+          amount: refundedAmount,
           refNumber: booking.refNumber,
           last4,
         });
@@ -204,7 +208,7 @@ export async function POST(request: Request, { params }: Props) {
       return NextResponse.json({
         success: true,
         refundId: stripeRefund.id,
-        amount: parseFloat(booking.totalAmount.toString()),
+        amount: refundedAmount,
       });
     } catch (stripeError) {
       // If Stripe refund fails, revert the status

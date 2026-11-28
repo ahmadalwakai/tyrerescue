@@ -1,4 +1,4 @@
-const PHONE = '+441412660690';
+const PHONE = '+443330152519';
 const EMAIL = 'support@tyrerescue.uk';
 const BASE_URL = 'https://www.247moglasgow.uk';
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useParams } from 'next/navigation';
 import NextLink from 'next/link';
 import {
@@ -9,7 +9,6 @@ import {
   Text,
   Heading,
   Button,
-  Link as ChakraLink,
 } from '@chakra-ui/react';
 
 import { colorTokens as c } from '@/lib/design-tokens';
@@ -22,21 +21,30 @@ export default function VerifyEmailPage() {
 
   const [status, setStatus] = useState<VerificationStatus>('verifying');
   const [errorMessage, setErrorMessage] = useState('');
+  const verification = useRef<{ token: string; promise: Promise<{ ok: boolean; error?: string }> } | null>(null);
 
   useEffect(() => {
+    let active = true;
+    // Reuse the in-flight verification during React's development effect replay;
+    // a second request would consume the same single-use link twice.
+    if (token && verification.current?.token !== token) {
+      verification.current = { token, promise: fetch(`/api/auth/verify-email/${encodeURIComponent(token)}`)
+        .then(async (response) => ({ ok: response.ok, ...(await response.json()) })) };
+    }
     async function verifyEmail() {
       try {
-        const res = await fetch(`/api/auth/verify-email/${token}`);
-        const data = await res.json();
+        const data = await verification.current!.promise;
+        if (!active) return;
 
-        if (!res.ok) {
+        if (!data.ok) {
           setStatus('error');
           setErrorMessage(data.error || 'Failed to verify email');
           return;
         }
 
         setStatus('success');
-      } catch (err) {
+      } catch {
+        if (!active) return;
         setStatus('error');
         setErrorMessage('An unexpected error occurred');
       }
@@ -45,6 +53,7 @@ export default function VerifyEmailPage() {
     if (token) {
       verifyEmail();
     }
+    return () => { active = false; };
   }, [token]);
 
   if (status === 'verifying') {

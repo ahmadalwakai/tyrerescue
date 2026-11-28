@@ -14,11 +14,52 @@ interface SessionUser {
   role: ChatRole;
 }
 
+/** Private booking chat stays inaccessible until its ownership migration lands. */
+export function isPrivateOwnerSchemaUnavailable(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const candidate = error as { code?: string; cause?: unknown };
+  return candidate.code === '42703' || (candidate.cause ? isPrivateOwnerSchemaUnavailable(candidate.cause) : false);
+}
+
+/** Resolve the actual recipient; participant subscriptions do not grant access. */
+export async function getConversationDriver(conversationId: string) {
+  const [conv] = await db.select({ bookingId: bookingConversations.bookingId, channel: bookingConversations.channel })
+    .from(bookingConversations).where(eq(bookingConversations.id, conversationId)).limit(1);
+  if (!conv || (conv.channel !== 'customer_driver' && conv.channel !== 'admin_driver')) return null;
+  if (!conv.bookingId) {
+    if (conv.channel !== 'admin_driver') return null;
+    const [driver] = await db.select({ id: drivers.id, userId: drivers.userId, name: users.name })
+      .from(bookingConversations).innerJoin(drivers, eq(drivers.id, bookingConversations.directDriverId))
+      .innerJoin(users, eq(users.id, drivers.userId))
+      .where(and(eq(bookingConversations.id, conversationId), eq(users.role, 'driver'))).limit(1);
+    return driver ?? null;
+  }
+  if (conv.channel === 'customer_driver') {
+    const [driver] = await db.select({ id: drivers.id, userId: drivers.userId, name: users.name })
+      .from(bookings).innerJoin(drivers, eq(drivers.id, bookings.driverId))
+      .innerJoin(users, eq(users.id, drivers.userId))
+      .where(and(eq(bookings.id, conv.bookingId), eq(users.role, 'driver'))).limit(1);
+    return driver ?? null;
+  }
+  // This snapshot survives participant/account deletion. Never fall back to
+  // subscriptions or the current booking assignment for private history.
+  const [owner] = await db.select({ userId: bookingConversations.privateDriverUserId }).from(bookingConversations)
+    .where(eq(bookingConversations.id, conversationId)).limit(1).catch((error: unknown) => {
+      if (isPrivateOwnerSchemaUnavailable(error)) return [];
+      throw error;
+    });
+  if (!owner?.userId) return null;
+  const [driver] = await db.select({ id: drivers.id, userId: drivers.userId, name: users.name })
+    .from(drivers).innerJoin(users, eq(users.id, drivers.userId))
+    .where(and(eq(drivers.userId, owner.userId), eq(users.role, 'driver'))).limit(1);
+  return driver ?? null;
+}
+
 /**
  * Check whether a user can access a specific conversation.
  * - Admin: always allowed
  * - Customer: only if they are the booking owner
- * - Driver: assigned booking / explicit booking participant, or the direct chat's driver
+ * - Driver: current assignee for customer chat; original recipient for private chat
  */
 export async function canAccessConversation(
   user: SessionUser,
@@ -39,12 +80,7 @@ export async function canAccessConversation(
   // while the new migration has not yet been applied.
   if (!conv.bookingId) {
     if (user.role !== 'driver' || conv.channel !== 'admin_driver') return false;
-    const [owner] = await db.select({ userId: drivers.userId })
-      .from(bookingConversations)
-      .innerJoin(drivers, eq(drivers.id, bookingConversations.directDriverId))
-      .innerJoin(users, eq(users.id, drivers.userId))
-      .where(and(eq(bookingConversations.id, conversationId), eq(users.role, 'driver'))).limit(1);
-    return owner?.userId === user.id;
+    return (await getConversationDriver(conversationId))?.userId === user.id;
   }
 
   if (user.role === 'customer') {
@@ -59,29 +95,7 @@ export async function canAccessConversation(
 
   if (user.role === 'driver') {
     if (conv.channel !== 'customer_driver' && conv.channel !== 'admin_driver') return false;
-    const [driver] = await db
-      .select({ id: drivers.id })
-      .from(drivers)
-      .where(eq(drivers.userId, user.id))
-      .limit(1);
-    if (!driver) return false;
-    const [participant] = await db
-      .select({ id: conversationParticipants.id })
-      .from(conversationParticipants)
-      .where(
-        and(
-          eq(conversationParticipants.conversationId, conversationId),
-          eq(conversationParticipants.userId, user.id),
-        ),
-      )
-      .limit(1);
-    if (participant) return true;
-    const [booking] = await db
-      .select({ driverId: bookings.driverId })
-      .from(bookings)
-      .where(eq(bookings.id, conv.bookingId))
-      .limit(1);
-    return booking?.driverId === driver.id;
+    return (await getConversationDriver(conversationId))?.userId === user.id;
   }
 
   return false;

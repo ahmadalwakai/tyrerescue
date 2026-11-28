@@ -9,7 +9,9 @@ import {
   authenticateAdminQuoteRequest,
   buildAdminQuoteInsert,
   createAdminQuoteSchema,
-  serializeAdminQuote,
+  serializeAdminQuoteWithSchedule,
+  serializeAdminQuotes,
+  withAdminQuoteScheduleLock,
 } from '@/lib/admin-quotes';
 
 export const runtime = 'nodejs';
@@ -80,7 +82,7 @@ export async function GET(request: NextRequest) {
     .limit(limit);
 
   return NextResponse.json({
-    quotes: rows.map(serializeAdminQuote),
+    quotes: await serializeAdminQuotes(rows),
     limit,
   });
 }
@@ -98,9 +100,11 @@ export async function POST(request: Request) {
   }
 
   try {
-    const insert = await buildAdminQuoteInsert(parsed.data, auth.session.user.id);
-    const [created] = await db.insert(adminQuoteDrafts).values(insert).returning();
-    return NextResponse.json({ quote: serializeAdminQuote(created) }, { status: 201 });
+    return await withAdminQuoteScheduleLock(parsed.data.quickBookingId, async () => {
+      const insert = await buildAdminQuoteInsert(parsed.data, auth.session.user.id);
+      const [created] = await db.insert(adminQuoteDrafts).values(insert).returning();
+      return NextResponse.json({ quote: await serializeAdminQuoteWithSchedule(created) }, { status: 201 });
+    });
   } catch (error) {
     if (error instanceof AdminQuoteError) {
       return NextResponse.json({ error: error.message }, { status: error.status });

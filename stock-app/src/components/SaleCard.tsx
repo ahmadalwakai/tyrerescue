@@ -1,5 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import {
   ActivityIndicator,
   Keyboard,
@@ -19,6 +20,7 @@ interface SaleCardProps {
   item: InventoryItem | null;
   search: string;
   onSearchChange: (search: string) => void;
+  scanner?: ReactNode;
   results: InventoryItem[];
   loading: boolean;
   error: string | null;
@@ -60,6 +62,7 @@ export function SaleCard({
   item,
   search,
   onSearchChange,
+  scanner,
   results,
   loading,
   error,
@@ -100,7 +103,6 @@ export function SaleCard({
   const nextStock = item && validQuantity ? item.currentStock + (reducing ? -quantity : quantity) : null;
   const operation = OPERATIONS.find((entry) => entry.value === movementType)!;
   const hasSearch = search.trim().length > 0;
-  const visibleResults = results.slice(0, 4);
   const showResults = hasSearch && (!item || search !== item.product.sizeDisplay);
   const formError = !item
     ? 'Choose a tyre to continue.'
@@ -264,11 +266,12 @@ export function SaleCard({
               <MaterialCommunityIcons name="close-circle-outline" size={22} color={colors.muted} />
             </Pressable>
           ) : null}
+          {!locked && scanner}
         </View>
 
-        {showResults && visibleResults.length > 0 && !loading ? (
+        {showResults && results.length > 0 && !loading ? (
           <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" style={styles.results}>
-            {visibleResults.map((result) => (
+            {results.map((result) => (
               <Pressable
                 key={result.balanceId}
                 accessibilityRole="button"

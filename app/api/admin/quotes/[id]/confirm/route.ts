@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { db } from '@/lib/db';
 import { adminQuoteDrafts } from '@/lib/db/schema';
 import {
+  AdminQuoteError,
   authenticateAdminQuoteRequest,
   buildAdminQuotePaymentHandoff,
   buildAdminQuotePaymentSummary,
@@ -11,7 +12,9 @@ import {
   getAdminQuoteNextAction,
   getAdminQuoteStatusForPaymentOption,
   getEffectiveAdminQuoteStatus,
-  serializeAdminQuote,
+  serializeAdminQuoteWithSchedule,
+  validateAdminQuoteScheduleForConfirmation,
+  withAdminQuoteScheduleLock,
 } from '@/lib/admin-quotes';
 import type {
   AdminQuote,
@@ -102,81 +105,92 @@ export async function POST(
     return NextResponse.json({ error: validationMessage(parsed.error), details: parsed.error.flatten() }, { status: 400 });
   }
 
-  const quote = await loadQuote(parsedParams.data.id);
-  if (!quote) {
+  const initialQuote = await loadQuote(parsedParams.data.id);
+  if (!initialQuote) {
     return NextResponse.json({ error: 'Quote not found' }, { status: 404 });
   }
 
-  const effectiveStatus = getEffectiveAdminQuoteStatus(quote);
-  if (effectiveStatus === 'EXPIRED') {
-    return NextResponse.json(
-      {
-        error: 'Quote has expired. Recalculate or refresh the quote before confirming.',
-        nextAction: 'RECALCULATE_REQUIRED' satisfies AdminQuoteNextAction,
-      },
-      { status: 409 },
-    );
+  try {
+    return await withAdminQuoteScheduleLock(initialQuote.quickBookingId, async () => {
+      const quote = await loadQuote(initialQuote.id);
+      if (!quote || quote.quickBookingId !== initialQuote.quickBookingId) throw new AdminQuoteError('Quote changed. Reload before confirming.', 409);
+      await validateAdminQuoteScheduleForConfirmation(quote, parsed.data);
+      const effectiveStatus = getEffectiveAdminQuoteStatus(quote);
+      if (effectiveStatus === 'EXPIRED') {
+        return NextResponse.json(
+          {
+            error: 'Quote has expired. Recalculate or refresh the quote before confirming.',
+            nextAction: 'RECALCULATE_REQUIRED' satisfies AdminQuoteNextAction,
+          },
+          { status: 409 },
+        );
+      }
+      if (effectiveStatus === 'CANCELLED') {
+        return NextResponse.json({ error: 'Cancelled quote cannot be confirmed' }, { status: 409 });
+      }
+
+      const requestedPaymentOption = parsed.data.selectedPaymentOption;
+
+      if (hasStoredConfirmationState(quote)) {
+        const serialized = await serializeAdminQuoteWithSchedule(quote);
+        return NextResponse.json(buildConfirmResponse({
+          quote: serialized,
+          requestedPaymentOption: null,
+          nextAction: 'ALREADY_CONFIRMED',
+          alreadyConfirmed: true,
+        }));
+      }
+
+      const confirmedAt = new Date();
+      const [updatedByThisRequest] = await db
+        .update(adminQuoteDrafts)
+        .set({
+          quoteStatus: getAdminQuoteStatusForPaymentOption(requestedPaymentOption),
+          confirmedAt,
+          confirmationMethod: 'PHONE',
+          selectedPaymentOption: requestedPaymentOption,
+          internalNotes: appendOperatorNote(quote.internalNotes, parsed.data.operatorNote, confirmedAt),
+          updatedAt: confirmedAt,
+        })
+        .where(and(
+          eq(adminQuoteDrafts.id, quote.id),
+          eq(adminQuoteDrafts.quoteStatus, quote.quoteStatus),
+          isNull(adminQuoteDrafts.confirmedAt),
+        ))
+        .returning();
+
+      const updated = updatedByThisRequest ?? await loadQuote(quote.id);
+      if (!updated) {
+        return NextResponse.json({ error: 'Quote not found' }, { status: 404 });
+      }
+
+      const updatedEffectiveStatus = getEffectiveAdminQuoteStatus(updated);
+      if (!updatedByThisRequest && updatedEffectiveStatus === 'EXPIRED') {
+        return NextResponse.json(
+          {
+            error: 'Quote has expired. Recalculate or refresh the quote before confirming.',
+            nextAction: 'RECALCULATE_REQUIRED' satisfies AdminQuoteNextAction,
+          },
+          { status: 409 },
+        );
+      }
+      if (!updatedByThisRequest && updatedEffectiveStatus === 'CANCELLED') {
+        return NextResponse.json({ error: 'Cancelled quote cannot be confirmed' }, { status: 409 });
+      }
+
+      const alreadyConfirmed = !updatedByThisRequest;
+      const serialized = await serializeAdminQuoteWithSchedule(updated);
+
+      return NextResponse.json(buildConfirmResponse({
+        quote: serialized,
+        requestedPaymentOption,
+        nextAction: alreadyConfirmed ? 'ALREADY_CONFIRMED' : getAdminQuoteNextAction(requestedPaymentOption),
+        alreadyConfirmed,
+      }));
+    });
+  } catch (error) {
+    if (error instanceof AdminQuoteError) return NextResponse.json({ error: error.message, nextAction: 'RECALCULATE_REQUIRED' }, { status: error.status });
+    console.error('[admin-quotes:confirm] failed', error);
+    return NextResponse.json({ error: 'Could not confirm this quote. Reload before retrying.' }, { status: 503 });
   }
-  if (effectiveStatus === 'CANCELLED') {
-    return NextResponse.json({ error: 'Cancelled quote cannot be confirmed' }, { status: 409 });
-  }
-
-  const requestedPaymentOption = parsed.data.selectedPaymentOption;
-
-  if (hasStoredConfirmationState(quote)) {
-    const serialized = serializeAdminQuote(quote);
-    return NextResponse.json(buildConfirmResponse({
-      quote: serialized,
-      requestedPaymentOption: null,
-      nextAction: 'ALREADY_CONFIRMED',
-      alreadyConfirmed: true,
-    }));
-  }
-
-  const confirmedAt = new Date();
-  const [updatedByThisRequest] = await db
-    .update(adminQuoteDrafts)
-    .set({
-      quoteStatus: getAdminQuoteStatusForPaymentOption(requestedPaymentOption),
-      confirmedAt,
-      confirmationMethod: 'PHONE',
-      selectedPaymentOption: requestedPaymentOption,
-      internalNotes: appendOperatorNote(quote.internalNotes, parsed.data.operatorNote, confirmedAt),
-      updatedAt: confirmedAt,
-    })
-    .where(and(
-      eq(adminQuoteDrafts.id, quote.id),
-      eq(adminQuoteDrafts.quoteStatus, quote.quoteStatus),
-      isNull(adminQuoteDrafts.confirmedAt),
-    ))
-    .returning();
-
-  const updated = updatedByThisRequest ?? await loadQuote(quote.id);
-  if (!updated) {
-    return NextResponse.json({ error: 'Quote not found' }, { status: 404 });
-  }
-
-  const updatedEffectiveStatus = getEffectiveAdminQuoteStatus(updated);
-  if (!updatedByThisRequest && updatedEffectiveStatus === 'EXPIRED') {
-    return NextResponse.json(
-      {
-        error: 'Quote has expired. Recalculate or refresh the quote before confirming.',
-        nextAction: 'RECALCULATE_REQUIRED' satisfies AdminQuoteNextAction,
-      },
-      { status: 409 },
-    );
-  }
-  if (!updatedByThisRequest && updatedEffectiveStatus === 'CANCELLED') {
-    return NextResponse.json({ error: 'Cancelled quote cannot be confirmed' }, { status: 409 });
-  }
-
-  const alreadyConfirmed = !updatedByThisRequest;
-  const serialized = serializeAdminQuote(updated);
-
-  return NextResponse.json(buildConfirmResponse({
-    quote: serialized,
-    requestedPaymentOption,
-    nextAction: alreadyConfirmed ? 'ALREADY_CONFIRMED' : getAdminQuoteNextAction(requestedPaymentOption),
-    alreadyConfirmed,
-  }));
 }

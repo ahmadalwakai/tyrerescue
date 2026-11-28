@@ -38,7 +38,7 @@ export const metadata: Metadata = {
     template: '%s | Tyre Rescue',
   },
   description:
-    '24/7 mobile tyre fitting, emergency tyre replacement, puncture repair, battery replacement, and roadside assistance across all of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Highlands and Islands. Call 0141 266 0690.',
+    '24/7 mobile tyre fitting, emergency tyre replacement, puncture repair, battery replacement, and roadside assistance across all of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Highlands and Islands. Call 0333 015 2519.',
   alternates: {
     canonical: 'https://www.tyrerescue.uk',
   },
@@ -181,7 +181,7 @@ export default async function RootLayout({
         </a>
         <Providers>
           {children}
-          {!isDukeStreet ? <CookieBanner /> : null}
+          <CookieBanner />
           <AnalyticsProvider />
           <PageviewTracker />
           {!isDukeStreet ? <CallMeBack /> : null}

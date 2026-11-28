@@ -35,7 +35,7 @@ export const siteConfig = {
   name: 'Edinburgh Tyre Fitting',
   domain: 'www.edinburghtyrefitting.com',
   url: canonicalSiteUrl,
-  phone: process.env.NEXT_PUBLIC_PHONE_NUMBER || '0131 000 0000',
+  phone: process.env.NEXT_PUBLIC_PHONE_NUMBER || '0333 015 2519',
   whatsapp: process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || '447700900000',
   email: process.env.ADMIN_EMAIL || 'bookings@edinburghtyrefitting.com',
   sourceApp: 'edinburgh_tyre_fitting',

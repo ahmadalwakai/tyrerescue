@@ -1,4 +1,5 @@
 'use strict';
+/* global __dirname */
 
 // --freeze honors GIT_INDEX_FILE and hashes staged blobs without changing the working index.
 const fs = require('node:fs');
@@ -13,10 +14,26 @@ const manifestPath = path.join(root, ciRelative, 'source-manifest.json');
 const check = (condition, label) => { if (!condition) throw new Error(label); };
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const forbidden = /(^|\/)(?:\.env(?:\..*)?|credentials\.json|\.git|\.vercel|node_modules|android|ios)(?:\/|$)|\.(?:p8|p12|mobileprovision|pem|key|log|exit|pid|ps1|zip|tar|tgz)$/i;
+// These are hand-written sources, not the generated application ios directory.
+// Keep the exception exact so signing material or other native output is rejected.
+const localActivitySource = /^modules\/customer-live-activity\/ios(?:\/(?:CustomerLiveActivityModule\.swift|CustomerRescueAttributes\.swift|CustomerLiveActivity\.podspec))?$/;
+const localScannerFiles = new Set([
+  'modules/customer-tyre-scanner/ios/CustomerTyreScannerModule.swift',
+  'modules/customer-tyre-scanner/ios/CustomerTyreScanner.podspec',
+  'modules/customer-tyre-scanner/android/build.gradle',
+  'modules/customer-tyre-scanner/android/src/main/AndroidManifest.xml',
+  'modules/customer-tyre-scanner/android/src/main/java/uk/tyrerescue/customertyrescanner/CustomerTyreScannerModule.kt',
+]);
+const localScannerDirectories = new Set([...localScannerFiles].flatMap(file => {
+  const parts = file.split('/');
+  return parts.slice(0, -1).map((_, index) => parts.slice(0, index + 1).join('/'));
+}));
+const forbiddenSource = (file, directory = false) => !localActivitySource.test(file)
+  && !(directory ? localScannerDirectories : localScannerFiles).has(file) && forbidden.test(file);
 const privateLiteral = /\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}\b|\bwhsec_[A-Za-z0-9]{16,}|-----BEGIN (?:[A-Z ]+)?PRIVATE KEY-----|\bsk\.[A-Za-z0-9_-]{20,}\./;
 const git = (...args) => execFileSync('git', args, { cwd: root, maxBuffer: 64 * 1024 * 1024 });
 const frozenFile = file => {
-  check(!forbidden.test(file), 'Private or generated artifact in staged customer release');
+  check(!forbiddenSource(file), 'Private or generated artifact in staged customer release');
   const bytes = git('show', ':' + appRelative + '/' + file);
   check(!privateLiteral.test(bytes.toString('utf8')), 'Private literal in staged customer source');
   return { file, bytes: bytes.length, sha256: hash(bytes) };
@@ -48,7 +65,7 @@ if (process.argv.includes('--freeze')) {
       const filename = path.join(app, key);
       const stat = fs.lstatSync(filename);
       check(!stat.isSymbolicLink(), 'Unexpected customer source symbolic link');
-      check(!forbidden.test(key), 'Private or generated customer source artifact');
+      check(!forbiddenSource(key, stat.isDirectory()), 'Private or generated customer source artifact');
       if (stat.isDirectory()) { walk(key); continue; }
       check(stat.isFile() && expected.has(key), 'Unexpected customer source file: ' + key);
       const bytes = fs.readFileSync(filename);

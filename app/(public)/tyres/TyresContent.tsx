@@ -17,7 +17,7 @@ import {
   Link as ChakraLink,
 } from '@chakra-ui/react';
 import { TyreCard } from '@/components/tyres/TyreCard';
-import { colorTokens as c, inputProps, selectProps } from '@/lib/design-tokens';
+import { colorTokens as c } from '@/lib/design-tokens';
 import { anim } from '@/lib/animations';
 import { trackCallClick } from '@/lib/analytics/gtag';
 
@@ -53,15 +53,11 @@ interface TyresResponse {
   };
 }
 
-const COMMON_WIDTHS = ['155', '165', '175', '185', '195', '205', '215', '225', '235', '245', '255', '265', '275', '285', '295', '305', '315'];
-const COMMON_ASPECTS = ['30', '35', '40', '45', '50', '55', '60', '65', '70', '75', '80'];
-const COMMON_RIMS = ['13', '14', '15', '16', '17', '18', '19', '20', '21', '22'];
-
 export function TyresContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  // Search state
+  // Preserve size filters from incoming catalogue links.
   const [width, setWidth] = useState(searchParams.get('width') || '');
   const [aspect, setAspect] = useState(searchParams.get('aspect') || '');
   const [rim, setRim] = useState(searchParams.get('rim') || '');
@@ -84,8 +80,6 @@ export function TyresContent() {
   });
   const [isLoading, setIsLoading] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
-
-  const sizeDisplay = width && aspect && rim ? `${width}/${aspect}R${rim}` : '';
 
   const fetchTyres = useCallback(async (page: number = 1) => {
     setIsLoading(true);
@@ -163,81 +157,8 @@ export function TyresContent() {
               Tyre Catalogue
             </Heading>
             <Text color={c.muted}>
-              Find the perfect tyres for your vehicle. Search by size and filter by brand, season, and more.
+              Find the perfect tyres for your vehicle. Filter by brand, season, type, and price.
             </Text>
-          </Box>
-
-          {/* Search Bar */}
-          <Box bg={c.card} p={6} borderRadius="md" borderWidth="1px" borderColor={c.border} style={anim.fadeUp('0.5s')}>
-            <Text fontWeight="semibold" mb={4} color={c.text}>
-              Search by Tyre Size
-            </Text>
-            <Flex gap={4} wrap="wrap" align="end">
-              <Box flex="1" minW="100px">
-                <Text fontSize="sm" color={c.muted} mb={1}>
-                  Width
-                </Text>
-                <NativeSelect.Root>
-                  <NativeSelect.Field
-                    value={width}
-                    onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setWidth(e.target.value)}
-                  >
-                    <option value="">Select</option>
-                    {COMMON_WIDTHS.map((w) => (
-                      <option key={w} value={w}>
-                        {w}
-                      </option>
-                    ))}
-                  </NativeSelect.Field>
-                </NativeSelect.Root>
-              </Box>
-              <Box flex="1" minW="100px">
-                <Text fontSize="sm" color={c.muted} mb={1}>
-                  Aspect
-                </Text>
-                <NativeSelect.Root>
-                  <NativeSelect.Field
-                    value={aspect}
-                    onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setAspect(e.target.value)}
-                  >
-                    <option value="">Select</option>
-                    {COMMON_ASPECTS.map((a) => (
-                      <option key={a} value={a}>
-                        {a}
-                      </option>
-                    ))}
-                  </NativeSelect.Field>
-                </NativeSelect.Root>
-              </Box>
-              <Box flex="1" minW="100px">
-                <Text fontSize="sm" color={c.muted} mb={1}>
-                  Rim
-                </Text>
-                <NativeSelect.Root>
-                  <NativeSelect.Field
-                    value={rim}
-                    onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setRim(e.target.value)}
-                  >
-                    <option value="">Select</option>
-                    {COMMON_RIMS.map((r) => (
-                      <option key={r} value={r}>
-                        {r}
-                      </option>
-                    ))}
-                  </NativeSelect.Field>
-                </NativeSelect.Root>
-              </Box>
-              <Box>
-                {sizeDisplay && (
-                  <Text fontWeight="bold" fontSize="lg" mb={2}>
-                    {sizeDisplay}
-                  </Text>
-                )}
-                <Button colorPalette="orange" onClick={handleSearch} disabled={isLoading}>
-                  {isLoading ? 'Searching...' : 'Search Tyres'}
-                </Button>
-              </Box>
-            </Flex>
           </Box>
 
           {/* Filters Bar */}
@@ -341,8 +262,8 @@ export function TyresContent() {
                 </Text>
                 <Text fontWeight="semibold" color={c.text}>
                   Call us:{' '}
-                  <ChakraLink href="tel:01412660690" color={c.accent} onClick={() => trackCallClick('tyres_no_results')}>
-                    0141 266 0690
+                  <ChakraLink href="tel:03330152519" color={c.accent} onClick={() => trackCallClick('tyres_no_results')}>
+                    0333 015 2519
                   </ChakraLink>
                 </Text>
               </VStack>
@@ -369,10 +290,9 @@ export function TyresContent() {
           ) : (
             <Box bg={c.card} p={8} borderRadius="md" borderWidth="1px" borderColor={c.border} textAlign="center">
               <VStack gap={4}>
-                <Heading size="md" color={c.text}>Search for Tyres</Heading>
+                <Heading size="md" color={c.text}>Browse Tyres</Heading>
                 <Text color={c.muted}>
-                  Enter your tyre size above to browse our catalogue.
-                  You can find your tyre size on the sidewall of your current tyres.
+                  Choose your filters above and select Apply Filters to browse available tyres.
                 </Text>
               </VStack>
             </Box>

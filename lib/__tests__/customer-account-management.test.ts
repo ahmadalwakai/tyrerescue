@@ -1,5 +1,6 @@
 // Synthetic data in disposable local PostgreSQL only; never the configured DB.
 import { PGlite } from '@electric-sql/pglite';
+import { readFileSync } from 'node:fs';
 import { drizzle, type PgliteDatabase } from 'drizzle-orm/pglite';
 import { getTableConfig, PgDialect } from 'drizzle-orm/pg-core';
 import { eq } from 'drizzle-orm';
@@ -34,7 +35,7 @@ const userId = '10000000-0000-4000-8000-000000000001';
 const otherId = '10000000-0000-4000-8000-000000000002';
 const bookingId = '20000000-0000-4000-8000-000000000001';
 let token: string;
-const personal = ['accounts', 'password_reset_tokens', 'email_verification_tokens', 'conversation_participants', 'message_read_state', 'agent_memory', 'chat_sessions'];
+const personal = ['accounts', 'password_reset_tokens', 'email_verification_tokens', 'customer_email_changes', 'conversation_participants', 'message_read_state', 'agent_memory', 'chat_sessions'];
 function request(method: string, body?: unknown, bearer = token) {
   return new Request('https://isolated.invalid/api/mobile/customer/account', { method, headers: { 'Content-Type': 'application/json', ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
 }
@@ -50,6 +51,7 @@ beforeAll(async () => {
     await pg.exec(`CREATE TABLE "${name}" (${definitions.join(',')})`);
   }
   await pg.exec('ALTER TABLE bookings ADD FOREIGN KEY (user_id) REFERENCES users(id); CREATE UNIQUE INDEX test_users_email ON users(email);');
+  await pg.exec(readFileSync('drizzle/migrations/0040_customer_saved_addresses.sql', 'utf8'));
   for (const table of personal) await pg.exec(`CREATE TABLE ${table} (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid REFERENCES users(id));`);
   await pg.exec(`CREATE TABLE customer_push_tokens (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid REFERENCES users(id));
     CREATE TABLE customer_push_subscriptions (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), push_token_id uuid REFERENCES customer_push_tokens(id) ON DELETE CASCADE, owner_user_id uuid REFERENCES users(id));
@@ -91,6 +93,7 @@ describe('customer account management', () => {
   });
 
   it('atomically removes account identity and credentials while preserving financial ownership', async () => {
+    await pg.query('INSERT INTO customer_saved_addresses (id,user_id,slot,label,address_line,lat,lng) VALUES ($1,$1,1,$3,$4,55,-4),($2,$2,1,$3,$4,55,-4)', [userId, otherId, 'Home', 'Synthetic address']);
     await state.db.insert(schema.bookings).values({ id: bookingId, userId, refNumber: 'SYNTHETIC-A', status: 'completed', bookingType: 'emergency', serviceType: 'fit', addressLine: 'Synthetic address', lat: '55', lng: '-4', customerName: 'Synthetic Customer', customerEmail: 'customer@isolated.invalid', customerPhone: '07000000000', priceSnapshot: {}, subtotal: '100', vatAmount: '0', totalAmount: '100' });
     for (const table of personal) await pg.query(`INSERT INTO ${table} (user_id) VALUES ($1),($2)`, [userId, otherId]);
     await pg.query('INSERT INTO customer_push_tokens (user_id) VALUES ($1),($2)', [userId, otherId]);
@@ -100,7 +103,8 @@ describe('customer account management', () => {
     const response = await DELETE(request('DELETE', { password: 'Synthetic123', confirmation: 'DELETE' }));
     expect(response.status).toBe(200);
     const [deleted] = await state.db.select().from(schema.users).where(eq(schema.users.id, userId));
-    expect(deleted).toMatchObject({ id: userId, name: 'Deleted customer', phone: null, passwordHash: null, emailVerified: false, role: 'deleted_customer' });
+    expect(deleted).toMatchObject({ id: userId, name: 'Deleted customer', phone: null, passwordHash: null, emailVerified: false, role: 'deleted_customer', customerSessionVersion: 1 });
+    expect((await pg.query('SELECT user_id FROM customer_saved_addresses')).rows).toEqual([{ user_id: otherId }]);
     expect(deleted.email).toMatch(/^deleted-.*@account\.invalid$/);
     for (const table of personal) expect((await pg.query(`SELECT user_id FROM ${table}`)).rows).toEqual([{ user_id: otherId }]);
     expect((await pg.query('SELECT user_id FROM customer_push_tokens')).rows).toEqual([{ user_id: otherId }]);
@@ -120,6 +124,13 @@ describe('customer account management', () => {
     const response = await DELETE(request('DELETE', { password: 'old', confirmation: 'DELETE' }));
     expect(response.status).toBe(401);
     expect((await state.db.select().from(schema.users).where(eq(schema.users.id, userId)))[0]).toMatchObject({ role: 'customer', passwordHash: 'new-hash', name: 'Synthetic Customer' });
+  });
+
+  it('rejects a concurrent forced sign-out without partially deleting account data', async () => {
+    state.compare.mockImplementation(async () => { await state.db.update(schema.users).set({ customerSessionVersion: 1 }).where(eq(schema.users.id, userId)); return true; });
+    const response = await DELETE(request('DELETE', { password: 'old', confirmation: 'DELETE' }));
+    expect(response.status).toBe(401);
+    expect((await state.db.select().from(schema.users).where(eq(schema.users.id, userId)))[0]).toMatchObject({ role: 'customer', customerSessionVersion: 1, name: 'Synthetic Customer' });
   });
 
   it('treats database failures as server errors for customer and staff tokens alike', async () => {

@@ -7,7 +7,8 @@ import {
   AdminQuoteError,
   authenticateAdminQuoteRequest,
   buildAdminQuoteUpdate,
-  serializeAdminQuote,
+  serializeAdminQuoteWithSchedule,
+  withAdminQuoteScheduleLock,
   updateAdminQuoteSchema,
 } from '@/lib/admin-quotes';
 
@@ -53,7 +54,7 @@ export async function GET(
     return NextResponse.json({ error: 'Quote not found' }, { status: 404 });
   }
 
-  return NextResponse.json({ quote: serializeAdminQuote(quote) });
+  return NextResponse.json({ quote: await serializeAdminQuoteWithSchedule(quote) });
 }
 
 export async function PATCH(
@@ -82,17 +83,21 @@ export async function PATCH(
   }
 
   try {
-    const update = await buildAdminQuoteUpdate(parsed.data, existing);
-    await db
-      .update(adminQuoteDrafts)
-      .set(update)
-      .where(eq(adminQuoteDrafts.id, existing.id));
+    return await withAdminQuoteScheduleLock(existing.quickBookingId ?? parsed.data.quickBookingId, async () => {
+      const current = await loadQuote(existing.id);
+      if (!current || current.quickBookingId !== existing.quickBookingId) throw new AdminQuoteError('Quote changed. Reload before saving.', 409);
+      const update = await buildAdminQuoteUpdate(parsed.data, current);
+      await db
+        .update(adminQuoteDrafts)
+        .set(update)
+        .where(eq(adminQuoteDrafts.id, existing.id));
 
-    const updated = await loadQuote(existing.id);
-    if (!updated) {
-      return NextResponse.json({ error: 'Quote not found' }, { status: 404 });
-    }
-    return NextResponse.json({ quote: serializeAdminQuote(updated) });
+      const updated = await loadQuote(existing.id);
+      if (!updated) {
+        return NextResponse.json({ error: 'Quote not found' }, { status: 404 });
+      }
+      return NextResponse.json({ quote: await serializeAdminQuoteWithSchedule(updated) });
+    });
   } catch (error) {
     if (error instanceof AdminQuoteError) {
       return NextResponse.json({ error: error.message }, { status: error.status });

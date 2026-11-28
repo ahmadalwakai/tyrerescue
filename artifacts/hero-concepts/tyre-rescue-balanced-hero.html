@@ -1,0 +1,187 @@
+<style>
+  #tr-balanced-preview .tr-hero {
+    --tr-bg: light-dark(#fcf8f1, #0d1015);
+    --tr-text: light-dark(#15191f, #fffaf3);
+    --tr-muted: light-dark(#5d6269, #b1b7c1);
+    --tr-panel: light-dark(#ffffff, #191e26);
+    --tr-border: light-dark(#ded8cf, #343c47);
+    --tr-accent: #fb842e;
+    --tr-on-accent: #1b140d;
+    --tr-radius: 18px;
+    color: var(--tr-text);
+    background: var(--tr-bg);
+    border: 1px solid var(--tr-border);
+    border-radius: 22px;
+    font: 400 14px/1.45 Arial, Helvetica, sans-serif;
+    direction: ltr;
+    text-align: left;
+    overflow: hidden;
+  }
+  #tr-balanced-preview .tr-hero * { box-sizing: border-box; }
+  #tr-balanced-preview .tr-hero h1,
+  #tr-balanced-preview .tr-hero p { margin: 0; }
+  #tr-balanced-preview .tr-hero a { color: inherit; text-decoration: none; }
+  #tr-balanced-preview .tr-hero a:focus-visible { outline: 3px solid var(--tr-accent); outline-offset: 4px; }
+  #tr-balanced-preview .tr-head { padding: 20px 28px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--tr-border); }
+  #tr-balanced-preview .tr-brand { display: flex; align-items: center; gap: 9px; font-size: 17px; font-weight: 850; letter-spacing: -.5px; }
+  #tr-balanced-preview .tr-brand-ring { width: 29px; height: 29px; border: 6px solid var(--tr-accent); border-radius: 50%; flex-shrink: 0; }
+  #tr-balanced-preview .tr-head-call { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 750; }
+  #tr-balanced-preview .tr-content { padding: 32px 28px 26px; }
+  #tr-balanced-preview .tr-eyebrow { color: var(--tr-muted); font-size: 11px; font-weight: 750; letter-spacing: 1.6px; text-transform: uppercase; }
+  #tr-balanced-preview .tr-hero h1 { font-size: var(--tr-heading, 57px); line-height: 1.02; font-weight: 850; letter-spacing: -2.5px; margin-top: 15px; }
+  #tr-balanced-preview .tr-highlight { color: light-dark(#bd4800, #fb842e); }
+  #tr-balanced-preview .tr-hero .tr-subtitle { margin-top: 17px; color: var(--tr-muted); max-width: 500px; font-size: 15px; }
+  #tr-balanced-preview .tr-shared-label { margin-top: 26px; margin-bottom: 10px; display: flex; align-items: center; gap: 7px; color: var(--tr-muted); font-size: 12px; }
+  #tr-balanced-preview .tr-main-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  #tr-balanced-preview .tr-route { display: flex; flex-direction: column; justify-content: space-between; gap: 16px; min-height: 183px; padding: 21px; border-radius: var(--tr-radius); }
+  #tr-balanced-preview .tr-call { background: var(--tr-accent); color: var(--tr-on-accent) !important; }
+  #tr-balanced-preview .tr-book { background: var(--tr-text); color: var(--tr-bg) !important; }
+  #tr-balanced-preview .tr-route-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  #tr-balanced-preview .tr-icon-box { width: 37px; height: 37px; border: 1px solid currentColor; border-radius: 11px; display: grid; place-items: center; }
+  #tr-balanced-preview .tr-availability { font-size: 11px; font-weight: 700; }
+  #tr-balanced-preview .tr-route-title { display: block; font-size: 32px; line-height: 1; letter-spacing: -.9px; font-weight: 850; }
+  #tr-balanced-preview .tr-route-value { display: block; font-size: 22px; line-height: 1.2; font-weight: 800; letter-spacing: -.5px; margin-top: 9px; }
+  #tr-balanced-preview .tr-book .tr-route-value { font-size: 15px; letter-spacing: 0; font-weight: 500; }
+  #tr-balanced-preview .tr-route-bottom { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; }
+  #tr-balanced-preview .tr-app { display: flex; align-items: center; gap: 15px; padding: 20px; margin-top: 13px; border-radius: var(--tr-radius); background: var(--tr-panel); border: 1px solid var(--tr-accent); }
+  #tr-balanced-preview .tr-app-icon { width: 45px; height: 52px; display: grid; place-items: center; flex-shrink: 0; border-radius: 13px; background: var(--tr-accent); color: var(--tr-on-accent); }
+  #tr-balanced-preview .tr-app-body { flex: 1; min-width: 0; }
+  #tr-balanced-preview .tr-app-title { font-size: 20px; line-height: 1.2; font-weight: 800; letter-spacing: -.4px; }
+  #tr-balanced-preview .tr-app-description { color: var(--tr-muted); font-size: 12px; margin-top: 5px; }
+  #tr-balanced-preview .tr-app-link { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 750; min-height: 44px; white-space: nowrap; }
+  #tr-balanced-preview .tr-route,
+  #tr-balanced-preview .tr-app { position: relative; isolation: isolate; overflow: hidden; transition: transform .24s cubic-bezier(.2,.8,.2,1); }
+  #tr-balanced-preview .tr-route > *,
+  #tr-balanced-preview .tr-app > * { position: relative; z-index: 1; }
+  #tr-balanced-preview .tr-route::after,
+  #tr-balanced-preview .tr-app::after { content: ''; position: absolute; inset: -25% -50%; z-index: 0; pointer-events: none; opacity: 0; background: linear-gradient(110deg, transparent 40%, color-mix(in srgb, currentColor 12%, transparent) 50%, transparent 60%); transform: translateX(-60%); }
+  #tr-balanced-preview .tr-route:focus-visible,
+  #tr-balanced-preview .tr-app:focus-visible { transform: translateY(-4px); }
+  #tr-balanced-preview .tr-route:focus-visible::after,
+  #tr-balanced-preview .tr-app:focus-visible::after { animation: tr-button-sheen .8s ease-out both; }
+  #tr-balanced-preview .tr-call:focus-visible .tr-icon-box { animation: tr-phone-ring .75s ease-in-out both; }
+  #tr-balanced-preview .tr-book:focus-visible .tr-icon-box,
+  #tr-balanced-preview .tr-app:focus-visible .tr-app-icon { animation: tr-button-pulse .65s ease-in-out both; }
+  @media(hover: hover) {
+    #tr-balanced-preview .tr-route:hover,
+    #tr-balanced-preview .tr-app:hover { transform: translateY(-4px); }
+    #tr-balanced-preview .tr-route:hover::after,
+    #tr-balanced-preview .tr-app:hover::after { animation: tr-button-sheen .8s ease-out both; }
+    #tr-balanced-preview .tr-call:hover .tr-icon-box { animation: tr-phone-ring .75s ease-in-out both; }
+    #tr-balanced-preview .tr-book:hover .tr-icon-box,
+    #tr-balanced-preview .tr-app:hover .tr-app-icon { animation: tr-button-pulse .65s ease-in-out both; }
+  }
+  #tr-balanced-preview .tr-route:active,
+  #tr-balanced-preview .tr-app:active { transform: translateY(0) scale(.98); transition-duration: .1s; }
+  @keyframes tr-button-sheen {
+    0% { transform: translateX(-60%); opacity: 0; }
+    25% { opacity: .8; }
+    100% { transform: translateX(60%); opacity: 0; }
+  }
+  @keyframes tr-phone-ring {
+    0%, 100% { transform: rotate(0) scale(1); }
+    18% { transform: rotate(-9deg) scale(1.05); }
+    38% { transform: rotate(9deg) scale(1.05); }
+    58% { transform: rotate(-5deg) scale(1.02); }
+    78% { transform: rotate(3deg) scale(1.01); }
+  }
+  @keyframes tr-button-pulse {
+    0%, 100% { transform: translateY(0) scale(1); }
+    45% { transform: translateY(-3px) scale(1.08); }
+  }
+  #tr-balanced-preview .tr-trust { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 18px; margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--tr-border); color: var(--tr-muted); font-size: 11px; }
+  #tr-balanced-preview .tr-trust span { display: flex; align-items: center; gap: 6px; }
+  @media(max-width: 560px) {
+    #tr-balanced-preview .tr-head { padding: 16px 18px; }
+    #tr-balanced-preview .tr-brand { font-size: 14px; gap: 7px; }
+    #tr-balanced-preview .tr-brand-ring { width: 24px; height: 24px; border-width: 5px; }
+    #tr-balanced-preview .tr-head-call { font-size: 11px; }
+    #tr-balanced-preview .tr-head-call svg { display: none; }
+    #tr-balanced-preview .tr-content { padding: 24px 18px 20px; }
+    #tr-balanced-preview .tr-eyebrow { font-size: 10px; letter-spacing: 1px; }
+    #tr-balanced-preview .tr-hero h1 { font-size: 39px; letter-spacing: -1.7px; margin-top: 12px; }
+    #tr-balanced-preview .tr-hero .tr-subtitle { font-size: 13px; margin-top: 13px; }
+    #tr-balanced-preview .tr-shared-label { margin-top: 20px; font-size: 11px; }
+    #tr-balanced-preview .tr-main-actions { grid-template-columns: 1fr; gap: 10px; }
+    #tr-balanced-preview .tr-route { min-height: 119px; padding: 17px 18px; display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; }
+    #tr-balanced-preview .tr-route-top { grid-column: 2; grid-row: 1; align-self: start; }
+    #tr-balanced-preview .tr-route-main { grid-column: 1; grid-row: 1; }
+    #tr-balanced-preview .tr-icon-box { width: 33px; height: 33px; }
+    #tr-balanced-preview .tr-availability { display: none; }
+    #tr-balanced-preview .tr-route-title { font-size: 26px; }
+    #tr-balanced-preview .tr-route-value { font-size: 22px; margin-top: 7px; }
+    #tr-balanced-preview .tr-book .tr-route-value { font-size: 13px; }
+    #tr-balanced-preview .tr-route-bottom { grid-column: 1 / -1; font-size: 11px; }
+    #tr-balanced-preview .tr-app { display: grid; grid-template-columns: 34px minmax(0, 1fr); padding: 15px 16px; gap: 6px 12px; margin-top: 10px; }
+    #tr-balanced-preview .tr-app-icon { width: 34px; height: 42px; border-radius: 10px; }
+    #tr-balanced-preview .tr-app-title { font-size: 17px; }
+    #tr-balanced-preview .tr-app-description { font-size: 11px; }
+    #tr-balanced-preview .tr-app-link { grid-column: 2; min-height: 32px; font-size: 12px; }
+    #tr-balanced-preview .tr-trust { margin-top: 18px; padding-top: 13px; }
+  }
+  @media(max-width: 340px) {
+    #tr-balanced-preview .tr-head { padding: 14px; flex-wrap: wrap; }
+    #tr-balanced-preview .tr-head-call { margin-left: 31px; }
+    #tr-balanced-preview .tr-hero h1 { font-size: 35px; }
+    #tr-balanced-preview .tr-content { padding: 20px 14px; }
+    #tr-balanced-preview .tr-route { padding: 16px; }
+    #tr-balanced-preview .tr-route-value { font-size: 20px; }
+  }
+  @media(prefers-reduced-motion: reduce) {
+    #tr-balanced-preview .tr-route,
+    #tr-balanced-preview .tr-app,
+    #tr-balanced-preview .tr-route::after,
+    #tr-balanced-preview .tr-app::after,
+    #tr-balanced-preview .tr-icon-box,
+    #tr-balanced-preview .tr-app-icon { animation: none !important; transition: none !important; transform: none !important; }
+    #tr-balanced-preview .tr-route::after,
+    #tr-balanced-preview .tr-app::after { display: none; }
+  }
+</style>
+<div id="tr-balanced-preview" class="viz-dotted-background">
+  <section class="tr-hero" id="tr-balanced-surface" aria-label="الاتصال والحجز في قلب الصفحة">
+    <header class="tr-head">
+      <div class="tr-brand"><span class="tr-brand-ring" aria-hidden="true"></span>TYRE RESCUE</div>
+      <a class="tr-head-call cursor-interaction" href="tel:03330152519" aria-label="Call Tyre Rescue on 0333 015 2519"><i data-lucide="phone" aria-hidden="true"></i>0333 015 2519</a>
+    </header>
+    <div class="tr-content">
+      <p class="tr-eyebrow">Emergency mobile tyre fitting · Scotland</p>
+      <h1>Flat tyre?<br><span class="tr-highlight">Let’s get you moving.</span></h1>
+      <p class="tr-subtitle">At home, work or roadside. Call our team, book online or arrange your rescue in the iPhone app.</p>
+      <div class="tr-shared-label"><i data-lucide="clock-3" aria-hidden="true"></i>24/7 emergency tyre help — choose how to book</div>
+      <div class="tr-main-actions">
+        <a class="tr-route tr-call cursor-interaction" href="tel:03330152519" aria-label="Call now on 0333 015 2519 to book emergency tyre help">
+          <div class="tr-route-top"><span class="tr-icon-box"><i data-lucide="phone-call" aria-hidden="true"></i></span><span class="tr-availability">AVAILABLE 24/7</span></div>
+          <div class="tr-route-main"><span class="tr-route-title">Call Now</span><span class="tr-route-value">0333 015 2519</span></div>
+          <div class="tr-route-bottom"><span>Book with our rescue team</span></div>
+        </a>
+        <a class="tr-route tr-book cursor-interaction" href="https://www.tyrerescue.uk/book" target="_blank" rel="noopener noreferrer" aria-label="Book emergency tyre help online">
+          <div class="tr-route-top"><span class="tr-icon-box"><i data-lucide="calendar-check" aria-hidden="true"></i></span><span class="tr-availability">EMERGENCY BOOKING</span></div>
+          <div class="tr-route-main"><span class="tr-route-title">Book Online</span><span class="tr-route-value">See your price. Book your rescue.</span></div>
+          <div class="tr-route-bottom"><span>Book · Pay · Track</span></div>
+        </a>
+      </div>
+      <a class="tr-app cursor-interaction" href="https://apps.apple.com/gb/app/tyre-rescue/id6782555222" target="_blank" rel="noopener noreferrer" aria-label="Download the Tyre Rescue iPhone app for emergency booking, payment and tracking">
+        <span class="tr-app-icon"><i data-lucide="smartphone" aria-hidden="true"></i></span>
+        <div class="tr-app-body"><p class="tr-app-title">Your rescue. In your pocket.</p><p class="tr-app-description">Emergency booking, payment and tracking on iPhone.</p></div>
+        <span class="tr-app-link">Get the iPhone app</span>
+      </a>
+      <div class="tr-trust"><span><i data-lucide="map-pin" aria-hidden="true"></i>We come to you</span><span><i data-lucide="shield-check" aria-hidden="true"></i>Secure payment</span><span><i data-lucide="navigation" aria-hidden="true"></i>Follow your booking</span></div>
+    </div>
+  </section>
+</div>
+<script>
+(() => {
+  const surface = document.getElementById('tr-balanced-surface');
+  if (globalThis.Tweak) {
+    const design = { heading: 57, radius: 18 };
+    const render = () => {
+      surface.style.setProperty('--tr-heading', design.heading + 'px');
+      surface.style.setProperty('--tr-radius', design.radius + 'px');
+    };
+    const tweak = new Tweak({ container: surface, onChange: render });
+    tweak.addSlider(design, 'heading', { label: 'حجم العنوان', min: 44, max: 60, unit: 'px' });
+    tweak.addSlider(design, 'radius', { label: 'استدارة البطاقات', min: 8, max: 22, unit: 'px' });
+  }
+})();
+</script>

@@ -125,6 +125,7 @@ export async function persistStripeWebhook(input: VerifiedStripePayment): Promis
       if (input.outcome === 'succeeded' && alreadySucceeded) {
         await writePaidBooking(client, booking, payment);
       }
+      if (input.outcome === 'expired') await markExpiredAttempt(client, booking.id, payment);
       await client.query('COMMIT');
       return result('duplicate');
     }
@@ -176,6 +177,10 @@ export async function persistStripeWebhook(input: VerifiedStripePayment): Promis
         input.createdAt, input.expiresAt ?? null, input.source ?? 'stripe_webhook'],
     );
     if (!inserted.rows.length) {
+      // The expiry may already be on file (e.g. from the webhook) while the
+      // attempt row is still pending; settle it so reconciliation stops
+      // re-checking it.
+      if (input.outcome === 'expired') await markExpiredAttempt(client, booking.id, payment);
       await client.query('COMMIT');
       return result('duplicate');
     }
@@ -208,6 +213,7 @@ export async function persistStripeWebhook(input: VerifiedStripePayment): Promis
     if (input.outcome === 'succeeded') {
       await writePaidBooking(client, booking, payment);
     }
+    if (input.outcome === 'expired') await markExpiredAttempt(client, booking.id, payment);
     // A declined card can be retried on the same intent/session. Keep the
     // booking payable and its stock reservation until its normal expiry.
     await client.query('COMMIT');
@@ -219,6 +225,21 @@ export async function persistStripeWebhook(input: VerifiedStripePayment): Promis
     client.release();
     await pool.end();
   }
+}
+
+/**
+ * A Stripe-verified expired checkout can never be paid. Move its pending
+ * attempt row out of the pending queue (it otherwise stays 'pending' forever
+ * and the reconciliation cron keeps re-fetching it).
+ */
+async function markExpiredAttempt(client: PoolClient, bookingId: string, payment: StripePaymentIdentity) {
+  const references = [payment.sessionId, payment.paymentIntentId].filter((value): value is string => Boolean(value));
+  if (!references.length) return;
+  await client.query(
+    `UPDATE payments SET status = 'expired', updated_at = NOW()
+     WHERE booking_id = $1 AND status = 'pending' AND stripe_pi_id = ANY($2::text[])`,
+    [bookingId, references],
+  );
 }
 
 interface StoredBooking {
