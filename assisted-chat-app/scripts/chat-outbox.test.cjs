@@ -32,11 +32,15 @@ test('saving the same message again replaces it and removal deletes only that me
   assert.deepEqual(ids(await outbox.loadOutbox('c1')), ['m2']);
 });
 
-test('corrupt or unwritable storage never throws', async () => {
+test('corrupt or unwritable earlier storage reports the error and preserves its data', async () => {
   const { outbox, storage } = createOutbox('{not json');
-  assert.deepEqual(ids(await outbox.loadOutbox('c1')), []);
+  await assert.rejects(outbox.loadOutbox('c1'), /stored data has been kept/);
+  assert.equal(storage.value, '{not json');
+  await assert.rejects(outbox.saveToOutbox('c1', { id: 'm1', body: 'one', createdAt: 'a' }), /stored data has been kept/);
+  assert.equal(storage.value, '{not json');
+  storage.value = '{}';
   storage.failWrites = true;
-  await outbox.saveToOutbox('c1', { id: 'm1', body: 'one', createdAt: 'a' });
+  await assert.rejects(outbox.saveToOutbox('c1', { id: 'm1', body: 'one', createdAt: 'a' }), /could not be updated/);
   // Malformed entries are dropped, valid ones kept.
   const mixed = createOutbox(JSON.stringify({ c1: [{ id: 'ok', body: 'b', createdAt: 'c' }, { id: 5 }] })).outbox;
   assert.deepEqual(ids(await mixed.loadOutbox('c1')), ['ok']);

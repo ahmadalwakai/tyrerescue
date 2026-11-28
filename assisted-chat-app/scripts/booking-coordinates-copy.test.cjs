@@ -61,6 +61,7 @@ function harness() {
   const address = loadSource('components/CopyAddressButton.tsx', { ...common, '@/lib/booking-address': loadSource('lib/booking-address.ts') });
   const admin = loadSource('components/AdminBookingsModal.tsx', {
     ...common, './CopyCoordinatesButton': copy, './CopyAddressButton': address,
+    './BookingOperationsCard': { BookingOperationsCard: 'BookingOperationsCard' },
     '@/lib/invoice-download': {}, '@/components/tracking/DriverLocationShareActions': { DriverLocationShareActions: 'DriverLocationShareActions' },
     './invoices/InvoicePresentationEditor': { InvoicePresentationEditor: 'InvoicePresentationEditor' },
     './layout/ModalSafeAreaView': { ModalSafeAreaView: 'ModalSafeAreaView' },

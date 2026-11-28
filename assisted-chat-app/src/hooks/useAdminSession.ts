@@ -72,6 +72,14 @@ const listeners = new Set<(value: SessionSnapshot) => void>();
 /** Guards explicit logout cleanup against a later sign-in/project transition. */
 export function getAdminSessionRevision(): number { return sessionRevision; }
 
+/** Nonsecret identity for account-scoped local work; credentials stay in memory. */
+export function getAdminSessionIdentity(): { userId: string; deviceSessionId: string } | null {
+  const session = snapshot?.status === 'logged-in' ? snapshot.session : null;
+  if (!session) return null;
+  const deviceSessionId = /^acs_v1\.([A-Za-z0-9_-]+)\./.exec(session.token)?.[1] ?? 'legacy';
+  return { userId: session.user.id, deviceSessionId };
+}
+
 function normaliseBaseUrl(url: string): string { return url.replace(/\/+$/, ''); }
 function currentOperation(revision: number, apiBaseUrl: string): boolean {
   return revision === sessionRevision && normaliseBaseUrl(getApiBaseUrl()) === apiBaseUrl;

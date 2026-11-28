@@ -20,12 +20,14 @@ import { chatMessageDisplayText } from '@/lib/chat-message-display';
 import { AppButton, StatusBanner } from './ui';
 import { colors, fontSize, radius, space } from './theme';
 import { ChatScreenLayout, useChatBottomPadding } from './chat/ChatScreenLayout';
-import { uploadChatImageAttachment, uploadChatVoiceAttachment, type ChatLocalAsset } from '@/lib/chat-attachments';
+import { type ChatLocalAsset } from '@/lib/chat-attachments';
 import { saveChatAttachmentToDevice } from '@/lib/chat-download';
 import { ChatComposerIconButton } from './ChatComposerIconButton';
 import { ChatImageBubble, ChatPhotoPreview } from './ChatImageBubble';
 import { VoiceMessageBubble } from './VoiceMessageBubble';
 import { compareServerMessages, createClientMessageId, mergeMessages, newestServerMessageId } from '@/lib/chat-sync';
+import { useDurableChatOutbox } from '@/hooks/useDurableChatOutbox';
+import { ChatOutboxPanel } from './chat/ChatOutboxPanel';
 
 type ChatRole = 'customer' | 'admin' | 'driver';
 type MessageType = 'text' | 'image' | 'audio' | 'admin_note';
@@ -129,6 +131,7 @@ export function DriverChatModal({ visible, bookingId, bookingRef, onClose, onDis
   const acceptedMessagesRef = useRef<{ id: string; messages: MessageView[] } | null>(null);
   const bottomPadding = useChatBottomPadding();
   const scopeKey = `${getAdminSessionRevision()}:${getApiContextRevision()}:${bookingId ?? ''}`;
+  const outbox = useDurableChatOutbox(conversationId, scopeKey, setText);
   const scopeRef = useRef({ visible, scopeKey, generation: 0, conversationId: null as string | null });
   // Start a new fence generation when visibility or account scope changes.
   // Done in a layout effect (refs must not be written during render); it
@@ -326,10 +329,11 @@ export function DriverChatModal({ visible, bookingId, bookingRef, onClose, onDis
     setSending(true);
     setError(null);
     try {
-      const pending = pendingSend(`text:${conversationId}:${body}`);
-      const sent = await api.post<MessageView>(
-        `/api/chat/conversations/${encodeURIComponent(conversationId)}/messages`,
-        { body, messageType: 'text', clientMessageId: pending.id },
+      // A new composer send is a new intent. Saved messages retry through their own panel.
+      const pending = { id: createClientMessageId() };
+      const sent = await outbox.send<MessageView>(
+        { conversationId, body, messageType: 'text', clientMessageId: pending.id },
+        () => isCurrent(scope, conversationId),
       );
       pendingSendsRef.current.delete(`text:${conversationId}:${body}`);
       if (!isCurrent(scope, conversationId)) return;
@@ -344,9 +348,10 @@ export function DriverChatModal({ visible, bookingId, bookingRef, onClose, onDis
       if (sendRequestRef.current === request) sendRequestRef.current = null;
       if (isCurrent(scope, conversationId)) setSending(false);
     }
-  }, [captureScope, conversationId, getRecordingState, isCurrent, markRead, pendingSend, playSent, sending, text]);
+  }, [captureScope, conversationId, getRecordingState, isCurrent, markRead, outbox.send, playSent, sending, text]);
 
   const inputDisabled =
+    !outbox.ready ||
     loading ||
     sending ||
     voiceBusy ||
@@ -383,12 +388,9 @@ export function DriverChatModal({ visible, bookingId, bookingRef, onClose, onDis
       const uri = await finishRecording();
       if (!uri || !isCurrent(scope, conversationId)) return;
       const pending = pendingSend(`voice:${conversationId}:${uri}`);
-      const attachment = pending.attachment ?? await uploadChatVoiceAttachment(uri);
-      pending.attachment = attachment;
-      if (!isCurrent(scope, conversationId) || getRecordingState().phase !== 'ready') return;
-      const sent = await api.post<MessageView>(
-        `/api/chat/conversations/${encodeURIComponent(conversationId)}/messages`,
-        { body: null, messageType: 'audio', attachment, clientMessageId: pending.id },
+      const sent = await outbox.send<MessageView>(
+        { conversationId, body: null, messageType: 'audio', asset: { uri }, clientMessageId: pending.id },
+        () => isCurrent(scope, conversationId) && getRecordingState().phase === 'ready',
       );
       pendingSendsRef.current.delete(`voice:${conversationId}:${uri}`);
       if (!isCurrent(scope, conversationId)) return;
@@ -398,12 +400,15 @@ export function DriverChatModal({ visible, bookingId, bookingRef, onClose, onDis
       markRead(conversationId, sent.id);
       await cancelRecording();
     } catch (err) {
-      if (isCurrent(scope, conversationId)) setError(err instanceof Error ? err.message : 'Could not send voice message. Tap Send voice to retry.');
+      if (isCurrent(scope, conversationId)) {
+        if (outbox.isSavedError(err)) { pendingSendsRef.current.clear(); await cancelRecording(); }
+        setError(err instanceof Error ? err.message : 'Could not send voice message. Review the saved message to retry.');
+      }
     } finally {
       if (sendRequestRef.current === request) sendRequestRef.current = null;
       if (isCurrent(scope, conversationId)) setVoiceBusy(false);
     }
-  }, [captureScope, getRecordingState, isCurrent, markRead, pendingSend, playSent, conversationId, sending, voiceBusy, cancelRecording, finishRecording]);
+  }, [captureScope, getRecordingState, isCurrent, markRead, outbox.isSavedError, outbox.send, pendingSend, playSent, conversationId, sending, voiceBusy, cancelRecording, finishRecording]);
 
   const sendImageAsset = useCallback(async (asset: ChatLocalAsset) => {
     if (!conversationId || mediaBusy || sending || sendRequestRef.current || getRecordingState().phase !== 'idle') return;
@@ -417,12 +422,9 @@ export function DriverChatModal({ visible, bookingId, bookingRef, onClose, onDis
     setRetryImage(asset);
     try {
       const pending = pendingSend(`image:${conversationId}:${asset.uri}`);
-      const attachment = pending.attachment ?? await uploadChatImageAttachment(asset);
-      pending.attachment = attachment;
-      if (!isCurrent(scope, conversationId)) return;
-      const sent = await api.post<MessageView>(
-        `/api/chat/conversations/${encodeURIComponent(conversationId)}/messages`,
-        { body: null, messageType: 'image', attachment, clientMessageId: pending.id },
+      const sent = await outbox.send<MessageView>(
+        { conversationId, body: null, messageType: 'image', asset, clientMessageId: pending.id },
+        () => isCurrent(scope, conversationId),
       );
       pendingSendsRef.current.delete(`image:${conversationId}:${asset.uri}`);
       if (!isCurrent(scope, conversationId)) return;
@@ -432,12 +434,15 @@ export function DriverChatModal({ visible, bookingId, bookingRef, onClose, onDis
       playSent(sent.id);
       markRead(conversationId, sent.id);
     } catch (err) {
-      if (isCurrent(scope, conversationId)) setError(err instanceof Error ? err.message : 'Could not send photo');
+      if (isCurrent(scope, conversationId)) {
+        if (outbox.isSavedError(err)) { pendingSendsRef.current.clear(); setRetryImage(null); }
+        setError(err instanceof Error ? err.message : 'Could not send photo. Review the saved message to retry.');
+      }
     } finally {
       if (sendRequestRef.current === request) sendRequestRef.current = null;
       if (isCurrent(scope, conversationId)) { setSending(false); setMediaBusy(false); }
     }
-  }, [captureScope, conversationId, getRecordingState, isCurrent, markRead, mediaBusy, pendingSend, playSent, sending]);
+  }, [captureScope, conversationId, getRecordingState, isCurrent, markRead, mediaBusy, outbox.isSavedError, outbox.send, pendingSend, playSent, sending]);
 
   const pickImageFromLibrary = useCallback(async () => {
     if (inputDisabled || !conversationId) return;
@@ -677,7 +682,18 @@ export function DriverChatModal({ visible, bookingId, bookingRef, onClose, onDis
                 );
               })
             )}
-          </ScrollView>
+              <ChatOutboxPanel items={outbox.items} error={outbox.error} disabled={inputDisabled}
+                retry={async (item) => {
+                  const scope = captureScope();
+                  const sent = await outbox.retry<MessageView>(item);
+                  if (isCurrent(scope, item.conversationId)) {
+                    setMessages((current) => mergeMessages(current, [sent])); playSent(sent.id);
+                    markRead(item.conversationId, sent.id);
+                    if (item.messageType === 'image') setRetryImage(null);
+                    if (item.messageType === 'audio') await cancelRecording();
+                  }
+                }} discard={outbox.discard} reload={outbox.reload} />
+            </ScrollView>
 
           <View style={[styles.composer, { paddingBottom: bottomPadding }]}>
             {detail?.locked ? (
@@ -715,7 +731,7 @@ export function DriverChatModal({ visible, bookingId, bookingRef, onClose, onDis
               <View style={styles.composerFields}>
                 <TextInput
                   value={text}
-                  onChangeText={setText}
+                    onChangeText={(value) => { setText(value); outbox.saveDraft(value); }}
                   placeholder="Message driver..."
                   placeholderTextColor={colors.subtle}
                   editable={!inputDisabled}

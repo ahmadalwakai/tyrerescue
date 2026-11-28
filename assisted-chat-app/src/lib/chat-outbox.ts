@@ -35,7 +35,7 @@ async function readStore(): Promise<OutboxStore> {
     }
     return store;
   } catch {
-    return {};
+    throw new Error('Earlier saved chat messages could not be read. Their stored data has been kept.');
   }
 }
 
@@ -44,7 +44,7 @@ async function writeStore(store: OutboxStore): Promise<void> {
     const compact = Object.fromEntries(Object.entries(store).filter(([, items]) => items.length > 0));
     await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(compact));
   } catch {
-    // Storage is best effort; the in-memory failed message stays on screen.
+    throw new Error('Earlier saved chat messages could not be updated. Retry before closing this conversation.');
   }
 }
 

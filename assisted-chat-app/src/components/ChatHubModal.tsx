@@ -21,14 +21,16 @@ import { AppButton, StatusBanner } from './ui';
 import { colors, fontSize, radius, space } from './theme';
 import { ChatScreenLayout, useChatBottomPadding } from './chat/ChatScreenLayout';
 import { useDriverList, type DriverListItem } from '@/hooks/useDriverList';
-import { uploadChatImageAttachment, uploadChatVoiceAttachment, type ChatLocalAsset } from '@/lib/chat-attachments';
+import { type ChatLocalAsset } from '@/lib/chat-attachments';
 import { saveChatAttachmentToDevice } from '@/lib/chat-download';
 import { ChatComposerIconButton } from './ChatComposerIconButton';
 import { ChatImageBubble, ChatPhotoPreview } from './ChatImageBubble';
 import { VoiceMessageBubble } from './VoiceMessageBubble';
 import { usePolling } from '@/hooks/usePolling';
 import { ChatBookingContext, type ChatBookingContextData } from './chat/ChatBookingContext';
-import { loadOutbox, removeFromOutbox, saveToOutbox } from '@/lib/chat-outbox';
+import { loadOutbox, removeFromOutbox } from '@/lib/chat-outbox';
+import { useDurableChatOutbox } from '@/hooks/useDurableChatOutbox';
+import { ChatOutboxPanel } from './chat/ChatOutboxPanel';
 import {
   appendConversationPage,
   createClientMessageId,
@@ -223,6 +225,7 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
   const [voiceBusy, setVoiceBusy] = useState(false);
   const [mediaBusy, setMediaBusy] = useState(false);
   const [text, setText] = useState('');
+  const legacyOutboxIdsRef = useRef(new Set<string>());
   const [error, setError] = useState<string | null>(null);
   const [selectedDriverId, setSelectedDriverId] = useState<string | null>(null);
   const [actionTarget, setActionTarget] = useState<MessageView | null>(null);
@@ -247,6 +250,7 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
   const notificationTargetRef = useRef<string | null>(null);
   const bottomPadding = useChatBottomPadding();
   const scopeKey = `${getAdminSessionRevision()}:${getApiContextRevision()}`;
+  const outbox = useDurableChatOutbox(selected?.id ?? null, scopeKey, setText);
   const scopeRef = useRef({ visible, scopeKey, generation: 0, conversationId: null as string | null });
   // Start a new fence generation when visibility or account scope changes.
   // Done in a layout effect (refs must not be written during render); it
@@ -511,6 +515,7 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
       if (!isCurrent(scope, conversation.id)) return;
       setDetail(nextDetail);
       const unsent = await loadOutbox(conversation.id);
+      for (const item of unsent) legacyOutboxIdsRef.current.add(item.id);
       if (unsent.length > 0 && isCurrent(scope, conversation.id)) {
         setMessages((items) => mergeMessages(items, []).concat(unsent
           .filter((item) => !items.some((existing) => existing.id === item.id))
@@ -642,27 +647,29 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
     setError(null);
     setMessages((items) => setLocalState(items, message.id, 'sending'));
     try {
-      const sent = await api.post<MessageView>(
-        `/api/chat/conversations/${encodeURIComponent(conversationId)}/messages`,
-        { body: message.body, messageType: 'text', clientMessageId: message.id },
+      const sent = await outbox.send<MessageView>(
+        { conversationId, body: message.body, messageType: 'text', clientMessageId: message.id },
+        () => isCurrent(scope, conversationId),
       );
       if (!isCurrent(scope, conversationId)) return;
       messageFetchRef.current += 1;
-      void removeFromOutbox(conversationId, message.id);
+      if (legacyOutboxIdsRef.current.has(message.id)) {
+        await removeFromOutbox(conversationId, message.id);
+        legacyOutboxIdsRef.current.delete(message.id);
+      }
       setMessages((items) => replaceMessage(items, message.id, sent));
       playSent(sent.id);
       markRead(conversationId, sent.id);
       void fetchConversations();
     } catch (err) {
       if (!isCurrent(scope, conversationId)) return;
-      if (message.body) void saveToOutbox(conversationId, { id: message.id, body: message.body, createdAt: message.createdAt });
       setMessages((items) => setLocalState(items, message.id, 'failed'));
       setError(err instanceof Error ? `${err.message} Tap the message to try again.` : 'Could not send message. Tap it to try again.');
     } finally {
       if (sendRequestRef.current === request) sendRequestRef.current = null;
       if (isCurrent(scope, conversationId)) setSending(false);
     }
-  }, [captureScope, fetchConversations, isCurrent, markRead, playSent, selected]);
+  }, [captureScope, fetchConversations, isCurrent, markRead, outbox.send, playSent, selected]);
 
   // Closed threads stay closed: new messages never reopen them, and nobody can
   // post until staff reopen. History is kept either way.
@@ -695,19 +702,28 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
       messageType: 'text', deliveryStatus: 'sending', attachments: [], createdAt: new Date().toISOString(), localState: 'sending',
     };
     setMessages((items) => mergeMessages(items, []).concat(optimistic));
-    setText('');
     await deliverText(optimistic);
   }, [deliverText, getRecordingState, selected, sending, text]);
 
-  const discardFailed = useCallback((message: MessageView) => {
-    if (message.localState !== 'failed') return;
-    setMessages((items) => items.filter((item) => item.id !== message.id));
-    if (selected) void removeFromOutbox(selected.id, message.id);
-    // Give the text back so nothing typed is lost.
-    if (message.body) setText((current) => current || message.body || '');
-  }, [selected]);
+  const discardFailed = useCallback(async (message: MessageView) => {
+    if (message.localState !== 'failed' || !selected) return;
+    const scope = captureScope();
+    try {
+      // The reviewed legacy text becomes a durable draft before its old copy is removed.
+      if (!text && message.body) await outbox.keepDraft(message.body);
+      if (!isCurrent(scope, selected.id)) return;
+      if (legacyOutboxIdsRef.current.has(message.id)) {
+        await removeFromOutbox(selected.id, message.id);
+        legacyOutboxIdsRef.current.delete(message.id);
+      }
+      if (!isCurrent(scope, selected.id)) return;
+      setMessages((items) => items.filter((item) => item.id !== message.id));
+      if (!text && message.body) setText(message.body);
+    } catch (reason) { if (isCurrent(scope, selected.id)) setError(reason instanceof Error ? reason.message : 'The earlier saved copy could not be removed.'); }
+  }, [captureScope, isCurrent, outbox.keepDraft, selected, text]);
 
   const inputDisabled =
+    !outbox.ready ||
     sending ||
     voiceBusy ||
     recorderState.phase !== 'idle' ||
@@ -746,12 +762,9 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
       const pending = mediaSendIdsRef.current.get(uri) ?? { id: createClientMessageId() };
       mediaSendIdsRef.current.set(uri, pending);
       const clientMessageId = pending.id;
-      const attachment = pending.attachment ?? await uploadChatVoiceAttachment(uri);
-      pending.attachment = attachment;
-      if (!isCurrent(scope, selected.id) || getRecordingState().phase !== 'ready') return;
-      const sent = await api.post<MessageView>(
-        `/api/chat/conversations/${encodeURIComponent(selected.id)}/messages`,
-        { body: null, messageType: 'audio', attachment, clientMessageId },
+      const sent = await outbox.send<MessageView>(
+        { conversationId: selected.id, body: null, messageType: 'audio', asset: { uri }, clientMessageId },
+        () => isCurrent(scope, selected.id) && getRecordingState().phase === 'ready',
       );
       if (!isCurrent(scope, selected.id)) return;
       mediaSendIdsRef.current.delete(uri);
@@ -762,12 +775,15 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
       void fetchConversations();
       await cancelRecording();
     } catch (err) {
-      if (isCurrent(scope, selected.id)) setError(err instanceof Error ? err.message : 'Could not send voice message. Tap Send voice to retry.');
+      if (isCurrent(scope, selected.id)) {
+        if (outbox.isSavedError(err)) { mediaSendIdsRef.current.clear(); await cancelRecording(); }
+        setError(err instanceof Error ? err.message : 'Could not send voice message. Review the saved message to retry.');
+      }
     } finally {
       if (sendRequestRef.current === request) sendRequestRef.current = null;
       if (isCurrent(scope, selected.id)) setVoiceBusy(false);
     }
-  }, [captureScope, fetchConversations, getRecordingState, isCurrent, markRead, playSent, selected, sending, voiceBusy, cancelRecording, finishRecording]);
+  }, [captureScope, fetchConversations, getRecordingState, isCurrent, markRead, outbox.isSavedError, outbox.send, playSent, selected, sending, voiceBusy, cancelRecording, finishRecording]);
 
   const sendImageAsset = useCallback(async (asset: ChatLocalAsset) => {
     if (!selected || mediaBusy || sending || sendRequestRef.current || getRecordingState().phase !== 'idle') return;
@@ -783,12 +799,9 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
       const pending = mediaSendIdsRef.current.get(asset.uri) ?? { id: createClientMessageId() };
       mediaSendIdsRef.current.set(asset.uri, pending);
       const clientMessageId = pending.id;
-      const attachment = pending.attachment ?? await uploadChatImageAttachment(asset);
-      pending.attachment = attachment;
-      if (!isCurrent(scope, selected.id)) return;
-      const sent = await api.post<MessageView>(
-        `/api/chat/conversations/${encodeURIComponent(selected.id)}/messages`,
-        { body: null, messageType: 'image', attachment, clientMessageId },
+      const sent = await outbox.send<MessageView>(
+        { conversationId: selected.id, body: null, messageType: 'image', asset, clientMessageId },
+        () => isCurrent(scope, selected.id),
       );
       if (!isCurrent(scope, selected.id)) return;
       mediaSendIdsRef.current.delete(asset.uri);
@@ -799,12 +812,15 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
       markRead(selected.id, sent.id);
       void fetchConversations();
     } catch (err) {
-      if (isCurrent(scope, selected.id)) setError(err instanceof Error ? err.message : 'Could not send photo.');
+      if (isCurrent(scope, selected.id)) {
+        if (outbox.isSavedError(err)) { mediaSendIdsRef.current.clear(); setRetryImage(null); }
+        setError(err instanceof Error ? err.message : 'Could not send photo. Review the saved message to retry.');
+      }
     } finally {
       if (sendRequestRef.current === request) sendRequestRef.current = null;
       if (isCurrent(scope, selected.id)) { setSending(false); setMediaBusy(false); }
     }
-  }, [captureScope, fetchConversations, getRecordingState, isCurrent, markRead, mediaBusy, playSent, selected, sending]);
+  }, [captureScope, fetchConversations, getRecordingState, isCurrent, markRead, mediaBusy, outbox.isSavedError, outbox.send, playSent, selected, sending]);
 
   const pickImageFromLibrary = useCallback(async () => {
     if (inputDisabled || !selected) return;
@@ -1043,7 +1059,7 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
                     <Text style={styles.muted}>Send the first message from the hub.</Text>
                   </View>
                 ) : (
-                  messages.map((message) => {
+                  messages.filter((message) => !message.localState || !outbox.items.some((item) => item.clientMessageId === message.id)).map((message) => {
                     const mine = message.senderRole === 'admin';
                     const audioAttachment = getAudioAttachment(message);
                     const imageAttachment = getImageAttachment(message);
@@ -1098,7 +1114,7 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
                         <View key={message.id} style={[styles.messageRow, styles.messageRowMine]}>
                           <Pressable
                             onPress={() => { if (message.localState === 'failed') void deliverText(message); }}
-                            onLongPress={() => discardFailed(message)}
+                            onLongPress={() => { void discardFailed(message); }}
                             disabled={message.localState !== 'failed'}
                             accessibilityRole="button"
                             accessibilityLabel={message.localState === 'failed' ? 'Message not sent. Double tap to try again.' : 'Sending message'}
@@ -1129,6 +1145,18 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
                     );
                   })
                 )}
+                <ChatOutboxPanel items={outbox.items} error={outbox.error} disabled={inputDisabled}
+                  retry={async (item) => {
+                    const scope = captureScope();
+                    const sent = await outbox.retry<MessageView>(item);
+                    if (isCurrent(scope, item.conversationId)) {
+                      setMessages((current) => mergeMessages(current, [sent])); playSent(sent.id);
+                      markRead(item.conversationId, sent.id);
+                      void fetchConversations();
+                      if (item.messageType === 'image') setRetryImage(null);
+                      if (item.messageType === 'audio') await cancelRecording();
+                    }
+                  }} discard={outbox.discard} reload={outbox.reload} />
               </ScrollView>
 
               <View style={[styles.composer, { paddingBottom: bottomPadding }]}>
@@ -1165,7 +1193,7 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
                   <View style={styles.composerFields}>
                     <TextInput
                       value={text}
-                      onChangeText={setText}
+                      onChangeText={(value) => { setText(value); outbox.saveDraft(value); }}
                       placeholder="Message..."
                       placeholderTextColor={colors.subtle}
                       editable={!inputDisabled}

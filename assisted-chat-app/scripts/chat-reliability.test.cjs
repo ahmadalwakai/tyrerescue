@@ -37,7 +37,8 @@ for (const kind of ['hub', 'driver']) {
     const first = sends()[0].body;
     assert.match(first.clientMessageId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     h.state.handlers[url] = async (body) => message(body.clientMessageId, body.body, 'admin');
-    h.press(kind === 'hub' ? 'Message not sent. Double tap to try again.' : 'Send'); await settle();
+    const panel = h.find((node) => node.type === 'ChatOutboxPanel');
+    await panel.props.retry(panel.props.items[0]); await settle();
     assert.deepEqual(sends()[1].body, first);
     h.find((node) => node.props.accessibilityLabel === 'Message text').props.onChangeText('Hello');
     h.press('Send'); await settle();
@@ -62,9 +63,10 @@ for (const kind of ['hub', 'driver']) {
     h.press('Record voice message'); await settle();
     h.state.handlers[url] = async () => { throw new Error('Lost acknowledgment'); };
     h.press('Send voice'); await settle();
-    assert.equal(h.state.recordingState.phase, 'ready');
+    assert.equal(h.state.recordingState.phase, 'idle');
     h.state.handlers[url] = async (body) => message(body.clientMessageId, null, 'admin');
-    h.press('Send voice'); await settle();
+    const panel = h.find((node) => node.type === 'ChatOutboxPanel');
+    await panel.props.retry(panel.props.items[0]); await settle();
     assert.equal(h.state.voiceUploads.length, 1);
     assert.deepEqual(sends()[1].body, sends()[0].body);
     assert.equal(h.state.recordingState.phase, 'idle');
@@ -78,9 +80,10 @@ for (const kind of ['hub', 'driver']) {
     h.state.handlers[url] = async () => { throw new Error('Lost acknowledgment'); };
     h.press('Send image'); await settle();
     h.state.picker.resolve({ canceled: false, assets: [{ uri: 'file:///one-photo.jpg' }] }); await settle();
-    assert.ok(h.find((node) => node.props.label === 'Retry photo'));
+    const panel = h.find((node) => node.type === 'ChatOutboxPanel');
+    assert.equal(panel.props.items[0].messageType, 'image');
     h.state.handlers[url] = async (body) => message(body.clientMessageId, null, 'admin');
-    h.press('Retry photo'); await settle();
+    await panel.props.retry(panel.props.items[0]); await settle();
     assert.equal(h.state.uploads.length, 1);
     assert.deepEqual(sends()[1].body, sends()[0].body);
     assert.equal(h.find((node) => node.props.label === 'Retry photo'), undefined);

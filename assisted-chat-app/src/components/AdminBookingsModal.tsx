@@ -20,6 +20,7 @@ import { AppButton, StatusBanner } from './ui';
 import { colors, fontSize, radius, space } from './theme';
 import { DriverLocationShareActions } from '@/components/tracking/DriverLocationShareActions';
 import { CopyAddressButton } from './CopyAddressButton';
+import { BookingOperationsCard } from './BookingOperationsCard';
 import { formatBookingSchedule } from '@/lib/booking-schedule';
 import { CopyCoordinatesButton } from './CopyCoordinatesButton';
 import { formatBookingCoordinatesForCopy } from '@/lib/booking-coordinates';
@@ -1070,6 +1071,7 @@ function BookingDetailView({
 
               {/* Action bar */}
               {renderActionBar()}
+              <BookingOperationsCard key={refNumber} refNumber={refNumber} />
               {actionError && action === null ? <StatusBanner kind="err" message={actionError} /> : null}
 
               {/* Booking Information */}
@@ -1079,7 +1081,6 @@ function BookingDetailView({
                 <DetailRow label="Created at" value={formatDate(data.bookingInformation.createdAt)} />
                 <DetailRow label="Last updated by" value={data.bookingInformation.lastUpdatedBy} />
                 <DetailRow label="Last updated at" value={formatDate(data.bookingInformation.lastUpdatedAt)} />
-                <DetailRow label="Current assigned admin" value={data.bookingInformation.currentAssignedAdmin} />
               </View>
 
               {/* Customer */}

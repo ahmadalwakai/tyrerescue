@@ -32,6 +32,7 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EMPTY_DRAFT, useAssistedChatDraft } from '@/hooks/useAssistedChatDraft';
+import { useChatOutboxWorker } from '@/hooks/useDurableChatOutbox';
 import { useAssistedChatPrice } from '@/hooks/useAssistedChatPrice';
 import { useAssistedChatDispatch } from '@/hooks/useAssistedChatDispatch';
 import { useAdminPaymentLink } from '@/hooks/useAdminPaymentLink';
@@ -690,6 +691,7 @@ function StageContainer({ stageKey, children }: { stageKey: string; children: im
 }
 
 export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceApp = null, workspaceLabel = 'All workspaces' }: AssistedChatScreenProps = {}) {
+  useChatOutboxWorker(`${getAdminSessionRevision()}:${getApiContextRevision()}`);
   const driverJourneys = useDriverJourneys(activeProjectId);
   const openDriverJourney = driverJourneys.open;
   const router = useRouter();

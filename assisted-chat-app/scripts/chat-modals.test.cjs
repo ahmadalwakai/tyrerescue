@@ -8,10 +8,11 @@ const src = path.join(__dirname, '../src');
 function loadSource(relative, dependencies, globals = {}) {
   const filename = path.join(src, relative);
   const compiled = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
+    fileName: filename,
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
   const module = { exports: {} };
-  vm.runInNewContext(`(function(require,module,exports){${compiled}\n})`, { URLSearchParams, Date, ...globals }, { filename })((name) => {
+  vm.runInNewContext(`(function(require,module,exports){${compiled}\n})`, { URLSearchParams, Date, Error, ...globals }, { filename })((name) => {
     if (!(name in dependencies)) throw new Error(`Unexpected dependency: ${name}`);
     return dependencies[name];
   }, module, module.exports);
@@ -27,9 +28,16 @@ const message = (id, body = id, role = 'driver') => ({ id, body, senderId: role,
 function createChatHarness(kind = 'hub') {
   const state = { visible: true, revision: 1, apiRevision: 1, token: 'fake-session-for-isolated-test', entryMode: 'drivers', bookingId: 'booking-one', bookingRef: 'TYR-2026-66285', gets: [], posts: [], uploads: [], observed: [], sounds: 0, closes: 0, timers: [], conversations: [conversation('one'), conversation('two')], handlers: {}, picker: null, upload: null };
   let rendering;
+  let scheduled = false;
+  let unmounted = false;
+  function scheduleRender() {
+    if (scheduled || unmounted) return;
+    scheduled = true;
+    queueMicrotask(() => { scheduled = false; if (!unmounted) read(); });
+  }
   const changed = (before, next) => !before || next.some((item, index) => item !== before[index]);
   const react = {
-    useState(initial) { const r = rendering; const index = r.cursor++; if (!r.hooks[index]) r.hooks[index] = { value: typeof initial === 'function' ? initial() : initial }; return [r.hooks[index].value, (value) => { r.hooks[index].value = typeof value === 'function' ? value(r.hooks[index].value) : value; }]; },
+    useState(initial) { const r = rendering; const index = r.cursor++; if (!r.hooks[index]) r.hooks[index] = { value: typeof initial === 'function' ? initial() : initial, set: (value) => { const next = typeof value === 'function' ? value(r.hooks[index].value) : value; if (!Object.is(next, r.hooks[index].value)) { r.hooks[index].value = next; scheduleRender(); } } }; return [r.hooks[index].value, r.hooks[index].set]; },
     useRef(initial) { const r = rendering; const index = r.cursor++; if (!r.hooks[index]) r.hooks[index] = { current: initial }; return r.hooks[index]; },
     useMemo(create, deps) { const r = rendering; const index = r.cursor++; if (!r.hooks[index] || changed(r.hooks[index].deps, deps)) r.hooks[index] = { value: create(), deps }; return r.hooks[index].value; },
     useCallback(fn, deps) { return react.useMemo(() => fn, deps); },
@@ -50,7 +58,7 @@ function createChatHarness(kind = 'hub') {
   };
   const api = {
     get: async (url) => { state.gets.push(url); if (state.handlers[url]) return state.handlers[url](); if (url.includes('/messages?')) return { messages: [message(`initial-${url.split('/')[4]}`)], nextCursor: null }; if (url.includes('/conversations?')) return { conversations: state.conversations }; return { status: 'open', locked: false }; },
-    post: async (url, body) => { state.posts.push({ url, body }); if (state.handlers[url]) return state.handlers[url](body); if (url.endsWith('/direct-driver')) return { conversationId: 'direct-one', driverName: 'Hassan', scope: 'direct_driver' }; if (url === '/api/chat/conversations') return { conversationId: 'one' }; if (url.endsWith('/messages')) return message('confirmed-send', body?.body ?? 'photo', 'admin'); return {}; },
+    post: async (url, body) => { const wire = body ? JSON.parse(JSON.stringify(body)) : body; state.posts.push({ url, body: wire }); if (state.handlers[url]) return state.handlers[url](wire); if (url.endsWith('/direct-driver')) return { conversationId: 'direct-one', driverName: 'Hassan', scope: 'direct_driver' }; if (url === '/api/chat/conversations') return { conversationId: 'one' }; if (url.endsWith('/messages')) return message('confirmed-send', wire?.body ?? 'photo', 'admin'); return {}; },
     patch: async (url, body) => { if (state.handlers[url]) return state.handlers[url](body); return message('updated'); },
   };
   const dependencies = {
@@ -76,6 +84,24 @@ function createChatHarness(kind = 'hub') {
     '@/lib/chat-outbox': { loadOutbox: async (id) => (state.outbox?.[id] ?? []), saveToOutbox: async (id, item) => { state.outbox = state.outbox ?? {}; state.outbox[id] = [...(state.outbox[id] ?? []).filter((m) => m.id !== item.id), item]; }, removeFromOutbox: async (id, messageId) => { if (state.outbox?.[id]) state.outbox[id] = state.outbox[id].filter((m) => m.id !== messageId); } },
     './ChatComposerIconButton': { ChatComposerIconButton: 'ChatComposerIconButton' }, './ChatImageBubble': { ChatImageBubble: 'ChatImageBubble', ChatPhotoPreview: 'ChatPhotoPreview' }, './VoiceMessageBubble': { VoiceMessageBubble: 'VoiceMessageBubble' },
   };
+  // Run the real durable store, sender and hook against isolated storage/files.
+  state.durableStorage = new Map();
+  state.files = new Map();
+  const session = { ...dependencies['@/hooks/useAdminSession'], getAdminSessionIdentity: () => ({ userId: state.accountId ?? 'admin-one', deviceSessionId: 'device-one' }) };
+  const native = dependencies['react-native'];
+  const storage = { getItem: async (key) => state.durableStorage.get(key) ?? null, setItem: async (key, value) => { if (state.failStorage) throw new Error('Disk full'); state.durableStorage.set(key, value); } };
+  const apiScope = { ...dependencies['@/lib/api'], getApiBaseUrl: () => 'https://example.invalid', getWorkspaceSourceApp: () => state.source ?? null };
+  const store = loadSource('lib/chat-outbox-store.ts', {});
+  const fileSystem = { documentDirectory: 'file:///documents/', makeDirectoryAsync: async () => {}, getInfoAsync: async (uri) => ({ exists: state.files.has(uri) }), copyAsync: async ({ from, to }) => { state.files.set(to, from); }, deleteAsync: async (uri) => { state.files.delete(uri); } };
+  const durable = loadSource('lib/chat-durable-outbox.ts', {
+    '@react-native-async-storage/async-storage': { __esModule: true, default: storage },
+    'react-native': native, './api': apiScope, '../hooks/useAdminSession': session,
+    './chat-outbox-store': store, './chat-attachments': dependencies['@/lib/chat-attachments'], 'expo-file-system/legacy': fileSystem,
+  });
+  dependencies['@/hooks/useDurableChatOutbox'] = loadSource('hooks/useDurableChatOutbox.ts', {
+    react, 'react-native': native, '@/lib/chat-durable-outbox': durable,
+  });
+  dependencies['./chat/ChatOutboxPanel'] = { ChatOutboxPanel: 'ChatOutboxPanel' };
   const component = loadSource(`components/${kind === 'hub' ? 'ChatHubModal' : 'DriverChatModal'}.tsx`, dependencies, { setInterval: (fn) => { state.timers.push(fn); return fn; }, clearInterval: () => {}, setTimeout: (fn) => { fn(); return 0; }, clearTimeout: () => {} });
   const renderer = { hooks: [], effects: [], layoutEffects: [], cursor: 0 };
   function read() { renderer.cursor = 0; renderer.effects = []; renderer.layoutEffects = []; rendering = renderer; const tree = kind === 'hub' ? component.ChatHubModal({ visible: state.visible, initialConversationId: state.initialConversationId, initialConversationChannel: state.initialConversationChannel, entryMode: state.entryMode, onClose: () => { state.closes += 1; } }) : component.DriverChatModal({ visible: state.visible, bookingId: state.bookingId, bookingRef: state.bookingRef, onClose: () => { state.closes += 1; } }); for (const effect of renderer.layoutEffects) effect(); for (const effect of renderer.effects) effect(); return tree; }
@@ -83,7 +109,7 @@ function createChatHarness(kind = 'hub') {
   const find = (predicate) => findNodes(predicate, read())[0];
   function press(label) { const target = find((value) => value.props?.accessibilityLabel === label || value.props?.label === label); assert.ok(target, `Missing ${label}`); target.props.onPress(); return target; }
   const select = (id) => { const card = find((value) => value.type === 'Pressable' && value.props?.children?.some?.((row) => JSON.stringify(row)?.includes(state.conversations.find((item) => item.id === id).bookingRef))); if (card) card.props.onPress(); else throw new Error(`Missing conversation ${id}`); };
-  return { state, read, find, findNodes, press, select, unmount: () => { for (const hook of renderer.hooks) hook?.cleanup?.(); }, api, renderer, dependencies };
+  return { state, read, find, findNodes, press, select, unmount: () => { unmounted = true; for (const hook of renderer.hooks) hook?.cleanup?.(); }, api, renderer, dependencies, durable };
 }
 if (require.main === module) {
  test('retained hub clears the previous workspace room without closing its native host', async () => {
@@ -111,11 +137,11 @@ if (require.main === module) {
     assert.equal(h.state.voiceUploads.length, 1); assert.equal(h.state.posts.filter((call) => call.body?.messageType === 'audio').length, 1); assert.equal(h.state.sounds, 0);
     pending.resolve(message('confirmed-voice', null, 'admin')); await settle(); assert.equal(h.state.sounds, 1); assert.equal(h.state.recordingState.phase, 'idle'); h.unmount();
   });
-  test(`${kind}: failed voice upload keeps recording ready for retry without starting another recording`, async () => {
+  test(`${kind}: failed voice upload hands its durable copy to the saved-message panel`, async () => {
     const h = createChatHarness(kind); h.read(); await settle(); if (kind === 'hub') { h.press('Chat with Hassan'); await settle(); }
     h.press('Record voice message'); await settle(); h.state.voiceUpload = deferred(); h.press('Send voice'); h.state.voiceUpload.reject(new Error('Isolated offline upload')); await settle();
-    assert.equal(h.state.recordingState.phase, 'ready'); assert.equal(h.state.sounds, 0); assert.equal(h.state.posts.filter((call) => call.body?.messageType === 'audio').length, 0);
-    h.state.voiceUpload = null; h.press('Send voice'); await settle(); assert.equal(h.state.posts.filter((call) => call.body?.messageType === 'audio').length, 1); assert.equal(h.state.sounds, 1); h.unmount();
+    assert.equal(h.state.recordingState.phase, 'idle'); assert.equal(h.state.sounds, 0); assert.equal(h.state.posts.filter((call) => call.body?.messageType === 'audio').length, 0);
+    h.state.voiceUpload = null; const panel = h.find((node) => node.type === 'ChatOutboxPanel'); await panel.props.retry(panel.props.items[0]); await settle(); assert.equal(h.state.posts.filter((call) => call.body?.messageType === 'audio').length, 1); assert.equal(h.state.sounds, 1); h.unmount();
   });
   test(`${kind}: late voice upload cannot send after closing, changing project or cancelling for background`, async () => {
     for (const cause of ['close', 'project', 'background']) {
@@ -128,7 +154,7 @@ if (require.main === module) {
       assert.equal(h.state.posts.filter((call) => call.body?.messageType === 'audio').length, 0); assert.equal(h.state.sounds, 0); h.unmount();
     }
   });
-  test(`${kind}: send mutex prevents duplicate requests and plays sound only after server confirmation`, async () => { const h = createChatHarness(kind); h.read(); await settle(); if (kind === 'hub') { h.press('Chat with Hassan'); await settle(); } h.find((node) => node.props.accessibilityLabel === 'Message text').props.onChangeText('Hello'); const id = kind === 'hub' ? 'direct-one' : 'one'; const pending = deferred(); h.state.handlers[`/api/chat/conversations/${id}/messages`] = () => pending.promise; const send = h.press('Send'); send.props.onPress(); assert.equal(h.state.posts.filter((call) => call.url === `/api/chat/conversations/${id}/messages`).length, 1); assert.equal(h.state.sounds, 0); pending.resolve(message('new-confirmed', 'Hello', 'admin')); await settle(); assert.equal(h.state.sounds, 1); assert.match(JSON.stringify(h.read()), /Hello/); h.unmount(); });
+  test(`${kind}: send mutex prevents duplicate requests and plays sound only after server confirmation`, async () => { const h = createChatHarness(kind); h.read(); await settle(); if (kind === 'hub') { h.press('Chat with Hassan'); await settle(); } h.find((node) => node.props.accessibilityLabel === 'Message text').props.onChangeText('Hello'); const id = kind === 'hub' ? 'direct-one' : 'one'; const pending = deferred(); h.state.handlers[`/api/chat/conversations/${id}/messages`] = () => pending.promise; const send = h.press('Send'); send.props.onPress(); await settle(); assert.equal(h.state.posts.filter((call) => call.url === `/api/chat/conversations/${id}/messages`).length, 1); assert.equal(h.state.sounds, 0); pending.resolve(message('new-confirmed', 'Hello', 'admin')); await settle(); assert.equal(h.state.sounds, 1); assert.match(JSON.stringify(h.read()), /Hello/); h.unmount(); });
   test(`${kind}: pending send cannot modify another booking or closed conversation`, async () => { const h = createChatHarness(kind); h.read(); await settle(); if (kind === 'hub') { h.press('Chat with Hassan'); await settle(); } h.find((node) => node.props.accessibilityLabel === 'Message text').props.onChangeText('Old room'); const id = kind === 'hub' ? 'direct-one' : 'one'; const pending = deferred(); h.state.handlers[`/api/chat/conversations/${id}/messages`] = () => pending.promise; h.press('Send'); if (kind === 'hub') h.find((node) => node.type === 'ChatScreenLayout').props.onBack(); else { h.state.bookingId = 'another-booking'; h.read(); } pending.resolve(message('stale-send-leak', 'Old room', 'admin')); await settle(); assert.doesNotMatch(JSON.stringify(h.read()), /stale-send-leak/); assert.equal(h.state.sounds, 0); h.unmount(); });
   test(`${kind}: photo picker returning after closure cannot upload or send to a different conversation`, async () => { const h = createChatHarness(kind); h.read(); await settle(); if (kind === 'hub') { h.press('Chat with Hassan'); await settle(); } h.state.picker = deferred(); h.press('Send image'); await settle(); h.state.visible = false; h.read(); h.state.picker.resolve({ canceled: false, assets: [{ uri: 'file:///test-only.jpg' }] }); await settle(); assert.equal(h.state.uploads.length, 0); assert.equal(h.state.posts.filter((call) => call.body?.messageType === 'image').length, 0); h.unmount(); });
   test(`${kind}: late polling result after closure or project switch neither renders nor marks messages read`, async () => { const h = createChatHarness(kind); h.read(); await settle(); if (kind === 'hub') { h.press('Chat with Hassan'); await settle(); } const id = kind === 'hub' ? 'direct-one' : 'one'; const pending = deferred(); h.state.handlers[`/api/chat/conversations/${id}/messages?limit=${kind === 'hub' ? 60 : 50}`] = () => pending.promise; h.read(); h.state.timers.at(-1)(); await settle(); const before = h.state.posts.filter((call) => call.url.endsWith('/read')).length; h.state.apiRevision += 1; h.state.visible = false; h.read(); pending.resolve({ messages: [message('private-late-poll')], nextCursor: null }); await settle(); assert.doesNotMatch(JSON.stringify(h.read()), /private-late-poll/); assert.equal(h.state.posts.filter((call) => call.url.endsWith('/read')).length, before); h.unmount(); });
@@ -146,8 +172,9 @@ if (require.main === module) {
   assert.equal(first.length, 1);
   const clientMessageId = first[0].body.clientMessageId;
   assert.match(clientMessageId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
-  assert.match(JSON.stringify(h.read()), /Not sent/);
-  h.press('Message not sent. Double tap to try again.'); await settle();
+  const panel = h.find((node) => node.type === 'ChatOutboxPanel');
+  assert.equal(panel.props.items[0].status, 'waiting');
+  await panel.props.retry(panel.props.items[0]); await settle();
   const all = h.state.posts.filter((call) => call.url === url);
   assert.equal(all.length, 2);
   assert.equal(all[1].body.clientMessageId, clientMessageId);
@@ -218,18 +245,19 @@ if (require.main === module) {
   first.find((node) => node.props?.accessibilityLabel === 'Message text').props.onChangeText('Tyre is flat');
   first.press('Send'); await settle();
   const clientMessageId = first.state.posts.find((call) => call.url === url).body.clientMessageId;
-  assert.equal(first.state.outbox['direct-one'].length, 1);
+  assert.equal(first.find((node) => node.type === 'ChatOutboxPanel').props.items.length, 1);
   first.unmount();
-  const relaunched = createChatHarness('hub'); relaunched.state.outbox = first.state.outbox;
+  const relaunched = createChatHarness('hub'); relaunched.state.durableStorage = first.state.durableStorage;
   relaunched.read(); await settle();
   relaunched.press('Chat with Hassan'); await settle();
-  assert.match(JSON.stringify(relaunched.read()), /Not sent/);
+  const panel = relaunched.find((node) => node.type === 'ChatOutboxPanel');
+  assert.equal(panel.props.items[0].status, 'waiting');
   relaunched.state.handlers[url] = (body) => message(body.clientMessageId, body.body, 'admin');
-  relaunched.press('Message not sent. Double tap to try again.'); await settle();
+  await panel.props.retry(panel.props.items[0]); await settle();
   const resent = relaunched.state.posts.filter((call) => call.url === url);
   assert.equal(resent.length, 1);
   assert.equal(resent[0].body.clientMessageId, clientMessageId);
-  assert.equal(relaunched.state.outbox['direct-one'].length, 0);
+  assert.equal(relaunched.find((node) => node.type === 'ChatOutboxPanel').props.items.length, 0);
   assert.doesNotMatch(JSON.stringify(relaunched.read()), /Not sent/);
   relaunched.unmount();
  });
