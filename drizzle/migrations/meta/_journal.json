@@ -302,6 +302,20 @@
       "when": 1793534400000,
       "tag": "0042_customer_account_security",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1793620800000,
+      "tag": "0043_admin_booking_operations",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1793707200000,
+      "tag": "0044_scheduled_driver_assignment_reminders",
+      "breakpoints": true
     }
   ]
 }
