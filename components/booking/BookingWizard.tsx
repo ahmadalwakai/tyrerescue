@@ -30,7 +30,9 @@ import { StepSchedule } from './StepSchedule';
 import { StepPricing } from './StepPricing';
 import { StepCustomerDetails } from './StepCustomerDetails';
 import type { StepPaymentProps } from './StepPayment';
-import { QuoteLoadingScreen } from './QuoteLoadingScreen';
+import { QuoteLoadingScreen, useQuoteLoader } from './QuoteLoadingScreen';
+
+const noopOnQuoteLoaderReady = () => {};
 import { colorTokens as c } from '@/lib/design-tokens';
 import { trackBookingStart, trackCallClick } from '@/lib/analytics/gtag';
 import { getBrandBySourceApp, type CustomerBrandConfig } from '@/lib/config/site';
@@ -471,7 +473,10 @@ export function BookingWizard({
   const [state, setState] = useState<WizardState>({ ...initialWizardState, ...initialState });
   const [currentStep, setCurrentStep] = useState<WizardStep>(initialStep || 'service-type');
   const [isHydrated, setIsHydrated] = useState(false);
-  const [showQuoteLoader, setShowQuoteLoader] = useState(false);
+  // Loader stays up while the pricing step fetches the quote behind it, and
+  // closes when the request settles (minimum 1.4s, 8s safety cap).
+  const quoteLoader = useQuoteLoader(noopOnQuoteLoaderReady);
+  const startQuoteLoader = quoteLoader.start;
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const saveTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Stable ref so the hydration effect runs only on mount
@@ -545,12 +550,12 @@ export function BookingWizard({
       if (currentStep === 'service-type') trackBookingStart();
       const nextStep = steps[currentIndex + 1].key;
       if (nextStep === 'pricing') {
-        setShowQuoteLoader(true);
-        return;
+        // Mount the pricing step at once so its quote request starts now.
+        startQuoteLoader();
       }
       goToStep(nextStep);
     }
-  }, [state.bookingType, state.serviceType, currentStep, goToStep]);
+  }, [state.bookingType, state.serviceType, currentStep, goToStep, startQuoteLoader]);
 
   const goToPrev = useCallback(() => {
     const steps = getStepsForBookingType(state.bookingType, state.serviceType);
@@ -601,10 +606,12 @@ export function BookingWizard({
     // Stay on payment step to allow retry
   }, []);
 
-  const handleQuoteLoaderComplete = useCallback(() => {
-    setShowQuoteLoader(false);
-    goToStep('pricing');
-  }, [goToStep]);
+  // A quote that is already valid needs no request, so release the loader.
+  const quoteLoaderVisible = quoteLoader.showLoader;
+  const markQuoteSettled = quoteLoader.apiDone;
+  useEffect(() => {
+    if (quoteLoaderVisible && state.quoteId && state.breakdown) markQuoteSettled();
+  }, [quoteLoaderVisible, state.quoteId, state.breakdown, markQuoteSettled]);
 
   const steps = getStepsForBookingType(state.bookingType, state.serviceType);
 
@@ -678,6 +685,7 @@ export function BookingWizard({
             goToNext={goToNext}
             goToPrev={goToPrev}
             goToStep={goToStep}
+            onQuoteSettled={quoteLoader.apiDone}
           />
         );
 
@@ -803,8 +811,8 @@ export function BookingWizard({
       )}
 
       <QuoteLoadingScreen
-        isVisible={showQuoteLoader}
-        onComplete={handleQuoteLoaderComplete}
+        isVisible={quoteLoader.showLoader}
+        onComplete={quoteLoader.handleComplete}
         bookingType={state.bookingType || 'scheduled'}
       />
     </ErrorBoundary>

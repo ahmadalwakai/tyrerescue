@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { colorTokens as c } from '@/lib/design-tokens';
 
 const emergencyMessages = [
@@ -183,16 +183,16 @@ export function useQuoteLoader(onReady: () => void) {
   const startTime = useRef(0);
   const completedRef = useRef(false);
 
-  const start = () => {
+  const start = useCallback(() => {
     startTime.current = Date.now();
     completedRef.current = false;
     setApiComplete(false);
     setShowLoader(true);
-  };
+  }, []);
 
-  const apiDone = () => {
+  const apiDone = useCallback(() => {
     setApiComplete(true);
-  };
+  }, []);
 
   useEffect(() => {
     if (!showLoader || !apiComplete || completedRef.current) return;
@@ -209,14 +209,14 @@ export function useQuoteLoader(onReady: () => void) {
     return () => clearTimeout(timer);
   }, [showLoader, apiComplete, onReady]);
 
-  const handleComplete = () => {
+  const handleComplete = useCallback(() => {
     // Called by timeout safety (8s). Force close.
     if (!completedRef.current) {
       completedRef.current = true;
       setShowLoader(false);
       onReady();
     }
-  };
+  }, [onReady]);
 
   return { showLoader, start, apiDone, handleComplete };
 }

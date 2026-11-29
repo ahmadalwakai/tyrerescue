@@ -15,6 +15,8 @@ interface StepPricingProps {
   goToNext: () => void;
   goToPrev: () => void;
   goToStep?: (step: WizardStep) => void;
+  /** Called when a quote request finishes (success or failure). */
+  onQuoteSettled?: () => void;
 }
 
 /** Auto-lookup cheapest matching tyre for emergency bookings that need replacement */
@@ -93,6 +95,7 @@ export function StepPricing({
   goToNext,
   goToPrev,
   goToStep,
+  onQuoteSettled,
 }: StepPricingProps) {
   const [timeRemaining, setTimeRemaining] = useState<number | null>(null);
   const [isExpired, setIsExpired] = useState(false);
@@ -108,6 +111,12 @@ export function StepPricing({
       .then(d => setBuildSha(d.gitSha ?? null))
       .catch(() => {});
   }, []);
+
+  // Kept in a ref so a new callback identity never re-runs the quote effect.
+  const onQuoteSettledRef = useRef(onQuoteSettled);
+  useEffect(() => {
+    onQuoteSettledRef.current = onQuoteSettled;
+  }, [onQuoteSettled]);
 
   // Guards to prevent infinite re-fetch loops
   const inFlightRef = useRef(false);
@@ -322,6 +331,7 @@ export function StepPricing({
       } finally {
         inFlightRef.current = false;
         setIsRefreshing(false);
+        onQuoteSettledRef.current?.();
       }
     }
 
