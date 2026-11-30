@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   Box,
   VStack,
@@ -20,7 +21,8 @@ import { colorTokens as c, inputProps } from '@/lib/design-tokens';
 import { anim } from '@/lib/animations';
 import { API } from '@/lib/api-endpoints';
 import { EMAIL_REGEX, PHONE_DISPLAY_REGEX } from '@/lib/utils';
-import { getStoredUtm } from '@/lib/hooks/useUtmCapture';
+import { getAdUserDataConsent, getStoredUtm } from '@/lib/hooks/useUtmCapture';
+import { trackBookingStepError } from '@/lib/analytics/gtag';
 import { formatPrice } from '@/lib/pricing-engine';
 
 interface StepCustomerDetailsProps {
@@ -32,6 +34,15 @@ interface StepCustomerDetailsProps {
   goToStep?: (step: WizardStep) => void;
 }
 
+/** "205/55R16" from the wizard's size fields, or undefined when incomplete. */
+function formatTyreSize(size: WizardState['tyreSize']): string | undefined {
+  const width = size.width.trim();
+  const aspect = size.aspect.trim();
+  const rim = size.rim.trim();
+  if (!width || !aspect || !rim) return undefined;
+  return `${width}/${aspect}R${rim}`.slice(0, 20);
+}
+
 export function StepCustomerDetails({
   state,
   sourceApp,
@@ -41,6 +52,7 @@ export function StepCustomerDetails({
   goToStep,
 }: StepCustomerDetailsProps) {
   const { data: session } = useSession();
+  const router = useRouter();
   
   const [name, setName] = useState(state.customerName || '');
   const [email, setEmail] = useState(state.customerEmail || '');
@@ -115,10 +127,14 @@ export function StepCustomerDetails({
           customerEmail: customerDetails.customerEmail,
           customerPhone: customerDetails.customerPhone,
           vehicleReg: state.vehicleReg || undefined,
+          vehicleMake: state.vehicleMake?.trim().slice(0, 100) || undefined,
+          vehicleModel: state.vehicleModel?.trim().slice(0, 100) || undefined,
+          tyreSizeDisplay: formatTyreSize(state.tyreSize),
           tyrePhotoUrl: state.tyrePhotoUrl || undefined,
           lockingNutStatus: state.lockingNutStatus || undefined,
           notes: undefined,
           ...(utm || {}),
+          adUserDataConsent: getAdUserDataConsent(),
           // Persist brand attribution with the booking; return-page params cannot confirm it.
           sourceApp,
         }),
@@ -127,6 +143,26 @@ export function StepCustomerDetails({
       const data = await res.json();
 
       if (!res.ok) {
+        trackBookingStepError('customer-details', String(data?.code ?? res.status), state.bookingType);
+        if (data?.code === 'BOOKING_ALREADY_PAID' && typeof data.refNumber === 'string') {
+          // The earlier checkout for this quote was paid after all.
+          router.push(`/success/${encodeURIComponent(data.refNumber)}`);
+          return;
+        }
+        if (data?.code === 'QUOTE_EXPIRED') {
+          // Fetch a fresh price instead of leaving the customer at an error.
+          updateState({
+            quoteId: null,
+            breakdown: null,
+            quoteExpiresAt: null,
+            bookingId: null,
+            refNumber: null,
+            stripeClientSecret: null,
+            quoteNotice: 'Your quote expired, so we have refreshed the price. Please check it and continue.',
+          });
+          goToStep?.('pricing');
+          return;
+        }
         if (data?.code === 'SLOT_UNAVAILABLE') {
           updateState({
             scheduledDate: null,

@@ -222,7 +222,9 @@ export const RATE_LIMITS = {
   contact:          { limit: 5,  windowMs: 10 * 60_000 },
   callback:         { limit: 5,  windowMs: 10 * 60_000 },
   bookingQuote:     { limit: 12, windowMs: 10 * 60_000 },
-  bookingCreate:    { limit: 3,  windowMs: 10 * 60_000 },
+  // Shared mobile/office IPs and customers who retry after a slot or quote
+  // change all count here; 3 blocked real checkouts. Proxy also caps 20/min.
+  bookingCreate:    { limit: 10, windowMs: 10 * 60_000 },
   validateLocation: { limit: 30, windowMs: 60_000 },
   quoteCalculate:   { limit: 30, windowMs: 60_000 },
   vehicleLookup:    { limit: 30, windowMs: 60_000 },

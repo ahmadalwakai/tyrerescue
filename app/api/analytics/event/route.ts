@@ -9,6 +9,7 @@ import {
   logSecurityRejection,
   rateLimitedResponse,
 } from '@/lib/security';
+import { isBookingFunnelStep, normaliseFunnelBookingType } from '@/lib/analytics/booking-funnel';
 
 const VALID_EVENTS = [
   'page_view',
@@ -19,6 +20,7 @@ const VALID_EVENTS = [
   'booking_paid',
   'quote_started',
   'callback_submit',
+  'booking_step',
 ] as const;
 type EventType = typeof VALID_EVENTS[number];
 
@@ -51,6 +53,11 @@ export async function POST(request: Request) {
     if (!rl.ok) {
       logSecurityRejection({ req: request, reason: 'rate_limited', route: '/api/analytics/event', status: 429, routeKey: 'analytics' });
       return rateLimitedResponse(rl);
+    }
+
+    if (event === 'booking_step') {
+      await recordBookingFunnelStep(body.metadata);
+      return NextResponse.json({ ok: true });
     }
 
     // Update demand snapshot for current hour
@@ -115,4 +122,22 @@ export async function POST(request: Request) {
 
 function toCamelCase(snake: string): string {
   return snake.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
+}
+
+/**
+ * Anonymous daily funnel counter. Only whitelisted step/event/type values are
+ * stored, with no session, IP or customer data, so it runs without consent.
+ */
+async function recordBookingFunnelStep(metadata: unknown) {
+  const data = metadata && typeof metadata === 'object' ? metadata as Record<string, unknown> : {};
+  if (!isBookingFunnelStep(data.step)) return;
+  const funnelEvent = data.event === 'error' ? 'error' : data.event === 'view' ? 'view' : null;
+  if (!funnelEvent) return;
+  const bookingType = normaliseFunnelBookingType(data.bookingType);
+  await db.execute(sql`
+    INSERT INTO booking_funnel_daily (day, step, booking_type, event, count)
+    VALUES ((NOW() AT TIME ZONE 'Europe/London')::date, ${data.step}, ${bookingType}, ${funnelEvent}, 1)
+    ON CONFLICT (day, step, booking_type, event)
+    DO UPDATE SET count = booking_funnel_daily.count + 1
+  `);
 }

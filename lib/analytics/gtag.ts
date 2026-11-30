@@ -1,6 +1,11 @@
 import { buildGoogleConsentModeState, getStoredConsent, hasMarketingConsent } from '@/lib/analytics/consent';
 import { ADS_ACTUAL_WEBSITE_CALL_CONVERSION } from '@/lib/analytics/website-calls';
 import { trackEvent } from '@/lib/analytics-tracker';
+import {
+  normaliseFunnelBookingType,
+  normaliseFunnelErrorCode,
+  type BookingFunnelStep,
+} from '@/lib/analytics/booking-funnel';
 import { analyticsUrl } from '@/lib/analytics/private-urls';
 
 /** GA4 measurement ID used by the global gtag.js install in app/layout.tsx. */
@@ -410,6 +415,34 @@ export function trackBookingStart() {
     event_category: 'conversion',
   });
   trackEvent('booking_start');
+}
+
+/**
+ * Booking-wizard step reached. GA4 gets the step for funnel reports; the
+ * first-party beacon stores only an anonymous daily count, so the funnel is
+ * measurable even when analytics cookies are declined.
+ */
+export function trackBookingStepView(step: BookingFunnelStep, stepNumber: number, bookingType: string | null) {
+  const type = normaliseFunnelBookingType(bookingType);
+  safeGtag('event', 'booking_step_view', {
+    event_category: 'booking_funnel',
+    step,
+    step_number: stepNumber,
+    booking_type: type,
+  });
+  trackEvent('booking_step', { step, event: 'view', bookingType: type });
+}
+
+/** A booking-wizard step failed (quote, checkout or payment error). */
+export function trackBookingStepError(step: BookingFunnelStep, code: unknown, bookingType: string | null) {
+  const type = normaliseFunnelBookingType(bookingType);
+  safeGtag('event', 'booking_step_error', {
+    event_category: 'booking_funnel',
+    step,
+    error_code: normaliseFunnelErrorCode(code),
+    booking_type: type,
+  });
+  trackEvent('booking_step', { step, event: 'error', bookingType: type });
 }
 
 /** Track quote-form start (instant quote / VRM lookup / manual size). */

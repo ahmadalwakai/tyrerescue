@@ -34,7 +34,7 @@ import { QuoteLoadingScreen, useQuoteLoader } from './QuoteLoadingScreen';
 
 const noopOnQuoteLoaderReady = () => {};
 import { colorTokens as c } from '@/lib/design-tokens';
-import { trackBookingStart, trackCallClick } from '@/lib/analytics/gtag';
+import { trackBookingStart, trackBookingStepError, trackBookingStepView, trackCallClick } from '@/lib/analytics/gtag';
 import { getBrandBySourceApp, type CustomerBrandConfig } from '@/lib/config/site';
 
 const StepPayment = dynamic<StepPaymentProps>(
@@ -534,6 +534,19 @@ export function BookingWizard({
     return () => { if (saveTimeout.current) clearTimeout(saveTimeout.current); };
   }, [state, currentStep, isHydrated, bookingDraftKey]);
 
+  // Funnel: one view per step reached (including going back), after the
+  // draft has been restored so a resumed step is reported, not step 1.
+  const lastTrackedStepRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isHydrated) return;
+    const key = `${currentStep}|${state.bookingType ?? ''}`;
+    if (lastTrackedStepRef.current === key) return;
+    lastTrackedStepRef.current = key;
+    const flow = getStepsForBookingType(state.bookingType, state.serviceType);
+    const stepNumber = flow.findIndex((step) => step.key === currentStep) + 1;
+    trackBookingStepView(currentStep, stepNumber, state.bookingType);
+  }, [isHydrated, currentStep, state.bookingType, state.serviceType]);
+
   const updateState = useCallback((updates: Partial<WizardState>) => {
     setState(prev => ({ ...prev, ...updates }));
   }, []);
@@ -604,7 +617,8 @@ export function BookingWizard({
 
   const handlePaymentError = useCallback(() => {
     // Stay on payment step to allow retry
-  }, []);
+    trackBookingStepError('payment', 'PAYMENT_NOT_COMPLETED', state.bookingType);
+  }, [state.bookingType]);
 
   // A quote that is already valid needs no request, so release the loader.
   const quoteLoaderVisible = quoteLoader.showLoader;

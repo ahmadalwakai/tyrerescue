@@ -66,6 +66,8 @@ export interface WizardState {
   quoteId: string | null;
   breakdown: PricingBreakdown | null;
   quoteExpiresAt: string | null;
+  /** One-off message shown on the quote step (e.g. after an automatic refresh). */
+  quoteNotice: string | null;
   
   // Step 7: Customer Details
   customerName: string;
@@ -115,6 +117,7 @@ export const initialWizardState: WizardState = {
   quoteId: null,
   breakdown: null,
   quoteExpiresAt: null,
+  quoteNotice: null,
   customerName: '',
   customerEmail: '',
   customerPhone: '',

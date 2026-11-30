@@ -401,6 +401,12 @@ export const bookings = pgTable('bookings', {
   utmTerm: varchar('utm_term', { length: 255 }),
   utmContent: varchar('utm_content', { length: 255 }),
   gclid: varchar('gclid', { length: 255 }),
+  // iOS click identifiers (web-to-app / app-to-web) used instead of a gclid.
+  gbraid: varchar('gbraid', { length: 255 }),
+  wbraid: varchar('wbraid', { length: 255 }),
+  // Visitor's Consent Mode ad_user_data choice when the booking was made:
+  // 'granted' | 'denied'. Offline conversion uploads honour it.
+  adUserDataConsent: varchar('ad_user_data_consent', { length: 10 }),
   landingPage: varchar('landing_page', { length: 500 }),
   referrer: varchar('referrer', { length: 500 }),
   // Assignment lifecycle timestamps
@@ -1261,6 +1267,20 @@ export const adminQuoteDrafts = pgTable('admin_quote_drafts', {
 // ──────────────────────────────────────────────
 // Demand Snapshots (hourly intelligence)
 // ──────────────────────────────────────────────
+
+/**
+ * Anonymous booking-funnel counters per day: how many visitors reached or
+ * failed at each wizard step. No session, IP or customer data is stored.
+ */
+export const bookingFunnelDaily = pgTable('booking_funnel_daily', {
+  day: date('day').notNull(),
+  step: varchar('step', { length: 40 }).notNull(),
+  bookingType: varchar('booking_type', { length: 20 }).notNull().default('unknown'),
+  event: varchar('event', { length: 20 }).notNull(),
+  count: integer('count').notNull().default(0),
+}, (table) => [
+  primaryKey({ columns: [table.day, table.step, table.bookingType, table.event] }),
+]);
 
 export const demandSnapshots = pgTable('demand_snapshots', {
   id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),

@@ -2,13 +2,23 @@
  * Utility functions for the application
  */
 
+/** Unambiguous when read aloud or typed: no 0/O, 1/I/L. */
+const REF_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const REF_RANDOM_LENGTH = 8;
+
 /**
- * Generate a booking reference number
- * Format: TYR-YYYY-XXXXX
+ * Generate a booking reference number.
+ * Format: TYR-YYYY-XXXXXXXX (8 characters, about 40 bits, from a CSPRNG).
+ *
+ * The reference is shown to customers and must not be guessable, and the old
+ * 5-digit form collided often enough to fail checkouts as volume grew.
  */
 export function generateRefNumber(): string {
   const year = new Date().getFullYear();
-  const random = Math.floor(10000 + Math.random() * 90000); // 5-digit number
+  const bytes = new Uint8Array(REF_RANDOM_LENGTH);
+  globalThis.crypto.getRandomValues(bytes);
+  let random = '';
+  for (const byte of bytes) random += REF_ALPHABET[byte % REF_ALPHABET.length];
   return `TYR-${year}-${random}`;
 }
 

@@ -29,6 +29,7 @@ import {
   rateLimitedResponse,
 } from '@/lib/security';
 import { recordPaymentEvent } from '@/lib/payments/payment-summary';
+import { expireUnpaidCheckout } from '@/lib/bookings/expire-unpaid-checkout';
 import { getSourceAppForRequest } from '@/lib/config/site';
 import {
   formatProjectReference,
@@ -65,6 +66,7 @@ const createBookingSchema = z.object({
   gclid: z.string().max(255).optional(),
   gbraid: z.string().max(255).optional(),
   wbraid: z.string().max(255).optional(),
+  adUserDataConsent: z.enum(['granted', 'denied']).optional(),
   landing_page: z.string().max(500).optional(),
   referrer: z.string().max(500).optional(),
   paymentFlow: z.enum(['payment_intent', 'external_checkout']).optional().default('payment_intent'),
@@ -86,6 +88,8 @@ interface ErrorResponse {
   code: string;
   message?: string;
   details?: unknown;
+  /** Set with BOOKING_ALREADY_PAID so the client can open the receipt. */
+  refNumber?: string;
 }
 
 const SLOT_UNAVAILABLE_MESSAGE =
@@ -199,6 +203,23 @@ export async function POST(
           if (!existing || !['awaiting_payment', 'payment_failed'].includes(existing.status)) {
             await client.query('ROLLBACK');
             return NextResponse.json({ error: 'Payment is already being confirmed.', code: 'PAYMENT_REQUIRES_CHECK' }, { status: 409 });
+          }
+          // An expired quote's slot and stock hold may already belong to
+          // someone else, so its checkout is never resumed. Close it safely
+          // (Stripe first) and let the customer take a fresh quote.
+          if (new Date() > new Date(quote.expires_at)) {
+            await client.query('ROLLBACK');
+            const outcome = await expireUnpaidCheckout(pool, {
+              id: existing.id, ref_number: existing.refNumber, stripe_pi_id: existing.stripePiId,
+            }, 'Quote expired before payment; customer asked for a fresh quote');
+            if (outcome === 'recovered') {
+              return NextResponse.json({ error: 'This booking is already paid.', code: 'BOOKING_ALREADY_PAID',
+                refNumber: existing.refNumber }, { status: 409 });
+            }
+            if (outcome === 'inFlight') {
+              return NextResponse.json({ error: 'Payment is already being confirmed.', code: 'PAYMENT_REQUIRES_CHECK' }, { status: 409 });
+            }
+            return NextResponse.json({ error: 'Quote has expired. Please create a new quote.', code: 'QUOTE_EXPIRED' }, { status: 400 });
           }
           let secret: string | null = null;
           if (data.paymentFlow === 'payment_intent') {
@@ -379,8 +400,14 @@ export async function POST(
         );
       }
 
-      // Generate booking reference
-      const refNumber = generateRefNumber();
+      // Generate a booking reference that is not already taken. A clash
+      // would otherwise abort the whole checkout with a unique-key error.
+      let refNumber = generateRefNumber();
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        const taken = await client.query('SELECT 1 FROM bookings WHERE ref_number = $1 LIMIT 1', [refNumber]);
+        if (taken.rows.length === 0) break;
+        refNumber = generateRefNumber();
+      }
 
       // Create the booking
       const bookingId = uuidv4();
@@ -438,6 +465,9 @@ export async function POST(
         utmTerm: data.utm_term || null,
         utmContent: data.utm_content || null,
         gclid: data.gclid || null,
+        gbraid: data.gbraid || null,
+        wbraid: data.wbraid || null,
+        adUserDataConsent: data.adUserDataConsent ?? null,
         landingPage: data.landing_page || (isProjectBooking ? projectSource?.origin : null),
         referrer: data.referrer || (isProjectBooking ? projectSource?.origin : null),
       });

@@ -5,7 +5,7 @@ import { Box, VStack, HStack, Text, Button, Spinner } from '@chakra-ui/react';
 import { WizardState, WizardStep } from './types';
 import { formatPrice, PricingBreakdown } from '@/lib/pricing-engine';
 import { colorTokens as c } from '@/lib/design-tokens';
-import { trackCallClick } from '@/lib/analytics/gtag';
+import { trackBookingStepError, trackCallClick } from '@/lib/analytics/gtag';
 import { anim } from '@/lib/animations';
 import { API } from '@/lib/api-endpoints';
 
@@ -81,6 +81,19 @@ function noMatchingTyreMessage(size: { width: string; aspect: string; rim: strin
     ? `${size.width}/${size.aspect} R${size.rim}`
     : 'your';
   return `We can't price a ${label} replacement tyre online right now. Call us and we'll source one for you, or go back and check the tyre size.`;
+}
+
+/** Error carrying the quote API's error code for funnel reporting. */
+class QuoteRequestError extends Error {
+  readonly code: string;
+  constructor(message: string, code: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+function quoteErrorCode(error: unknown): string {
+  return error instanceof QuoteRequestError ? error.code : 'QUOTE_FAILED';
 }
 
 function apiErrorMessage(data: unknown, fallback: string): string {
@@ -249,7 +262,7 @@ export function StepPricing({
         }
 
         if (!autoTyre && needsAutoTyreLookup && state.conditionAssessment === 'replacement') {
-          throw new Error(noMatchingTyreMessage(state.tyreSize));
+          throw new QuoteRequestError(noMatchingTyreMessage(state.tyreSize), 'NO_MATCHING_TYRE');
         }
 
         if (autoTyre) {
@@ -305,9 +318,9 @@ export function StepPricing({
         if (!res.ok) {
           if (isSlotUnavailablePayload(data)) {
             handleSlotUnavailable();
-            throw new Error(apiErrorMessage(data, SLOT_UNAVAILABLE_MESSAGE));
+            throw new QuoteRequestError(apiErrorMessage(data, SLOT_UNAVAILABLE_MESSAGE), 'SLOT_UNAVAILABLE');
           }
-          throw new Error(apiErrorMessage(data, 'Failed to get quote'));
+          throw new QuoteRequestError(apiErrorMessage(data, 'Failed to get quote'), String((data as { code?: unknown })?.code ?? res.status));
         }
 
         // Validate response shape before updating state
@@ -340,6 +353,7 @@ export function StepPricing({
         });
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Failed to get quote';
+        trackBookingStepError('pricing', quoteErrorCode(err), state.bookingType);
         setRepairQuoteError(message);
         // Reset fetch key so user-triggered retry can re-attempt
         lastFetchKeyRef.current = '';
@@ -486,7 +500,7 @@ export function StepPricing({
         }];
       } else if (state.selectedTyres.length === 0) {
         if (state.bookingType === 'emergency' && state.conditionAssessment === 'replacement') {
-          throw new Error(noMatchingTyreMessage(state.tyreSize));
+          throw new QuoteRequestError(noMatchingTyreMessage(state.tyreSize), 'NO_MATCHING_TYRE');
         }
         refreshAsRepair = true;
         refreshServiceType = 'repair';
@@ -527,9 +541,9 @@ export function StepPricing({
       if (!res.ok) {
         if (isSlotUnavailablePayload(data)) {
           handleSlotUnavailable();
-          throw new Error(apiErrorMessage(data, SLOT_UNAVAILABLE_MESSAGE));
+          throw new QuoteRequestError(apiErrorMessage(data, SLOT_UNAVAILABLE_MESSAGE), 'SLOT_UNAVAILABLE');
         }
-        throw new Error(apiErrorMessage(data, 'Failed to refresh quote'));
+        throw new QuoteRequestError(apiErrorMessage(data, 'Failed to refresh quote'), String((data as { code?: unknown })?.code ?? res.status));
       }
 
       if (!data.quoteId || !data.breakdown) {
@@ -556,6 +570,7 @@ export function StepPricing({
         ...(refreshAsRepair ? { selectedTyres: [] } : {}),
       });
     } catch (error) {
+      trackBookingStepError('pricing', quoteErrorCode(error), state.bookingType);
       setRepairQuoteError(error instanceof Error ? error.message : 'Failed to refresh quote. Please try again.');
     } finally {
       setIsRefreshing(false);
@@ -663,6 +678,20 @@ export function StepPricing({
           Your quote
         </Text>
 
+        {state.quoteNotice && (
+          <Box
+            p={3}
+            mb={3}
+            bg="rgba(34,197,94,0.1)"
+            borderRadius="md"
+            borderWidth="1px"
+            borderColor="rgba(34,197,94,0.3)"
+            role="status"
+          >
+            <Text color="green.400" fontSize="sm">{state.quoteNotice}</Text>
+          </Box>
+        )}
+
         {/* Countdown Timer */}
         {!isExpired && timeRemaining !== null && (
           <HStack
@@ -764,7 +793,10 @@ export function StepPricing({
         </Button>
         <Button
           colorPalette="red"
-          onClick={goToNext}
+          onClick={() => {
+            if (state.quoteNotice) updateState({ quoteNotice: null });
+            goToNext();
+          }}
           disabled={isExpired || !breakdown || breakdown.total <= 0}
           flex="1"
         >

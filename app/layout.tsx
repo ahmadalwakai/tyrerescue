@@ -139,6 +139,9 @@ export default async function RootLayout({
     'window.gtag=gtag;',
     `window.__TR_WEBSITE_CALL_CONFIG=${JSON.stringify(websiteCallConfig)};`,
     `gtag('consent','default',${JSON.stringify(GOOGLE_CONSENT_DEFAULT)});`,
+    // Without ad_storage consent, carry ad-click info in internal link URLs so
+    // conversions from visitors who decline cookies can still be measured.
+    "gtag('set','url_passthrough',true);",
     'gtag(\'js\',new Date());',
     `gtag('config',${JSON.stringify(GA_MEASUREMENT_ID)},{send_page_view:false});`,
     ...ADS_CONVERSION_IDS.map((id) => `gtag('config',${JSON.stringify(id)});`),

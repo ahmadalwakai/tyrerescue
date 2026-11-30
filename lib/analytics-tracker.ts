@@ -90,7 +90,8 @@ export async function trackEvent(
     | 'booking_complete'
     | 'booking_paid'
     | 'quote_started'
-    | 'callback_submit',
+    | 'callback_submit'
+    | 'booking_step',
   metadata?: Record<string, string>
 ): Promise<void> {
   // Always fire — server decides what to store based on consent
