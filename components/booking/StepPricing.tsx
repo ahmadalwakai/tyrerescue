@@ -72,6 +72,17 @@ const LOADING_TIMEOUT_MS = 20_000;
 const SLOT_UNAVAILABLE_MESSAGE =
   'This time slot is no longer available. Please choose another time.';
 
+/**
+ * An emergency replacement must never be priced as a puncture repair: the
+ * customer would pay a repair price and the driver would arrive without a tyre.
+ */
+function noMatchingTyreMessage(size: { width: string; aspect: string; rim: string }): string {
+  const label = size.width && size.aspect && size.rim
+    ? `${size.width}/${size.aspect} R${size.rim}`
+    : 'your';
+  return `We can't price a ${label} replacement tyre online right now. Call us and we'll source one for you, or go back and check the tyre size.`;
+}
+
 function apiErrorMessage(data: unknown, fallback: string): string {
   if (data && typeof data === 'object') {
     const maybe = data as { message?: unknown; error?: unknown };
@@ -235,6 +246,10 @@ export function StepPricing({
             state.quantity || 1,
             svc,
           );
+        }
+
+        if (!autoTyre && needsAutoTyreLookup && state.conditionAssessment === 'replacement') {
+          throw new Error(noMatchingTyreMessage(state.tyreSize));
         }
 
         if (autoTyre) {
@@ -470,6 +485,9 @@ export function StepPricing({
           isPreOrder: false,
         }];
       } else if (state.selectedTyres.length === 0) {
+        if (state.bookingType === 'emergency' && state.conditionAssessment === 'replacement') {
+          throw new Error(noMatchingTyreMessage(state.tyreSize));
+        }
         refreshAsRepair = true;
         refreshServiceType = 'repair';
         refreshTyreSelections = [];

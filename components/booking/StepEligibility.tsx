@@ -20,7 +20,7 @@ interface EligibilityResult {
   etaLabel: string;
   distanceMiles: number;
   source: string;
-  driverId: string | null;
+  driverId?: string | null;
   driverName: string | null;
   driverLat: number | null;
   driverLng: number | null;
@@ -89,7 +89,7 @@ export function StepEligibility({
       emergencyEtaMin: result.etaMinMinutes,
       emergencyEtaMax: result.etaMaxMinutes,
       emergencyEtaLabel: result.etaLabel,
-      nearestDriverId: result.driverId,
+      nearestDriverId: result.driverId ?? null,
       nearestDriverName: result.driverName,
       nearestDriverLat: result.driverLat,
       nearestDriverLng: result.driverLng,

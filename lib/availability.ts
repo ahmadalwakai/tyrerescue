@@ -1,11 +1,13 @@
 import { and, asc, eq, gte, inArray, lte, ne, sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { availabilitySlots, bookings } from '@/lib/db/schema';
+import { lapsedPublicCheckoutSql, UNPAID_CHECKOUT_SLOT_HOLD_MINUTES } from '@/lib/bookings/unpaid-checkout';
 
 export const SLOT_OCCUPANCY_STATUSES = [
   'pricing_ready',
   'awaiting_payment',
   'paid',
+  'deposit_paid',
   'driver_assigned',
   'en_route',
   'arrived',
@@ -172,6 +174,8 @@ async function getScheduledBookingsForDate(
     eq(bookings.bookingType, 'scheduled'),
     inArray(bookings.status, [...SLOT_OCCUPANCY_STATUSES]),
     sql`date(${bookings.scheduledAt} at time zone ${LONDON_TIME_ZONE}) = ${date}`,
+    // An abandoned website checkout stops holding the slot once it lapses.
+    sql`NOT ${sql.raw(lapsedPublicCheckoutSql('bookings', UNPAID_CHECKOUT_SLOT_HOLD_MINUTES))}`,
   ];
 
   if (excludeBookingId) {

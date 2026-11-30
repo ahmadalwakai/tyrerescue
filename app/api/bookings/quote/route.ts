@@ -24,7 +24,6 @@ import type { PricingMode } from '@/lib/pricing/weather-modifier';
 import {
   resolveDistance,
   resolveDistanceFromOrigin,
-  type DistanceResult,
 } from '@/lib/mapbox';
 import {
   getProjectPricingOrigin,
@@ -85,7 +84,6 @@ interface QuoteResponse {
   demandContext?: { multiplier: number; confidence: string; reason: string; source: string };
   distanceMiles: number;
   driverEtaMinutes?: number;
-  distanceMetadata?: DistanceResult;
   tyreDetails: Array<{
     tyreId: string;
     brand: string;
@@ -448,21 +446,11 @@ export async function POST(
         breakdown,
         distanceMiles,
         driverEtaMinutes,
-        distanceMetadata: distanceResult,
         weatherContext,
         demandContext,
         tyreDetails: [],
         specialOrderRequired: false,
         leadTime: null,
-        debug: {
-          quoteDurationMs,
-          distanceProvider: distanceResult.distanceProvider,
-          distanceSource: distanceResult.distanceSource,
-          pricingDistanceSource: distanceResult.pricingDistanceSource,
-          distanceFloorApplied: distanceResult.distanceFloorApplied,
-          selectedDriverId: distanceResult.selectedDriverId,
-          fallbackReason: distanceResult.fallbackReason,
-        },
       });
     }
 
@@ -675,21 +663,11 @@ export async function POST(
         breakdown,
         distanceMiles,
         driverEtaMinutes,
-        distanceMetadata: distanceResult,
         weatherContext,
         demandContext,
         tyreDetails,
         specialOrderRequired: hasSpecialOrder,
         leadTime: hasSpecialOrder ? '2–3 working days' : null,
-        debug: {
-          quoteDurationMs,
-          distanceProvider: distanceResult.distanceProvider,
-          distanceSource: distanceResult.distanceSource,
-          pricingDistanceSource: distanceResult.pricingDistanceSource,
-          distanceFloorApplied: distanceResult.distanceFloorApplied,
-          selectedDriverId: distanceResult.selectedDriverId,
-          fallbackReason: distanceResult.fallbackReason,
-        },
       });
     } catch (txError) {
       await client.query('ROLLBACK');

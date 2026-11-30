@@ -1,5 +1,6 @@
 import { Pool } from '@neondatabase/serverless';
 import { SLOT_OCCUPANCY_STATUSES } from '@/lib/availability';
+import { lapsedPublicCheckoutSql, UNPAID_CHECKOUT_SLOT_HOLD_MINUTES } from '@/lib/bookings/unpaid-checkout';
 
 const DEFAULT_DAYS_AHEAD = 14;
 const DEFAULT_SLOT_MINUTES = 60;
@@ -262,6 +263,7 @@ async function recalculateBookedCounts(
         WHERE booking_type = 'scheduled'
           AND scheduled_at IS NOT NULL
           AND status = ANY($1::text[])
+          AND NOT ${lapsedPublicCheckoutSql('bookings', UNPAID_CHECKOUT_SLOT_HOLD_MINUTES)}
           AND date(scheduled_at AT TIME ZONE $2) = $3::date
           AND (scheduled_at AT TIME ZONE $2)::time >= $4::time
           AND (scheduled_at AT TIME ZONE $2)::time < $5::time`,

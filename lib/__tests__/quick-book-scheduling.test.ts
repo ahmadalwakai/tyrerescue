@@ -63,7 +63,7 @@ const priceResult = () => ({ breakdown: { subtotal: 100, vatAmount: 20, total: 1
 beforeAll(async () => {
   await pg.exec('CREATE SEQUENCE admin_quote_ref_seq');
   const dialect = new PgDialect();
-  for (const table of [schema.quickBookings, schema.bookings, schema.adminQuoteDrafts, schema.availabilitySlots, schema.bookingTyres, schema.bookingStatusHistory, schema.invoices, schema.invoiceItems, schema.payments]) {
+  for (const table of [schema.quickBookings, schema.bookings, schema.adminQuoteDrafts, schema.availabilitySlots, schema.bookingTyres, schema.bookingStatusHistory, schema.invoices, schema.invoiceItems, schema.payments, schema.paymentEvents]) {
     const { name, columns } = getTableConfig(table);
     const definitions = columns.map((column) => {
       let defaultSql = '';
@@ -82,7 +82,7 @@ beforeEach(async () => {
   state.auth.mockResolvedValue({ user: { id: adminId } });
   state.pricing.mockImplementation(priceResult); state.push.mockResolvedValue(undefined); state.tracking.mockResolvedValue(undefined); state.weather.mockResolvedValue(null); state.retire.mockResolvedValue(undefined);
   state.checkout.mockResolvedValue({ checkoutUrl: 'https://checkout.isolated.invalid/pay', sessionId: 'cs_isolated', paymentIntentId: null, expiresAt: null, amountInPence: 12000 });
-  await pg.exec('TRUNCATE quick_bookings, bookings, admin_quote_drafts, availability_slots, booking_tyres, booking_status_history, invoices, invoice_items, payments');
+  await pg.exec('TRUNCATE quick_bookings, bookings, admin_quote_drafts, availability_slots, booking_tyres, booking_status_history, invoices, invoice_items, payments, payment_events');
   await state.db.insert(schema.availabilitySlots).values({ id: slotId, date: '2026-06-02', timeStart: '10:00', timeEnd: '11:00', maxBookings: 1, active: true });
 });
 afterAll(async () => { vi.useRealTimers(); await pg.close(); });

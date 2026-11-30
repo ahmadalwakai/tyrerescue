@@ -156,10 +156,11 @@ export async function POST(request: NextRequest) {
       etaLabel,
       distanceMiles: result.distanceMiles,
       source: result.distanceSource,
-      driverId: result.selectedDriverId,
+      // Public endpoint: never expose a driver's identity or exact live
+      // position. ~1 km precision is enough to show the driver on the map.
       driverName,
-      driverLat: result.originLat,
-      driverLng: result.originLng,
+      driverLat: result.distanceSource === 'driver' ? roundCoordinate(result.originLat) : result.originLat,
+      driverLng: result.distanceSource === 'driver' ? roundCoordinate(result.originLng) : result.originLng,
       routeDurationMinutes: result.durationMinutes,
       driversOnline: onlineDriverCount,
       message: eligible
@@ -177,4 +178,8 @@ export async function POST(request: NextRequest) {
       { status: 500 },
     );
   }
+}
+
+function roundCoordinate(value: number | null | undefined): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.round(value * 100) / 100 : null;
 }

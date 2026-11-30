@@ -21,7 +21,7 @@ import {
 import { createAdminNotification } from '@/lib/notifications';
 import { sendVoodooSms } from '@/lib/voodoo-sms';
 import { buildBookingConfirmationSmsMessage } from '@/lib/quick-book-message-templates';
-import { commitReservationsForBooking } from '@/lib/inventory/stock-service';
+import { settleStockAfterPayment } from '@/lib/payments/payment-success-notifications';
 import { ensureTrackingSession } from '@/lib/tracking-session';
 import { signCustomerInvoiceToken } from '@/app/api/mobile/customer/_lib';
 import { notifyCustomerBookingStatus } from '@/lib/notifications/customer-push';
@@ -139,19 +139,17 @@ export async function POST(request: NextRequest) {
     //    This is idempotent: if the webhook already committed the same
     //    booking, commitReservationsForBooking returns alreadyCommitted=true
     //    and stock is unchanged.
-    const commitResult = await commitReservationsForBooking({
+    const commitResult = await settleStockAfterPayment({
       bookingId: booking.id,
+      refNumber: booking.refNumber,
       actor: 'system',
       note: `Confirm route: payment ${paymentIntentId}`,
     });
-    if (!commitResult.success) {
-      console.error(
-        `[confirm] stock commit failed for ${booking.refNumber}:`,
-        commitResult.error,
-      );
-      // Do not fail the request — the booking is paid; alert via logs and
-      // let admin reconcile. Returning an error here would prompt the user
-      // to retry payment, which would be wrong.
+    if (!commitResult.ok) {
+      // Do not fail the request — the booking is paid. A shortfall has
+      // alerted staff; a transient error is retried by the Stripe webhook.
+      // Returning an error here would prompt the user to retry payment.
+      console.error(`[confirm] stock commit incomplete for ${booking.refNumber}`);
     }
 
     const confirmedStatus = ['awaiting_payment', 'payment_failed', 'draft'].includes(booking.status)

@@ -96,7 +96,6 @@ export async function POST(request: NextRequest) {
       nearestArea: nearestAreaName,
       distanceSource: result.distanceSource,
       distanceProvider: result.distanceProvider,
-      selectedDriverId: result.selectedDriverId,
       message: valid
         ? `Location is ${Math.round(distanceMiles)} miles from ${result.distanceSource === 'driver' ? 'nearest driver' : 'garage'}`
         : `We do not currently cover your area (${Math.round(distanceMiles)} miles). Call 0333 015 2519 to discuss.`,

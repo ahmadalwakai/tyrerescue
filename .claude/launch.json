@@ -20,6 +20,12 @@
       "port": 8098
     },
     {
+      "name": "tyrerescue-web-isolated",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": ["/c", "set DATABASE_URL=postgres://audit:audit@127.0.0.1:1/blocked&& set STRIPE_SECRET_KEY=sk_test_blocked&& set UPSTASH_REDIS_REST_URL=&& npm run dev"],
+      "port": 3002
+    },
+    {
       "name": "tyrerescue-web",
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "dev"],

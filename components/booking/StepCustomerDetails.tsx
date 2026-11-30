@@ -344,11 +344,11 @@ export function StepCustomerDetails({
       {/* Terms Notice */}
       <Box fontSize="sm" color={c.muted} pt={2}>
         By continuing, you agree to our{' '}
-        <Link href="/terms" style={{ textDecoration: 'underline' }}>
+        <Link href="/terms-of-service" style={{ textDecoration: 'underline' }}>
           Terms of Service
         </Link>{' '}
         and{' '}
-        <Link href="/privacy" style={{ textDecoration: 'underline' }}>
+        <Link href="/privacy-policy" style={{ textDecoration: 'underline' }}>
           Privacy Policy
         </Link>
         .

@@ -21,6 +21,10 @@
       "schedule": "0 0 * * *"
     },
     {
+      "path": "/api/cron/expire-unpaid-checkouts",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/api/cron/reconcile-payments",
       "schedule": "0 2 * * *"
     },

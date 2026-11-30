@@ -20,6 +20,11 @@ function signingKey() {
   return new TextEncoder().encode(secret);
 }
 
+/** Name of the per-booking access cookie set when the booking is created. */
+export function customerBookingAccessCookieName(refNumber: string) {
+  return cookieName(refNumber);
+}
+
 function cookieName(refNumber: string) {
   return `tr_booking_${createHash('sha256').update(refNumber.trim().toUpperCase()).digest('hex').slice(0, 20)}`;
 }

@@ -1,6 +1,9 @@
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { cookies } from 'next/headers';
+import { auth } from '@/lib/auth';
+import { customerBookingAccessCookieName, verifyCustomerBookingAccessToken } from '@/lib/customer-booking-access';
 import { db } from '@/lib/db';
 import { bookings, bookingTyres, payments, tyreProducts } from '@/lib/db/schema';
 import { and, desc, eq } from 'drizzle-orm';
@@ -13,6 +16,57 @@ export const dynamic = 'force-dynamic';
 
 interface PageProps {
   params: Promise<{ ref: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}
+
+function firstParam(value: string | string[] | undefined): string | null {
+  const raw = Array.isArray(value) ? value[0] : value;
+  return raw?.trim() || null;
+}
+
+/**
+ * A booking reference is short and guessable, so it is not a credential.
+ * The page shows customer details only to the device that made the booking
+ * (its access cookie), a signed access link, the owning account or staff, or
+ * the browser Stripe just redirected back with this booking's payment secret.
+ */
+async function canViewBooking(
+  booking: { id: string; refNumber: string; userId: string | null; stripePiId: string | null },
+  query: Record<string, string | string[] | undefined>,
+): Promise<boolean> {
+  const cookieStore = await cookies();
+  const token = firstParam(query.accessToken)
+    ?? cookieStore.get(customerBookingAccessCookieName(booking.refNumber))?.value
+    ?? null;
+  if (token && await verifyCustomerBookingAccessToken(token, booking).catch(() => false)) return true;
+
+  const clientSecret = firstParam(query.payment_intent_client_secret);
+  if (booking.stripePiId && clientSecret?.startsWith(`${booking.stripePiId}_secret_`)) return true;
+
+  const session = await auth().catch(() => null);
+  const user = session?.user;
+  if (user?.role === 'admin') return true;
+  return Boolean(user?.role === 'customer' && user.id && user.id === booking.userId);
+}
+
+function PrivateBookingNotice({ refNumber }: { refNumber: string }) {
+  return (
+    <div className="min-h-screen flex items-center justify-center px-4" style={{ backgroundColor: '#09090B' }}>
+      <div className="text-center max-w-md">
+        <h1 className="text-2xl font-bold text-[#FAFAFA] mb-4">Booking {refNumber}</h1>
+        <p className="text-[#A1A1AA] mb-6">
+          For your privacy, booking details are only shown on the device used to book.
+          Your confirmation email has the full details and a tracking link.
+        </p>
+        <Link
+          href="/tracking"
+          className="inline-block px-6 py-3 bg-[#F97316] text-white font-medium rounded-lg hover:bg-[#EA580C] transition-colors"
+        >
+          Track a booking
+        </Link>
+      </div>
+    </div>
+  );
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
@@ -36,8 +90,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   };
 }
 
-export default async function SuccessPage({ params }: PageProps) {
+export default async function SuccessPage({ params, searchParams }: PageProps) {
   const { ref } = await params;
+  const query = await searchParams;
 
   // Fetch booking by reference number
   const [booking] = await db
@@ -66,6 +121,10 @@ export default async function SuccessPage({ params }: PageProps) {
         </div>
       </div>
     );
+  }
+
+  if (!(await canViewBooking(booking, query))) {
+    return <PrivateBookingNotice refNumber={booking.refNumber} />;
   }
 
   // Fetch tyre details for this booking

@@ -98,6 +98,9 @@ const nextConfig: NextConfig = {
       { source: '/emergency/tyre-help', destination: '/emergency', permanent: true },
       { source: '/emergency-tyre-fitting', destination: '/emergency', permanent: true },
       { source: '/book-tyre-fitting', destination: '/book', permanent: true },
+      // Short legal URLs were linked from checkout and otherwise fell through to /login.
+      { source: '/terms', destination: '/terms-of-service', permanent: true },
+      { source: '/privacy', destination: '/privacy-policy', permanent: true },
       { source: '/services/:city', destination: '/mobile-tyre-fitting/:city', permanent: true },
       {
         source: '/mobile-tyre-fitting-price/:city',

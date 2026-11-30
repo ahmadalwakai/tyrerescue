@@ -8,6 +8,8 @@ import {
   type StripePaymentIdentity,
 } from '@/lib/payments/stripe-webhook';
 
+const dbMock = vi.hoisted(() => ({ bookingRows: [] as unknown[] }));
+
 vi.mock('@/lib/stripe', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/stripe')>(),
   stripe: { paymentIntents: { retrieve: vi.fn() }, checkout: { sessions: { list: vi.fn() } } },
@@ -15,7 +17,7 @@ vi.mock('@/lib/stripe', async (importOriginal) => ({
 vi.mock('@/lib/payments/stripe-webhook-store', () => ({ persistStripeWebhook: vi.fn() }));
 vi.mock('@/lib/inventory/stock-service', () => ({ commitReservationsForBooking: vi.fn() }));
 vi.mock('@/lib/db', () => ({
-  db: { select: () => ({ from: () => ({ where: () => ({ limit: async () => [] }) }) }) },
+  db: { select: () => ({ from: () => ({ where: () => ({ limit: async () => dbMock.bookingRows }) }) }) },
   bookings: { id: 'id' }, bookingTyres: {}, tyreProducts: {},
 }));
 vi.mock('@/lib/email/resend', () => ({ sendBookingEmailOnce: vi.fn() }));
@@ -28,6 +30,8 @@ import { POST } from '@/app/api/stripe/webhook/route';
 import { stripe } from '@/lib/stripe';
 import { persistStripeWebhook } from '@/lib/payments/stripe-webhook-store';
 import { commitReservationsForBooking } from '@/lib/inventory/stock-service';
+import { createAdminNotification } from '@/lib/notifications';
+import { sendAdminExpoPush } from '@/lib/notifications/expo-admin-push';
 
 const bookingId = '33333333-3333-4333-8333-333333333333';
 const metadata = { bookingId, refNumber: 'TR-WEBHOOK-TEST', project: 'tyrerescue', source: 'website' };
@@ -93,6 +97,7 @@ describe('Stripe webhook raw-body signature and delivery handling (local signing
   let sequence = 0;
   beforeEach(() => {
     vi.clearAllMocks();
+    dbMock.bookingRows = [];
     process.env.STRIPE_SECRET_KEY = 'sk_test_webhookfixture';
     process.env.STRIPE_WEBHOOK_SECRET = localSecret;
     vi.mocked(stripe.checkout.sessions.list).mockResolvedValue({ data: [] } as never);
@@ -145,6 +150,21 @@ describe('Stripe webhook raw-body signature and delivery handling (local signing
     expect((await POST(request('payment_intent.succeeded', intent()))).status).toBe(500);
     vi.mocked(commitReservationsForBooking).mockResolvedValueOnce({ success: false, error: 'isolated stock failure', code: 'DB_ERROR' });
     expect((await POST(request('payment_intent.succeeded', intent()))).status).toBe(500);
+  });
+  it('alerts staff instead of failing forever when a paid booking is short of stock', async () => {
+    vi.mocked(commitReservationsForBooking).mockResolvedValueOnce({ success: false, error: 'no stock', code: 'INSUFFICIENT_STOCK' });
+    expect((await POST(request('payment_intent.succeeded', intent()))).status).toBe(200);
+    expect(createAdminNotification).toHaveBeenCalledWith(expect.objectContaining({ title: 'Paid booking needs stock check', severity: 'critical' }));
+  });
+  it('sends the first-payment alerts even when the stock step must be retried', async () => {
+    dbMock.bookingRows = [{ ...booking, customerEmail: 'c@example.test', customerName: 'Isolated', driverId: null }];
+    vi.mocked(commitReservationsForBooking).mockResolvedValueOnce({ success: false, error: 'db down', code: 'DB_ERROR' });
+    // A deposit skips the email path, isolating the one-off staff alerts.
+    const deposit = intent({ amount: 2400, amount_received: 2400, metadata: { ...metadata, type: 'deposit' } });
+    vi.mocked(stripe.paymentIntents.retrieve).mockResolvedValue(deposit as never);
+    expect((await POST(request('payment_intent.succeeded', deposit))).status).toBe(500);
+    expect(createAdminNotification).toHaveBeenCalledWith(expect.objectContaining({ type: 'payment.received' }));
+    expect(sendAdminExpoPush).toHaveBeenCalledTimes(1);
   });
   it('replays fulfillment after an earlier payment commit was interrupted', async () => {
     vi.mocked(persistStripeWebhook).mockResolvedValue({ state: 'duplicate', bookingId });
