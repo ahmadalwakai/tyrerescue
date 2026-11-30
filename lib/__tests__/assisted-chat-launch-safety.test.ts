@@ -106,7 +106,8 @@ describe('Assisted Chat native launch safety', () => {
       source.indexOf('const styles = StyleSheet.create'),
     );
 
-    expect(loggedInBranch).toMatch(/<LoggedInAssistedChat\s+user=\{session\.user\}\s+onLogout=\{session\.logout\}/);
+    // A workspace `key` remounts the tree on project switch; the session props must still be passed.
+    expect(loggedInBranch).toMatch(/<LoggedInAssistedChat\s+(?:key=\{`[^`]*`\}\s+)?user=\{session\.user\}\s+onLogout=\{session\.logout\}/);
     expect(loggedInBranch).toContain("logStartupCheckpoint('protected.tree.mounted'");
     expect(loggedInBranch).toContain('return createElement(');
     expect(loggedInBranch).toContain('getAssistedChatScreen()');

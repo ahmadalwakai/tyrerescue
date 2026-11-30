@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getOutboundUrl } from '@/lib/config/site';
 import { requireDriverMobile } from '@/lib/auth';
 import { db, drivers, bookings, bookingStatusHistory, wheelNutConsents } from '@/lib/db';
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { BookingStatus } from '@/lib/state-machine';
 import { createNotificationAndSend } from '@/lib/email/resend';
 import { jobComplete } from '@/lib/email/templates';
@@ -110,14 +110,23 @@ export async function PATCH(request: Request, { params }: Props) {
     };
     const tsCol = timestampField[newStatus];
 
-    await db
+    // Compare-and-set: if staff cancelled or reassigned the job meanwhile,
+    // the driver's update must not overwrite it.
+    const updated = await db
       .update(bookings)
       .set({
         status: newStatus,
         updatedAt: now,
         ...(tsCol ? { [tsCol]: now } : {}),
       })
-      .where(eq(bookings.id, booking.id));
+      .where(and(eq(bookings.id, booking.id), eq(bookings.status, currentStatus), eq(bookings.driverId, driver.id)))
+      .returning({ id: bookings.id });
+    if (updated.length === 0) {
+      return NextResponse.json(
+        { error: 'This job was changed by the office. Refresh your jobs.', code: 'JOB_CHANGED' },
+        { status: 409 },
+      );
+    }
 
     // Log the transition
     await db.insert(bookingStatusHistory).values({

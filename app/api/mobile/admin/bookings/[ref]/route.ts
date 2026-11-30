@@ -12,6 +12,7 @@ import {
 } from '@/lib/db';
 import { getMobileAdminUser, unauthorizedResponse } from '@/app/api/mobile/admin/_lib';
 import { executeTransition, getValidNextStates, isValidTransition, type BookingStatus } from '@/lib/state-machine';
+import { guardAdminCancellation, overrideBookingStatus } from '@/lib/bookings/admin-status-guards';
 import {
   getBookingPaymentSummary,
   isPaymentFullySettledForInvoice,
@@ -430,6 +431,11 @@ export async function PATCH(request: Request, { params }: Props) {
     );
   }
 
+  if (nextStatus === 'cancelled') {
+    const guard = await guardAdminCancellation(booking);
+    if (!guard.ok) return NextResponse.json({ error: guard.error }, { status: guard.status });
+  }
+
   if (isValidTransition(currentStatus, nextStatus)) {
     const result = await executeTransition(
       booking.id,
@@ -445,22 +451,20 @@ export async function PATCH(request: Request, { params }: Props) {
       await db.update(bookings).set({ completedAt: new Date(), updatedAt: new Date() }).where(eq(bookings.id, booking.id));
     }
   } else {
-    await db
-      .update(bookings)
-      .set({
-        status: nextStatus,
-        updatedAt: new Date(),
-        ...(nextStatus === 'completed' ? { completedAt: new Date() } : {}),
-      })
-      .where(eq(bookings.id, booking.id));
-    await db.insert(bookingStatusHistory).values({
+    const changed = await overrideBookingStatus({
       bookingId: booking.id,
       fromStatus: currentStatus,
       toStatus: nextStatus,
       actorUserId: user.id,
-      actorRole: 'admin',
       note: note || 'Status changed by mobile admin app',
+      extra: nextStatus === 'completed' ? { completedAt: new Date() } : undefined,
     });
+    if (!changed) {
+      return NextResponse.json(
+        { error: 'The booking changed while this update was being made. Refresh and try again.' },
+        { status: 409 },
+      );
+    }
   }
 
   if (nextStatus === 'paid') {

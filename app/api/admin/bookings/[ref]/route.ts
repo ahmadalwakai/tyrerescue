@@ -8,6 +8,7 @@ import { createNotificationAndSend } from '@/lib/email/resend';
 import { bookingCancelled } from '@/lib/email/templates/booking-cancelled';
 import { jobCancelled, jobUpdated } from '@/lib/email/templates';
 import { restoreBookingStock } from '@/lib/inventory/stock-service';
+import { guardAdminCancellation, overrideBookingStatus } from '@/lib/bookings/admin-status-guards';
 import { createAdminNotification } from '@/lib/notifications';
 import { validateScheduledSlotForBooking } from '@/lib/availability';
 import { getBookingPaymentSummary, recordPaymentEvent } from '@/lib/payments/payment-summary';
@@ -800,6 +801,11 @@ export async function PATCH(request: NextRequest, { params }: Props) {
       return NextResponse.json({ error: 'Cancellation reason is required' }, { status: 400 });
     }
 
+    if (newStatus === 'cancelled') {
+      const guard = await guardAdminCancellation(booking);
+      if (!guard.ok) return NextResponse.json({ error: guard.error }, { status: guard.status });
+    }
+
     // Use state machine for normal transitions, manual for admin overrides
     if (isValidTransition(currentStatus, newStatus as BookingStatus)) {
       const result = await executeTransition(
@@ -813,15 +819,19 @@ export async function PATCH(request: NextRequest, { params }: Props) {
       }
     } else {
       // Admin override (e.g., direct cancel)
-      await db.update(bookings).set({ status: newStatus, updatedAt: new Date() }).where(eq(bookings.id, booking.id));
-      await db.insert(bookingStatusHistory).values({
+      const changed = await overrideBookingStatus({
         bookingId: booking.id,
         fromStatus: currentStatus,
         toStatus: newStatus,
         actorUserId: session.user.id,
-        actorRole: 'admin',
         note: note || `Admin override: status changed`,
       });
+      if (!changed) {
+        return NextResponse.json(
+          { error: 'The booking changed while this update was being made. Refresh and try again.' },
+          { status: 409 },
+        );
+      }
     }
 
     // Restore stock on cancellation

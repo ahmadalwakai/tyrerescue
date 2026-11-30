@@ -127,8 +127,8 @@ function StepIndicator({ steps, currentStep }: StepIndicatorProps) {
     <Box
       bg={c.surface}
       borderRadius="md"
-      p={4}
-      mb={6}
+      p={{ base: 3, md: 4 }}
+      mb={{ base: 4, md: 6 }}
       borderWidth="1px"
       borderColor={c.border}
       role="navigation"
@@ -154,7 +154,13 @@ function StepIndicator({ steps, currentStep }: StepIndicatorProps) {
         />
       </Box>
 
-      <HStack gap={0} justify="space-between" wrap="wrap">
+      {/* Phones: one line instead of an 8-step grid that wraps to 3 rows */}
+      <Text display={{ base: 'block', md: 'none' }} fontSize="sm" color={c.text}>
+        <Text as="span" color={c.muted}>Step {currentIndex + 1} of {steps.length} · </Text>
+        <Text as="span" fontWeight="600">{steps[currentIndex]?.name}</Text>
+      </Text>
+
+      <HStack gap={0} justify="space-between" wrap="wrap" display={{ base: 'none', md: 'flex' }}>
         {steps.map((step, index) => {
           const isActive = step.key === currentStep;
           const isCompleted = index < currentIndex;
@@ -539,9 +545,10 @@ export function BookingWizard({
   const lastTrackedStepRef = useRef<string | null>(null);
   useEffect(() => {
     if (!isHydrated) return;
-    const key = `${currentStep}|${state.bookingType ?? ''}`;
-    if (lastTrackedStepRef.current === key) return;
-    lastTrackedStepRef.current = key;
+    // Keyed on the step alone: choosing a service on step 1 must not count
+    // step 1 again.
+    if (lastTrackedStepRef.current === currentStep) return;
+    lastTrackedStepRef.current = currentStep;
     const flow = getStepsForBookingType(state.bookingType, state.serviceType);
     const stepNumber = flow.findIndex((step) => step.key === currentStep) + 1;
     trackBookingStepView(currentStep, stepNumber, state.bookingType);

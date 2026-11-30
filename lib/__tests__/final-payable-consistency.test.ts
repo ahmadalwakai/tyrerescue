@@ -177,6 +177,7 @@ describe('assisted chat final payable consistency', () => {
     expect(mobileBookingSource).toContain('Use the canonical pricing/manual-adjustment flow');
 
     const mobileInvoiceSource = readSource('app/api/mobile/admin/bookings/[ref]/invoice/route.ts');
-    expect(mobileInvoiceSource).toContain('const finalTotal = Number(booking.totalAmount)');
+    // The invoice total still comes from the canonical booking total (now in pence).
+    expect(mobileInvoiceSource).toContain('Number(booking.totalAmount)');
   });
 });

@@ -11,6 +11,9 @@ import { notifyDriverPaymentReceived } from '@/lib/notifications/driver-push';
 import type { StripePaymentIdentity } from '@/lib/payments/stripe-webhook';
 import { formatTyreDisplayLine, resolveBookingTyreDisplay, totalTyreLineQuantity } from '@/lib/bookings/tyre-line-display';
 import { commitReservationsForBooking } from '@/lib/inventory/stock-service';
+import { notifyCustomerBookingStatus } from '@/lib/notifications/customer-push';
+import { sendVoodooSms } from '@/lib/voodoo-sms';
+import { buildBookingConfirmationSmsMessage } from '@/lib/quick-book-message-templates';
 
 /**
  * Customer and staff notifications for a verified successful Stripe payment.
@@ -42,6 +45,33 @@ export async function notifySuccessfulPayment(payment: StripePaymentIdentity, is
     data: { refNumber: booking.refNumber, screen: 'bookings' },
   });
   if (booking.driverId) await notifyDriverPaymentReceived(booking.driverId, booking.refNumber, payment.amountPence, booking.id);
+  if (!deposit) await notifyCustomerOfPayment(booking);
+}
+
+/**
+ * Customer app push and confirmation SMS, matching what the browser confirm
+ * route sends when it records the payment first. Only the first recorder
+ * (isNew) calls this, so a customer gets one SMS whichever path wins.
+ */
+async function notifyCustomerOfPayment(booking: typeof bookings.$inferSelect) {
+  try {
+    await notifyCustomerBookingStatus({ bookingId: booking.id, status: 'paid' });
+  } catch (err) {
+    console.error('[payment] customer push failed', { bookingId: booking.id, errorType: err instanceof Error ? err.name : 'UnknownError' });
+  }
+  if (!booking.customerPhone) return;
+  try {
+    await sendVoodooSms({
+      to: booking.customerPhone,
+      message: buildBookingConfirmationSmsMessage({
+        customerName: booking.customerName,
+        refNumber: booking.refNumber,
+        trackingUrl: await buildCustomerBookingTrackingUrl(getOutboundUrl(booking.sourceApp), booking),
+      }),
+    });
+  } catch (err) {
+    console.error('[payment] confirmation SMS failed', { bookingId: booking.id, errorType: err instanceof Error ? err.name : 'UnknownError' });
+  }
 }
 
 async function sendFullPaymentEmails(booking: typeof bookings.$inferSelect) {

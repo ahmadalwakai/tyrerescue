@@ -50,3 +50,11 @@ describe('booking funnel P0 guards (2026-11-30 audit)', () => {
     expect(page.indexOf('canViewBooking(booking, query)')).toBeLessThan(page.indexOf('const bookingData'));
   });
 });
+
+describe('driver job status updates (P2)', () => {
+  it('only moves a job still in the status and assignment the driver saw', () => {
+    const route = read('app/api/driver/jobs/[ref]/status/route.ts');
+    expect(route).toContain('eq(bookings.status, currentStatus), eq(bookings.driverId, driver.id)');
+    expect(route).toContain("code: 'JOB_CHANGED'");
+  });
+});

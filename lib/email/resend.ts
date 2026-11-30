@@ -10,7 +10,7 @@
 
 import { db } from '@/lib/db';
 import { notifications } from '@/lib/db/schema';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray, ne } from 'drizzle-orm';
 import { sendWithFallback } from './sender';
 import type {
   EmailOptions as CanonicalEmailOptions,
@@ -113,23 +113,23 @@ export async function createNotificationAndSend(
   };
 }
 
+/** A pending claim older than this is treated as a crashed worker. */
+const EMAIL_CLAIM_STALE_MS = 10 * 60 * 1000;
+
 /**
  * Send a booking-related email at most once per (bookingId, type).
  *
- * Used by both the client-side confirm route and the Stripe webhook so that
- * whichever path fires first wins, and the second path is a no-op. This avoids
- * customers receiving duplicate booking-confirmed / payment-receipt / admin
- * emails when both confirmation paths run for the same booking.
+ * Used by the confirm route, the Stripe webhook and payment recovery, which
+ * can run at the same moment for one booking.
  *
- * Idempotency model:
- *   - SELECT existing notification rows for (bookingId, type) where status='sent'.
- *   - If any exist, skip the send and return { skipped: true }.
- *   - Otherwise create the notification row + send (via createNotificationAndSend).
- *
- * There is a small race window between the SELECT and the INSERT. In practice
- * the confirm route finishes well before Stripe retries the webhook, so this
- * is acceptable. The trade-off is preferred over silently swallowing the first
- * send when a unique constraint isn't yet present in the schema.
+ * Idempotency model (claim, then send):
+ *   1. Insert a `pending` notification row: this worker's claim.
+ *   2. Look at the other live rows for (bookingId, type). Any `sent` row, or
+ *      a fresh `pending` row created earlier (ties broken by id), wins.
+ *   3. A losing claim is marked `skipped`; only the winner sends.
+ * Every worker sees the same rows once its own claim is written, so exactly
+ * one of two concurrent workers sends. A failed send leaves `failed`, which
+ * does not block a later retry.
  */
 export async function sendBookingEmailOnce(
   options: CreateNotificationAndSendOptions & { bookingId: string },
@@ -137,39 +137,68 @@ export async function sendBookingEmailOnce(
   | (EmailResult & { notificationId: string; skipped: false })
   | { success: true; skipped: true; reason: string }
 > {
-  const existing = await db
-    .select({ id: notifications.id })
+  const [claim] = await db
+    .insert(notifications)
+    .values({
+      userId: options.userId || null,
+      bookingId: options.bookingId,
+      type: options.type,
+      channel: 'email',
+      status: 'pending',
+      attempts: 0,
+    })
+    .returning({ id: notifications.id, createdAt: notifications.createdAt });
+
+  const others = await db
+    .select({ id: notifications.id, status: notifications.status, createdAt: notifications.createdAt })
     .from(notifications)
     .where(
       and(
         eq(notifications.bookingId, options.bookingId),
         eq(notifications.type, options.type),
-        eq(notifications.status, 'sent'),
+        inArray(notifications.status, ['pending', 'sent']),
+        ne(notifications.id, claim.id),
       ),
-    )
-    .limit(1);
-
-  if (existing.length > 0) {
-    console.log(
-      `[email] Skipping ${options.type} for booking ${options.bookingId} — already sent (notification ${existing[0].id})`,
     );
-    return { success: true, skipped: true, reason: 'already-sent' };
+
+  const claimTime = claim.createdAt?.getTime() ?? Date.now();
+  const winner = others.find((row) => {
+    if (row.status === 'sent') return true;
+    const rowTime = row.createdAt?.getTime() ?? 0;
+    if (Date.now() - rowTime > EMAIL_CLAIM_STALE_MS) return false;
+    return rowTime < claimTime || (rowTime === claimTime && row.id < claim.id);
+  });
+
+  if (winner) {
+    await db.update(notifications).set({ status: 'skipped' }).where(eq(notifications.id, claim.id));
+    console.log(
+      `[email] Skipping ${options.type} for booking ${options.bookingId} — handled by notification ${winner.id}`,
+    );
+    return { success: true, skipped: true, reason: winner.status === 'sent' ? 'already-sent' : 'in-progress' };
   }
 
-  const result = await createNotificationAndSend(options);
+  const result = await sendEmail({
+    to: options.to,
+    subject: options.subject,
+    html: options.html,
+    text: options.text,
+    notificationId: claim.id,
+    attachments: options.attachments,
+  });
 
   if (result.success) {
     console.log(
-      `[email] Sent ${options.type} for booking ${options.bookingId} (notification ${result.notificationId}, messageId ${result.messageId ?? 'n/a'})`,
+      `[email] Sent ${options.type} for booking ${options.bookingId} (notification ${claim.id}, messageId ${result.messageId ?? 'n/a'})`,
     );
   } else {
     console.error(
-      `[email] Failed to send ${options.type} for booking ${options.bookingId} (notification ${result.notificationId}): ${result.error ?? 'unknown error'}`,
+      `[email] Failed to send ${options.type} for booking ${options.bookingId} (notification ${claim.id}): ${result.error ?? 'unknown error'}`,
     );
   }
 
-  return { ...result, skipped: false };
+  return { ...result, notificationId: claim.id, skipped: false };
 }
+
 export async function sendEmailWithRetry(
   options: EmailOptions,
   maxAttempts: number = 3

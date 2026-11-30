@@ -19,6 +19,8 @@ import {
   adminNewBooking,
 } from '@/lib/email/templates';
 import { createAdminNotification } from '@/lib/notifications';
+import { sendAdminExpoPush } from '@/lib/notifications/expo-admin-push';
+import { notifyDriverPaymentReceived } from '@/lib/notifications/driver-push';
 import { sendVoodooSms } from '@/lib/voodoo-sms';
 import { buildBookingConfirmationSmsMessage } from '@/lib/quick-book-message-templates';
 import { settleStockAfterPayment } from '@/lib/payments/payment-success-notifications';
@@ -245,6 +247,20 @@ export async function POST(request: NextRequest) {
         });
       } catch (err) {
         console.error('[confirm] Admin notification error:', err);
+      }
+      // Same staff alerts the Stripe webhook sends when it is first to record
+      // the payment, so the office is paged whichever path wins the race.
+      try {
+        await sendAdminExpoPush({
+          title: 'Payment received',
+          body: `${booking.customerName} — £${parseFloat(booking.totalAmount?.toString() ?? '0').toFixed(2)} · ${booking.refNumber}`,
+          data: { refNumber: booking.refNumber, screen: 'bookings' },
+        });
+        if (booking.driverId) {
+          await notifyDriverPaymentReceived(booking.driverId, booking.refNumber, Math.round(Number(booking.totalAmount) * 100), booking.id);
+        }
+      } catch (err) {
+        console.error('[confirm] Admin push error:', err);
       }
     });
 

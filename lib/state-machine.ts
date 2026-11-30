@@ -7,7 +7,7 @@
  */
 
 import { db, bookingStatusHistory, bookings } from '@/lib/db';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 
 /**
  * Valid booking statuses
@@ -238,16 +238,26 @@ export async function executeTransition(
     };
   }
 
-  // Execute the transition in a transaction
   try {
-    // Update booking status
-    await db
+    // Compare-and-set: only move the booking if it is still in the status we
+    // validated. A webhook marking it paid, or a driver/admin acting at the
+    // same moment, must not be silently overwritten.
+    const updated = await db
       .update(bookings)
       .set({
         status: newStatus,
         updatedAt: new Date(),
       })
-      .where(eq(bookings.id, bookingId));
+      .where(and(eq(bookings.id, bookingId), eq(bookings.status, currentStatus)))
+      .returning({ id: bookings.id });
+
+    if (updated.length === 0) {
+      return {
+        success: false,
+        error: 'The booking changed while this update was being made. Refresh and try again.',
+        previousStatus: currentStatus,
+      };
+    }
 
     // Log the transition
     await db.insert(bookingStatusHistory).values({

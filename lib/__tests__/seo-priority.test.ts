@@ -6,10 +6,11 @@ import {
 import { services, serviceCities, getAreasForCity } from '@/lib/areas';
 
 describe('SEO priority — generateStaticParams gating', () => {
-  it('keeps service-city prebuild count at the full coverage of 5×19 = 95', () => {
+  it('keeps service-city prebuilds at full coverage of every service × city', () => {
     const params = getPriorityServiceCityParams();
+    // The city list grows over time; the invariant is full coverage, not a fixed count.
     expect(params.length).toBe(services.length * serviceCities.length);
-    expect(params.length).toBe(95);
+    expect(new Set(params.map((p) => `${p.service}/${p.city}`)).size).toBe(params.length);
   });
 
   it('keeps prebuilt service-area count conservative (≤ 100)', () => {

@@ -68,7 +68,8 @@ describe('Assisted Chat Stripe checker regression', () => {
     const screenSource = assistedChatScreenSource();
     const hookSource = paymentHookSource();
 
-    expect(screenSource).toContain("const paymentAutoCheckActive = activeStage === 'PAYMENT' || activeStage === 'DISPATCHED'");
+    // Timing review may additionally pause auto-checks; the visible-stage gate must remain.
+    expect(screenSource).toMatch(/const paymentAutoCheckActive = [^;]*\(?activeStage === 'PAYMENT' \|\| activeStage === 'DISPATCHED'\)?/);
     expect(screenSource).toContain('autoCheckActive: paymentAutoCheckActive');
     expect(hookSource).toContain('AppState.addEventListener');
     expect(hookSource).toContain('visibilitychange');

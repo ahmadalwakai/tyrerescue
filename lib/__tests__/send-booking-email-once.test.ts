@@ -10,7 +10,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // vi.hoisted lets us reference these from inside vi.mock factories which
 // vitest hoists to the top of the file.
 const state = vi.hoisted(() => {
-  type NotifRow = { id: string; bookingId: string; type: string; status: string };
+  type NotifRow = { id: string; bookingId: string; type: string; status: string; createdAt?: Date };
   const data: {
     existingRows: NotifRow[];
     insertedRows: NotifRow[];
@@ -24,8 +24,7 @@ const sendMock = vi.hoisted(() => vi.fn());
 function makeSelectChain(result: unknown[]) {
   const chain = {
     from: () => chain,
-    where: () => chain,
-    limit: () => Promise.resolve(result),
+    where: () => Object.assign(Promise.resolve(result), { limit: () => Promise.resolve(result) }),
   };
   return chain;
 }
@@ -43,7 +42,7 @@ vi.mock('@/lib/db', () => ({
             status: vals.status ?? 'pending',
           };
           state.insertedRows.push(row);
-          return Promise.resolve([{ id: row.id }]);
+          return Promise.resolve([{ id: row.id, createdAt: new Date() }]);
         },
       }),
     }),
@@ -71,6 +70,8 @@ vi.mock('@/lib/db/schema', () => ({
 vi.mock('drizzle-orm', () => ({
   and: (...args: unknown[]) => ({ and: args }),
   eq: (a: unknown, b: unknown) => ({ eq: [a, b] }),
+  inArray: (a: unknown, b: unknown) => ({ inArray: [a, b] }),
+  ne: (a: unknown, b: unknown) => ({ ne: [a, b] }),
 }));
 
 vi.mock('../email/sender', () => ({
@@ -158,6 +159,26 @@ describe('sendBookingEmailOnce — idempotency + failure retry', () => {
 
     expect(sendMock).toHaveBeenCalledTimes(1);
     expect(result.success).toBe(true);
+    expect('skipped' in result && result.skipped).toBe(false);
+  });
+
+  it('lets only the first of two concurrent workers send (earlier pending claim wins)', async () => {
+    state.existingRows = [
+      { id: 'n-0', bookingId: 'b-1', type: 'booking-confirmed', status: 'pending', createdAt: new Date(Date.now() - 1000) },
+    ];
+    const result = await sendBookingEmailOnce(baseOptions);
+    expect(sendMock).not.toHaveBeenCalled();
+    expect('skipped' in result && result.skipped).toBe(true);
+    expect(state.updateCalls.some((c) => c.status === 'skipped')).toBe(true);
+  });
+
+  it('ignores a pending claim left by a crashed worker', async () => {
+    state.existingRows = [
+      { id: 'n-0', bookingId: 'b-1', type: 'booking-confirmed', status: 'pending', createdAt: new Date(Date.now() - 60 * 60 * 1000) },
+    ];
+    sendMock.mockResolvedValue({ success: true, provider: 'zeptomail', messageId: 'mid-3', attemptedProviders: ['zeptomail'], fallbackUsed: false });
+    const result = await sendBookingEmailOnce(baseOptions);
+    expect(sendMock).toHaveBeenCalledTimes(1);
     expect('skipped' in result && result.skipped).toBe(false);
   });
 });

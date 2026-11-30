@@ -38,7 +38,14 @@ vi.mock('drizzle-orm/neon-serverless', () => ({
     update: () => ({ set: () => ({ where: mocks.update }) }),
   }),
 }));
-vi.mock('@/lib/auth', () => ({ auth: async () => null }));
+vi.mock('@/lib/auth', () => ({ authMobile: async () => null }));
+vi.mock('@/lib/customer-booking-access', () => ({
+  getCustomerBookingAccessToken: () => null,
+  verifyCustomerBookingAccessToken: async () => false,
+  signCustomerBookingAccessToken: async () => 'isolated-booking-access-token',
+  setCustomerBookingAccessCookie: <T,>(response: T) => response,
+}));
+vi.mock('@/lib/bookings/expire-unpaid-checkout', () => ({ expireUnpaidCheckout: vi.fn(async () => 'expired') }));
 vi.mock('@/lib/utils', () => ({ generateRefNumber: () => 'TR-ISOLATED-BOOKING' }));
 vi.mock('@/lib/stripe', () => ({ createPaymentIntent: mocks.paymentIntent, StripePaymentConflict: class extends Error {} }));
 vi.mock('@/lib/availability', () => ({ validateScheduledSlotForBooking: mocks.slot }));

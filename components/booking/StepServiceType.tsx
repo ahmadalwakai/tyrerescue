@@ -42,7 +42,7 @@ const CARDS: {
     label: 'EMERGENCY',
     title: 'Emergency Callout',
     description:
-      'Stranded with a flat? We dispatch a driver to your exact location as quickly as possible, day or night.',
+      'Stranded with a flat? We dispatch a driver to your exact location as quickly as possible.',
   },
   {
     type: 'scheduled',
@@ -349,6 +349,12 @@ export function StepServiceType({
             onClick={goToNext}
             w="full"
             h="52px"
+            // On phones the choice cards fill the screen; keep Continue in view
+            // just above the sticky contact bar instead of below the fold.
+            position={{ base: 'sticky', md: 'static' }}
+            bottom={{ base: 'calc(env(safe-area-inset-bottom, 0px) + 72px)', md: 'auto' }}
+            zIndex={{ base: 40, md: 'auto' }}
+            boxShadow={{ base: '0 -6px 24px rgba(0,0,0,0.55)', md: 'none' }}
             bg={c.accent}
             color={c.bg}
             fontFamily="var(--font-display), sans-serif"

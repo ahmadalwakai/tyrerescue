@@ -53,11 +53,30 @@ export function FloatingContactBar() {
   const pathname = usePathname();
   const [showTop, setShowTop] = useState(false);
   const [sheetOpenPath, setSheetOpenPath] = useState<string | null>(null);
+  const [typing, setTyping] = useState(false);
+  // In the booking wizard the form's own Continue button is the primary
+  // action; Call stays one tap away as a strong outlined secondary.
+  const isBookingFlow = pathname === '/book' || pathname.startsWith('/book/');
 
   useEffect(() => {
     const onScroll = () => setShowTop(window.scrollY > 400);
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  // Get out of the way while the visitor types: on phones the bar otherwise
+  // sits on the keyboard and covers address suggestions.
+  useEffect(() => {
+    const isField = (target: EventTarget | null) =>
+      target instanceof HTMLElement && target.matches('input:not([type=checkbox]):not([type=radio]), textarea, select');
+    const onFocusIn = (event: FocusEvent) => { if (isField(event.target)) setTyping(true); };
+    const onFocusOut = (event: FocusEvent) => { if (isField(event.target)) setTyping(false); };
+    document.addEventListener('focusin', onFocusIn);
+    document.addEventListener('focusout', onFocusOut);
+    return () => {
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('focusout', onFocusOut);
+    };
   }, []);
 
   if (HIDDEN_ROUTES.includes(pathname) || HIDDEN_PREFIXES.some((p) => pathname.startsWith(p))) {
@@ -239,7 +258,11 @@ export function FloatingContactBar() {
           backdropFilter: 'blur(18px)',
           WebkitBackdropFilter: 'blur(18px)',
           paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+          transform: typing ? 'translateY(120%)' : undefined,
+          pointerEvents: typing ? 'none' : undefined,
+          transition: 'transform 0.2s ease',
         }}
+        aria-hidden={typing || undefined}
       >
         <Flex
           gap="8px"
@@ -249,16 +272,17 @@ export function FloatingContactBar() {
         >
           <ChakraLink
             href={`tel:${PHONE_TEL}`}
-            className="floating-call-btn"
-            onClick={() => trackCallClick('sticky_mobile')}
+            className={isBookingFlow ? 'booking-flow-call-btn' : 'floating-call-btn'}
+            onClick={() => trackCallClick(isBookingFlow ? 'sticky_mobile_booking' : 'sticky_mobile')}
             flex="1"
             display="flex"
             alignItems="center"
             justifyContent="center"
             gap="8px"
             h="48px"
-            bg="linear-gradient(135deg, #f97316 0%, #c2410c 100%)"
-            color="white"
+            bg={isBookingFlow ? 'rgba(9,9,11,0.6)' : 'linear-gradient(135deg, #f97316 0%, #c2410c 100%)'}
+            color={isBookingFlow ? '#fb923c' : 'white'}
+            border={isBookingFlow ? '2px solid #f97316' : undefined}
             borderRadius="12px"
             fontSize="16px"
             fontWeight="900"

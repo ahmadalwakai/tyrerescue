@@ -222,17 +222,34 @@ export async function POST(
             return NextResponse.json({ error: 'Quote has expired. Please create a new quote.', code: 'QUOTE_EXPIRED' }, { status: 400 });
           }
           let secret: string | null = null;
+          let resumedIntent: { paymentIntentId: string; amountInPence: number } | null = null;
           if (data.paymentFlow === 'payment_intent') {
             const intent = await createPaymentIntent(Number(existing.totalAmount), {
               bookingId: existing.id, refNumber: existing.refNumber,
               customerEmail: existing.customerEmail, source: 'website',
             }, { existingStripeRef: existing.stripePiId });
             secret = intent.clientSecret;
+            resumedIntent = intent;
             await tx.update(bookings).set({ stripePiId: intent.paymentIntentId, updatedAt: new Date() })
               .where(eq(bookings.id, existing.id));
           }
           const bookingAccessToken = await signCustomerBookingAccessToken({ bookingId: existing.id, refNumber: existing.refNumber });
           await client.query('COMMIT');
+          if (resumedIntent) {
+            // Mark it as a website checkout (deduplicated per intent), so the
+            // unpaid-checkout expiry also covers a booking whose first payment
+            // setup failed after commit.
+            try {
+              await recordPaymentEvent({
+                bookingId: existing.id, bookingRef: existing.refNumber, eventType: 'link_created',
+                paymentMethod: 'card_link', linkStatus: 'created', amountPence: resumedIntent.amountInPence,
+                currency: 'gbp', stripePaymentIntentId: resumedIntent.paymentIntentId, source: 'public_booking',
+                status: 'pending', metadata: { kind: 'public_booking_payment_intent', type: 'full', resumed: true },
+              });
+            } catch {
+              // Ledger marker only; the booking and payment are already saved.
+            }
+          }
           return setCustomerBookingAccessCookie(NextResponse.json({ bookingId: existing.id, refNumber: existing.refNumber,
             stripeClientSecret: secret, total: Number(existing.totalAmount), bookingAccessToken }), existing.refNumber, bookingAccessToken);
         }
@@ -528,42 +545,6 @@ export async function POST(
         note: 'Booking created, awaiting payment',
       });
 
-      let clientSecret: string | null = null;
-      let amountInPence: number | null = null;
-      let stripePaymentIntentId: string | null = null;
-
-      if (data.paymentFlow === 'payment_intent') {
-        const paymentIntent = await createPaymentIntent(
-          breakdown.total,
-          {
-            bookingId,
-            refNumber,
-            customerEmail: data.customerEmail,
-            source: 'website',
-          }
-        );
-        clientSecret = paymentIntent.clientSecret;
-        amountInPence = paymentIntent.amountInPence;
-        stripePaymentIntentId = paymentIntent.paymentIntentId;
-        const expectedAmountPence = Math.round(Number(breakdown.total) * 100);
-        if (paymentIntent.amountInPence !== expectedAmountPence) {
-          await client.query('ROLLBACK');
-          return NextResponse.json(
-            {
-              error: 'Payment amount mismatch',
-              code: 'PAYMENT_AMOUNT_MISMATCH',
-            },
-            { status: 500 },
-          );
-        }
-
-        // Update booking with Stripe Payment Intent ID.
-        await tx
-          .update(bookings)
-          .set({ stripePiId: paymentIntent.paymentIntentId })
-          .where(eq(bookings.id, bookingId));
-      }
-
       // Mark quote as used
       await client.query(
         `UPDATE quotes SET used = true, metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('bookingId', $2::text) WHERE id = $1`,
@@ -631,6 +612,44 @@ export async function POST(
           }
         });
       });
+
+      // The payment is created only after the booking is committed, so no
+      // database locks are held during the Stripe call. If Stripe fails here
+      // the booking stays awaiting payment and a retry of the same quote
+      // resumes it and creates the payment.
+      let clientSecret: string | null = null;
+      let amountInPence: number | null = null;
+      let stripePaymentIntentId: string | null = null;
+
+      if (data.paymentFlow === 'payment_intent') {
+        const paymentIntent = await createPaymentIntent(
+          breakdown.total,
+          {
+            bookingId,
+            refNumber,
+            customerEmail: data.customerEmail,
+            source: 'website',
+          }
+        );
+        const expectedAmountPence = Math.round(Number(breakdown.total) * 100);
+        if (paymentIntent.amountInPence !== expectedAmountPence) {
+          return NextResponse.json(
+            {
+              error: 'Payment amount mismatch',
+              code: 'PAYMENT_AMOUNT_MISMATCH',
+            },
+            { status: 500 },
+          );
+        }
+        clientSecret = paymentIntent.clientSecret;
+        amountInPence = paymentIntent.amountInPence;
+        stripePaymentIntentId = paymentIntent.paymentIntentId;
+
+        await tx
+          .update(bookings)
+          .set({ stripePiId: paymentIntent.paymentIntentId })
+          .where(eq(bookings.id, bookingId));
+      }
 
       if (data.paymentFlow === 'payment_intent' && amountInPence != null) {
         await recordPaymentEvent({

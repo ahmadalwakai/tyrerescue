@@ -1,0 +1,46 @@
+name: Web app checks
+
+# Type-checks and tests the Next.js site before (and after) it reaches master,
+# which Vercel deploys to production. Tests never touch a real database or
+# Stripe: DATABASE_URL points at a closed local port and keys are dummies.
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master, redesign/customer-app]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      DATABASE_URL: postgres://ci:ci@127.0.0.1:1/blocked
+      STRIPE_SECRET_KEY: sk_test_ci_blocked
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci --ignore-scripts
+
+      # next-env.d.ts and route types are generated (and git-ignored).
+      - name: Generate Next.js types
+        run: npx next typegen
+
+      - name: Type check
+        run: npx tsc --noEmit -p tsconfig.next.json --incremental false
+
+      - name: Unit and integration tests
+        run: npx vitest run
