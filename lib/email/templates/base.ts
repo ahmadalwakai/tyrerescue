@@ -181,8 +181,8 @@ export function baseEmailTemplate({ preheader, content, isMarketing = false, sit
     <div class="footer">
       <p><strong>Tyre Rescue</strong></p>
       <p>3, 10 Gateside St, Glasgow G31 1PD</p>
-      <p>Phone: 0333 015 2519</p>
-      <p>Open: 8am to Midnight, Every Day</p>
+      <p>Phone: 0333 015 2519 (24/7)</p>
+      <p>Workshop: 8am to Midnight, Every Day</p>
       <div class="footer-links">
         <a href="${url}/privacy-policy">Privacy Policy</a> |
         <a href="${url}/terms-of-service">Terms of Service</a>

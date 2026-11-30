@@ -171,7 +171,7 @@ export function HelpContent() {
                   Need urgent help now?
                 </Heading>
                 <Text fontSize="15px" color={colors.textSecondary} lineHeight="1.8">
-                  Call for emergency tyre help, booking changes, payment issues or support with an active job. Phone support is available 8am to midnight, every day.
+                  Call for emergency tyre help, booking changes, payment issues or support with an active job. Phone support is available 24 hours a day, every day.
                 </Text>
               </Box>
               <Flex gap={3} wrap="wrap">

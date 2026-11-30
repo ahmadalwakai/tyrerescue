@@ -357,14 +357,6 @@ export const launchPlan: LaunchPlan = {
 
 export const campaignSafetyIssues = [
   {
-    id: 'contact-hours-conflict',
-    severity: 'error',
-    title: 'Contact page hours conflict with emergency pages',
-    routePath: '/contact',
-    description: '/contact says 8am-midnight while emergency pages imply 24/7 availability.',
-    requiredAction: 'Ahmad must confirm the true support and dispatch hours before ad copy uses 24/7.',
-  },
-  {
     id: 'legacy-services-city',
     severity: 'error',
     title: 'Legacy city hub cannot be a primary final URL',

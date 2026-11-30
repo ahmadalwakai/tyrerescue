@@ -27,7 +27,7 @@ export const faqItems: FAQItem[] = [
     id: 'emergency-availability',
     question: 'Are you available 24 hours a day for emergencies?',
     answer:
-      'We operate from 8 am to midnight, seven days a week, including bank holidays. Emergency callouts are available throughout our operating hours. When you book, our system dispatches the nearest available fitter to your location.',
+      'Yes. Our phone line and emergency mobile callouts run 24 hours a day, 7 days a week, including bank holidays. Our Glasgow workshop is open 8am to midnight. When you book, our system dispatches the nearest available fitter to your location.',
     category: 'emergency',
     isHomepageVisible: false,
   },

@@ -42,7 +42,7 @@ const CARDS: {
     label: 'EMERGENCY',
     title: 'Emergency Callout',
     description:
-      'Stranded with a flat? We dispatch a driver to your exact location as quickly as possible.',
+      'Stranded with a flat? We dispatch a driver to your exact location as quickly as possible, day or night.',
   },
   {
     type: 'scheduled',

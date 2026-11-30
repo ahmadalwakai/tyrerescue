@@ -46,44 +46,47 @@ describe('paid landing contact and availability invariants', () => {
     expect(source).toContain('buildWhatsAppHref(FALLBACK_WHATSAPP_MESSAGE, WHATSAPP_PHONE)');
   });
 
-  it('keeps first-party paid landing availability copy on confirmed answering hours', () => {
-    const unsupportedClaims =
-      /\b24\/7\b|24 hours a day|day or night|around the clock|round-the-clock|any time of day or night|available immediately|answers? the phone immediately|we answer 24/i;
+  // Hours confirmed by the owner on 2026-11-30: phone support and emergency
+  // callouts run 24/7; only the Glasgow workshop keeps 8am-midnight hours.
+  const limitedPhoneHours = /phone support is available 8\s?am|we (?:only )?operate from 8\s?am|open 8am to midnight, every day<\/Text>/i;
 
-    for (const file of paidLandingCopyFiles) {
-      expect(readSource(file), file).not.toMatch(unsupportedClaims);
+  it('never limits phone or emergency cover to workshop hours on paid landing pages', () => {
+    for (const file of [...paidLandingCopyFiles, 'app/(public)/help/HelpContent.tsx', 'app/(public)/HomePage.tsx', 'lib/content/faq.ts']) {
+      expect(readSource(file), file).not.toMatch(limitedPhoneHours);
     }
+    const contact = readSource('app/(public)/contact/ContactContent.tsx');
+    expect(contact).toContain('Phone support and emergency callouts are available 24 hours a day, 7 days a week.');
+    expect(contact).toContain('Phone and emergency callouts: 24/7');
+    expect(contact).toContain('Workshop: 8am to midnight, every day');
   });
 
-  it('keeps public blog copy from making unsupported live availability promises', () => {
-    const unsupportedClaims =
-      /\b24\/7\b|24 hours a day|day or night|around the clock|round-the-clock|available 24|operates? 24|answers? 24|3am/i;
-
+  it('keeps blog copy consistent with 24/7 phone cover', () => {
     for (const article of articles) {
-      const publicCopy = `${article.title}\n${article.description}\n${article.content}`;
-      expect(publicCopy, article.slug).not.toMatch(unsupportedClaims);
+      const publicCopy = `${article.title}
+${article.description}
+${article.content}`;
+      expect(publicCopy, article.slug).not.toMatch(/phone support is available 8\s?am|lines (?:are )?open 8\s?am/i);
     }
   });
 
-  it('keeps Google Ads route audit guidance aligned with confirmed hours', () => {
+  it('records the confirmed hours in the Google Ads route audit', () => {
     const recommendations = readSource('lib/google-ads/recommendations.ts');
     const landingPageMap = readSource('lib/google-ads/landing-page-map.ts');
 
-    expect(`${recommendations}\n${landingPageMap}`).toContain('8am-midnight');
-    expect(`${recommendations}\n${landingPageMap}`).not.toMatch(
-      /emergency pages imply|hours conflict|before ad copy uses 24\/7/i,
-    );
+    expect(recommendations).not.toContain("id: 'contact-hours-conflict'");
+    expect(landingPageMap).toContain('confirmed by Ahmad on 2026-11-30');
+    expect(`${recommendations}
+${landingPageMap}`).not.toMatch(/emergency pages imply|hours conflict|before ad copy uses 24\/7/i);
   });
 
-  it('keeps the 24-hour intent page honest about confirmed support hours', () => {
+  it('keeps the 24-hour intent page stating round-the-clock cover', () => {
     const source = readSource('app/(public)/24-hour-tyre-fitting/page.tsx');
 
-    expect(source).toContain('Phone support is available 8am to midnight, every day');
-    expect(source).toMatch(/dispatch is\s+confirmed before a fitter is sent/);
-    expect(source).not.toMatch(/operates around the clock|we answer 24 hours|Available right now|answers 24 hours/i);
+    expect(source).toContain('We operate 24 hours a day, 7 days a week across all of Scotland.');
+    expect(source).not.toMatch(limitedPhoneHours);
   });
 
-  it('does not alter campaign budget, geography or bid strategy while correcting the service label', () => {
+  it('does not alter campaign budget, geography or bid strategy', () => {
     const source = readSource('lib/ads/emergencyCampaign.ts');
 
     expect(source).toContain("dailyBudget: 380,");
@@ -92,8 +95,6 @@ describe('paid landing contact and availability invariants', () => {
     expect(source).toContain("targetCpaRange: [18, 22],");
     expect(source).toContain("label: 'All of Scotland — Glasgow to Shetland',");
     expect(source).toContain('excluded: [],');
-    expect(source).toContain(
-      "service: 'emergency mobile tyre fitting during confirmed answering hours'",
-    );
+    expect(source).toContain("service: '24/7 emergency mobile tyre fitting'");
   });
 });

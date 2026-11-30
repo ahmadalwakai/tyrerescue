@@ -1506,7 +1506,7 @@ export function HomePage() {
                 </Text>
                 <Box bg={colors.surface} borderWidth="1px" borderColor={colors.border} borderRadius="8px" p={4} mt={2}>
                   <Text fontSize="14px" color={colors.textPrimary} style={{ fontFamily: 'var(--font-body)' }}>3, 10 Gateside St, Glasgow G31 1PD</Text>
-                  <Text fontSize="12px" color={colors.textSecondary} mt="4px" style={{ fontFamily: 'var(--font-body)' }}>Open 8am to Midnight, Every Day</Text>
+                  <Text fontSize="12px" color={colors.textSecondary} mt="4px" style={{ fontFamily: 'var(--font-body)' }}>Mobile callouts 24/7 · Workshop open 8am to midnight</Text>
                 </Box>
               </Flex>
               <Flex direction="column" gap={3}>
