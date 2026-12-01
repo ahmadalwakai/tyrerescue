@@ -250,6 +250,18 @@ export function StepLocation({
         body: JSON.stringify({ lat, lng, address: addr }),
       });
       const data = await res.json();
+      // A rate limit or server error is not a verdict on the address; shown
+      // as one it read "outside our booking area".
+      if (!res.ok || typeof data?.valid !== 'boolean') {
+        setValidation({
+          valid: false,
+          distanceMiles: 0,
+          message: res.status === 429
+            ? 'Too many attempts. Please wait a minute and try again.'
+            : 'Unable to check this location right now. Please try again.',
+        });
+        return;
+      }
       setValidation(data);
       if (data.valid) setSelectedLocation({ lat, lng, address: addr });
     } catch {

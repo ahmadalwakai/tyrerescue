@@ -131,6 +131,7 @@ export default async function CustomerBookingDetailPage(
                 <Text fontSize="sm" color={c.text}>
                   {new Date(booking.scheduledAt).toLocaleString('en-GB', {
                     weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+                    timeZone: 'Europe/London',
                   })}
                 </Text>
               </HStack>

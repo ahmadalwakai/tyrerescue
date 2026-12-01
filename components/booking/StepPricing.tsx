@@ -2,9 +2,9 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Box, VStack, HStack, Text, Button, Spinner } from '@chakra-ui/react';
-import { WizardState, WizardStep } from './types';
+import { SLOT_TAKEN_NOTICE, WizardState, WizardStep } from './types';
 import { formatPrice, PricingBreakdown } from '@/lib/pricing-engine';
-import { colorTokens as c } from '@/lib/design-tokens';
+import { colorTokens as c, outlineButtonProps } from '@/lib/design-tokens';
 import { trackBookingStepError, trackCallClick } from '@/lib/analytics/gtag';
 import { anim } from '@/lib/animations';
 import { API } from '@/lib/api-endpoints';
@@ -48,10 +48,11 @@ async function findCheapestMatchingTyre(
   }> = data.tyres ?? [];
   if (tyres.length === 0) return null;
 
-  // Pick cheapest available tyre with sufficient stock, or fall back to any priced tyre
+  // Cheapest tyre we actually hold enough of. An emergency job is fitted now,
+  // so a priced tyre with no stock is not a match: falling back to one sold
+  // the customer a tyre the driver could not bring.
   const priced = tyres.filter(t => t.priceNew != null && t.priceNew > 0);
-  const withStock = priced.filter(t => (t.stockNew ?? 0) >= quantity);
-  const candidates = withStock.length > 0 ? withStock : priced;
+  const candidates = priced.filter(t => (t.stockNew ?? 0) >= quantity);
   if (candidates.length === 0) return null;
 
   candidates.sort((a, b) => (a.priceNew ?? 0) - (b.priceNew ?? 0));
@@ -98,9 +99,16 @@ function quoteErrorCode(error: unknown): string {
 
 function apiErrorMessage(data: unknown, fallback: string): string {
   if (data && typeof data === 'object') {
-    const maybe = data as { message?: unknown; error?: unknown };
+    const maybe = data as { message?: unknown; error?: unknown; details?: unknown };
     if (typeof maybe.message === 'string') return maybe.message;
-    if (typeof maybe.error === 'string') return maybe.error;
+    if (typeof maybe.error === 'string') {
+      // A stock error says which tyre and how many are left; without it the
+      // customer cannot tell that a smaller quantity would work.
+      const detail = Array.isArray(maybe.details) && typeof maybe.details[0] === 'string'
+        ? maybe.details[0]
+        : null;
+      return detail ? `${maybe.error}. ${detail}` : maybe.error;
+    }
   }
   return fallback;
 }
@@ -157,6 +165,7 @@ export function StepPricing({
       quoteId: null,
       breakdown: null,
       quoteExpiresAt: null,
+      scheduleNotice: SLOT_TAKEN_NOTICE,
     });
     goToStep?.('schedule');
   }, [goToStep, updateState]);
@@ -305,6 +314,7 @@ export function StepPricing({
               state.scheduledDate && state.scheduledTime
                 ? new Date(`${state.scheduledDate}T${state.scheduledTime}`).toISOString()
                 : undefined,
+            replacesQuoteId: state.lastQuoteId ?? undefined,
         };
         const visitCount = typeof localStorage !== 'undefined' ? localStorage.getItem('tr_visit_count') || '1' : '1';
         const res = await fetch(API.BOOKINGS_QUOTE, {
@@ -332,7 +342,7 @@ export function StepPricing({
         }
 
         updateState({
-          quoteId: data.quoteId,
+          quoteId: data.quoteId, lastQuoteId: data.quoteId,
           breakdown: data.breakdown,
           quoteExpiresAt: data.expiresAt,
           ...(autoTyre
@@ -533,6 +543,7 @@ export function StepPricing({
           scheduledAt: state.scheduledDate && state.scheduledTime
             ? new Date(`${state.scheduledDate}T${state.scheduledTime}`).toISOString()
             : undefined,
+          replacesQuoteId: state.lastQuoteId ?? undefined,
         }),
       });
 
@@ -551,7 +562,7 @@ export function StepPricing({
       }
 
       updateState({
-        quoteId: data.quoteId,
+        quoteId: data.quoteId, lastQuoteId: data.quoteId,
         breakdown: data.breakdown,
         quoteExpiresAt: data.expiresAt,
         ...(autoTyre
@@ -572,6 +583,12 @@ export function StepPricing({
     } catch (error) {
       trackBookingStepError('pricing', quoteErrorCode(error), state.bookingType);
       setRepairQuoteError(error instanceof Error ? error.message : 'Failed to refresh quote. Please try again.');
+      // The error view (with Retry) is shown only when no quote is on screen.
+      // Keeping the expired one here made a failed refresh look like nothing
+      // had happened.
+      if (quoteErrorCode(error) !== 'SLOT_UNAVAILABLE') {
+        updateState({ quoteId: null, breakdown: null, quoteExpiresAt: null });
+      }
     } finally {
       setIsRefreshing(false);
     }
@@ -618,7 +635,7 @@ export function StepPricing({
             )}
           </Box>
           <HStack gap={3} justify="center">
-            <Button variant="outline" onClick={goToPrev}>
+            <Button {...outlineButtonProps} onClick={goToPrev}>
               Back
             </Button>
             <Button colorPalette="red" onClick={handleManualRetry}>
@@ -651,7 +668,7 @@ export function StepPricing({
             )}
           </Box>
           <HStack gap={3} justify="center">
-            <Button variant="outline" onClick={goToPrev}>
+            <Button {...outlineButtonProps} onClick={goToPrev}>
               Back
             </Button>
             <Button colorPalette="red" onClick={handleManualRetry}>
@@ -788,7 +805,7 @@ export function StepPricing({
 
       {/* Navigation */}
       <HStack gap={4} pt={4}>
-        <Button variant="outline" onClick={goToPrev} flex="1">
+        <Button {...outlineButtonProps} onClick={goToPrev} flex="1">
           Back
         </Button>
         <Button

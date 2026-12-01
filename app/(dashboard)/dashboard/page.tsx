@@ -27,7 +27,7 @@ export default async function DashboardPage() {
       b.bookingType === 'scheduled' &&
       b.scheduledAt &&
       new Date(b.scheduledAt) > now &&
-      ['paid', 'driver_assigned'].includes(b.status),
+      ['paid', 'deposit_paid', 'driver_assigned'].includes(b.status),
   );
 
   return (

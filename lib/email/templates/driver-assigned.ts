@@ -6,6 +6,12 @@ export interface DriverAssignedData {
   driverName: string;
   driverPhone: string;
   etaMinutes?: number;
+  /**
+   * Appointment time of a scheduled booking, already formatted for the
+   * customer. A driver can be assigned days ahead, so the email must not say
+   * they are on the way.
+   */
+  scheduledFor?: string;
   trackingUrl: string;
 }
 
@@ -16,8 +22,16 @@ export function driverAssigned(data: DriverAssignedData): { subject: string; htm
     driverName,
     driverPhone,
     etaMinutes,
+    scheduledFor,
     trackingUrl,
   } = data;
+
+  const arrivalLine = scheduledFor
+    ? `A driver has been assigned to your booking and will attend at your booked time: <strong>${scheduledFor}</strong>.`
+    : 'Great news! A driver has been assigned to your booking and will be with you shortly.';
+  const trackingLine = scheduledFor
+    ? 'On the day you can follow your driver in real time using the link above. Please ensure you are at the service location when the driver arrives.'
+    : 'You can track your driver in real-time using the link above. Please ensure you are at the service location when the driver arrives.';
 
   const etaSection = etaMinutes
     ? `
@@ -29,7 +43,7 @@ export function driverAssigned(data: DriverAssignedData): { subject: string; htm
   const content = `
     <h1>Your Driver Has Been Assigned</h1>
     <p>Hi ${customerName},</p>
-    <p>Great news! A driver has been assigned to your booking and will be with you shortly.</p>
+    <p>${arrivalLine}</p>
     
     <div class="info-box">
       <div style="text-align: center;">
@@ -55,15 +69,17 @@ export function driverAssigned(data: DriverAssignedData): { subject: string; htm
       <a href="${trackingUrl}" class="button">Track Live Location</a>
     </div>
 
-    <p style="font-size: 14px; color: #666666;">You can track your driver in real-time using the link above. Please ensure you are at the service location when the driver arrives.</p>
+    <p style="font-size: 14px; color: #666666;">${trackingLine}</p>
   `;
 
   return {
     subject: `Your Driver Has Been Assigned - ${refNumber}`,
     html: baseEmailTemplate({
-      preheader: etaMinutes 
-        ? `Your driver ${driverName} is on the way - ETA ${etaMinutes} minutes`
-        : `Your driver ${driverName} is on the way`,
+      preheader: scheduledFor
+        ? `${driverName} will attend your booking on ${scheduledFor}`
+        : etaMinutes
+          ? `Your driver ${driverName} is on the way - ETA ${etaMinutes} minutes`
+          : `Your driver ${driverName} is on the way`,
       content,
     }),
   };

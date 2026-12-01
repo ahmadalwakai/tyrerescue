@@ -4,8 +4,9 @@ import { isAuthorizedCronRequest } from '@/lib/security/cron-auth';
 import { getOutboundUrl } from '@/lib/config/site';
 import { db } from '@/lib/db';
 import { bookings, notifications } from '@/lib/db/schema';
-import { eq, and, gte, lte, isNull } from 'drizzle-orm';
+import { and, gte, lte, inArray } from 'drizzle-orm';
 import { sendEmail } from '@/lib/email/resend';
+import { escapeHtml } from '@/lib/html-escape';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,7 +33,9 @@ export async function GET(request: Request) {
     .from(bookings)
     .where(
       and(
-        eq(bookings.status, 'paid'),
+        // Every booking that is still going ahead, not only fully paid ones
+        // nobody has been assigned to yet.
+        inArray(bookings.status, ['paid', 'deposit_paid', 'driver_assigned']),
         gte(bookings.scheduledAt, now),
         lte(bookings.scheduledAt, in24h)
       )
@@ -57,7 +60,11 @@ export async function GET(request: Request) {
       .returning({ id: notifications.id });
 
     const scheduledTime = booking.scheduledAt
-      ? new Date(booking.scheduledAt).toLocaleString('en-GB', { dateStyle: 'full', timeStyle: 'short' })
+      ? new Date(booking.scheduledAt).toLocaleString('en-GB', {
+          dateStyle: 'full',
+          timeStyle: 'short',
+          timeZone: 'Europe/London',
+        })
       : 'your scheduled time';
 
     await sendEmail({
@@ -65,9 +72,9 @@ export async function GET(request: Request) {
       subject: `Reminder: Your Tyre Rescue booking ${booking.refNumber}`,
       html: `
         <h2>Booking Reminder</h2>
-        <p>Hi ${booking.customerName},</p>
-        <p>This is a reminder that your <strong>${booking.serviceType}</strong> booking is scheduled for <strong>${scheduledTime}</strong>.</p>
-        <p><strong>Location:</strong> ${booking.addressLine}</p>
+        <p>Hi ${escapeHtml(booking.customerName)},</p>
+        <p>This is a reminder that your Tyre Rescue booking is scheduled for <strong>${scheduledTime}</strong>.</p>
+        <p><strong>Location:</strong> ${escapeHtml(booking.addressLine)}</p>
         <p><strong>Reference:</strong> ${booking.refNumber}</p>
         <p>You can track your driver on the day at: ${trackingUrl}</p>
         <p>Thanks,<br/>Tyre Rescue</p>

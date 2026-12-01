@@ -153,7 +153,8 @@ export default async function AdminDashboardPage() {
       .from(bookings)
       .where(
         and(
-          eq(bookings.status, 'paid'),
+          // A deposit-paid job needs a driver just as much as a fully paid one.
+          sql`${bookings.status} IN ('paid', 'deposit_paid')`,
           sql`${bookings.driverId} IS NULL`
         )
       ),

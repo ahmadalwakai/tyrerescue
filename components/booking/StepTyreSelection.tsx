@@ -19,7 +19,7 @@ import {
   cartItemCount,
 } from './types';
 import { CartSummary } from './CartSummary';
-import { colorTokens as c } from '@/lib/design-tokens';
+import { colorTokens as c, outlineButtonProps } from '@/lib/design-tokens';
 import { trackCallClick } from '@/lib/analytics/gtag';
 import { anim } from '@/lib/animations';
 import { API } from '@/lib/api-endpoints';
@@ -198,6 +198,7 @@ export function StepTyreSelection({
               ? new Date(`${state.scheduledDate}T${state.scheduledTime}`).toISOString()
               : undefined,
           fulfillmentOption: state.fulfillmentOption ?? null,
+          replacesQuoteId: state.lastQuoteId ?? undefined,
         }),
       });
 
@@ -208,7 +209,7 @@ export function StepTyreSelection({
       }
 
       updateState({
-        quoteId: data.quoteId,
+        quoteId: data.quoteId, lastQuoteId: data.quoteId,
         breakdown: data.breakdown as PricingBreakdown,
         quoteExpiresAt: data.expiresAt,
       });
@@ -280,6 +281,11 @@ export function StepTyreSelection({
             <VStack gap={4}>
               {tyres.map((tyre, i) => {
                 const inStock = tyre.availableNew && tyre.priceNew !== null && tyre.stockNew >= 1;
+                // A tyre we hold cannot be ordered in a larger quantity than is
+                // on the shelf; the quote would only reject it two steps later.
+                const stockCap = inStock && tyre.isLocalStock !== false && !tyre.isOrderOnly
+                  ? Math.min(4, tyre.stockNew)
+                  : 4;
                 const cartItem = cart.find((t) => t.tyreId === tyre.id);
                 const isInCart = !!cartItem;
                 const seasonColor = tyre.season === 'summer' ? 'red' : tyre.season === 'winter' ? 'blue' : 'gray';
@@ -370,8 +376,11 @@ export function StepTyreSelection({
                               bg={c.card}
                               color={c.text}
                               _hover={{ borderColor: c.accent }}
+                              aria-label="Add one more"
+                              aria-disabled={cartItem!.quantity >= stockCap}
+                              opacity={cartItem!.quantity >= stockCap ? 0.4 : 1}
                               onClick={() =>
-                                setCart(updateCartQuantity(cart, tyre.id, cartItem!.quantity + 1))
+                                setCart(updateCartQuantity(cart, tyre.id, Math.min(cartItem!.quantity + 1, stockCap)))
                               }
                             >
                               +
@@ -419,7 +428,7 @@ export function StepTyreSelection({
       {/* Navigation */}
       <HStack gap={4} pt={4}>
         <Button
-          variant="outline"
+          {...outlineButtonProps}
           onClick={goToPrev}
           flex="1"
           disabled={isQuoting}
@@ -450,7 +459,9 @@ export function StepTyreSelection({
         <Box
           display={{ base: 'block', lg: 'none' }}
           position="fixed"
-          bottom={0}
+          // Sits on top of the fixed Call / WhatsApp bar, like the Continue
+          // button on the first step; at bottom 0 it is hidden behind it.
+          bottom="calc(env(safe-area-inset-bottom, 0px) + 72px)"
           left={0}
           right={0}
           zIndex={50}

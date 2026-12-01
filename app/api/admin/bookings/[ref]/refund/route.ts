@@ -132,16 +132,20 @@ export async function POST(request: Request, { params }: Props) {
         })
         .where(eq(bookings.id, booking.id));
 
-      // Restore stock for refunded booking
-      const stockResult = await restoreBookingStock({
-        bookingId: booking.id,
-        reason: 'refund',
-        actor: 'admin',
-        actorUserId: session.user.id,
-        note: `Refund ${stripeRefund.id}: stock restored`,
-      });
-      if (!stockResult.success) {
-        console.error('[refund] stock restore failed:', stockResult.error);
+      // Put the tyres back on the shelf, unless the job was completed: those
+      // tyres are on the customer's car, and restoring them would let the
+      // website sell stock that is not there.
+      if (currentStatus !== 'completed') {
+        const stockResult = await restoreBookingStock({
+          bookingId: booking.id,
+          reason: 'refund',
+          actor: 'admin',
+          actorUserId: session.user.id,
+          note: `Refund ${stripeRefund.id}: stock restored`,
+        });
+        if (!stockResult.success) {
+          console.error('[refund] stock restore failed:', stockResult.error);
+        }
       }
 
       // Admin notification for refund

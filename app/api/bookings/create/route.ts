@@ -30,6 +30,7 @@ import {
 } from '@/lib/security';
 import { recordPaymentEvent } from '@/lib/payments/payment-summary';
 import { expireUnpaidCheckout } from '@/lib/bookings/expire-unpaid-checkout';
+import { UNPAID_CHECKOUT_EXPIRE_AFTER_MINUTES } from '@/lib/bookings/unpaid-checkout';
 import { getSourceAppForRequest } from '@/lib/config/site';
 import {
   formatProjectReference,
@@ -189,6 +190,16 @@ export async function POST(
       if (quote.used && typeof quote.metadata?.bookingId === 'string') {
         let [existing] = await tx.select().from(bookings)
           .where(eq(bookings.id, quote.metadata.bookingId)).limit(1);
+        // This quote's booking is already paid: send the same customer to
+        // their receipt. Answering "quote already used" here made the wizard
+        // fetch a fresh price and let them pay for the same job twice.
+        if (existing && existing.customerEmail.toLowerCase() === data.customerEmail.toLowerCase() &&
+            existing.customerPhone === data.customerPhone &&
+            ['paid', 'deposit_paid', 'driver_assigned', 'en_route', 'arrived', 'in_progress', 'completed'].includes(existing.status)) {
+          await client.query('ROLLBACK');
+          return NextResponse.json({ error: 'This booking is already paid.', code: 'BOOKING_ALREADY_PAID',
+            refNumber: existing.refNumber }, { status: 409 });
+        }
         if (existing && existing.customerEmail.toLowerCase() === data.customerEmail.toLowerCase() &&
             existing.customerPhone === data.customerPhone &&
             ['awaiting_payment', 'payment_failed'].includes(existing.status)) {
@@ -533,6 +544,17 @@ export async function POST(
             [bookingId, selection.tyreId, selection.quantity, expiresAt]);
         }
       }
+
+      // The quote held the stock for 15 minutes, but this checkout stays
+      // payable until the expiry cron closes it. Hold the tyres for that whole
+      // window, or a second customer can be sold the same last tyre while the
+      // first is still on the payment step.
+      await client.query(
+        `UPDATE inventory_reservations
+            SET expires_at = GREATEST(expires_at, NOW() + make_interval(mins => $2::int))
+          WHERE booking_id = $1 AND released = false`,
+        [bookingId, UNPAID_CHECKOUT_EXPIRE_AFTER_MINUTES + 10],
+      );
 
       // Record status history
       await tx.insert(bookingStatusHistory).values({

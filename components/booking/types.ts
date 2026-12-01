@@ -68,6 +68,14 @@ export interface WizardState {
   quoteExpiresAt: string | null;
   /** One-off message shown on the quote step (e.g. after an automatic refresh). */
   quoteNotice: string | null;
+  /**
+   * The most recent quote this visitor was given, kept after `quoteId` is
+   * cleared by going back. Sent with the next quote request so the server can
+   * drop that quote's stock hold instead of counting it against them.
+   */
+  lastQuoteId?: string | null;
+  /** One-off message shown on the schedule step, e.g. why the customer was sent back. */
+  scheduleNotice?: string | null;
   
   // Step 7: Customer Details
   customerName: string;
@@ -118,6 +126,7 @@ export const initialWizardState: WizardState = {
   breakdown: null,
   quoteExpiresAt: null,
   quoteNotice: null,
+  scheduleNotice: null,
   customerName: '',
   customerEmail: '',
   customerPhone: '',
@@ -182,6 +191,9 @@ export function cartItemCount(cart: SelectedTyre[]): number {
   return cart.reduce((sum, t) => sum + t.quantity, 0);
 }
 
+/** Shown on the schedule step after a chosen slot turned out to be full. */
+export const SLOT_TAKEN_NOTICE = 'That time has just been taken. Please choose another time and we will price it again.';
+
 export function clampTyreQuantity(quantity: number): number {
   if (!Number.isFinite(quantity)) return 1;
   return Math.min(4, Math.max(1, Math.trunc(quantity)));
@@ -202,6 +214,34 @@ export function resolveTyreDetailQuantity(
   return usesTyreDetailQuantity(bookingType, condition)
     ? clampTyreQuantity(quantity)
     : 1;
+}
+
+/**
+ * What still stops the tyre details step, as a sentence for the customer, or
+ * null when they can continue. A puncture repair is priced without the tyre
+ * size, so it may be left blank there (a stranded driver often cannot read the
+ * sidewall); a replacement or assessment needs it to find a tyre.
+ */
+export function tyreDetailsBlocker(
+  size: TyreSize,
+  condition: ConditionAssessment | null,
+): string | null {
+  const width = size.width.trim();
+  const aspect = size.aspect.trim();
+  const rim = size.rim.trim();
+  const complete = width.length >= 3 && aspect.length >= 2 && rim.length >= 2;
+  const blank = !width && !aspect && !rim;
+
+  if (condition === null) {
+    return complete
+      ? 'Choose what your tyres need to continue.'
+      : 'Choose what your tyres need to continue. For a replacement we also need your tyre size.';
+  }
+  if (complete) return null;
+  if (condition === 'repair') {
+    return blank ? null : 'Finish the tyre size, or clear it to continue without one.';
+  }
+  return 'Enter your tyre size to continue. It is printed on the side of the tyre, for example 205/55 R16.';
 }
 
 export type WizardStep = 

@@ -23,16 +23,20 @@ describe('customer booking capabilities', () => {
     expect(await verifyCustomerBookingAccessToken(`${token.slice(0, -8)}tampered`, booking)).toBe(false);
   });
 
-  it('expires after seven days and rejects another purpose, audience, missing expiry and excessive lifetime', async () => {
+  it('outlives a booking made 14 days ahead, expires after thirty days and rejects another purpose, audience, missing expiry and excessive lifetime', async () => {
     vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-22T12:00:00Z'));
     const token = await signCustomerBookingAccessToken({ bookingId: booking.id, refNumber: booking.refNumber });
-    vi.advanceTimersByTime(7 * 24 * 60 * 60 * 1000);
+    // The latest bookable appointment is 14 days out; the emailed link must
+    // still open on the day and the day after.
+    vi.advanceTimersByTime(15 * 24 * 60 * 60 * 1000);
+    expect(await verifyCustomerBookingAccessToken(token, booking)).toBe(true);
+    vi.advanceTimersByTime(15 * 24 * 60 * 60 * 1000);
     expect(await verifyCustomerBookingAccessToken(token, booking)).toBe(false);
     for (const [purpose, audience, expiry] of [
       ['customer_invoice', 'customer-booking', '1h'],
       ['customer_booking_access', 'invoice', '1h'],
       ['customer_booking_access', 'customer-booking', null],
-      ['customer_booking_access', 'customer-booking', '8d'],
+      ['customer_booking_access', 'customer-booking', '31d'],
     ] as const) {
       let jwt = new SignJWT({ purpose, refNumber: booking.refNumber }).setProtectedHeader({ alg: 'HS256' })
         .setIssuer('tyrerescue').setAudience(audience).setSubject(booking.id).setIssuedAt();
@@ -55,7 +59,7 @@ describe('customer booking capabilities', () => {
     const token = await signCustomerBookingAccessToken({ bookingId: booking.id, refNumber: booking.refNumber });
     const response = setCustomerBookingAccessCookie(NextResponse.json({ ok: true }), booking.refNumber, token);
     const cookie = response.headers.get('set-cookie')!;
-    expect(cookie).toContain('HttpOnly'); expect(cookie).toContain('SameSite=lax'); expect(cookie).toContain('Max-Age=604800');
+    expect(cookie).toContain('HttpOnly'); expect(cookie).toContain('SameSite=lax'); expect(cookie).toContain('Max-Age=2592000');
     const request = new Request('https://isolated.invalid/api/tracking', { headers: { cookie: cookie.split(';')[0] } });
     expect(getCustomerBookingAccessToken(request)).toBeNull();
     expect(await authorizeCustomerBooking(request, booking)).toBe(true);

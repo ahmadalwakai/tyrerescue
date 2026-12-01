@@ -54,6 +54,19 @@ export const inputProps = {
   borderRadius: '6px',
 } as const;
 
+/**
+ * Secondary (outline) button on the dark surface. Chakra's own outline variant
+ * takes its text colour from the light theme, which is near-black and so
+ * invisible on these dark cards.
+ */
+export const outlineButtonProps = {
+  variant: 'outline',
+  bg: 'transparent',
+  borderColor: colorTokens.border,
+  color: colorTokens.text,
+  _hover: { bg: 'transparent', borderColor: colorTokens.accent },
+} as const;
+
 export const textareaProps = {
   bg: colorTokens.input.bg,
   borderColor: colorTokens.input.border,

@@ -44,6 +44,15 @@ export async function GET(request: Request) {
       try {
         const outcome = await expireUnpaidCheckout(pool, booking);
         counts[outcome] += 1;
+        if (outcome === 'inFlight') {
+          // Look again after another full window. Left untouched, these rows
+          // stay oldest-first at the head of every run and, once a batch of
+          // them builds up, no newer checkout is ever reached.
+          await pool.query(
+            `UPDATE bookings SET updated_at = NOW() WHERE id = $1 AND status = 'awaiting_payment'`,
+            [booking.id],
+          );
+        }
       } catch (error) {
         counts.failed += 1;
         console.error('[cron/expire-unpaid-checkouts] booking failed', {

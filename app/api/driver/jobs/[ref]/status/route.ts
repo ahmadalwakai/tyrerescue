@@ -209,8 +209,8 @@ export async function PATCH(request: Request, { params }: Props) {
 
       // Send job complete email to customer
       try {
-        const siteUrl = getOutboundUrl(booking.sourceApp);
-        const reviewUrl = `${siteUrl}/review/${booking.refNumber}`;
+        // There is no on-site review page; /review/<ref> was a dead link.
+        const reviewUrl = 'https://uk.trustpilot.com/review/tyrerescue.uk';
 
         const completeEmail = jobComplete({
           customerName: booking.customerName,

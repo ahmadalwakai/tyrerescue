@@ -4,6 +4,7 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { isBookingRefFormat } from '@/lib/utils';
 import {
   Box,
   Container,
@@ -76,8 +77,8 @@ export function TrackingLookup({ brand }: { brand: CustomerBrandConfig }) {
       setError('Please enter your booking reference.');
       return;
     }
-    if (!/^[A-Z]{2,4}-\d{4}-\d{3,6}$/.test(trimmed)) {
-      setError('Invalid format. Enter the reference like TYR-2026-63413.');
+    if (!isBookingRefFormat(trimmed)) {
+      setError('Invalid format. Enter the reference like TYR-2026-K7M4PX2Q.');
       return;
     }
     setError('');
@@ -184,7 +185,7 @@ export function TrackingLookup({ brand }: { brand: CustomerBrandConfig }) {
                 setRef(e.target.value);
                 if (error) setError('');
               }}
-              placeholder="e.g. TYR-2026-63413"
+              placeholder="e.g. TYR-2026-K7M4PX2Q"
               size="lg"
               bg={palette.inputBg}
               borderColor={error ? '#EF4444' : palette.inputBorder}

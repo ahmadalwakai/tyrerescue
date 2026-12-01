@@ -361,7 +361,8 @@ export function StepEligibility({
         lineHeight="1"
         style={{ fontFamily: 'var(--font-display)' }}
       >
-        DRIVER AVAILABLE
+        {/* Only claim a driver when one is actually online. */}
+        {result!.driversOnline > 0 ? 'DRIVER AVAILABLE' : 'WE COVER YOUR LOCATION'}
       </Text>
 
       {/* Route map */}
@@ -417,7 +418,9 @@ export function StepEligibility({
           lineHeight="1"
           style={{ fontFamily: 'var(--font-display)' }}
         >
-          45 min - 1 hour
+          {/* The server lengthens this for longer journeys; a fixed figure
+              promised 45 minutes to customers two hours away. */}
+          {result!.etaLabel || '45 min - 1 hour'}
         </Text>
         <Text
           fontSize="14px"
@@ -438,14 +441,16 @@ export function StepEligibility({
             Nearest driver: {result!.driverName}
           </Text>
         )}
-        <Text
-          fontSize="12px"
-          color={c.muted}
-          mt={1}
-          style={{ fontFamily: 'var(--font-body)' }}
-        >
-          {result!.driversOnline} driver{result!.driversOnline !== 1 ? 's' : ''} online
-        </Text>
+        {result!.driversOnline > 0 && (
+          <Text
+            fontSize="12px"
+            color={c.muted}
+            mt={1}
+            style={{ fontFamily: 'var(--font-body)' }}
+          >
+            {result!.driversOnline} driver{result!.driversOnline !== 1 ? 's' : ''} online
+          </Text>
+        )}
       </Box>
 
       {/* Driver acceptance window */}

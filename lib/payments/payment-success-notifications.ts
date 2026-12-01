@@ -260,6 +260,46 @@ async function buildBookingTyreEmailDisplay(
   };
 }
 
+const PAYMENT_REVIEW_REASONS: Record<string, string> = {
+  payment_received_for_cancelled_booking: 'the booking is cancelled or refunded',
+  deposit_already_settled: 'its deposit was already paid',
+  payment_exceeds_outstanding_balance: 'it is more than the balance that was due',
+};
+
+/**
+ * A card payment was taken but could not be applied to its booking (it was
+ * cancelled, or the amount is more than was owed). The money is real and a
+ * refund or a decision is owed, so staff are told at once; previously this
+ * was only a ledger row nobody was alerted to.
+ *
+ * Redeliveries of an already reported payment carry a different reason and
+ * are not announced again.
+ */
+export async function alertPaymentNeedsReview(params: {
+  bookingId: string;
+  refNumber?: string | null;
+  amountPence: number;
+  reason?: string;
+}): Promise<void> {
+  const why = params.reason ? PAYMENT_REVIEW_REASONS[params.reason] : undefined;
+  if (!why) return;
+  const ref = params.refNumber ?? params.bookingId;
+  try {
+    await createAdminNotification({
+      type: 'payment.received',
+      title: 'Payment needs a decision',
+      body: `£${(params.amountPence / 100).toFixed(2)} was paid for ${ref}, but ${why}. Refund it or reopen the booking.`,
+      entityType: 'booking',
+      entityId: params.bookingId,
+      link: params.refNumber ? `/admin/bookings/${params.refNumber}` : undefined,
+      severity: 'critical',
+      metadata: { refNumber: params.refNumber ?? undefined, important: true, paymentReviewReason: params.reason },
+    });
+  } catch {
+    // Never let the alert fail the webhook: the ledger row is already saved.
+  }
+}
+
 /**
  * Deduct stock for a booking whose payment is already saved as paid.
  *

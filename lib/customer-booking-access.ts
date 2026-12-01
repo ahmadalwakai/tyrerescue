@@ -5,7 +5,9 @@ import type { NextResponse } from 'next/server';
 const TOKEN_PURPOSE = 'customer_booking_access';
 const TOKEN_ISSUER = 'tyrerescue';
 const TOKEN_AUDIENCE = 'customer-booking';
-const TOKEN_LIFETIME_SECONDS = 7 * 24 * 60 * 60;
+// Appointments can be booked 14 days ahead; the link in the confirmation email
+// has to keep working until after the visit.
+const TOKEN_LIFETIME_SECONDS = 30 * 24 * 60 * 60;
 
 export interface CustomerBookingAccessTarget {
   id: string;

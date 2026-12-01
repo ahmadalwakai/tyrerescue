@@ -79,13 +79,16 @@ export async function POST(request: Request, { params }: Props) {
 
     await db.update(bookings).set({ status: finalStatus, updatedAt: new Date() }).where(eq(bookings.id, booking.id));
 
-    await restoreBookingStock({
-      bookingId: booking.id,
-      reason: 'refund',
-      actor: 'admin',
-      actorUserId: user.id,
-      note: `Refund ${stripeRefund.id}: stock restored`,
-    });
+    // Not after a completed job: those tyres are on the customer's car.
+    if (currentStatus !== 'completed') {
+      await restoreBookingStock({
+        bookingId: booking.id,
+        reason: 'refund',
+        actor: 'admin',
+        actorUserId: user.id,
+        note: `Refund ${stripeRefund.id}: stock restored`,
+      });
+    }
 
     return NextResponse.json({ success: true, refundId: stripeRefund.id });
   } catch {

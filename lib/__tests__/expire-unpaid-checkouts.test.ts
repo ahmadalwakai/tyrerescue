@@ -109,14 +109,37 @@ describe('expire unpaid website checkouts', () => {
   });
 
   it('leaves a payment Stripe is still processing alone', async () => {
-    for (const status of ['processing', 'requires_action', 'requires_capture']) {
+    for (const status of ['processing', 'requires_capture']) {
       mocks.retrieve.mockResolvedValueOnce(intent(status));
     }
-    mocks.candidates = [{ ...candidate }, { ...candidate }, { ...candidate }];
+    mocks.candidates = [{ ...candidate }, { ...candidate }];
     const body = await (await GET(authorized())).json();
-    expect(body).toMatchObject({ inFlight: 3, expired: 0 });
+    expect(body).toMatchObject({ inFlight: 2, expired: 0 });
     expect(mocks.cancel).not.toHaveBeenCalled();
     expect(cancelledBooking()).toBe(false);
+  });
+
+  it('closes a checkout abandoned at the bank (3-D Secure) prompt', async () => {
+    mocks.retrieve.mockResolvedValue(intent('requires_action'));
+    mocks.cancel.mockResolvedValue(intent('canceled'));
+    const body = await (await GET(authorized())).json();
+    expect(body).toMatchObject({ expired: 1, inFlight: 0 });
+    expect(mocks.cancel).toHaveBeenCalledWith('pi_isolated', { cancellation_reason: 'abandoned' });
+    expect(cancelledBooking()).toBe(true);
+  });
+
+  it('pushes a checkout it could not close to the back of the queue', async () => {
+    mocks.retrieve.mockResolvedValue(intent('processing'));
+    await GET(authorized());
+    const requeue = mocks.poolQueries.find((sql) => sql.startsWith('UPDATE bookings SET updated_at'));
+    expect(requeue).toContain("status = 'awaiting_payment'");
+  });
+
+  it('does not requeue a checkout it closed', async () => {
+    mocks.retrieve.mockResolvedValue(intent('requires_payment_method'));
+    mocks.cancel.mockResolvedValue(intent('canceled'));
+    await GET(authorized());
+    expect(mocks.poolQueries.some((sql) => sql.startsWith('UPDATE bookings SET updated_at'))).toBe(false);
   });
 
   it('cancels the intent, then the booking, and releases the stock hold', async () => {

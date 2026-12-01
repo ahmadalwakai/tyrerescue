@@ -72,6 +72,8 @@ const quoteRequestSchema = z.object({
   fulfillmentOption: z.enum(['delivery', 'fitting']).optional().nullable(),
   fittingLocation: z.enum(['shop', 'mobile']).optional().nullable(),
   pricingOrigin: projectPricingOriginRequestSchema.optional(),
+  /** The same visitor's previous, unused quote, which this one supersedes. */
+  replacesQuoteId: z.string().uuid().optional().nullable(),
 });
 
 type QuoteRequest = z.infer<typeof quoteRequestSchema>;
@@ -464,6 +466,28 @@ export async function POST(
       await client.query('BEGIN');
       await client.query('SET LOCAL statement_timeout = \'8s\'');
       await client.query('SET LOCAL idle_in_transaction_session_timeout = \'8s\'');
+
+      // A visitor who goes back to change the time, place or quantity asks for
+      // a second quote. Their first quote's 15-minute stock hold would count
+      // against them ("not available" for the tyre they are trying to buy), so
+      // the superseded quote is retired and its unclaimed hold released. A
+      // quote that already became a booking is left alone.
+      if (data.replacesQuoteId) {
+        await client.query(
+          `WITH superseded AS (
+             UPDATE quotes SET expires_at = LEAST(expires_at, NOW())
+              WHERE id = $1 AND used = false
+              RETURNING metadata
+           )
+           UPDATE inventory_reservations r SET released = true
+             FROM superseded
+            WHERE r.booking_id IS NULL AND r.released = false
+              AND r.id::text IN (
+                SELECT jsonb_array_elements_text(
+                  COALESCE(superseded.metadata->'reservationIds', '[]'::jsonb)))`,
+          [data.replacesQuoteId],
+        );
+      }
 
       const tyreDetails: QuoteResponse['tyreDetails'] = [];
       const pricingSelections: TyreSelection[] = [];

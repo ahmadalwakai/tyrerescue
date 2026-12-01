@@ -20,7 +20,7 @@ export function bookingCancelled(data: BookingCancelledData): { subject: string;
   const scheduledInfo = scheduledAt
     ? `<div class="info-row">
         <span class="label">Scheduled For</span>
-        <span class="value">${new Date(scheduledAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
+        <span class="value">${new Date(scheduledAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' })}</span>
       </div>`
     : '';
 

@@ -389,18 +389,28 @@ export async function PUT(request: NextRequest, { params }: Props) {
         );
       }
 
-      const slotValidation = await validateScheduledSlotForBooking(nextScheduledAt, {
-        excludeBookingId: booking.id,
-      });
+      // Check the slot only when the appointment itself is being moved.
+      // Checked on every save, a booking whose slot had already started (or
+      // an off-grid time staff agreed by phone) could no longer be edited at
+      // all: not its phone number, address or price.
+      const scheduleChanged =
+        nextBookingType !== booking.bookingType ||
+        new Date(nextScheduledAt).getTime() !== (booking.scheduledAt?.getTime() ?? null);
 
-      if (!slotValidation.ok) {
-        return NextResponse.json(
-          {
-            error: slotValidation.message,
-            code: slotValidation.code,
-          },
-          { status: 409 },
-        );
+      if (scheduleChanged) {
+        const slotValidation = await validateScheduledSlotForBooking(nextScheduledAt, {
+          excludeBookingId: booking.id,
+        });
+
+        if (!slotValidation.ok) {
+          return NextResponse.json(
+            {
+              error: slotValidation.message,
+              code: slotValidation.code,
+            },
+            { status: 409 },
+          );
+        }
       }
     }
 

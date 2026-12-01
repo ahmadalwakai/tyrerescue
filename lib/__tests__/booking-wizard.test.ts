@@ -6,6 +6,7 @@ import {
   initialWizardState,
   getStepsForBookingType,
   resolveTyreDetailQuantity,
+  tyreDetailsBlocker,
   usesTyreDetailQuantity,
   type WizardState,
 } from '../../components/booking/types';
@@ -250,6 +251,33 @@ describe('Step numbering', () => {
     expect(steps.length).toBe(8);
     expect(steps[0].key).toBe('service-type');
     expect(steps[0].number).toBe(1);
+  });
+});
+
+describe('Tyre details step: what blocks Continue', () => {
+  const full = { width: '205', aspect: '55', rim: '16' };
+  const blank = { width: '', aspect: '', rim: '' };
+
+  it('lets a puncture repair continue without a tyre size', () => {
+    expect(tyreDetailsBlocker(blank, 'repair')).toBeNull();
+    expect(tyreDetailsBlocker(full, 'repair')).toBeNull();
+  });
+
+  it('asks a repair customer to finish or clear a half-typed size', () => {
+    expect(tyreDetailsBlocker({ width: '205', aspect: '', rim: '' }, 'repair')).toMatch(/clear it/);
+  });
+
+  it('needs the tyre size for a replacement or an assessment', () => {
+    expect(tyreDetailsBlocker(blank, 'replacement')).toMatch(/tyre size/);
+    expect(tyreDetailsBlocker(blank, 'not_sure')).toMatch(/tyre size/);
+    expect(tyreDetailsBlocker({ width: '20', aspect: '55', rim: '16' }, 'replacement')).toMatch(/tyre size/);
+    expect(tyreDetailsBlocker(full, 'replacement')).toBeNull();
+    expect(tyreDetailsBlocker(full, 'not_sure')).toBeNull();
+  });
+
+  it('always explains itself when nothing is chosen yet', () => {
+    expect(tyreDetailsBlocker(full, null)).toMatch(/what your tyres need/);
+    expect(tyreDetailsBlocker(blank, null)).toMatch(/what your tyres need/);
   });
 });
 

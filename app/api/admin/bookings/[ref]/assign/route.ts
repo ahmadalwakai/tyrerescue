@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { getOutboundUrl } from '@/lib/config/site';
 import { requireAdminMobile } from '@/lib/auth';
 import { db, bookings, drivers, bookingStatusHistory, tyreProducts, bookingTyres, users } from '@/lib/db';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { executeTransition, BookingStatus } from '@/lib/state-machine';
 import { createNotificationAndSend } from '@/lib/email/resend';
 import { driverAssigned, jobAssigned, jobCancelled } from '@/lib/email/templates';
@@ -245,6 +245,12 @@ export async function PATCH(request: Request, { params }: Props) {
         driverName: driverUser?.name || 'Your driver',
         driverPhone: driverUser?.phone || '0333 015 2519',
         etaMinutes: booking.bookingType === 'emergency' ? 45 : undefined,
+        scheduledFor: booking.bookingType !== 'emergency' && booking.scheduledAt
+          ? new Date(booking.scheduledAt).toLocaleString('en-GB', {
+              weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit',
+              timeZone: 'Europe/London',
+            })
+          : undefined,
         trackingUrl,
         refNumber: booking.refNumber,
       });
@@ -367,6 +373,16 @@ export async function DELETE(request: Request, { params }: Props) {
       );
     }
 
+    // A finished or closed booking keeps its driver on record. Removing them
+    // here would also rewrite the status, reopening a completed, cancelled or
+    // refunded job as awaiting payment or paid.
+    if (['completed', 'cancelled', 'cancelled_refund_pending', 'refunded', 'refunded_partial'].includes(booking.status)) {
+      return NextResponse.json(
+        { error: `Cannot remove the driver from a booking that is ${booking.status}.` },
+        { status: 400 }
+      );
+    }
+
     const previousDriverId = booking.driverId;
 
     const payment = await getBookingPaymentSummary({
@@ -387,7 +403,7 @@ export async function DELETE(request: Request, { params }: Props) {
 
     // Clear driver + all lifecycle timestamps and return to payment-derived
     // queue status. Never invent a paid status from unassignment.
-    await db
+    const unassigned = await db
       .update(bookings)
       .set({
         driverId: null,
@@ -401,7 +417,20 @@ export async function DELETE(request: Request, { params }: Props) {
         status: unassignedStatus,
         updatedAt: new Date(),
       })
-      .where(eq(bookings.id, booking.id));
+      // Only if nothing changed since the read above (driver started, job
+      // cancelled or refunded, another driver assigned).
+      .where(and(
+        eq(bookings.id, booking.id),
+        eq(bookings.status, booking.status),
+        eq(bookings.driverId, previousDriverId),
+      ))
+      .returning({ id: bookings.id });
+    if (unassigned.length === 0) {
+      return NextResponse.json(
+        { error: 'This booking changed while you were working. Refresh and try again.' },
+        { status: 409 }
+      );
+    }
 
     await db.insert(bookingStatusHistory).values({
       bookingId: booking.id,

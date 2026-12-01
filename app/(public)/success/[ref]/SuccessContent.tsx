@@ -114,6 +114,9 @@ export function SuccessContent({ booking }: SuccessContentProps) {
   // Check if tracking is available
   const isTrackingAvailable = TRACKING_STATUSES.includes(confirmedStatus);
   const isPaid = paymentConfirmed;
+  const isClosedBooking = !isPaid
+    && ['cancelled', 'cancelled_refund_pending', 'refunded', 'refunded_partial'].includes(confirmedStatus);
+  const paymentNotCompleted = failedStripeRedirect && !isPaid && !isClosedBooking;
 
   // router.refresh receives current server payment evidence after a webhook.
   useEffect(() => {
@@ -146,6 +149,21 @@ export function SuccessContent({ booking }: SuccessContentProps) {
     window.addEventListener('cookie-consent-updated', trackConfirmedBooking);
     return () => window.removeEventListener('cookie-consent-updated', trackConfirmedBooking);
   }, [serverConversion, booking.customerEmail, booking.sourceApp]);
+
+  // A paid booking's wizard draft is finished. Left in place (the wizard only
+  // clears it on the in-page payment path), a later visit to /book reopened
+  // this booking's checkout.
+  useEffect(() => {
+    if (!isPaid) return;
+    try {
+      const raw = localStorage.getItem(brand.bookingDraftKey);
+      if (raw && JSON.parse(raw)?.state?.refNumber === booking.refNumber) {
+        localStorage.removeItem(brand.bookingDraftKey);
+      }
+    } catch {
+      // Storage unavailable or an unreadable draft: nothing to clear.
+    }
+  }, [isPaid, brand.bookingDraftKey, booking.refNumber]);
 
   // Auto-redirect countdown once payment is confirmed
   useEffect(() => {
@@ -260,7 +278,7 @@ export function SuccessContent({ booking }: SuccessContentProps) {
     <Container maxW="container.md" py={12}>
       <VStack gap={8} align="stretch">
         {/* Confirmation error banner */}
-        {confirmError && (
+        {confirmError && !paymentNotCompleted && !isPaid && (
           <Box p={4} bg="rgba(239,68,68,0.15)" borderRadius="lg" textAlign="center">
             <Text color="red.400" fontWeight="500">
               We couldn&apos;t verify your payment automatically. Don&apos;t worry — if
@@ -269,10 +287,32 @@ export function SuccessContent({ booking }: SuccessContentProps) {
           </Box>
         )}
 
+        {/* The bank or payment page reported a failed or cancelled payment. */}
+        {paymentNotCompleted && (
+          <Box p={4} bg="rgba(239,68,68,0.15)" borderRadius="lg" textAlign="center">
+            <Text color="red.400" fontWeight="600" mb={1}>
+              Your payment did not go through
+            </Text>
+            <Text color={c.muted} fontSize="sm" mb={3}>
+              Your booking is not confirmed yet. You can try the payment again, or call us on{' '}
+              {brand.phoneDisplay} for help.
+            </Text>
+            <Link href="/book" style={{ color: c.accent, fontWeight: 600 }}>
+              Try payment again
+            </Link>
+          </Box>
+        )}
+
         {/* Success Header */}
         <Box textAlign="center" style={anim.scaleIn('0.6s')}>
           <Text fontSize="lg" color={isPaid ? 'green.400' : 'yellow.400'} fontWeight="500" mb={2}>
-            {isPaid ? 'Booking Confirmed' : 'Booking Received — Awaiting Payment Confirmation'}
+            {isPaid
+              ? 'Booking Confirmed'
+              : isClosedBooking
+                ? 'This Booking Is No Longer Active'
+                : paymentNotCompleted
+                  ? 'Payment Not Completed'
+                  : 'Booking Received — Awaiting Payment Confirmation'}
           </Text>
           <Text fontSize="4xl" fontWeight="700" mb={2} color={c.text}>
             {booking.refNumber}

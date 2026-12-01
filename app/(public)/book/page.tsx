@@ -19,7 +19,9 @@ export async function generateMetadata(): Promise<Metadata> {
       ? 'Book Mobile Tyre Fitting | Duke Street Tyres'
       : 'Book Mobile Tyre Fitting Glasgow | Tyre Shop Near Me | Tyre Rescue';
   return {
-    title: brand.key === 'duke_street_tyres' ? { absolute: title } : title,
+    // Absolute: the title already names the brand, and the root layout's
+    // "%s | Tyre Rescue" template would append it a second time.
+    title: { absolute: title },
     description:
       brand.key === 'duke_street_tyres'
         ? 'Book mobile tyre fitting with Duke Street Tyres. Emergency call-out and scheduled fitting across Glasgow, Edinburgh and Dundee using the live shared booking platform.'

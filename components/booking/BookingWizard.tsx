@@ -513,7 +513,10 @@ export function BookingWizard({
         : draft.state.bookingType !== 'emergency';
 
       if (!initialStep && draft.currentStep && draftTypeMatchesEntry) {
-        setCurrentStep(draft.currentStep);
+        // The Stripe client secret is never saved, so a restored payment step
+        // has nothing to show. Reopen the details step instead: Continue there
+        // resumes the same booking and payment.
+        setCurrentStep(draft.currentStep === 'payment' ? 'customer-details' : draft.currentStep);
       }
     } else if (shouldResumeDraft) {
       // One-time migration: check old sessionStorage key
@@ -554,7 +557,33 @@ export function BookingWizard({
     trackBookingStepView(currentStep, stepNumber, state.bookingType);
   }, [isHydrated, currentStep, state.bookingType, state.serviceType]);
 
+  // A step that is not part of the current route (a saved draft left on the
+  // tyre list of what is now a repair, for example) has no number and no way
+  // forward. Put the customer back on the step that leads into the route.
+  useEffect(() => {
+    if (!isHydrated) return;
+    const flow = getStepsForBookingType(state.bookingType, state.serviceType);
+    if (flow.some((step) => step.key === currentStep)) return;
+    setCurrentStep(currentStep === 'tyre-selection' ? 'tyre-details' : flow[0].key);
+  }, [isHydrated, state.bookingType, state.serviceType, currentStep]);
+
+  // Steps call updateState() and goToNext() in the same click. The route
+  // through the wizard depends on what was just chosen (a repair skips tyre
+  // selection), so navigation reads the choices from this ref, which is
+  // current at once, not from the render that has not happened yet. Read from
+  // state alone, a first-time "puncture repair" was sent to the tyre list.
+  const flowRef = useRef({ bookingType: state.bookingType, serviceType: state.serviceType });
+  useEffect(() => {
+    flowRef.current = { bookingType: state.bookingType, serviceType: state.serviceType };
+  }, [state.bookingType, state.serviceType]);
+
   const updateState = useCallback((updates: Partial<WizardState>) => {
+    if ('bookingType' in updates || 'serviceType' in updates) {
+      flowRef.current = {
+        bookingType: 'bookingType' in updates ? updates.bookingType ?? null : flowRef.current.bookingType,
+        serviceType: 'serviceType' in updates ? updates.serviceType ?? null : flowRef.current.serviceType,
+      };
+    }
     setState(prev => ({ ...prev, ...updates }));
   }, []);
 
@@ -564,7 +593,7 @@ export function BookingWizard({
   }, []);
 
   const goToNext = useCallback(() => {
-    const steps = getStepsForBookingType(state.bookingType, state.serviceType);
+    const steps = getStepsForBookingType(flowRef.current.bookingType, flowRef.current.serviceType);
     const currentIndex = steps.findIndex(s => s.key === currentStep);
     if (currentIndex < steps.length - 1) {
       if (currentStep === 'service-type') trackBookingStart();
@@ -575,10 +604,10 @@ export function BookingWizard({
       }
       goToStep(nextStep);
     }
-  }, [state.bookingType, state.serviceType, currentStep, goToStep, startQuoteLoader]);
+  }, [currentStep, goToStep, startQuoteLoader]);
 
   const goToPrev = useCallback(() => {
-    const steps = getStepsForBookingType(state.bookingType, state.serviceType);
+    const steps = getStepsForBookingType(flowRef.current.bookingType, flowRef.current.serviceType);
     const currentIndex = steps.findIndex(s => s.key === currentStep);
     if (currentIndex > 0) {
       goToStep(steps[currentIndex - 1].key);
@@ -773,7 +802,11 @@ export function BookingWizard({
               borderWidth="1px"
               borderColor={c.border}
               aria-live="polite"
-              style={{ animation: 'stepEnter 0.4s cubic-bezier(0.16,1,0.3,1) both' }}
+              // `backwards`, not `both`: a transform kept after the animation
+              // makes this card the containing block for the cart bar and the
+              // special-order dialog (position: fixed), so they were drawn
+              // inside the card instead of on the screen.
+              style={{ animation: 'stepEnter 0.4s cubic-bezier(0.16,1,0.3,1) backwards' }}
             >
               {renderStep()}
             </Box>

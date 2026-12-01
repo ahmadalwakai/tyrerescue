@@ -23,6 +23,14 @@ export function generateRefNumber(): string {
 }
 
 /**
+ * Whether text has the shape of a booking reference: the current 8-character
+ * form above, or the 5-digit form older bookings still carry.
+ */
+export function isBookingRefFormat(value: string): boolean {
+  return /^[A-Z]{2,4}-\d{4}-[A-Z0-9]{3,8}$/.test(value.trim().toUpperCase());
+}
+
+/**
  * Format a date for display
  */
 export function formatDate(date: Date): string {

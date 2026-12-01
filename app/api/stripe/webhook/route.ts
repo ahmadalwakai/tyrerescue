@@ -8,7 +8,11 @@ import {
   STRIPE_WEBHOOK_EVENTS,
 } from '@/lib/payments/stripe-webhook';
 import { persistStripeWebhook, type VerifiedStripePayment } from '@/lib/payments/stripe-webhook-store';
-import { notifySuccessfulPayment, settleStockAfterPayment } from '@/lib/payments/payment-success-notifications';
+import {
+  alertPaymentNeedsReview,
+  notifySuccessfulPayment,
+  settleStockAfterPayment,
+} from '@/lib/payments/payment-success-notifications';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -42,6 +46,14 @@ export async function POST(request: NextRequest) {
     const saved = await persistStripeWebhook(verified);
     if (saved.state === 'ignored' || saved.state === 'needs_checking') {
       console.warn('[stripe-webhook] event requires no fulfillment', { eventId: event.id, reason: saved.reason });
+      if (saved.state === 'needs_checking' && verified.outcome === 'succeeded') {
+        await alertPaymentNeedsReview({
+          bookingId: saved.bookingId,
+          refNumber: verified.payment.refNumber,
+          amountPence: verified.payment.amountPence,
+          reason: saved.reason,
+        });
+      }
       return NextResponse.json({ received: true, ignored: saved.state === 'ignored' });
     }
     if (verified.outcome === 'succeeded') {

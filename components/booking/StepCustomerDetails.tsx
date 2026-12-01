@@ -16,8 +16,8 @@ import {
   Spinner,
 } from '@chakra-ui/react';
 import { useSession } from 'next-auth/react';
-import { WizardState, WizardStep } from './types';
-import { colorTokens as c, inputProps } from '@/lib/design-tokens';
+import { SLOT_TAKEN_NOTICE, WizardState, WizardStep } from './types';
+import { colorTokens as c, inputProps, outlineButtonProps } from '@/lib/design-tokens';
 import { anim } from '@/lib/animations';
 import { API } from '@/lib/api-endpoints';
 import { EMAIL_REGEX, PHONE_DISPLAY_REGEX } from '@/lib/utils';
@@ -132,6 +132,9 @@ export function StepCustomerDetails({
           tyreSizeDisplay: formatTyreSize(state.tyreSize),
           tyrePhotoUrl: state.tyrePhotoUrl || undefined,
           lockingNutStatus: state.lockingNutStatus || undefined,
+          // Delivery-only or delivery-and-fitting for a special-order tyre.
+          // It was chosen in the wizard but never sent, so staff never saw it.
+          fulfillmentOption: state.fulfillmentOption ?? undefined,
           notes: undefined,
           ...(utm || {}),
           adUserDataConsent: getAdUserDataConsent(),
@@ -147,6 +150,12 @@ export function StepCustomerDetails({
         if (data?.code === 'BOOKING_ALREADY_PAID' && typeof data.refNumber === 'string') {
           // The earlier checkout for this quote was paid after all.
           router.push(`/success/${encodeURIComponent(data.refNumber)}`);
+          return;
+        }
+        if (data?.code === 'PAYMENT_REQUIRES_CHECK' && state.refNumber) {
+          // A payment for this booking is being confirmed; show its status
+          // page, which updates by itself, instead of a bare error.
+          router.push(`/success/${encodeURIComponent(state.refNumber)}`);
           return;
         }
         if (data?.code === 'QUOTE_EXPIRED') {
@@ -170,8 +179,10 @@ export function StepCustomerDetails({
             quoteId: null,
             breakdown: null,
             quoteExpiresAt: null,
+            scheduleNotice: SLOT_TAKEN_NOTICE,
           });
           goToStep?.('schedule');
+          return;
         }
         throw new Error(data.message || data.error || 'Failed to create booking');
       }
@@ -399,7 +410,7 @@ export function StepCustomerDetails({
 
       {/* Navigation */}
       <HStack gap={4} pt={4}>
-        <Button variant="outline" onClick={goToPrev} flex="1" disabled={isSubmitting}>
+        <Button {...outlineButtonProps} onClick={goToPrev} flex="1" disabled={isSubmitting}>
           Back
         </Button>
         <Button

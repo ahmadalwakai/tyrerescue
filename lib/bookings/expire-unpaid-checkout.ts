@@ -7,10 +7,16 @@ import { notifySuccessfulPayment, settleStockAfterPayment } from '@/lib/payments
 import { releaseReservations } from '@/lib/inventory/stock-service';
 import { UNPAID_CHECKOUT_EXPIRE_AFTER_MINUTES } from '@/lib/bookings/unpaid-checkout';
 
-/** Stripe is still working on these; the customer may yet complete payment. */
+/**
+ * Stripe is still working on these; the money may yet arrive.
+ *
+ * `requires_action` is deliberately not here. A bank (3-D Secure) prompt still
+ * unanswered when the checkout window has passed was abandoned, and Stripe
+ * leaves such an intent open indefinitely: treating it as in flight kept the
+ * booking, its slot and a payable intent alive forever.
+ */
 const IN_FLIGHT_STATUSES: ReadonlySet<Stripe.PaymentIntent.Status> = new Set([
   'processing',
-  'requires_action',
   'requires_capture',
 ]);
 
@@ -25,7 +31,8 @@ export type UnpaidCheckoutOutcome = 'expired' | 'recovered' | 'inFlight';
 /**
  * Close an unpaid website checkout safely. Stripe is asked first:
  * - a payment that succeeded is recovered and confirmed (`recovered`);
- * - a payment Stripe is still processing is left alone (`inFlight`);
+ * - a payment Stripe is still processing is left alone (`inFlight`), and so
+ *   is anything that cannot safely be closed right now;
  * - otherwise the PaymentIntent is cancelled, then the booking, and its stock
  *   hold is released (`expired`).
  */

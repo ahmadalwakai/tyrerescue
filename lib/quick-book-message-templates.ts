@@ -190,7 +190,7 @@ export interface BookingConfirmationSmsContext {
 
 export function buildBookingConfirmationSmsMessage(ctx: BookingConfirmationSmsContext): string {
   const firstName = getFirstName(ctx.customerName);
-  return `Tyre Rescue — Ref ${ctx.refNumber}. Hi ${firstName}, your booking is confirmed! Track your technician here: ${ctx.trackingUrl}`;
+  return `Tyre Rescue - Ref ${ctx.refNumber}. Hi ${firstName}, your booking is confirmed! Track your technician here: ${ctx.trackingUrl}`;
 }
 
 export interface TrackingSmsContext {

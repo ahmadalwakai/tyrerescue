@@ -14,11 +14,12 @@ import {
 import {
   clampTyreQuantity,
   resolveTyreDetailQuantity,
+  tyreDetailsBlocker,
   usesTyreDetailQuantity,
   type ConditionAssessment,
   type WizardState,
 } from './types';
-import { colorTokens as c, inputProps } from '@/lib/design-tokens';
+import { colorTokens as c, inputProps, outlineButtonProps } from '@/lib/design-tokens';
 import { trackCallClick } from '@/lib/analytics/gtag';
 import { anim } from '@/lib/animations';
 import { API } from '@/lib/api-endpoints';
@@ -197,11 +198,8 @@ export function StepTyreDetails({
   };
 
   // Validate and continue
-  const canContinue = 
-    width.length >= 3 &&
-    aspect.length >= 2 &&
-    rim.length >= 2 &&
-    condition !== null;
+  const continueBlocker = tyreDetailsBlocker({ width, aspect, rim }, condition);
+  const canContinue = continueBlocker === null;
 
   const handleContinue = () => {
     if (!canContinue) return;
@@ -463,7 +461,8 @@ export function StepTyreDetails({
         </Box>
 
         <Text fontSize="xs" color={c.muted} mt={2}>
-          You can find the tyre size on the sidewall of your tyre
+          You can find the tyre size on the sidewall of your tyre.
+          {condition === 'repair' ? ' For a puncture repair you can leave it blank.' : ''}
         </Text>
 
         {/* Popular sizes */}
@@ -795,10 +794,17 @@ export function StepTyreDetails({
         )}
       </Box>
 
+      {/* Say what is missing: a greyed-out Continue on its own is a dead end. */}
+      {continueBlocker && (
+        <Text id="tyre-details-blocker" role="status" fontSize="sm" color={c.accent}>
+          {continueBlocker}
+        </Text>
+      )}
+
       {/* Navigation */}
-      <HStack gap={4} pt={4}>
+      <HStack gap={4} pt={continueBlocker ? 0 : 4}>
         <Button
-          variant="outline"
+          {...outlineButtonProps}
           onClick={goToPrev}
           flex="1"
         >
@@ -808,6 +814,7 @@ export function StepTyreDetails({
           colorPalette="red"
           onClick={handleContinue}
           disabled={!canContinue}
+          aria-describedby={continueBlocker ? 'tyre-details-blocker' : undefined}
           flex="1"
         >
           Continue

@@ -63,6 +63,9 @@ const IOS_APP_PROMPT_DISMISSED_KEY = 'tyre-rescue-ios-app-prompt-dismissed-at';
 const IOS_APP_PROMPT_HIDE_MS = 7 * 24 * 60 * 60 * 1000;
 const IOS_APP_PROMPT_DELAY_MS = 1400;
 const POLL_MS = 30_000;
+/** Nothing further will happen on these; stop polling and say so. */
+const CLOSED_STATUSES = new Set(['cancelled', 'cancelled_refund_pending', 'refunded', 'refunded_partial']);
+const UNPAID_STATUSES = new Set(['pricing_ready', 'awaiting_payment']);
 
 type FetchReason = 'initial' | 'polling' | 'visibility' | 'network_recovery';
 
@@ -275,7 +278,7 @@ export function TrackingContent({
       setError(null);
 
       // Return whether we should continue polling
-      return trackingData.status !== 'completed' && trackingData.status !== 'cancelled';
+      return trackingData.status !== 'completed' && !CLOSED_STATUSES.has(trackingData.status);
     } catch (err) {
       console.error('Error fetching tracking data:', err);
       logLegacyTracking(resultEvent, {
@@ -405,10 +408,13 @@ export function TrackingContent({
     () => formatLastUpdated(data?.driverLocationAt ?? null),
     [data?.driverLocationAt],
   );
-  const showEta = hasDriverAssigned
-    && currentStatus !== 'completed'
-    && currentStatus !== 'arrived'
-    && currentStatus !== 'in_progress';
+  // An arrival time means something only once the driver is travelling. An
+  // emergency job is dispatched on assignment; a scheduled one may be assigned
+  // days before the appointment.
+  const showEta = currentStatus === 'en_route'
+    || (currentStatus === 'driver_assigned' && data?.bookingType === 'emergency');
+  const isClosed = CLOSED_STATUSES.has(currentStatus);
+  const isUnpaid = UNPAID_STATUSES.has(currentStatus);
   const locationHref = data
     ? `https://www.google.com/maps/search/?api=1&query=${data.customerLat},${data.customerLng}`
     : null;
@@ -867,7 +873,32 @@ export function TrackingContent({
         )}
 
         {/* Waiting for Driver Assignment */}
-        {!hasDriverAssigned && data.status !== 'cancelled' && (
+        {isClosed && (
+          <Box p={4} bg={c.card} borderRadius="lg" borderWidth="1px" borderColor={c.border} textAlign="center">
+            <Text fontWeight="500" color={c.text} mb={1}>
+              {currentStatus === 'cancelled' ? 'This booking was cancelled' : 'This booking was cancelled and refunded'}
+            </Text>
+            <Text color={c.muted} fontSize="sm">
+              {currentStatus === 'cancelled_refund_pending'
+                ? 'Your refund is being processed. '
+                : ''}
+              No driver will attend. If this is unexpected, call us on {supportPhoneDisplay}.
+            </Text>
+          </Box>
+        )}
+
+        {isUnpaid && (
+          <Box p={4} bg="rgba(249,115,22,0.08)" borderRadius="lg" textAlign="center">
+            <Text fontWeight="500" color={c.accent} mb={1}>
+              Waiting for payment
+            </Text>
+            <Text color={c.muted} fontSize="sm">
+              This booking is confirmed once payment is received. This page will update automatically.
+            </Text>
+          </Box>
+        )}
+
+        {!hasDriverAssigned && !isClosed && !isUnpaid && (
           <Box p={4} bg="rgba(249,115,22,0.08)" borderRadius="lg" textAlign="center">
             <Text fontWeight="500" color={c.accent} mb={1}>
               Assigning Your Driver

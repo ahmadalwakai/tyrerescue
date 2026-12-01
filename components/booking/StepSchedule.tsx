@@ -11,7 +11,7 @@ import {
   SimpleGrid,
 } from '@chakra-ui/react';
 import type { FittingLocation, WizardState } from './types';
-import { colorTokens as c } from '@/lib/design-tokens';
+import { colorTokens as c, outlineButtonProps } from '@/lib/design-tokens';
 import { anim } from '@/lib/animations';
 import { API } from '@/lib/api-endpoints';
 import type { WeatherIconKey } from '@/lib/weather';
@@ -352,6 +352,7 @@ export function StepSchedule({
     updateState({
       scheduledDate: selectedDate,
       scheduledTime: selectedTime,
+      scheduleNotice: null,
       fittingLocation: selectedFittingLocation,
       quoteId: null,
       breakdown: null,
@@ -512,6 +513,19 @@ export function StepSchedule({
         </Box>
       </Box>
 
+      {state.scheduleNotice && (
+        <Box
+          p={3}
+          bg="rgba(249,115,22,0.1)"
+          borderRadius="md"
+          borderWidth="1px"
+          borderColor="rgba(249,115,22,0.35)"
+          role="status"
+        >
+          <Text color={c.accent} fontSize="sm">{state.scheduleNotice}</Text>
+        </Box>
+      )}
+
       {/* Time Slots */}
       {selectedDate && (
         <Box>
@@ -616,7 +630,7 @@ export function StepSchedule({
 
       {/* Navigation */}
       <HStack gap={4} pt={4}>
-        <Button variant="outline" onClick={goToPrev} flex="1">
+        <Button {...outlineButtonProps} onClick={goToPrev} flex="1">
           Back
         </Button>
         <Button

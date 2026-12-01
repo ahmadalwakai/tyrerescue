@@ -280,6 +280,10 @@ body[data-customer-install-prompt-open="true"] .cookie-consent-banner {
 
 /* ─── Step Transition ─────────────────────────────────── */
 
+/* Never run this with fill-mode `both`/`forwards`: a transform left on the
+   step card (even the identity) makes it the containing block for its
+   position:fixed children, which then sit inside the card instead of on the
+   viewport. */
 @keyframes stepEnter {
   from { opacity: 0; transform: translateX(24px); }
   to { opacity: 1; transform: translateX(0); }

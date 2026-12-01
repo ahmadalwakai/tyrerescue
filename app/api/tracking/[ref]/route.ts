@@ -109,8 +109,16 @@ export async function GET(
     const customerLng = parseFloat(booking.lng);
 
     const liveTracking = !['completed', 'cancelled', 'cancelled_refund_pending', 'refunded', 'refunded_partial'].includes(booking.status);
+    // The driver's position is shared only while they are travelling to or
+    // working on this job. An emergency job is dispatched the moment it is
+    // assigned; a scheduled one can be assigned days ahead, when the driver is
+    // at other customers' addresses, so it waits for "en route".
+    const dispatchedEmergency = booking.status === 'driver_assigned' && booking.bookingType === 'emergency';
+    const shareDriverLocation = liveTracking
+      && (dispatchedEmergency || ['en_route', 'arrived', 'in_progress'].includes(booking.status));
+    const shareEta = liveTracking && (dispatchedEmergency || booking.status === 'en_route');
     // A finished booking must never expose the driver's location on a later job.
-    const [trackingLocation] = liveTracking ? await db
+    const [trackingLocation] = shareDriverLocation ? await db
       .select({
         lastLatitude: trackingSessions.lastLatitude,
         lastLongitude: trackingSessions.lastLongitude,
@@ -133,10 +141,10 @@ export async function GET(
         .limit(1);
 
       if (driverInfo) {
-        const location = latestDriverLocation([
+        const location = shareDriverLocation ? latestDriverLocation([
           { lat: trackingLocation?.lastLatitude, lng: trackingLocation?.lastLongitude, updatedAt: trackingLocation?.lastUpdatedAt },
           { lat: driverInfo.currentLat, lng: driverInfo.currentLng, updatedAt: driverInfo.locationAt },
-        ]);
+        ]) : null;
         driverLat = location?.lat ?? null;
         driverLng = location?.lng ?? null;
         driverLocationAt = location?.updatedAt.toISOString() ?? null;
@@ -160,7 +168,7 @@ export async function GET(
         }
 
         // Calculate ETA + route if driver has location
-        if (driverLat !== null && driverLng !== null && driverLocationAt &&
+        if (shareEta && driverLat !== null && driverLng !== null && driverLocationAt &&
           Date.now() - Date.parse(driverLocationAt) <= 180_000) {
           const directions = await getDirections(
             { lat: driverLat, lng: driverLng },
