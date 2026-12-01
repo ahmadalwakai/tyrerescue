@@ -64,10 +64,19 @@ describe('chat message notification recipients', () => {
     expect((await send()).status).toBe(201);
     expect(sendAdminExpoPush).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       title: 'Driver message', platforms: ['ios'], channelId: 'messages_v2',
-      data: expect.objectContaining({ type: 'chat_message', conversationId, channel: 'admin_driver', senderRole: 'driver' }),
+      data: expect.objectContaining({ type: 'driver_chat_message', conversationId, channel: 'admin_driver', senderRole: 'driver' }),
     }));
     expect(notifyCustomerChatMessage).not.toHaveBeenCalled();
     expect(notifyDriverNewMessage).not.toHaveBeenCalled();
+  });
+
+  it('keeps chat_message for customer threads so Assisted Chat opens the customer inbox', async () => {
+    configure('customer', 'customer_admin');
+    expect((await send()).status).toBe(201);
+    expect(sendAdminExpoPush).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      title: 'Customer message',
+      data: expect.objectContaining({ type: 'chat_message', conversationId, channel: 'customer_admin' }),
+    }));
   });
 
   it('pushes driver-to-customer replies to the customer app', async () => {

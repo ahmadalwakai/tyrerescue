@@ -5,6 +5,10 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/api/cron/payment-follow-up",
+      "schedule": "*/7 * * * *"
+    },
+    {
       "path": "/api/cron/customer-push",
       "schedule": "* * * * *"
     },

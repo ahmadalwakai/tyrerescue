@@ -210,7 +210,10 @@ export async function POST(req: NextRequest, ctx: RouteContext) {
       title: role === 'driver' ? 'Driver message' : 'Customer message',
       body: role === 'driver' ? 'A driver has sent a message to Tyre Rescue.' : 'A customer has sent a message to Tyre Rescue.',
       platforms: ['ios'], channelId: 'messages_v2', ttl: 600,
-      data: { type: 'chat_message', conversationId, bookingId: convContext.bookingId, refNumber: convContext.bookingRef,
+      // Assisted Chat (build 58+) opens a staff/driver thread only from
+      // driver_chat_message and a customer thread only from chat_message.
+      data: { type: convContext.channel === 'admin_driver' ? 'driver_chat_message' : 'chat_message',
+        conversationId, bookingId: convContext.bookingId, refNumber: convContext.bookingRef,
         channel: convContext.channel, senderRole: role },
     }));
   }

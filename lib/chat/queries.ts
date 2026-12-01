@@ -77,11 +77,64 @@ export async function getOrCreateConversation(
 }
 /* ─── List conversations for a user (role-scoped) ──────────────── */
 
+export type InboxBox = 'customers' | 'drivers' | 'closed';
+
+export interface ConversationListFilters {
+  bookingRef?: string;
+  status?: string;
+  channel?: string;
+  driverId?: string;
+  /** Staff inbox section (Assisted Chat build 58+). */
+  box?: InboxBox;
+  /** Staff search over booking ref, customer name/phone and driver name. */
+  q?: string;
+  /** Opaque cursor from a previous page's nextCursor. */
+  before?: string;
+  limit?: number;
+}
+
+export interface ConversationPage {
+  conversations: ConversationSummary[];
+  nextCursor: string | null;
+}
+
+const DEFAULT_LIST_LIMIT = 100;
+const MAX_LIST_LIMIT = 200;
+const listActivity = sql`COALESCE(${bookingConversations.updatedAt}, ${bookingConversations.createdAt})`;
+
+export function encodeConversationCursor(activityAt: Date, id: string): string {
+  return `${activityAt.toISOString()}|${id}`;
+}
+
+export function decodeConversationCursor(cursor: string | undefined): { at: string; id: string } | null {
+  if (!cursor) return null;
+  const parts = cursor.split('|');
+  if (parts.length !== 2) return null;
+  const [at, id] = parts;
+  if (!Number.isFinite(Date.parse(at))) return null;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
+  return { at, id };
+}
+
+function searchPattern(query: string): string {
+  return `%${query.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+}
+
+/** Backwards-compatible list: older clients read only the conversations array. */
 export async function listConversations(
   userId: string,
   role: ChatRole,
-  filters?: { bookingRef?: string; status?: string; channel?: string; driverId?: string },
+  filters?: ConversationListFilters,
 ): Promise<ConversationSummary[]> {
+  return (await listConversationPage(userId, role, filters)).conversations;
+}
+
+export async function listConversationPage(
+  userId: string,
+  role: ChatRole,
+  filters?: ConversationListFilters,
+): Promise<ConversationPage> {
+  const empty: ConversationPage = { conversations: [], nextCursor: null };
   // Build base query conditions
   const conditions: SQL[] = [];
 
@@ -91,6 +144,35 @@ export async function listConversations(
   if (filters?.channel) {
     conditions.push(eq(bookingConversations.channel, filters.channel));
   }
+  if (filters?.box === 'customers') {
+    conditions.push(sql`${bookingConversations.channel} IN ('customer_admin', 'customer_driver') AND ${bookingConversations.status} = 'open'`);
+  } else if (filters?.box === 'drivers') {
+    conditions.push(sql`${bookingConversations.channel} = 'admin_driver' AND ${bookingConversations.status} = 'open'`);
+  } else if (filters?.box === 'closed') {
+    conditions.push(sql`${bookingConversations.status} IN ('closed', 'archived')`);
+  }
+  const query = role === 'admin' ? filters?.q?.trim() : undefined;
+  if (query) {
+    const pattern = searchPattern(query);
+    conditions.push(sql`(
+      ${bookingConversations.bookingId} IN (
+        SELECT b.id FROM bookings b
+        WHERE b.ref_number ILIKE ${pattern} OR b.customer_name ILIKE ${pattern} OR b.customer_phone ILIKE ${pattern}
+      )
+      OR ${bookingConversations.bookingId} IN (
+        SELECT b.id FROM bookings b JOIN drivers d ON d.id = b.driver_id JOIN users u ON u.id = d.user_id
+        WHERE u.name ILIKE ${pattern}
+      )
+      OR ${bookingConversations.directDriverId} IN (
+        SELECT d.id FROM drivers d JOIN users u ON u.id = d.user_id WHERE u.name ILIKE ${pattern}
+      )
+    )`);
+  }
+  const cursor = decodeConversationCursor(filters?.before);
+  if (cursor) {
+    conditions.push(sql`(${listActivity}, ${bookingConversations.id}) < (${cursor.at}::timestamptz, ${cursor.id}::uuid)`);
+  }
+  const limit = Math.min(Math.max(Math.trunc(filters?.limit ?? DEFAULT_LIST_LIMIT), 1), MAX_LIST_LIMIT);
 
   if (role === 'customer') {
     const rows = await db
@@ -98,7 +180,7 @@ export async function listConversations(
       .from(bookings)
       .where(eq(bookings.userId, userId));
     const bookingIds = rows.map((r) => r.id);
-    if (bookingIds.length === 0) return [];
+    if (bookingIds.length === 0) return empty;
     conditions.push(inArray(bookingConversations.bookingId, bookingIds));
     conditions.push(sql`${bookingConversations.channel} != 'admin_driver'`);
   } else if (role === 'driver' || filters?.driverId) {
@@ -107,7 +189,7 @@ export async function listConversations(
       .from(drivers)
       .where(role === 'driver' ? eq(drivers.userId, userId) : eq(drivers.id, filters!.driverId!))
       .limit(1);
-    if (!driver?.userId) return [];
+    if (!driver?.userId) return empty;
     const bookingRows = await db
       .select({ id: bookings.id })
       .from(bookings)
@@ -134,7 +216,7 @@ export async function listConversations(
     if (bookingIds.length > 0) driverVisibility.push(and(
       eq(bookingConversations.channel, 'customer_driver'), inArray(bookingConversations.bookingId, bookingIds),
     )!);
-    if (driverVisibility.length === 0) return [];
+    if (driverVisibility.length === 0) return empty;
     conditions.push(or(...driverVisibility)!);
   }
   // admin without driverId: no booking filter
@@ -146,7 +228,7 @@ export async function listConversations(
       .from(bookings)
       .where(eq(bookings.refNumber, filters.bookingRef))
       .limit(1);
-    if (!b) return [];
+    if (!b) return empty;
     conditions.push(eq(bookingConversations.bookingId, b.id));
   }
 
@@ -159,18 +241,26 @@ export async function listConversations(
       locked: bookingConversations.locked,
       muted: bookingConversations.muted,
       createdAt: bookingConversations.createdAt,
+      activityAt: sql<Date>`${listActivity}`.mapWith(bookingConversations.createdAt),
     })
     .from(bookingConversations)
     .where(conditions.length > 0 ? and(...conditions) : undefined)
-    .orderBy(desc(bookingConversations.updatedAt))
-    .limit(100);
+    .orderBy(desc(listActivity), desc(bookingConversations.id))
+    .limit(limit + 1);
 
-  if (convRows.length === 0) return [];
+  if (convRows.length === 0) return empty;
+  const pageRows = convRows.slice(0, limit);
+  const lastRow = pageRows[pageRows.length - 1];
+  // The cursor follows the last scanned row, so rows hidden by the per-row
+  // visibility checks below never stall paging.
+  const nextCursor = convRows.length > limit && lastRow?.activityAt
+    ? encodeConversationCursor(lastRow.activityAt, lastRow.id)
+    : null;
 
   // Hydrate with booking ref, customer name, driver name, last message, unread count
   const result: ConversationSummary[] = [];
 
-  for (const conv of convRows) {
+  for (const conv of pageRows) {
     const [booking] = conv.bookingId ? await db
       .select({
         refNumber: bookings.refNumber,
@@ -254,7 +344,7 @@ export async function listConversations(
     });
   }
 
-  return result;
+  return { conversations: result, nextCursor };
 }
 
 /* ─── Get conversation detail ──────────────────────────────────── */
