@@ -17,7 +17,8 @@ import {
   Link as ChakraLink,
 } from '@chakra-ui/react';
 import { TyreCard } from '@/components/tyres/TyreCard';
-import { colorTokens as c } from '@/lib/design-tokens';
+import NextLink from 'next/link';
+import { colorTokens as c, outlineButtonProps } from '@/lib/design-tokens';
 import { anim } from '@/lib/animations';
 import { trackCallClick } from '@/lib/analytics/gtag';
 
@@ -81,20 +82,25 @@ export function TyresContent() {
   const [isLoading, setIsLoading] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
 
-  const fetchTyres = useCallback(async (page: number = 1) => {
+  const fetchTyres = useCallback(async (
+    page: number = 1,
+    options: { updateUrl?: boolean; unfiltered?: boolean } = {},
+  ) => {
     setIsLoading(true);
     setHasSearched(true);
 
     try {
       const params = new URLSearchParams();
-      if (width) params.set('width', width);
-      if (aspect) params.set('aspect', aspect);
-      if (rim) params.set('rim', rim);
-      if (brand !== 'all') params.set('brand', brand);
-      if (season !== 'all') params.set('season', season);
-      if (tier !== 'all') params.set('tier', tier);
-      if (minPrice) params.set('minPrice', minPrice);
-      if (maxPrice) params.set('maxPrice', maxPrice);
+      if (!options.unfiltered) {
+        if (width) params.set('width', width);
+        if (aspect) params.set('aspect', aspect);
+        if (rim) params.set('rim', rim);
+        if (brand !== 'all') params.set('brand', brand);
+        if (season !== 'all') params.set('season', season);
+        if (tier !== 'all') params.set('tier', tier);
+        if (minPrice) params.set('minPrice', minPrice);
+        if (maxPrice) params.set('maxPrice', maxPrice);
+      }
       params.set('page', page.toString());
       params.set('limit', '12');
 
@@ -106,8 +112,11 @@ export function TyresContent() {
       setBrands(data.filters.brands);
       setPagination(data.pagination);
 
-      // Update URL
-      router.push(`/tyres?${params.toString()}`, { scroll: false });
+      // Update URL, except on arrival: a visitor from an ad keeps the
+      // address they landed on.
+      if (options.updateUrl !== false) {
+        router.push(`/tyres?${params.toString()}`, { scroll: false });
+      }
     } catch (error) {
       console.error('Error fetching tyres:', error);
       setTyres([]);
@@ -116,11 +125,13 @@ export function TyresContent() {
     }
   }, [width, aspect, rim, brand, season, tier, minPrice, maxPrice, router]);
 
-  // Load initial results if URL has params
+  // Show tyres on arrival. The page used to stay empty until a filter was
+  // applied, so a visitor (the "Browse Tyres" ad link lands here) saw a dark
+  // page with no tyres on it.
   useEffect(() => {
-    if (searchParams.get('width') || searchParams.get('brand')) {
-      fetchTyres(parseInt(searchParams.get('page') || '1', 10));
-    }
+    const page = parseInt(searchParams.get('page') || '1', 10);
+    fetchTyres(Number.isFinite(page) && page > 0 ? page : 1, { updateUrl: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function handleSearch() {
@@ -136,9 +147,8 @@ export function TyresContent() {
     setTier('all');
     setMinPrice('');
     setMaxPrice('');
-    setTyres([]);
-    setHasSearched(false);
-    router.push('/tyres');
+    router.push('/tyres', { scroll: false });
+    fetchTyres(1, { updateUrl: false, unfiltered: true });
   }
 
   function goToPage(page: number) {
@@ -158,6 +168,13 @@ export function TyresContent() {
             </Heading>
             <Text color={c.muted}>
               Find the perfect tyres for your vehicle. Filter by brand, season, type, and price.
+            </Text>
+            <Text color={c.muted} mt={2}>
+              Know your tyre size?{' '}
+              <NextLink href="/book" style={{ color: c.accent, fontWeight: 600 }}>
+                Book online
+              </NextLink>{' '}
+              and enter it to see the tyres that fit and your total price.
             </Text>
           </Box>
 
@@ -237,10 +254,16 @@ export function TyresContent() {
                 />
               </Box>
               <HStack>
-                <Button variant="outline" onClick={handleSearch} disabled={isLoading}>
+                <Button
+                  onClick={handleSearch}
+                  disabled={isLoading}
+                  bg={c.accent}
+                  color="#09090B"
+                  _hover={{ bg: c.accentHover }}
+                >
                   Apply Filters
                 </Button>
-                <Button variant="ghost" onClick={handleClearFilters}>
+                <Button {...outlineButtonProps} onClick={handleClearFilters}>
                   Clear
                 </Button>
               </HStack>
@@ -306,7 +329,7 @@ export function TyresContent() {
               </Text>
               <HStack>
                 <Button
-                  variant="outline"
+                  {...outlineButtonProps}
                   size="sm"
                   onClick={() => goToPage(pagination.page - 1)}
                   disabled={pagination.page <= 1}
@@ -314,7 +337,7 @@ export function TyresContent() {
                   Previous
                 </Button>
                 <Button
-                  variant="outline"
+                  {...outlineButtonProps}
                   size="sm"
                   onClick={() => goToPage(pagination.page + 1)}
                   disabled={pagination.page >= pagination.totalPages}
