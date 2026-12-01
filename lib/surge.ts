@@ -114,7 +114,7 @@ export async function collectDemandMetrics(): Promise<DemandMetrics> {
     .where(
       and(
         gte(bookings.createdAt, todayStart),
-        sql`${bookings.status} NOT IN ('cancelled', 'completed', 'refunded', 'draft')`
+        sql`${bookings.status} NOT IN ('cancelled', 'completed', 'refunded', 'refunded_partial', 'cancelled_refund_pending', 'draft')`
       )
     );
 
@@ -125,7 +125,7 @@ export async function collectDemandMetrics(): Promise<DemandMetrics> {
       and(
         gte(bookings.createdAt, todayStart),
         eq(bookings.bookingType, 'emergency'),
-        sql`${bookings.status} NOT IN ('cancelled', 'completed', 'refunded', 'draft')`
+        sql`${bookings.status} NOT IN ('cancelled', 'completed', 'refunded', 'refunded_partial', 'cancelled_refund_pending', 'draft')`
       )
     );
 

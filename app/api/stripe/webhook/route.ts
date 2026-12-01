@@ -8,6 +8,7 @@ import {
   STRIPE_WEBHOOK_EVENTS,
 } from '@/lib/payments/stripe-webhook';
 import { persistStripeWebhook, type VerifiedStripePayment } from '@/lib/payments/stripe-webhook-store';
+import { applyRefundMadeInStripe } from '@/lib/payments/booking-refund';
 import {
   alertPaymentNeedsReview,
   notifySuccessfulPayment,
@@ -41,6 +42,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ received: true, ignored: true });
   }
   try {
+    if (event.type === 'charge.refunded') {
+      const outcome = await applyRefundMadeInStripe(event.data.object as Stripe.Charge);
+      return NextResponse.json({ received: true, refund: outcome });
+    }
     const verified = await verifiedPaymentEvent(event);
     if (!verified) return NextResponse.json({ received: true, ignored: true });
     const saved = await persistStripeWebhook(verified);

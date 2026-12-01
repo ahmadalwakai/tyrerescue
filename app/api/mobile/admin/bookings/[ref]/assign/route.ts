@@ -1,6 +1,7 @@
 import { buildCustomerBookingTrackingUrl } from '@/lib/customer-booking-access';
 import { NextResponse } from 'next/server';
 import { and, eq } from 'drizzle-orm';
+import { notifyDriverJobRemoved } from '@/lib/bookings/job-change-notifications';
 import { db, bookings, drivers, bookingStatusHistory, tyreProducts, bookingTyres, users } from '@/lib/db';
 import { getMobileAdminUser, unauthorizedResponse } from '@/app/api/mobile/admin/_lib';
 import { executeTransition, type BookingStatus } from '@/lib/state-machine';
@@ -72,6 +73,17 @@ export async function PATCH(request: Request, { params }: Props) {
       updatedAt: now,
     })
     .where(eq(bookings.id, booking.id));
+
+  // The driver who had the job is told it is no longer theirs.
+  if (booking.driverId && booking.driverId !== driverId) {
+    await notifyDriverJobRemoved({
+      driverId: booking.driverId,
+      bookingId: booking.id,
+      refNumber: booking.refNumber,
+      addressLine: booking.addressLine,
+      kind: 'reassigned',
+    });
+  }
 
   if (!isActiveAssignmentStatus(currentStatus)) {
     const result = await executeTransition(
@@ -376,6 +388,16 @@ export async function DELETE(request: Request, { params }: Props) {
     actorUserId: user.id,
     actorRole: 'admin',
     note: 'Driver removed by mobile admin app',
+  });
+
+  await notifyDriverJobRemoved({
+    driverId: previousDriverId,
+    bookingId: booking.id,
+    refNumber: booking.refNumber,
+    addressLine: booking.addressLine,
+    kind: 'unassigned',
+    reason: 'Driver assignment removed by admin',
+    email: true,
   });
 
   return NextResponse.json({ success: true });

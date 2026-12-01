@@ -75,7 +75,7 @@ export async function GET(_request: Request, { params }: Props) {
       .where(
         and(
           gte(bookings.createdAt, todayStart),
-          sql`${bookings.status} NOT IN ('cancelled', 'completed', 'refunded', 'draft')`
+          sql`${bookings.status} NOT IN ('cancelled', 'completed', 'refunded', 'refunded_partial', 'cancelled_refund_pending', 'draft')`
         )
       )
       .groupBy(bookings.driverId);

@@ -4,6 +4,7 @@ import { getOutboundUrl } from '@/lib/config/site';
 import { requireAdminMobile } from '@/lib/auth';
 import { db, bookings, drivers, bookingStatusHistory, tyreProducts, bookingTyres, users } from '@/lib/db';
 import { and, eq } from 'drizzle-orm';
+import { notifyDriverJobRemoved } from '@/lib/bookings/job-change-notifications';
 import { executeTransition, BookingStatus } from '@/lib/state-machine';
 import { createNotificationAndSend } from '@/lib/email/resend';
 import { driverAssigned, jobAssigned, jobCancelled } from '@/lib/email/templates';
@@ -119,6 +120,18 @@ export async function PATCH(request: Request, { params }: Props) {
           updatedAt: now,
         })
         .where(eq(bookings.id, booking.id));
+
+      // The driver who had the job is told it is no longer theirs; until now
+      // only the new driver heard anything.
+      if (booking.driverId && booking.driverId !== driverId) {
+        await notifyDriverJobRemoved({
+          driverId: booking.driverId,
+          bookingId: booking.id,
+          refNumber: booking.refNumber,
+          addressLine: booking.addressLine,
+          kind: 'reassigned',
+        });
+      }
 
       // Log the reassignment
       await db.insert(bookingStatusHistory).values({
@@ -441,7 +454,14 @@ export async function DELETE(request: Request, { params }: Props) {
       note: 'Driver removed by admin',
     });
 
-    // Notify the removed driver
+    // Notify the removed driver: a push now, and the email below.
+    await notifyDriverJobRemoved({
+      driverId: previousDriverId,
+      bookingId: booking.id,
+      refNumber: booking.refNumber,
+      addressLine: booking.addressLine,
+      kind: 'unassigned',
+    });
     try {
       const [driver] = await db.select().from(drivers).where(eq(drivers.id, previousDriverId)).limit(1);
       if (driver?.userId) {

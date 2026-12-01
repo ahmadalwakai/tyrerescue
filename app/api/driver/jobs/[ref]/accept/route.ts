@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireDriverMobile } from '@/lib/auth';
 import { db, bookings, bookingStatusHistory } from '@/lib/db';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { createAdminNotification } from '@/lib/notifications';
 import { sendDriverPushNotification } from '@/lib/notifications/driver-push';
 import { getStatusAfterDriverUnassignment } from '@/lib/bookings/assignment-status';
@@ -116,7 +116,7 @@ export async function PATCH(request: Request, { params }: Props) {
     const unassignedStatus = getStatusAfterDriverUnassignment(payment);
 
     const now = new Date();
-    await db
+    const released = await db
       .update(bookings)
       .set({
         status: unassignedStatus,
@@ -126,7 +126,21 @@ export async function PATCH(request: Request, { params }: Props) {
         acceptanceDeadline: null,
         updatedAt: now,
       })
-      .where(eq(bookings.id, booking.id));
+      // Only while the job is still assigned to this driver. Without this a
+      // reject that crossed a reassignment, cancellation or refund wiped the
+      // new driver or turned the refunded booking back into a paid one.
+      .where(and(
+        eq(bookings.id, booking.id),
+        eq(bookings.status, 'driver_assigned'),
+        eq(bookings.driverId, booking.driverId as string),
+      ))
+      .returning({ id: bookings.id });
+    if (released.length === 0) {
+      return NextResponse.json(
+        { error: 'This job is no longer assigned to you.' },
+        { status: 409 },
+      );
+    }
 
     await db.insert(bookingStatusHistory).values({
       bookingId: booking.id,

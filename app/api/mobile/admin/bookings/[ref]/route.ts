@@ -12,13 +12,21 @@ import {
 } from '@/lib/db';
 import { getMobileAdminUser, unauthorizedResponse } from '@/app/api/mobile/admin/_lib';
 import { executeTransition, getValidNextStates, isValidTransition, type BookingStatus } from '@/lib/state-machine';
-import { guardAdminCancellation, overrideBookingStatus } from '@/lib/bookings/admin-status-guards';
+import {
+  guardAdminCancellation,
+  guardManualStatus,
+  hasSucceededCardPayment,
+  isRefundOnlyStatus,
+  overrideBookingStatus,
+} from '@/lib/bookings/admin-status-guards';
 import {
   getBookingPaymentSummary,
   isPaymentFullySettledForInvoice,
   recordPaymentEvent,
 } from '@/lib/payments/payment-summary';
 import { notifyCustomerBookingStatus } from '@/lib/notifications/customer-push';
+import { notifyBookingCancelled, notifyIfRescheduled } from '@/lib/bookings/job-change-notifications';
+import { restoreBookingStock } from '@/lib/inventory/stock-service';
 import { haversineDistanceMiles } from '@/lib/mapbox';
 import { GARAGE_LOCATION } from '@/lib/garage';
 import { buildBookingTimeline, deriveBookingInformation } from '@/lib/bookings/booking-audit';
@@ -160,6 +168,7 @@ export async function GET(request: Request, { params }: Props) {
     }
   }
 
+  const cardPaid = await hasSucceededCardPayment(booking.id);
   const paymentSummary = await getBookingPaymentSummary({
     id: booking.id,
     refNumber: booking.refNumber,
@@ -270,7 +279,10 @@ export async function GET(request: Request, { params }: Props) {
     statusHistory: timeline,
     assignedDriver,
     availableDrivers,
-    validNextStatuses: getValidNextStates(booking.status as BookingStatus),
+    // On a card-paid booking the refund statuses are reached through the
+    // refund action, never by hand.
+    validNextStatuses: getValidNextStates(booking.status as BookingStatus)
+      .filter((status) => !(cardPaid && isRefundOnlyStatus(status))),
     paymentSummary: {
       ...paymentSummary,
       isFullyPaid: isPaymentFullySettledForInvoice(paymentSummary, booking.status),
@@ -390,6 +402,9 @@ export async function PUT(request: Request, { params }: Props) {
     note: `Booking edited via mobile admin app: ${editedFields.join(', ')}`,
   });
 
+  // A moved appointment is told to the customer and the driver.
+  await notifyIfRescheduled({ booking, updates });
+
   return NextResponse.json({ success: true });
 }
 
@@ -409,6 +424,17 @@ export async function PATCH(request: Request, { params }: Props) {
   const [booking] = await db.select().from(bookings).where(eq(bookings.refNumber, ref)).limit(1);
   if (!booking) {
     return NextResponse.json({ error: 'Booking not found' }, { status: 404 });
+  }
+
+  const manualStatus = await guardManualStatus(booking.id, nextStatus);
+  if (!manualStatus.ok) {
+    return NextResponse.json({ error: manualStatus.error }, { status: manualStatus.status });
+  }
+  // A closed booking is not cancelled again: that re-sent the cancellation
+  // emails and could mark a finished job as cancelled.
+  if (nextStatus === 'cancelled'
+    && ['completed', 'cancelled', 'refunded', 'refunded_partial', 'cancelled_refund_pending'].includes(booking.status)) {
+    return NextResponse.json({ error: `A booking that is ${booking.status} cannot be cancelled.` }, { status: 400 });
   }
 
   const currentStatus = booking.status as BookingStatus;
@@ -465,6 +491,21 @@ export async function PATCH(request: Request, { params }: Props) {
         { status: 409 },
       );
     }
+  }
+
+  if (nextStatus === 'cancelled') {
+    // The same follow-up as a cancellation on the web admin: tyres go back on
+    // the shelf, and the customer and any assigned driver are told. From the
+    // phone none of this happened.
+    const stockResult = await restoreBookingStock({
+      bookingId: booking.id,
+      reason: 'cancel',
+      actor: 'admin',
+      actorUserId: user.id,
+      note: `Booking ${booking.refNumber} cancelled: stock restored`,
+    });
+    if (!stockResult.success) console.error('[cancel] stock restore failed', { bookingId: booking.id });
+    await notifyBookingCancelled({ booking, reason: note || null });
   }
 
   if (nextStatus === 'paid') {

@@ -41,7 +41,7 @@ export async function GET(
       .select({
         totalJobs: sql<number>`count(*)`,
         completedJobs: sql<number>`count(*) filter (where ${bookings.status} = 'completed')`,
-        activeJobs: sql<number>`count(*) filter (where ${bookings.status} not in ('completed', 'cancelled', 'refunded', 'draft'))`,
+        activeJobs: sql<number>`count(*) filter (where ${bookings.status} not in ('completed', 'cancelled', 'refunded', 'refunded_partial', 'cancelled_refund_pending', 'draft'))`,
       })
       .from(bookings)
       .where(eq(bookings.driverId, id));
@@ -181,7 +181,7 @@ export async function DELETE(
       .where(
         and(
           eq(bookings.driverId, id),
-          notInArray(bookings.status, ['completed', 'cancelled', 'refunded', 'draft'])
+          notInArray(bookings.status, ['completed', 'cancelled', 'refunded', 'refunded_partial', 'cancelled_refund_pending', 'draft'])
         )
       );
 

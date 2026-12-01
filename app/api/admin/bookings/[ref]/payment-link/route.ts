@@ -17,6 +17,8 @@ interface Props {
 const TERMINAL_STATUSES = new Set([
   'cancelled',
   'refunded',
+  'refunded_partial',
+  'cancelled_refund_pending',
   'paid',
   'completed',
 ]);

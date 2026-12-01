@@ -25,7 +25,7 @@ export async function GET() {
       .where(
         and(
           gte(bookings.createdAt, todayStart),
-          sql`${bookings.status} NOT IN ('cancelled', 'completed', 'refunded', 'draft')`
+          sql`${bookings.status} NOT IN ('cancelled', 'completed', 'refunded', 'refunded_partial', 'cancelled_refund_pending', 'draft')`
         )
       );
 
@@ -36,7 +36,7 @@ export async function GET() {
         and(
           gte(bookings.createdAt, todayStart),
           eq(bookings.bookingType, 'emergency'),
-          sql`${bookings.status} NOT IN ('cancelled', 'completed', 'refunded', 'draft')`
+          sql`${bookings.status} NOT IN ('cancelled', 'completed', 'refunded', 'refunded_partial', 'cancelled_refund_pending', 'draft')`
         )
       );
 

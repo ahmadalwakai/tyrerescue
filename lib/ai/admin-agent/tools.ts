@@ -17,6 +17,11 @@ import {
 import { eq, and, sql, gte, desc, lte, ilike } from 'drizzle-orm';
 import { adjustStock } from '@/lib/inventory/stock-service';
 import { isValidTransition, getValidNextStates, type BookingStatus } from '@/lib/state-machine';
+import {
+  guardAdminCancellation,
+  guardManualStatus,
+  overrideBookingStatus,
+} from '@/lib/bookings/admin-status-guards';
 import type { ToolDefinition, ToolContext, ToolResult } from './types';
 import {
   stockBySizeSchema,
@@ -475,7 +480,28 @@ const updateBookingStatus: ToolDefinition = {
       };
     }
 
-    await db.update(bookings).set({ status: toStatus, updatedAt: new Date() }).where(eq(bookings.id, booking.id));
+    // The same rules staff screens follow: refund statuses move no money when
+    // set by hand, and a card-paid or mid-payment booking is not plainly
+    // cancelled. The write applies only if the status is still the one read.
+    const manualStatus = await guardManualStatus(booking.id, toStatus);
+    if (!manualStatus.ok) return { success: false, error: manualStatus.error };
+    if (toStatus === 'cancelled') {
+      const [full] = await db
+        .select({ id: bookings.id, status: bookings.status, stripePiId: bookings.stripePiId })
+        .from(bookings).where(eq(bookings.id, booking.id)).limit(1);
+      const guard = full ? await guardAdminCancellation(full) : { ok: false as const, status: 404, error: 'Booking not found' };
+      if (!guard.ok) return { success: false, error: guard.error };
+    }
+    const changed = await overrideBookingStatus({
+      bookingId: booking.id,
+      fromStatus,
+      toStatus,
+      actorUserId: ctx.userId,
+      note: 'Status changed by the admin assistant',
+    });
+    if (!changed) {
+      return { success: false, error: `Booking ${ref} changed while this was being applied. Check it and try again.` };
+    }
 
     await logAudit(ctx, 'booking', booking.id, 'status_change', { status: fromStatus }, { status: toStatus });
 
@@ -520,10 +546,15 @@ const assignDriverToBooking: ToolDefinition = {
 
     if (!driver) return { success: false, error: `Driver ${parsed.data.driverId} not found` };
 
+    const assignedAt = new Date();
     const updates: Record<string, unknown> = {
       driverId: driver.id,
-      assignedAt: new Date(),
-      updatedAt: new Date(),
+      assignedAt,
+      // A new assignment starts a fresh acceptance watch, as on the admin
+      // screens; otherwise the previous driver's acceptance or deadline stays.
+      acceptedAt: null,
+      acceptanceDeadline: new Date(assignedAt.getTime() + 10 * 60 * 1000),
+      updatedAt: assignedAt,
     };
 
     // If paid → driver_assigned transition

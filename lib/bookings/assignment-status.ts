@@ -31,9 +31,18 @@ export function getStatusAfterDriverUnassignment(payment: PaymentSummary): Booki
       return 'deposit_paid';
     case 'failed':
       return 'payment_failed';
+    case 'needs_checking':
+      // Part of a card payment was refunded but the job is still on: it is
+      // still a paid booking. As "awaiting payment" it could be neither
+      // refunded nor cancelled, and its slot was released after an hour.
+      if (payment.reason === 'partially_refunded') {
+        return (payment.remainingBalancePence ?? 0) > 0 && (payment.depositPaidPence ?? 0) > 0
+          ? 'deposit_paid'
+          : 'paid';
+      }
+      return 'awaiting_payment';
     case 'cash_to_collect':
     case 'pending':
-    case 'needs_checking':
     case 'unknown':
     default:
       return 'awaiting_payment';

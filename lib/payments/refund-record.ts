@@ -22,7 +22,8 @@ export async function recordStripeRefund(input: {
   booking: { id: string; refNumber: string };
   refund: Pick<Stripe.Refund, 'id' | 'amount' | 'currency' | 'status' | 'payment_intent'>;
   reason: string;
-  actorUserId: string;
+  /** Null when the refund was made outside the app (Stripe dashboard). */
+  actorUserId: string | null;
   source: PaymentEventSource;
 }): Promise<{ amountPence: number }> {
   const { booking, refund } = input;

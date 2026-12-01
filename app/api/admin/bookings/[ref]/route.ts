@@ -2,17 +2,22 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin, requireAdminMobile } from '@/lib/auth';
 import { db, bookings, bookingStatusHistory, drivers, users } from '@/lib/db';
 import { bookingTyres, tyreProducts } from '@/lib/db/schema';
-import { eq, desc } from 'drizzle-orm';
+import { and, eq, desc } from 'drizzle-orm';
 import { executeTransition, BookingStatus, getValidNextStates, isValidTransition } from '@/lib/state-machine';
 import { createNotificationAndSend } from '@/lib/email/resend';
 import { bookingCancelled } from '@/lib/email/templates/booking-cancelled';
 import { jobCancelled, jobUpdated } from '@/lib/email/templates';
 import { restoreBookingStock } from '@/lib/inventory/stock-service';
-import { guardAdminCancellation, overrideBookingStatus } from '@/lib/bookings/admin-status-guards';
+import {
+  guardAdminCancellation,
+  guardManualStatus,
+  overrideBookingStatus,
+} from '@/lib/bookings/admin-status-guards';
 import { createAdminNotification } from '@/lib/notifications';
 import { validateScheduledSlotForBooking } from '@/lib/availability';
 import { getBookingPaymentSummary, recordPaymentEvent } from '@/lib/payments/payment-summary';
 import { notifyCustomerBookingStatus } from '@/lib/notifications/customer-push';
+import { notifyDriverJobRemoved, notifyIfRescheduled } from '@/lib/bookings/job-change-notifications';
 import { haversineDistanceMiles } from '@/lib/mapbox';
 import { GARAGE_LOCATION } from '@/lib/garage';
 import { buildBookingTimeline, deriveBookingInformation } from '@/lib/bookings/booking-audit';
@@ -492,6 +497,9 @@ export async function PUT(request: NextRequest, { params }: Props) {
       console.error('Failed to create admin booking update notification:', notificationErr);
     });
 
+    // A moved appointment is told to the customer and the driver.
+    await notifyIfRescheduled({ booking, updates });
+
     // Notify assigned driver of changes if driver has been assigned
     if (booking.driverId && (driverAccepted || driverActive)) {
       try {
@@ -806,6 +814,11 @@ export async function PATCH(request: NextRequest, { params }: Props) {
       );
     }
 
+    const manualStatus = await guardManualStatus(booking.id, String(newStatus));
+    if (!manualStatus.ok) {
+      return NextResponse.json({ error: manualStatus.error }, { status: manualStatus.status });
+    }
+
     // Require cancellation reason
     if (newStatus === 'cancelled' && (!note || !note.trim())) {
       return NextResponse.json({ error: 'Cancellation reason is required' }, { status: 400 });
@@ -842,6 +855,11 @@ export async function PATCH(request: NextRequest, { params }: Props) {
           { status: 409 },
         );
       }
+    }
+
+    if (newStatus === 'completed' && !booking.completedAt) {
+      await db.update(bookings).set({ completedAt: new Date() })
+        .where(and(eq(bookings.id, booking.id), eq(bookings.status, 'completed')));
     }
 
     // Restore stock on cancellation
@@ -933,7 +951,15 @@ export async function PATCH(request: NextRequest, { params }: Props) {
         console.error('Failed to send cancellation email:', emailErr);
       }
 
-      // Notify assigned driver of cancellation
+      // Notify assigned driver of cancellation: a push now, and the email below.
+      await notifyDriverJobRemoved({
+        driverId: booking.driverId,
+        bookingId: booking.id,
+        refNumber: booking.refNumber,
+        addressLine: booking.addressLine,
+        kind: 'cancelled',
+        reason: typeof note === 'string' ? note : null,
+      });
       if (booking.driverId) {
         try {
           const [driver] = await db.select().from(drivers).where(eq(drivers.id, booking.driverId)).limit(1);

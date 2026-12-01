@@ -226,6 +226,8 @@ const ADMIN_TRANSITIONS: Record<string, string[]> = {
   en_route: ['arrived', 'cancelled'],
   arrived: ['in_progress', 'cancelled'],
   in_progress: ['completed', 'cancelled'],
+  // For a cash or bank-transfer job refunded outside Stripe. On a card-paid
+  // booking the server refuses these and points to the refund panel.
   completed: ['refunded_partial'],
   cancelled: [],
   cancelled_refund_pending: ['refunded'],
@@ -291,6 +293,12 @@ export function BookingDetailClient({
 
   // ── Refund ──
   const [refundReason, setRefundReason] = useState('');
+  const [refundAmount, setRefundAmount] = useState('');
+  // Identifies this refund to the server. Kept across retries (a lost reply,
+  // a part failure) so pressing again finishes the same refund instead of
+  // sending the amount a second time; replaced once a refund succeeds or the
+  // amount is changed.
+  const [refundRequestId, setRefundRequestId] = useState(() => crypto.randomUUID());
   const [refundLoading, setRefundLoading] = useState(false);
   const [refundError, setRefundError] = useState('');
 
@@ -337,7 +345,12 @@ export function BookingDetailClient({
 
   const isTerminal = isTerminalStatus;
   const nextStatuses = ADMIN_TRANSITIONS[booking.status] || [];
-  const canRefund = ['paid', 'driver_assigned', 'completed'].includes(booking.status) && booking.stripePiId;
+  // The server finds every card payment on the booking (deposit, balance,
+  // extra links) and says so plainly when there is none, so this no longer
+  // depends on one payment column being filled.
+  const refundCancelsJob = ['paid', 'deposit_paid', 'driver_assigned', 'en_route', 'arrived', 'in_progress'].includes(booking.status);
+  const canRefund = refundCancelsJob
+    || ['completed', 'cancelled_refund_pending', 'refunded_partial', 'refunded'].includes(booking.status);
   const wheelNutConsentRequired = Boolean(
     booking.wheelNutConsentRequiredAt ||
       booking.lockingNutStatus === 'no_key' ||
@@ -376,12 +389,18 @@ export function BookingDetailClient({
       const res = await fetch(`/api/admin/bookings/${booking.refNumber}/refund`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reason: refundReason }),
+        body: JSON.stringify({
+          reason: refundReason,
+          amount: refundAmount.trim() || undefined,
+          requestId: refundRequestId,
+        }),
       });
       if (!res.ok) {
         const data = await res.json();
         throw new Error(data.error || 'Failed to process refund');
       }
+      setRefundAmount('');
+      setRefundRequestId(crypto.randomUUID());
       router.refresh();
     } catch (err) {
       setRefundError(err instanceof Error ? err.message : 'Failed to process refund');
@@ -1459,10 +1478,33 @@ export function BookingDetailClient({
           {/* Refund */}
           {canRefund && (
             <Box bg={c.card} p={6} borderRadius="md" borderWidth="1px" borderColor={c.border}>
-              <Heading size="md" mb={4} color={c.text}>Process Refund</Heading>
+              <Heading size="md" mb={2} color={c.text}>Process Refund</Heading>
+              <Text fontSize="sm" color={c.muted} mb={4}>
+                {booking.status === 'cancelled_refund_pending'
+                  ? 'This booking is waiting for its refund. Run it again to finish.'
+                  : refundCancelsJob
+                    ? 'Refunds the card payments (including any deposit) and cancels this booking. The customer and any assigned driver are told.'
+                    : booking.status === 'completed'
+                      ? 'Refunds the card payments on this completed job. The job stays on record as completed.'
+                      : 'Refunds whatever is still held on this booking\'s card payments.'}
+              </Text>
+              <Input
+                {...inputProps}
+                type="number"
+                step="0.01"
+                min={0}
+                inputMode="decimal"
+                placeholder="Amount in £ (leave blank to refund everything)"
+                aria-label="Refund amount in pounds"
+                value={refundAmount}
+                onChange={(e) => { setRefundAmount(e.target.value); setRefundRequestId(crypto.randomUUID()); }}
+                mb={3}
+              />
               <Textarea {...textareaProps} placeholder="Reason for refund…" value={refundReason} onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setRefundReason(e.target.value)} mb={3} rows={3} />
               <Button colorPalette="red" onClick={handleRefund} disabled={refundLoading} width="100%" minH="48px">
-                {refundLoading ? <HStack gap={2}><Spinner size="sm" /><Text>Processing…</Text></HStack> : 'Process Full Refund'}
+                {refundLoading
+                  ? <HStack gap={2}><Spinner size="sm" /><Text>Processing…</Text></HStack>
+                  : refundAmount.trim() ? `Refund £${refundAmount.trim()}` : 'Refund Everything Paid by Card'}
               </Button>
               {refundError && <Text color="red.400" fontSize="sm" mt={2}>{refundError}</Text>}
             </Box>

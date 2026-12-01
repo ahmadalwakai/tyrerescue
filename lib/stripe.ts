@@ -301,6 +301,8 @@ export async function createRefund(
    * second one (e.g. when a later database write failed and the admin retries).
    */
   idempotencyKey?: string,
+  /** Extra metadata, e.g. the id of the staff button press that asked for it. */
+  metadata?: Record<string, string>,
 ) {
   const refundData: Stripe.RefundCreateParams = {
     payment_intent: paymentIntentId,
@@ -314,6 +316,9 @@ export async function createRefund(
 
   if (reason) {
     refundData.metadata = { reason };
+  }
+  if (metadata) {
+    refundData.metadata = { ...refundData.metadata, ...metadata };
   }
 
   return stripe.refunds.create(refundData, idempotencyKey ? { idempotencyKey } : undefined);

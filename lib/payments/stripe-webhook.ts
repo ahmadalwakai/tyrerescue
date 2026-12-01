@@ -8,6 +8,9 @@ export const STRIPE_WEBHOOK_EVENTS = [
   'checkout.session.expired',
   'payment_intent.succeeded',
   'payment_intent.payment_failed',
+  // Money returned to the customer, including refunds made in the Stripe
+  // dashboard. The endpoint in Stripe must be subscribed to this event.
+  'charge.refunded',
 ] as const;
 
 export type StripePaymentPurpose = 'full' | 'deposit' | 'admin_link';

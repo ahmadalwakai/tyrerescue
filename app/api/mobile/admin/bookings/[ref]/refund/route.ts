@@ -1,108 +1,68 @@
 import { NextResponse } from 'next/server';
 import { eq } from 'drizzle-orm';
-import { db, bookings, bookingStatusHistory } from '@/lib/db';
-import { fullRefundIdempotencyKey, recordStripeRefund } from '@/lib/payments/refund-record';
-import { createRefund } from '@/lib/stripe';
-import { restoreBookingStock } from '@/lib/inventory/stock-service';
+import { db, bookings } from '@/lib/db';
+import {
+  parseRefundAmountPence,
+  parseRefundRequestId,
+  refundBookingCardPayments,
+} from '@/lib/payments/booking-refund';
+import { notifyRefundIssued } from '@/lib/bookings/job-change-notifications';
 import { getMobileAdminUser, unauthorizedResponse } from '@/app/api/mobile/admin/_lib';
-import type { BookingStatus } from '@/lib/state-machine';
 
 interface Props {
   params: Promise<{ ref: string }>;
 }
 
+/**
+ * POST /api/mobile/admin/bookings/[ref]/refund
+ * Body: { reason: string, amount?: number } (amount in pounds; omit for everything left)
+ *
+ * Same refund as the web admin: every card payment on the booking, the same
+ * status rules, and the same customer and driver notifications.
+ */
 export async function POST(request: Request, { params }: Props) {
   const user = await getMobileAdminUser(request);
   if (!user) return unauthorizedResponse();
 
   const { ref } = await params;
-  const body = await request.json();
+  const body = await request.json().catch(() => ({}));
   const reason = String(body?.reason || '').trim();
 
   if (!reason) {
     return NextResponse.json({ error: 'Refund reason is required' }, { status: 400 });
+  }
+  const amount = parseRefundAmountPence(body?.amount);
+  if (!amount.ok) {
+    return NextResponse.json({ error: amount.error }, { status: 400 });
   }
 
   const [booking] = await db.select().from(bookings).where(eq(bookings.refNumber, ref)).limit(1);
   if (!booking) {
     return NextResponse.json({ error: 'Booking not found' }, { status: 404 });
   }
-  if (!booking.stripePiId) {
-    return NextResponse.json({ error: 'Booking has no payment intent to refund' }, { status: 400 });
-  }
-
-  const currentStatus = booking.status as BookingStatus;
-  if (!['paid', 'driver_assigned', 'completed'].includes(currentStatus)) {
-    return NextResponse.json({ error: `Cannot refund booking from ${currentStatus}` }, { status: 400 });
-  }
-
-  const pendingStatus: BookingStatus = currentStatus === 'completed' ? 'refunded_partial' : 'cancelled_refund_pending';
-
-  await db.insert(bookingStatusHistory).values({
-    bookingId: booking.id,
-    fromStatus: currentStatus,
-    toStatus: pendingStatus,
-    actorUserId: user.id,
-    actorRole: 'admin',
-    note: `Refund initiated: ${reason}`,
-  });
-
-  await db.update(bookings).set({ status: pendingStatus, updatedAt: new Date() }).where(eq(bookings.id, booking.id));
 
   try {
-    const stripeRefund = await createRefund(
-      booking.stripePiId,
-      undefined,
-      reason,
-      fullRefundIdempotencyKey(booking.id, booking.stripePiId),
-    );
-
-    // Legacy row + payment ledger, at the amount Stripe actually refunded.
-    await recordStripeRefund({
+    const result = await refundBookingCardPayments({
       booking,
-      refund: stripeRefund,
       reason,
+      amountPence: amount.pence,
+      requestId: parseRefundRequestId(body?.requestId),
       actorUserId: user.id,
-      source: 'admin',
     });
-
-    const finalStatus: BookingStatus = currentStatus === 'completed' ? 'refunded_partial' : 'refunded';
-
-    await db.insert(bookingStatusHistory).values({
-      bookingId: booking.id,
-      fromStatus: pendingStatus,
-      toStatus: finalStatus,
-      actorUserId: user.id,
-      actorRole: 'admin',
-      note: `Refund completed: ${stripeRefund.id}`,
-    });
-
-    await db.update(bookings).set({ status: finalStatus, updatedAt: new Date() }).where(eq(bookings.id, booking.id));
-
-    // Not after a completed job: those tyres are on the customer's car.
-    if (currentStatus !== 'completed') {
-      await restoreBookingStock({
-        bookingId: booking.id,
-        reason: 'refund',
-        actor: 'admin',
-        actorUserId: user.id,
-        note: `Refund ${stripeRefund.id}: stock restored`,
-      });
+    if (!result.ok) {
+      return NextResponse.json({ error: result.error }, { status: result.status });
     }
 
-    return NextResponse.json({ success: true, refundId: stripeRefund.id });
-  } catch {
-    await db.insert(bookingStatusHistory).values({
-      bookingId: booking.id,
-      fromStatus: pendingStatus,
-      toStatus: currentStatus,
-      actorUserId: user.id,
-      actorRole: 'admin',
-      note: 'Refund failed and booking status reverted',
+    await notifyRefundIssued({ booking, result, reason });
+
+    return NextResponse.json({
+      success: true,
+      refundId: result.refundIds[0] ?? null,
+      refundIds: result.refundIds,
+      amount: result.refundedPence / 100,
+      status: result.finalStatus,
     });
-
-    await db.update(bookings).set({ status: currentStatus, updatedAt: new Date() }).where(eq(bookings.id, booking.id));
-
+  } catch {
     return NextResponse.json({ error: 'Failed to issue refund' }, { status: 500 });
   }
 }
