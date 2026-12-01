@@ -75,6 +75,7 @@ test('the real draft hook restores timing and review protection, and migrates le
     const storage = { getItem: async () => JSON.stringify(saved), setItem: async (_, value) => { state.writes.push(JSON.parse(value)); }, removeItem: async () => {} };
     const loaded = load('hooks/useAssistedChatDraft.ts', {
       react, '@/lib/booking-schedule': schedule, '@/lib/assisted-chat-workflow': workflow,
+      '@/lib/money': load('lib/money.ts', {}),
       '@/lib/workspace-storage': { createWorkspaceStorage: () => storage },
       '@/lib/startup-logging': { logStartupModuleCompleted() {}, logStartupModuleFailed() {}, logStartupModuleStarted() {} },
     }, { setTimeout(fn) { fn(); return 1; }, clearTimeout() {} });

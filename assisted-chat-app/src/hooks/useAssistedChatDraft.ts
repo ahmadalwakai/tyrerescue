@@ -1,5 +1,6 @@
 import { normalizeBookingTiming } from '@/lib/booking-schedule';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { normalizePhoneForWhatsApp } from '@/lib/money';
 import { createWorkspaceStorage } from '@/lib/workspace-storage';
 import {
   createBookingTyreLine,
@@ -187,6 +188,7 @@ function normalizePaymentLink(value: unknown): AssistedChatDraft['paymentLink'] 
 }
 
 export const EMPTY_DRAFT: AssistedChatDraft = {
+  incomingCallSource: null,
   bookingType: 'emergency',
   scheduledAt: null,
   bookingTimingNeedsReview: false,
@@ -347,6 +349,9 @@ export function useAssistedChatDraft() {
     (patch: Partial<AssistedChatDraft>) => {
       setDraft((prev) => {
         const next: AssistedChatDraft = { ...prev, ...patch, updatedAt: Date.now() };
+        if (next.incomingCallSource && normalizePhoneForWhatsApp(next.customer.phone) !== normalizePhoneForWhatsApp(next.incomingCallSource.phone)) {
+          next.incomingCallSource = null;
+        }
         persist(next);
         return next;
       });

@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react';
 import { useNow } from '@/hooks/useNow';
 import { useIncomingPhoneCall } from '@/hooks/useIncomingPhoneCall';
+import { useIncomingCallerHistory } from '@/hooks/useIncomingCallerHistory';
+import { useBonlineCallAttribution } from '@/hooks/useBonlineCallAttribution';
+import { useBonlineResource } from '@/hooks/useBonlineResource';
+import { useLatestRef } from '@/hooks/useLatestRef';
+import { canAutofillIncomingPhone, type IncomingPhoneCall } from '@/lib/incoming-phone-call';
 import { CallBookingReviewCard } from './CallBookingReviewCard';
 import { BookingScheduleCard } from './BookingScheduleCard';
 import { buildBookingSchedulePatch, formatBookingSchedule, getBookingScheduleError } from '@/lib/booking-schedule';
 import { buildCallBookingDraftPatch, type CallBookingReview } from '@/lib/call-booking-draft';
-import { useLatestRef } from '@/hooks/useLatestRef';
-import { canAutofillIncomingPhone, type IncomingPhoneCall } from '@/lib/incoming-phone-call';
 import {
   ActivityIndicator,
   Alert,
@@ -20,6 +23,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
@@ -28,6 +32,7 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EMPTY_DRAFT, useAssistedChatDraft } from '@/hooks/useAssistedChatDraft';
+import { useChatOutboxWorker } from '@/hooks/useDurableChatOutbox';
 import { useAssistedChatPrice } from '@/hooks/useAssistedChatPrice';
 import { useAssistedChatDispatch } from '@/hooks/useAssistedChatDispatch';
 import { useAdminPaymentLink } from '@/hooks/useAdminPaymentLink';
@@ -45,6 +50,8 @@ import { useBookingTracking } from '@/hooks/useBookingTracking';
 import { useActiveJobs, type ActiveJobItem } from '@/hooks/useActiveJobs';
 import { useLiveVisitorCount, type LiveVisitorCountState } from '@/hooks/useLiveVisitorCount';
 import { HeaderLiveVisitorCounter } from './HeaderLiveVisitorCounter';
+import { HeaderIncomingCallPopup } from './HeaderIncomingCallPopup';
+import { IncomingCallerHistoryCard } from './IncomingCallerHistoryCard';
 import { BookingTrackingCard } from './tracking/BookingTrackingCard';
 import { DriverLocationShareActions } from './tracking/DriverLocationShareActions';
 import { DriverAssignSection } from './tracking/DriverAssignSection';
@@ -63,6 +70,10 @@ import { CompactQuoteCard, type CompactQuoteStatus } from './quote/CompactQuoteC
 import { EditQuotePriceModal } from './quote/EditQuotePriceModal';
 import { TodayBookingsModal } from './TodayBookingsModal';
 import { RecentCustomersModal } from './RecentCustomersModal';
+import { ReturningCustomerCard } from './ReturningCustomerCard';
+import { useReturningCustomer } from '@/hooks/useReturningCustomer';
+import { fillEmptyFromMatch, incomingCallerDetailsBlockReason } from '@/lib/returning-customer';
+import type { ReturningCustomerMatch } from '@/types/assisted-chat';
 import { DuplicateBookingWarning } from './DuplicateBookingWarning';
 import { AdminQuotesModal } from './AdminQuotesModal';
 import { AdminBookingsModal } from './AdminBookingsModal';
@@ -76,6 +87,8 @@ import { useRouter } from 'expo-router';
 import { MessageSenderModal } from './MessageSenderModal';
 import { AdminTrafficModal } from './AdminTrafficModal';
 import { AdminCallbacksModal } from './AdminCallbacksModal';
+import { BonlineCallManagementModal } from './BonlineCallManagementModal';
+import { BonlineCallButton } from './BonlineCallButton';
 import { AdminRevenueModal } from './AdminRevenueModal';
 import { AdminContactsModal } from './AdminContactsModal';
 import { AdminDemandModal } from './AdminDemandModal';
@@ -120,8 +133,8 @@ import {
   type NotificationSubscription,
 } from '@/lib/notifications';
 import { isNotificationStartupDisabled } from '@/lib/notification-startup-config';
-import { callbackNotificationDisposition, parseCallbackNotificationOpenRequest, parseCustomerChatNotificationOpenRequest,
-  type PendingCallbackNotification } from '@/lib/notification-safety';
+import { callbackNotificationDisposition, parseCallbackNotificationOpenRequest, parseChatNotificationOpenRequest, parsePaymentFollowUpNotificationOpenRequest,
+  type ChatNotificationChannel, type PendingCallbackNotification } from '@/lib/notification-safety';
 import {
   ensureUrgentAlertsArmed,
   type UrgentAlertsReadinessState,
@@ -226,6 +239,19 @@ function confirmClearDraft(): Promise<boolean> {
   });
 }
 
+/** Recording a payment is a financial record, so it always asks first. */
+function confirmManualPayment(kind: 'full' | 'deposit', amountText: string, stripeLinkSent: boolean): Promise<boolean> {
+  const title = kind === 'deposit' ? 'Mark deposit as paid?' : 'Mark as fully paid?';
+  const message = `Record ${amountText} as paid outside Tyre Rescue's Stripe links (another payment link or bank transfer). This is saved on the booking with your name.${stripeLinkSent ? ' The Stripe link already sent stays open: tell the customer not to use it.' : ''}`;
+  if (Platform.OS === 'web' && typeof window !== 'undefined') return Promise.resolve(window.confirm(`${title}\n\n${message}`));
+  return new Promise((resolve) => {
+    Alert.alert(title, message, [
+      { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+      { text: kind === 'deposit' ? 'Mark deposit paid' : 'Mark paid', onPress: () => resolve(true) },
+    ], { cancelable: true, onDismiss: () => resolve(false) });
+  });
+}
+
 function DeferredVirtualLandlineModal(props: {
   visible: boolean;
   onClose: () => void;
@@ -243,6 +269,8 @@ function DeferredVirtualLandlineModal(props: {
 function DeferredChatHubModal(props: {
   visible: boolean;
   initialConversationId?: string | null;
+  initialConversationChannel?: ChatNotificationChannel;
+  onOpenBooking?: (bookingRef: string) => void;
   onClose: () => void;
   onDismiss: () => void;
 }) {
@@ -663,10 +691,12 @@ function StageContainer({ stageKey, children }: { stageKey: string; children: im
 }
 
 export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceApp = null, workspaceLabel = 'All workspaces' }: AssistedChatScreenProps = {}) {
+  useChatOutboxWorker(`${getAdminSessionRevision()}:${getApiContextRevision()}`);
   const driverJourneys = useDriverJourneys(activeProjectId);
   const openDriverJourney = driverJourneys.open;
   const router = useRouter();
   const { draft, hydrated, update, replace, clear } = useAssistedChatDraft();
+  const draftRef = useLatestRef(draft);
   const [noteInput, setNoteInput] = useState('');
   const [noteSynced, setNoteSynced] = useState(false);
   const [callDraftGeneration, setCallDraftGeneration] = useState(0);
@@ -687,6 +717,16 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
   const phoneInputRef = useLatestRef(phoneInput);
   const phoneFocusedRef = useRef(false);
   const [pendingIncomingCall, setPendingIncomingCall] = useState<IncomingPhoneCall | null>(null);
+  const [incomingCallPopup, setIncomingCallPopup] = useState<IncomingPhoneCall | null>(null);
+  const [dismissedCallerHistoryPopupKey, setDismissedCallerHistoryPopupKey] = useState<string | null>(null);
+  const incomingCallerScope = `${activeProjectId ?? 'tyrerescue'}:${getApiContextRevision()}:${getAdminSessionRevision()}`;
+  const bonlineProjectEnabled = !activeProjectId || activeProjectId === 'tyrerescue';
+  const callAttributionError = useBonlineCallAttribution(draft, incomingCallerScope, hydrated && bonlineProjectEnabled);
+  const followUpQueue = useBonlineResource<{ enabled: boolean; summary?: { openFollowUps: number; overdueFollowUps: number } }>(
+    hydrated && bonlineProjectEnabled && api.hasAdminToken, '/api/mobile/admin/phone/calls?followUp=open&limit=1');
+  const [incomingCaller, setIncomingCaller] = useState<{ call: IncomingPhoneCall; scope: string } | null>(null);
+  const incomingCallerRef = useLatestRef(incomingCaller);
+  const activeIncomingCaller = incomingCaller?.scope === incomingCallerScope ? incomingCaller.call : null;
   const [phoneSynced, setPhoneSynced] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [recentOpen, setRecentOpen] = useState(false);
@@ -706,6 +746,8 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
   const [garageOpen, setGarageOpen] = useState(false);
   const [trafficOpen, setTrafficOpen] = useState(false);
   const [callbacksOpen, setCallbacksOpen] = useState(false);
+  const [bonlineCallsOpen, setBonlineCallsOpen] = useState(false);
+  const [bonlineCallsDismissing, setBonlineCallsDismissing] = useState(false);
   const [callbacksDismissing, setCallbacksDismissing] = useState(false);
   const [pendingCallbackNotification, setPendingCallbackNotification] = useState<PendingCallbackNotification | null>(null);
   const lastCallbackNotificationRef = useRef<string | null>(null);
@@ -721,8 +763,8 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
   const [activeJobsInitialSource, setActiveJobsInitialSource] = useState<string | null>(workspaceSourceApp);
   const [driverTrackingOpen, setDriverTrackingOpen] = useState(false);
   const [chatHubOpen, setChatHubOpen] = useState(false);
-  const [chatNotificationTarget, setChatNotificationTarget] = useState<{ conversationId: string; apiRevision: number; sessionRevision: number } | null>(null);
-  const [pendingChatNotification, setPendingChatNotification] = useState<{ conversationId: string; apiRevision: number; sessionRevision: number } | null>(null);
+  const [chatNotificationTarget, setChatNotificationTarget] = useState<{ conversationId: string; channel: ChatNotificationChannel; apiRevision: number; sessionRevision: number } | null>(null);
+  const [pendingChatNotification, setPendingChatNotification] = useState<{ conversationId: string; channel: ChatNotificationChannel; apiRevision: number; sessionRevision: number } | null>(null);
   const [messageSenderOpen, setMessageSenderOpen] = useState(false);
   const [virtualLandlineOpen, setVirtualLandlineOpen] = useState(false);
   const [trackingMapOpen, setTrackingMapOpen] = useState(false);
@@ -733,6 +775,7 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
   const [editingStage, setEditingStage] = useState<AssistedChatStage | null>(null);
   const [actionNotice, setActionNotice] = useState<ActionNotice | null>(null);
   const [headerInvoiceLoading, setHeaderInvoiceLoading] = useState(false);
+  const [manualPaymentBusy, setManualPaymentBusy] = useState<'full' | 'deposit' | null>(null);
   const [editPriceOpen, setEditPriceOpen] = useState(false);
   const [breakdownVisible, setBreakdownVisible] = useState(false);
   const [notifSetupOpen, setNotifSetupOpen] = useState(false);
@@ -767,15 +810,21 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
       if (lastCallbackNotificationRef.current !== `${request.apiRevision}:${request.sessionRevision}:${request.callbackId}`) setPendingCallbackNotification(request);
       return;
     }
-    const customerChatRequest = parseCustomerChatNotificationOpenRequest(data);
-    if (customerChatRequest) {
+    const chatRequest = parseChatNotificationOpenRequest(data);
+    if (chatRequest) {
       if (!api.hasAdminToken) return;
-      setPendingChatNotification({ ...customerChatRequest, apiRevision: getApiContextRevision(), sessionRevision: getAdminSessionRevision() });
+      setPendingChatNotification({ ...chatRequest, apiRevision: getApiContextRevision(), sessionRevision: getAdminSessionRevision() });
       return;
     }
     const journeyRequest = getDriverJourneyNotificationOpenRequest(data);
     if (journeyRequest) {
       void openDriverJourney(journeyRequest.eventId);
+      return;
+    }
+    const followUpRequest = parsePaymentFollowUpNotificationOpenRequest(data);
+    if (followUpRequest) {
+      if (!api.hasAdminToken) return;
+      openBookingsInApp(followUpRequest.refNumber, null);
       return;
     }
     const request = getUrgentBookingNotificationOpenRequest(data);
@@ -1117,6 +1166,24 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
   const handleCloseChatHub = useCallback(() => {
     if (modalPresentation.close('chat', Platform.OS === 'ios')) setChatHubOpen(false);
   }, [modalPresentation]);
+  // iOS cannot present the bookings screen over the chat hub: close the hub
+  // and open the booking once its dismissal has finished.
+  const bookingAfterChatRef = useRef<string | null>(null);
+  const handleOpenBookingFromChat = useCallback((refNumber: string) => {
+    bookingAfterChatRef.current = refNumber;
+    if (!modalPresentation.close('chat', Platform.OS === 'ios')) { bookingAfterChatRef.current = null; return; }
+    setChatHubOpen(false);
+    if (Platform.OS !== 'ios') {
+      bookingAfterChatRef.current = null;
+      openBookingsInApp(refNumber, null);
+    }
+  }, [modalPresentation, openBookingsInApp]);
+  const handleChatHubDismissed = useCallback(() => {
+    modalPresentation.didDismiss('chat');
+    const refNumber = bookingAfterChatRef.current;
+    bookingAfterChatRef.current = null;
+    if (refNumber) openBookingsInApp(refNumber, null);
+  }, [modalPresentation, openBookingsInApp]);
   const handleOpenProfile = useCallback(() => {
     if (!modalPresentation.open('account')) return;
     setMoreOpen(false);
@@ -1525,13 +1592,14 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
     setNoteInput('');
     setCallDraftGeneration((value) => value + 1);
     setNoteSynced(false);
+    phoneInputRef.current = '';
     setPhoneInput('');
     setPhoneSynced(false);
     setDuplicateAck(false);
     setEditingStage(null);
     quoteActions.setMessage(null);
     locationShare.setMessage(null);
-  }, [clear, locationShare, quoteActions]);
+  }, [clear, locationShare, phoneInputRef, quoteActions]);
 
   const handleConfirmClear = useCallback(async () => {
     if (await confirmClearDraft()) handleClear();
@@ -1584,6 +1652,46 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
     },
     [draft.customer, phoneInputRef, update],
   );
+
+  // Server-side customer history for the typed number. Matches are only shown;
+  // nothing is copied until the operator chooses, and then only into empty fields.
+  const incomingCallerHistory = useIncomingCallerHistory({
+    call: activeIncomingCaller,
+    enabled: hydrated && api.hasAdminToken && (!activeProjectId || activeProjectId === 'tyrerescue'),
+    scopeKey: incomingCallerScope,
+  });
+  const returningCustomer = useReturningCustomer({
+    phone: draft.customer.phone,
+    confirmedAddress: draft.location.status === 'received' && draft.location.lat !== null && draft.location.lng !== null
+      ? draft.location.address : null,
+    tyreSize: draft.tyreLines[0]?.size ?? '',
+    enabled: api.hasAdminToken && !draft.dispatchedRefNumber && !activeIncomingCaller,
+    scopeKey: `${getAdminSessionRevision()}:${getApiContextRevision()}`,
+  });
+  const [dismissedMatches, setDismissedMatches] = useState<{ phone: string | null; keys: string[] }>({ phone: null, keys: [] });
+  const visibleMatches = useMemo(() => returningCustomer.matches.filter((match) => (
+    dismissedMatches.phone !== returningCustomer.phone || !dismissedMatches.keys.includes(match.key)
+  )), [dismissedMatches, returningCustomer.matches, returningCustomer.phone]);
+  const handleUseMatch = useCallback((match: ReturningCustomerMatch) => {
+    const { patch, filled } = fillEmptyFromMatch(draftRef.current, match);
+    if (filled.length === 0) {
+      flashNotice({ kind: 'ok', text: 'Nothing was changed: those fields already have details.' });
+      return;
+    }
+    if (patch.customer) {
+      phoneInputRef.current = patch.customer.phone;
+      setPhoneInput(patch.customer.phone);
+      setPhoneSynced(true);
+    }
+    update(patch);
+    flashNotice({ kind: 'ok', text: `Filled ${filled.join(', ')} from customer history. Check before continuing.` });
+  }, [draftRef, flashNotice, phoneInputRef, update]);
+  const handleDismissMatch = useCallback((match: ReturningCustomerMatch) => {
+    setDismissedMatches((current) => ({
+      phone: returningCustomer.phone,
+      keys: current.phone === returningCustomer.phone ? [...current.keys, match.key] : [match.key],
+    }));
+  }, [returningCustomer.phone]);
 
   const handleEmailBlur = useCallback(() => {
     const email = normalizeEmailAddress(draft.customer.email);
@@ -1733,6 +1841,7 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
           chargeGbp: quote.lockingWheelNutChargePence ? quote.lockingWheelNutChargePence / 100 : null,
         },
         quickBookingId: quote.quickBookingId,
+        incomingCallSource: null,
         savedQuoteId: quote.id,
         savedQuoteRef: quote.quoteRef,
         note: quote.internalNotes ?? '',
@@ -1784,6 +1893,50 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
     const ok = await copyToClipboard(buildCustomerDetails(draft));
     flashNotice({ kind: ok ? 'ok' : 'err', text: ok ? 'Customer details copied.' : 'Could not copy customer details.' });
   }, [draft, flashNotice]);
+
+  // Copies what the customer needs to pay: the Stripe link once it exists,
+  // otherwise the quote reference, total and the chosen payment split.
+  const handleCopyPaymentDetails = useCallback(async () => {
+    if (!isPaymentActionCurrent()) return;
+    const totalPence = Math.max(0, Math.round(effectiveTotal * 100));
+    const deposit = getDepositSummary(totalPence);
+    const reference = draft.dispatchedRefNumber ? `booking ${draft.dispatchedRefNumber}` : savedQuoteRef ? `quote ${savedQuoteRef}` : null;
+    const lines = [`Tyre Rescue${reference ? ` ${reference}` : ''}: total ${formatPence(totalPence)}.`];
+    if (draft.paymentChoice === 'deposit') lines.push(`Deposit ${formatPence(deposit.depositAmountPence)} now, ${formatPence(deposit.remainingBalancePence)} on arrival.`);
+    if (draft.paymentChoice === 'cash') lines.push('Payment on arrival.');
+    if (draft.paymentLink) lines.push(`Pay securely here: ${draft.paymentLink.paymentUrl}`);
+    const ok = await copyToClipboard(lines.join('\n'));
+    if (!isPaymentActionCurrent()) return;
+    flashNotice({ kind: ok ? 'ok' : 'err', text: ok ? (draft.paymentLink ? 'Payment link and amount copied.' : 'Payment details copied.') : 'Could not copy payment details.' });
+  }, [draft.dispatchedRefNumber, draft.paymentChoice, draft.paymentLink, effectiveTotal, flashNotice, isPaymentActionCurrent, savedQuoteRef]);
+
+  const handleMarkPaid = useCallback(async (kind: 'full' | 'deposit') => {
+    const refNumber = draft.dispatchedRefNumber;
+    if (!isPaymentActionCurrent() || !refNumber || manualPaymentBusy) return;
+    const totalPence = Math.max(0, Math.round(effectiveTotal * 100));
+    const amountText = kind === 'deposit' ? formatPence(getDepositSummary(totalPence).depositAmountPence)
+      : draft.manualPaymentRecorded === 'deposit' || draft.paymentChoice === 'deposit' ? 'the remaining balance' : formatPence(totalPence);
+    if (!await confirmManualPayment(kind, amountText, Boolean(draft.paymentLink))) return;
+    if (!isPaymentActionCurrent()) return;
+    setManualPaymentBusy(kind);
+    try {
+      const result = await api.post<{ status: string; amountPence?: number }>(
+        `/api/mobile/admin/bookings/${encodeURIComponent(refNumber)}/manual-payment`, { kind },
+      );
+      if (!isPaymentActionCurrent()) return;
+      update({ manualPaymentRecorded: kind, externalPayment: null });
+      flashNotice({ kind: 'ok', text: result.status === 'already_recorded'
+        ? 'Already recorded as paid. Nothing was added.'
+        : `${kind === 'deposit' ? 'Deposit' : 'Payment'} marked as paid${typeof result.amountPence === 'number' ? ` (${formatPence(result.amountPence)})` : ''}.` });
+    } catch (error) {
+      if (!isPaymentActionCurrent()) return;
+      flashNotice({ kind: 'err', text: error instanceof Error ? error.message : 'Could not mark it as paid.' });
+    } finally {
+      // A draft update may invalidate this action while the same screen stays
+      // mounted. Always release its local busy state after the request settles.
+      if (paymentUiMounted.current) setManualPaymentBusy(null);
+    }
+  }, [draft.dispatchedRefNumber, draft.manualPaymentRecorded, draft.paymentChoice, draft.paymentLink, effectiveTotal, flashNotice, isPaymentActionCurrent, manualPaymentBusy, update]);
 
   const handleCopyJobDetails = useCallback(async () => {
     const ok = await copyToClipboard(buildJobDetails(draft, effectiveTotal, lockingNutCharge, selectedPaymentOption));
@@ -1877,8 +2030,9 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
 
   const paymentBookingExists = Boolean(draft.dispatchedBookingId || draft.dispatchedRefNumber);
   const paymentAlreadyConfirmed = activeQuote?.quoteStatus === 'PAID' || paymentLinkActions.liveStatus === 'paid';
-  const paymentHasStripeChoice = draft.paymentChoice === 'full' || draft.paymentChoice === 'deposit';
-  const paymentCanContinue = Boolean(draft.paymentLink || (paymentBookingExists && (draft.paymentChoice === 'cash' || paymentAlreadyConfirmed)));
+  const paymentHasStripeChoice = !draft.externalPayment && !draft.manualPaymentRecorded
+    && (draft.paymentChoice === 'full' || draft.paymentChoice === 'deposit');
+  const paymentCanContinue = Boolean(draft.paymentLink || (paymentBookingExists && (draft.paymentChoice === 'cash' || paymentAlreadyConfirmed || draft.manualPaymentRecorded)));
   const paymentNeedsBookingReview = Boolean(draft.bookingTimingNeedsReview
     || (paymentAlreadyConfirmed && !paymentBookingExists)
     || (paymentBookingExists && !paymentCanContinue && !dispatch.canRetryPaymentLink));
@@ -1895,7 +2049,7 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
   const handleCreatePaymentLink = useCallback(async () => {
     if (!isPaymentActionCurrent() || dispatch.busy || paymentLinkActions.busy) return;
     if (draft.bookingTimingNeedsReview) { openBookingsInApp(draft.dispatchedRefNumber); return; }
-    if (draft.paymentLink || paymentAlreadyConfirmed) return;
+    if (draft.paymentLink || paymentAlreadyConfirmed || draft.externalPayment || draft.manualPaymentRecorded) return;
     if (paymentCreationBlockedReason) { flashNotice({ kind: 'warn', text: paymentCreationBlockedReason }); return; }
     if (paymentBookingExists && !dispatch.canRetryPaymentLink) { openBookingsInApp(draft.dispatchedRefNumber); return; }
     if (!dispatch.canRetryPaymentLink && !paymentHasStripeChoice) return;
@@ -1905,7 +2059,7 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
     setEditingStage('PAYMENT');
     if (dispatch.canRetryPaymentLink) await dispatch.retryPaymentLink();
     else if (draft.paymentChoice === 'full' || draft.paymentChoice === 'deposit') await dispatch.createPaymentLink(draft.paymentChoice);
-  }, [dispatch, draft.bookingTimingNeedsReview, draft.dispatchedRefNumber, draft.paymentChoice, draft.paymentLink, flashNotice, isPaymentActionCurrent,
+  }, [dispatch, draft.bookingTimingNeedsReview, draft.dispatchedRefNumber, draft.externalPayment, draft.manualPaymentRecorded, draft.paymentChoice, draft.paymentLink, flashNotice, isPaymentActionCurrent,
     openBookingsInApp, paymentAlreadyConfirmed, paymentBookingExists, paymentCreationBlockedReason, paymentHasStripeChoice, paymentLinkActions.busy]);
 
   const handlePrimaryAction = useCallback(async () => {
@@ -2212,6 +2366,14 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
       onPress: () => setCallbacksOpen(true),
     });
 
+    if (!activeProjectId || activeProjectId === 'tyrerescue') actions.push({
+      id: 'bonline-calls',
+      label: 'bOnline Calls',
+      description: 'Missed-call follow-ups, caller activity and booking conversion.',
+      disabledReason: noToken,
+      onPress: () => setBonlineCallsOpen(true),
+    });
+
     actions.push({
       id: 'admin-contacts',
       label: 'Contact Messages',
@@ -2293,17 +2455,8 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
       });
     }
 
-    actions.push({
-      id: 'clear-draft',
-      label: 'Clear draft',
-      description: 'Reset this operator workflow.',
-      disabledReason: draftHasContent ? null : 'Draft is already empty.',
-      destructive: true,
-      onPress: () => { void handleConfirmClear(); },
-    });
-
-    // Assemble scoped event callbacks as array elements after the mutable
-    // list is complete; no callback runs while this menu is rendered.
+    // Slice the plain actions before adding scoped callbacks. Those callbacks
+    // only read their refs after the operator presses a menu action.
     const orderedActions = draft.paymentLink && !draft.bookingTimingNeedsReview
       ? [
           ...actions.slice(0, paymentLinkActionIndex),
@@ -2311,9 +2464,20 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
           ...actions.slice(paymentLinkActionIndex),
         ]
       : actions;
+    const actionsWithClear = [
+      ...orderedActions,
+      {
+        id: 'clear-draft',
+        label: 'Clear draft',
+        description: 'Reset this operator workflow.',
+        disabledReason: draftHasContent ? null : 'Draft is already empty.',
+        destructive: true,
+        onPress: () => { void handleConfirmClear(); },
+      },
+    ];
     return onLogout
       ? [
-          ...orderedActions,
+          ...actionsWithClear,
           {
             id: 'logout',
             label: 'Log out',
@@ -2323,7 +2487,7 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
             },
           },
         ]
-      : orderedActions;
+      : actionsWithClear;
   }, [
     activeProjectId,
     workspaceSourceApp,
@@ -2482,14 +2646,61 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
   // controller over a screen the operator is opening, using or dismissing.
   const operatorModalActive = Boolean(primaryPresentation.owner || historyOpen || recentOpen || quotesOpen || bookingsOpen
     || projectSourcesOpen || visitorsOpen || customersOpen || customersDismissing || invoicesOpen || stockOpen || garageOpen || trafficOpen || callbacksOpen || callbacksDismissing
+    || bonlineCallsOpen || bonlineCallsDismissing
     || revenueOpen || contactsOpen || demandOpen || addAdminOpen || devicesOpen || activeJobsOpen || driverTrackingOpen
     || messageSenderOpen || virtualLandlineOpen || trackingMapOpen || moreOpen || moreDismissing || reviewOpen || editPriceOpen || notifSetupOpen);
   const incomingCallHasSavedBooking = Boolean(draft.quickBookingId || draft.savedQuoteId || draft.savedQuoteRef
     || draft.paymentLink || draft.dispatchedBookingId || draft.dispatchedRefNumber);
-  const incomingCallScreenReady = hydrated && activeStage === 'CUSTOMER' && !operatorModalActive
+  const incomingCallNoticesVisible = hydrated && !operatorModalActive
     && !urgentPopupOpen && !driverJourneys.visible;
+  const incomingCallScreenReady = incomingCallNoticesVisible && activeStage === 'CUSTOMER';
+  const callerHistoryPopupKey = activeIncomingCaller ? `${incomingCallerScope}:${activeIncomingCaller.callId}` : null;
+  const handleDismissIncomingCallPopup = useCallback((callId: string) => {
+    setIncomingCallPopup((current) => current?.callId === callId ? null : current);
+  }, []);
+  const handleDismissCallerHistoryPopup = useCallback((callId: string) => {
+    setDismissedCallerHistoryPopupKey(`${incomingCallerScope}:${callId}`);
+  }, [incomingCallerScope]);
+  const handleDismissIncomingCaller = useCallback(() => {
+    incomingCallerRef.current = null;
+    setIncomingCaller(null);
+    setIncomingCallPopup(null);
+    setPendingIncomingCall(null);
+  }, [incomingCallerRef]);
+  const callerDetailsBlockReason = activeIncomingCaller ? incomingCallerDetailsBlockReason({
+    callerPhone: activeIncomingCaller.phone,
+    phoneInput,
+    customerPhone: draft.customer.phone,
+    hasSavedBooking: incomingCallHasSavedBooking,
+  }) : null;
+  const handleUseCallerMatch = useCallback((match: ReturningCustomerMatch) => {
+    const currentCaller = incomingCallerRef.current;
+    const liveScope = `${activeProjectId ?? 'tyrerescue'}:${getApiContextRevision()}:${getAdminSessionRevision()}`;
+    if (!api.hasAdminToken || !activeIncomingCaller || currentCaller?.call.callId !== activeIncomingCaller.callId
+      || currentCaller.scope !== liveScope || incomingCallerHistory.status !== 'found'
+      || !incomingCallerHistory.matches.some((candidate) => candidate === match)) return;
+    const currentDraft = draftRef.current;
+    const blocked = incomingCallerDetailsBlockReason({
+      callerPhone: currentCaller.call.phone,
+      phoneInput: phoneInputRef.current,
+      customerPhone: currentDraft.customer.phone,
+      hasSavedBooking: Boolean(currentDraft.quickBookingId || currentDraft.savedQuoteId || currentDraft.savedQuoteRef
+        || currentDraft.paymentLink || currentDraft.dispatchedBookingId || currentDraft.dispatchedRefNumber),
+    });
+    if (blocked) {
+      flashNotice({ kind: 'info', text: blocked });
+      return;
+    }
+    handleUseMatch(match);
+  }, [activeIncomingCaller, activeProjectId, draftRef, flashNotice, handleUseMatch, incomingCallerHistory.matches,
+    incomingCallerHistory.status, incomingCallerRef, phoneInputRef]);
   const handleIncomingCall = useCallback((call: IncomingPhoneCall) => {
-    if (!canAutofillIncomingPhone({
+    const caller = { call, scope: incomingCallerScope };
+    incomingCallerRef.current = caller;
+    setIncomingCaller(caller);
+    setIncomingCallPopup(call);
+    setPendingIncomingCall(null);
+    if (!incomingCallScreenReady || !canAutofillIncomingPhone({
       phoneInput: phoneInputRef.current,
       customerPhone: draft.customer.phone,
       phoneFocused: phoneFocusedRef.current,
@@ -2503,16 +2714,17 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
     phoneInputRef.current = call.phone;
     setPhoneInput(call.phone);
     setPhoneSynced(true);
-    update({ customer: { ...draft.customer, phone: call.phone } });
+    update({ customer: { ...draft.customer, phone: call.phone },
+      incomingCallSource: call.ledgerId ? { ledgerId: call.ledgerId, phone: call.phone, scope: incomingCallerScope } : null });
     setEditingStage('CUSTOMER');
     setPendingIncomingCall(null);
-    flashNotice({ kind: 'ok', text: 'Incoming caller number added.' });
-  }, [draft.customer, flashNotice, incomingCallHasSavedBooking, phoneInputRef, update]);
+  }, [draft.customer, incomingCallHasSavedBooking, incomingCallScreenReady, incomingCallerRef, incomingCallerScope, phoneInputRef, update]);
   useIncomingPhoneCall({
-    enabled: incomingCallScreenReady && (!activeProjectId || activeProjectId === 'tyrerescue'),
+    // Listen across booking steps; only an available CUSTOMER form may autofill.
+    enabled: hydrated && (!activeProjectId || activeProjectId === 'tyrerescue'),
     projectId: activeProjectId,
     onCall: handleIncomingCall,
-    onReset: () => setPendingIncomingCall(null),
+    onReset: handleDismissIncomingCaller,
   });
   useEffect(() => {
     if (!pendingIncomingCall) return undefined;
@@ -2520,13 +2732,21 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
     return () => clearTimeout(timer);
   }, [pendingIncomingCall]);
   const handleUseIncomingNumber = useCallback(() => {
-    if (!pendingIncomingCall || incomingCallHasSavedBooking || !incomingCallScreenReady) return;
+    const caller = incomingCallerRef.current;
+    const liveScope = `${activeProjectId ?? 'tyrerescue'}:${getApiContextRevision()}:${getAdminSessionRevision()}`;
+    const currentDraft = draftRef.current;
+    if (!api.hasAdminToken || !pendingIncomingCall || !incomingCallScreenReady
+      || caller?.call.callId !== pendingIncomingCall.callId || caller.scope !== liveScope
+      || currentDraft.quickBookingId || currentDraft.savedQuoteId || currentDraft.savedQuoteRef
+      || currentDraft.paymentLink || currentDraft.dispatchedBookingId || currentDraft.dispatchedRefNumber) return;
     phoneInputRef.current = pendingIncomingCall.phone;
     setPhoneInput(pendingIncomingCall.phone);
     setPhoneSynced(true);
-    update({ customer: { ...draft.customer, phone: pendingIncomingCall.phone } });
+    update({ customer: { ...currentDraft.customer, phone: pendingIncomingCall.phone },
+      incomingCallSource: pendingIncomingCall.ledgerId
+        ? { ledgerId: pendingIncomingCall.ledgerId, phone: pendingIncomingCall.phone, scope: liveScope } : null });
     setPendingIncomingCall(null);
-  }, [draft.customer, incomingCallHasSavedBooking, incomingCallScreenReady, pendingIncomingCall, phoneInputRef, update]);
+  }, [activeProjectId, draftRef, incomingCallerRef, incomingCallScreenReady, pendingIncomingCall, phoneInputRef, update]);
   useEffect(() => {
     if (!pendingChatNotification) return;
     if (!api.hasAdminToken || pendingChatNotification.apiRevision !== getApiContextRevision() || pendingChatNotification.sessionRevision !== getAdminSessionRevision()) {
@@ -2604,6 +2824,13 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
           <CustomerAudienceCard key={`${customersScopeKey}:${customerManagementRevision}`} enabled={api.hasAdminToken} projectId={activeProjectId}
             onManageCustomers={() => { Keyboard.dismiss(); setCustomersScope(customersScopeKey); }} />
           {actionNotice ? <StatusBanner kind={actionNotice.kind} message={actionNotice.text} /> : null}
+          {callAttributionError ? <InlineNotice kind="warn">{callAttributionError}</InlineNotice> : null}
+          {followUpQueue.data?.enabled && (followUpQueue.data.summary?.openFollowUps ?? 0) > 0 ? (
+            <AppButton label={`${followUpQueue.data.summary!.openFollowUps} missed-call follow-ups${followUpQueue.data.summary!.overdueFollowUps
+              ? ` · ${followUpQueue.data.summary!.overdueFollowUps} overdue` : ''}`}
+              variant={followUpQueue.data.summary!.overdueFollowUps ? 'primary' : 'secondary'}
+              onPress={() => setBonlineCallsOpen(true)} fullWidth />
+          ) : null}
           {quoteActions.message ? <StatusBanner kind={quoteActions.message.kind === 'ok' ? 'ok' : quoteActions.message.kind === 'err' ? 'err' : 'info'} message={quoteActions.message.text} /> : null}
           {dispatch.error ? <StatusBanner kind="err" message={dispatch.error} /> : null}
           {dispatch.canRetryPaymentLink ? (
@@ -2640,6 +2867,13 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
             onPress={() => { void driverJourneys.open(); }}
           />
 
+          {bonlineProjectEnabled && customerDialNumber ? <BonlineCallButton
+            phone={customerDialNumber}
+            bookingId={draft.dispatchedBookingId || draft.paymentLink?.bookingId || undefined}
+            callId={activeIncomingCaller && normalizePhoneForWhatsApp(activeIncomingCaller.phone) === normalizePhoneForWhatsApp(customerDialNumber)
+              ? activeIncomingCaller.callId : undefined}
+            visible={hydrated && api.hasAdminToken && !operatorModalActive && !urgentPopupOpen && !driverJourneys.visible}
+          /> : null}
           <BookingScheduleCard
             key={callAssistKey}
             draft={draft}
@@ -2705,6 +2939,27 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
               setBreakdownVisible,
               openPaymentStage: () => setEditingStage('PAYMENT'),
               paymentLinkActions,
+              handleMarkPaid,
+              manualPaymentBusy,
+              handleCopyPaymentDetails,
+              returningCustomerCard: activeIncomingCaller ? (
+                <IncomingCallerHistoryCard
+                  key={activeIncomingCaller.callId}
+                  call={activeIncomingCaller}
+                  history={incomingCallerHistory}
+                  useDisabledReason={callerDetailsBlockReason}
+                  onUse={handleUseCallerMatch}
+                  onDismiss={handleDismissIncomingCaller}
+                  onRetry={incomingCallerHistory.retry}
+                />
+              ) : (
+                <ReturningCustomerCard
+                  matches={visibleMatches}
+                  loading={returningCustomer.loading}
+                  onUse={handleUseMatch}
+                  onDismiss={handleDismissMatch}
+                />
+              ),
             }} />
             {activeStage === 'DISPATCHED' && draft.dispatchedBookingId ? (
               <View style={styles.dispatchedStack}>
@@ -2863,6 +3118,33 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
         </View>
       </KeyboardAvoidingView>
 
+      <View
+        pointerEvents="none"
+        testID="incoming-call-notification-layer"
+        style={[styles.incomingCallNotificationLayer, { top: insets.top + 64, left: insets.left + 16, right: insets.right + 16 }]}
+      >
+        {incomingCallPopup && activeIncomingCaller?.callId === incomingCallPopup.callId ? (
+          <HeaderIncomingCallPopup
+            key={`${incomingCallerScope}:${incomingCallPopup.callId}:call`}
+            call={incomingCallPopup}
+            history={incomingCallerHistory}
+            visible={incomingCallNoticesVisible}
+            onDismiss={handleDismissIncomingCallPopup}
+          />
+        ) : null}
+        {activeIncomingCaller && callerHistoryPopupKey !== dismissedCallerHistoryPopupKey
+          && ['found', 'not_found', 'unavailable'].includes(incomingCallerHistory.status) ? (
+          <HeaderIncomingCallPopup
+            key={`${callerHistoryPopupKey}:history`}
+            variant="history"
+            call={activeIncomingCaller}
+            history={incomingCallerHistory}
+            visible={incomingCallNoticesVisible}
+            onDismiss={handleDismissCallerHistoryPopup}
+          />
+        ) : null}
+      </View>
+
       <GuidedActionSheet visible={moreOpen} title="More" actions={sheetActions}
         onClose={() => { setMoreOpen(false); setMoreDismissing(Platform.OS === 'ios'); }}
         onDismiss={() => setMoreDismissing(false)} />
@@ -2931,6 +3213,12 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
       <AdminCallbacksModal visible={callbacksOpen}
         onClose={() => { setCallbacksOpen(false); setCallbacksDismissing(Platform.OS === 'ios'); }}
         onDismiss={() => setCallbacksDismissing(false)} />
+      <BonlineCallManagementModal visible={bonlineCallsOpen && bonlineProjectEnabled}
+        onClose={() => { setBonlineCallsOpen(false); setBonlineCallsDismissing(Platform.OS === 'ios'); }}
+        onDismiss={() => setBonlineCallsDismissing(false)}
+        attributionContext={{ phone: draft.customer.phone,
+          quoteId: draft.savedQuoteId || undefined,
+          bookingId: draft.dispatchedBookingId || draft.paymentLink?.bookingId || undefined }} />
       <AdminRevenueModal visible={revenueOpen} onClose={() => setRevenueOpen(false)} />
       <AdminContactsModal visible={contactsOpen} onClose={() => setContactsOpen(false)} />
       <AdminDemandModal visible={demandOpen} onClose={() => setDemandOpen(false)} />
@@ -2970,7 +3258,9 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
       <DeferredTrackingModal visible={driverTrackingOpen} onClose={() => setDriverTrackingOpen(false)} />
       <DeferredChatHubModal visible={chatHubOpen}
         initialConversationId={chatNotificationTarget?.apiRevision === getApiContextRevision() && chatNotificationTarget.sessionRevision === getAdminSessionRevision() ? chatNotificationTarget.conversationId : null}
-        onClose={handleCloseChatHub} onDismiss={() => modalPresentation.didDismiss('chat')} />
+        initialConversationChannel={chatNotificationTarget?.channel}
+        onOpenBooking={handleOpenBookingFromChat}
+        onClose={handleCloseChatHub} onDismiss={handleChatHubDismissed} />
       <MessageSenderModal
         visible={messageSenderOpen}
         draft={draft}
@@ -3088,6 +3378,10 @@ interface RenderActiveStageArgs {
   setBreakdownVisible: (value: boolean) => void;
   openPaymentStage: () => void;
   paymentLinkActions: ReturnType<typeof useAdminPaymentLink>;
+  returningCustomerCard: ReactNode;
+  handleMarkPaid: (kind: 'full' | 'deposit') => Promise<void>;
+  manualPaymentBusy: 'full' | 'deposit' | null;
+  handleCopyPaymentDetails: () => Promise<void>;
 
 }
 
@@ -3134,6 +3428,10 @@ function ActiveStageContent(args: RenderActiveStageArgs) {
     setBreakdownVisible,
     openPaymentStage,
     paymentLinkActions,
+    returningCustomerCard,
+    handleMarkPaid,
+    manualPaymentBusy,
+    handleCopyPaymentDetails,
   } = args;
   const lockedQuoteReason = dispatch.busy ? 'The booking is being saved. Please wait.'
     : draft.dispatchedBookingId || draft.dispatchedRefNumber || draft.paymentLink ? 'This booking is saved. Manage price changes from Bookings.'
@@ -3239,6 +3537,7 @@ function ActiveStageContent(args: RenderActiveStageArgs) {
             </View>
           </SectionCard>
         </Pressable>
+        {returningCustomerCard}
         <CallBookingReviewCard
           key={callAssistKey}
           draft={draft}
@@ -3253,6 +3552,8 @@ function ActiveStageContent(args: RenderActiveStageArgs) {
     return (
       <View>
         <DeferredLocationSection draft={draft} update={update} locationShare={locationShare} showInlineActions={false} />
+        {/* A confirmed address can match history too; filling never replaces this location. */}
+        {returningCustomerCard}
       </View>
     );
   }
@@ -3568,7 +3869,13 @@ function ActiveStageContent(args: RenderActiveStageArgs) {
           dispatchedRefNumber={draft.dispatchedRefNumber}
           dispatchedBookingId={draft.dispatchedBookingId}
           paymentConfirmed={activeQuote?.quoteStatus === 'PAID' || paymentLinkActions.liveStatus === 'paid'}
-          onChoose={(choice) => update({ paymentChoice: choice })}
+          onChoose={(choice) => update({ paymentChoice: choice, externalPayment: null })}
+          externalPayment={draft.externalPayment ?? null}
+          manualPaymentRecorded={draft.manualPaymentRecorded ?? null}
+          onToggleExternalPayment={(kind) => update({ externalPayment: kind })}
+          onMarkPaid={(kind) => { void handleMarkPaid(kind); }}
+          markPaidBusy={manualPaymentBusy}
+          onCopyPaymentDetails={() => { void handleCopyPaymentDetails(); }}
           onCreatePaymentLink={handleCreatePaymentLink}
           canRetryPaymentLink={dispatch.canRetryPaymentLink}
           linkBusy={paymentLinkActions.busy}
@@ -4376,6 +4683,12 @@ function PaymentDispatchPanel({
   dispatchedBookingId,
   paymentConfirmed = false,
   onChoose,
+  externalPayment,
+  manualPaymentRecorded,
+  onToggleExternalPayment,
+  onMarkPaid,
+  markPaidBusy,
+  onCopyPaymentDetails,
   onCreatePaymentLink,
   canRetryPaymentLink = false,
   linkBusy = false,
@@ -4389,6 +4702,12 @@ function PaymentDispatchPanel({
   dispatchedBookingId: string | null;
   paymentConfirmed?: boolean;
   onChoose: (choice: AssistedChatPaymentChoice) => void;
+  externalPayment: 'full' | 'deposit' | null;
+  manualPaymentRecorded: 'full' | 'deposit' | null;
+  onToggleExternalPayment: (kind: 'full' | 'deposit' | null) => void;
+  onMarkPaid: (kind: 'full' | 'deposit') => void;
+  markPaidBusy: 'full' | 'deposit' | null;
+  onCopyPaymentDetails: () => void;
   onCreatePaymentLink?: () => Promise<void>;
   canRetryPaymentLink?: boolean;
   linkBusy?: boolean;
@@ -4456,7 +4775,57 @@ function PaymentDispatchPanel({
         })}
       </View>
       {doneMessage ? <StatusBanner kind="ok" message={doneMessage} /> : null}
-      {onCreatePaymentLink && !paymentLink && !paymentConfirmed && (canRetryPaymentLink || (!finalized && (selectedChoice === 'full' || selectedChoice === 'deposit'))) ? (
+      {/* Before the booking exists: say it was already paid elsewhere, so no Stripe link is created. */}
+      {!finalized && !paymentConfirmed && (selectedChoice === 'full' || selectedChoice === 'deposit') ? (
+        <View style={styles.paidElsewhereRow}>
+          <View style={styles.paidElsewhereCopy}>
+            <Text style={styles.paymentLabel}>{selectedChoice === 'deposit' ? 'Deposit already paid' : 'Already paid in full'}</Text>
+            <Text style={styles.paymentDetail}>Paid via another link or bank transfer. No Stripe link will be sent; it is recorded as paid when the booking is created.</Text>
+          </View>
+          <Switch
+            value={externalPayment === selectedChoice}
+            onValueChange={(on) => onToggleExternalPayment(on ? selectedChoice : null)}
+            disabled={busy}
+            accessibilityLabel={selectedChoice === 'deposit' ? 'Deposit already paid via another link' : 'Already paid in full via another link'}
+            trackColor={{ true: colors.success, false: colors.border }}
+          />
+        </View>
+      ) : null}
+      {/* After the booking exists: record a payment made outside Stripe. */}
+      {finalized && dispatchedRefNumber ? (
+        manualPaymentRecorded === 'full' || paymentConfirmed ? (
+          <StatusBanner kind="ok" message={manualPaymentRecorded === 'full' ? 'Marked as fully paid.' : 'Payment is confirmed.'} />
+        ) : (
+          <View style={styles.markPaidActions}>
+            {manualPaymentRecorded === 'deposit' ? <StatusBanner kind="ok" message="Deposit marked as paid." /> : null}
+            {selectedChoice === 'deposit' && manualPaymentRecorded !== 'deposit' ? (
+              <AppButton
+                label="Mark deposit paid (other link)"
+                variant="secondary"
+                onPress={() => onMarkPaid('deposit')}
+                loading={markPaidBusy === 'deposit'}
+                disabled={Boolean(markPaidBusy)}
+                fullWidth
+              />
+            ) : null}
+            <AppButton
+              label={manualPaymentRecorded === 'deposit' || selectedChoice === 'deposit' ? 'Mark balance paid (other link)' : 'Mark paid (other link)'}
+              variant="secondary"
+              onPress={() => onMarkPaid('full')}
+              loading={markPaidBusy === 'full'}
+              disabled={Boolean(markPaidBusy)}
+              fullWidth
+            />
+          </View>
+        )
+      ) : null}
+      <AppButton
+        label={paymentLink ? 'Copy payment link' : 'Copy payment details'}
+        variant="secondary"
+        onPress={onCopyPaymentDetails}
+        fullWidth
+      />
+      {onCreatePaymentLink && !paymentLink && !paymentConfirmed && !externalPayment && !manualPaymentRecorded && (canRetryPaymentLink || (!finalized && (selectedChoice === 'full' || selectedChoice === 'deposit'))) ? (
         <View style={styles.stepStack}>
           <Text style={styles.bodyText}>{canRetryPaymentLink ? 'Use the saved booking to recover its payment link.' : 'Create the secure payment link now. You can copy it here before assigning a driver.'}</Text>
           <AppButton
@@ -4741,6 +5110,9 @@ const coolActionShadow = (
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#000000', overflow: 'hidden' },
   keyboardAvoider: { flex: 1, zIndex: 1, backgroundColor: colors.bg },
+  // Screen-level notifications stay below the top utility/call-banner area even
+  // when the booking form is scrolled. Native modals pause their visible time.
+  incomingCallNotificationLayer: { position: 'absolute', zIndex: 20, elevation: 20, gap: 8 },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg },
   header: {
     // Aligns with the page gutter like the cards below (a second inset left
@@ -5355,6 +5727,12 @@ const styles = StyleSheet.create({
   paymentLabelSelected: { color: colors.success },
   paymentDetail: { color: colors.muted, fontSize: fontSize.xs, marginTop: 3, lineHeight: 16 },
   paymentDetailSelected: { color: colors.text },
+  paidElsewhereRow: {
+    flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: space.sm, padding: space.sm,
+    borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.cardMuted, minHeight: 44,
+  },
+  paidElsewhereCopy: { flex: 1, minWidth: 0, gap: 2 },
+  markPaidActions: { gap: space.sm, marginTop: space.sm },
   bodyText: { color: colors.text, fontSize: fontSize.sm, lineHeight: 20, marginBottom: 10 },
   readySummary: { gap: 8, marginBottom: 12 },
   referenceActions: { gap: 8, marginBottom: 12 },

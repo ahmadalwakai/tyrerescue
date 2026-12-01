@@ -45,10 +45,11 @@ export function parseChatOutbox(raw: string | null): ChatOutboxDocument {
 /** All instances share a writer fence, including both native chat surfaces. */
 const writers = new Map<string, Promise<unknown>>();
 export function createChatOutboxStore(storage: Storage, key: string) {
-  const read = async () => parseChatOutbox(await storage.getItem(key));
+  const rawRead = async () => parseChatOutbox(await storage.getItem(key));
+  const read = async () => { await writers.get(key); return rawRead(); };
   const change = <T>(update: (document: ChatOutboxDocument) => T): Promise<T> => {
     const pending = (writers.get(key) ?? Promise.resolve()).then(async () => {
-      const document = await read();
+      const document = await rawRead();
       const result = update(document);
       await storage.setItem(key, JSON.stringify(document));
       return result;
@@ -76,6 +77,8 @@ export function createChatOutboxStore(storage: Storage, key: string) {
       }
       if (document.items.length >= MAX_ITEMS) throw new Error('The chat outbox is full. Send or discard an older message first.');
       document.items.push(item);
+      if (item.messageType === 'text' && document.drafts[item.conversationId]?.trim() === item.body)
+        delete document.drafts[item.conversationId];
       return item;
     }),
     patch: (id: string, changes: Partial<Pick<ChatOutboxItem, 'attachment' | 'status' | 'error'>>) => change((document) => {
@@ -87,8 +90,6 @@ export function createChatOutboxStore(storage: Storage, key: string) {
     remove: (id: string) => change((document) => {
       const item = document.items.find((entry) => entry.clientMessageId === id);
       document.items = document.items.filter((entry) => entry.clientMessageId !== id);
-      if (item?.messageType === 'text' && document.drafts[item.conversationId]?.trim() === item.body)
-        delete document.drafts[item.conversationId];
       return item;
     }),
   };

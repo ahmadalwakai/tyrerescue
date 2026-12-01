@@ -62,7 +62,7 @@ export function extractNotificationResponseData(response: unknown): unknown | nu
 export function parseUrgentBookingNotificationOpenRequest(
   data: unknown,
 ): UrgentBookingNotificationOpenRequest | null {
-  if (!isRecord(data) || !['urgent_booking', 'booking_escalation', 'scheduled_driver_assignment'].includes(String(data.type))) return null;
+  if (!isRecord(data) || !['urgent_booking', 'booking_escalation', 'booking_responsibility', 'scheduled_driver_assignment'].includes(String(data.type))) return null;
   const bookingId = readNonEmptyString(data.bookingId);
   if (!bookingId) return null;
   const refNumber = readNonEmptyString(data.refNumber) ?? readNonEmptyString(data.jobRef);
@@ -80,6 +80,16 @@ export function parseDriverJourneyNotificationOpenRequest(data: unknown): { even
   return { eventId };
 }
 
+/**
+ * A payment follow-up opens the bookings screen: on its booking when the push
+ * names one, otherwise on the list (a combined reminder for several bookings).
+ */
+export function parsePaymentFollowUpNotificationOpenRequest(data: unknown): { refNumber: string | null } | null {
+  if (!isRecord(data) || data.type !== 'payment_follow_up') return null;
+  const refNumber = readNonEmptyString(data.refNumber);
+  return { refNumber: refNumber && /^[A-Z0-9][A-Z0-9-]{2,39}$/i.test(refNumber) ? refNumber : null };
+}
+
 export function isOkResponse(value: unknown): boolean {
   return isRecord(value) && value.ok === true;
 }
@@ -90,6 +100,21 @@ export function parseCustomerChatNotificationOpenRequest(data: unknown): { conve
   const conversationId = readNonEmptyString(data.conversationId);
   return conversationId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(conversationId)
     ? { conversationId } : null;
+}
+
+export type ChatNotificationChannel = 'customer_admin' | 'admin_driver';
+
+/**
+ * Each notification type may open only its own kind of thread: a customer
+ * message notification never opens a private driver thread and vice versa.
+ */
+export function parseChatNotificationOpenRequest(data: unknown): { conversationId: string; channel: ChatNotificationChannel } | null {
+  if (!isRecord(data)) return null;
+  const channel: ChatNotificationChannel | null = data.type === 'chat_message' ? 'customer_admin'
+    : data.type === 'driver_chat_message' ? 'admin_driver' : null;
+  const conversationId = readNonEmptyString(data.conversationId);
+  return channel && conversationId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(conversationId)
+    ? { conversationId, channel } : null;
 }
 
 export function parseCallbackNotificationOpenRequest(data: unknown): { callbackId: string } | null {

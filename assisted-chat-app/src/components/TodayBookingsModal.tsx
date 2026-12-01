@@ -16,6 +16,7 @@ import { formatGbp } from '@/lib/money';
 import { formatAssistedChatServiceType } from '@/lib/assisted-chat-workflow';
 import { formatBookingSchedule } from '@/lib/booking-schedule';
 import { CopyAddressButton } from './CopyAddressButton';
+import { BookingOperationsCard } from './BookingOperationsCard';
 
 interface Props {
   visible: boolean;
@@ -211,6 +212,7 @@ export function TodayBookingsModal({ visible, items, onClose }: Props) {
 
           {selected ? (
             <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent}>
+              <BookingOperationsCard key={selected.bookingReference} refNumber={selected.bookingReference} enabled={visible} />
               <View style={styles.detailCard}>
                 <DetailRow label="Reference" value={selected.bookingReference} mono />
                 <DetailRow label="Date" value={formatDate(selected.createdAtIso)} />

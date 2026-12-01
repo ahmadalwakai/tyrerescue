@@ -3,7 +3,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import ts from 'typescript';
 import { describe, expect, it, vi } from 'vitest';
-import { parseCallbackNotificationOpenRequest, parseCustomerChatNotificationOpenRequest } from '../../assisted-chat-app/src/lib/notification-safety';
+import { parseCallbackNotificationOpenRequest, parseChatNotificationOpenRequest, parseCustomerChatNotificationOpenRequest, parsePaymentFollowUpNotificationOpenRequest } from '../../assisted-chat-app/src/lib/notification-safety';
 import { ModalPresentationController } from '../../assisted-chat-app/src/lib/modal-presentation';
 
 const source = readFileSync(path.resolve(__dirname, '../../assisted-chat-app/src/components/AssistedChatScreen.tsx'), 'utf8');
@@ -41,6 +41,8 @@ function harness(options: { authenticated?: boolean; pending?: boolean } = {}) {
   const context = {
     exports: {} as { handle(data: unknown): void; present(): void }, api,
     parseCallbackNotificationOpenRequest, parseCustomerChatNotificationOpenRequest,
+    parseChatNotificationOpenRequest, parsePaymentFollowUpNotificationOpenRequest,
+    openDriverJourney: vi.fn(), openBookingsInApp: vi.fn(), clearAdminBadge: vi.fn().mockResolvedValue(undefined), logStartupModuleFailed: vi.fn(),
     getApiContextRevision: () => 3, getAdminSessionRevision: () => 5,
     setPendingChatNotification: vi.fn(), setChatNotificationTarget: vi.fn(), setChatHubOpen: vi.fn(),
     pendingChatNotification: options.pending === false ? null : { conversationId, apiRevision: 3, sessionRevision: 5 },
@@ -59,7 +61,13 @@ describe('protected administrator chat notification presentation', () => {
     expect(h.context.setPendingChatNotification).not.toHaveBeenCalled();
     h.api.hasAdminToken = true;
     h.handle({ type: 'chat_message', conversationId });
-    expect(h.context.setPendingChatNotification).toHaveBeenCalledExactlyOnceWith({ conversationId, apiRevision: 3, sessionRevision: 5 });
+    expect(h.context.setPendingChatNotification).toHaveBeenCalledExactlyOnceWith({ conversationId, channel: 'customer_admin', apiRevision: 3, sessionRevision: 5 });
+  });
+
+  it('opens driver threads only from driver_chat_message pushes sent by the server', () => {
+    const h = harness();
+    h.handle({ type: 'driver_chat_message', conversationId });
+    expect(h.context.setPendingChatNotification).toHaveBeenCalledExactlyOnceWith({ conversationId, channel: 'admin_driver', apiRevision: 3, sessionRevision: 5 });
   });
 
   it('discards an already queued chat if the administrator token disappears', () => {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Modal,
   Platform,
   Pressable,
@@ -16,16 +17,31 @@ import { getAdminSessionRevision } from '@/hooks/useAdminSession';
 import { useChatSounds } from '@/hooks/useChatSounds';
 import { useChatVoiceRecorder } from '@/hooks/useChatVoiceRecorder';
 import { chatMessageDisplayText } from '@/lib/chat-message-display';
-import { mergeChatMessages, pendingChatSend, type PendingChatSend } from '@/lib/chat-message-state';
 import { AppButton, StatusBanner } from './ui';
 import { colors, fontSize, radius, space } from './theme';
 import { ChatScreenLayout, useChatBottomPadding } from './chat/ChatScreenLayout';
 import { useDriverList, type DriverListItem } from '@/hooks/useDriverList';
-import { uploadChatImageAttachment, uploadChatVoiceAttachment, type ChatLocalAsset } from '@/lib/chat-attachments';
+import { type ChatLocalAsset } from '@/lib/chat-attachments';
 import { saveChatAttachmentToDevice } from '@/lib/chat-download';
 import { ChatComposerIconButton } from './ChatComposerIconButton';
 import { ChatImageBubble, ChatPhotoPreview } from './ChatImageBubble';
 import { VoiceMessageBubble } from './VoiceMessageBubble';
+import { usePolling } from '@/hooks/usePolling';
+import { ChatBookingContext, type ChatBookingContextData } from './chat/ChatBookingContext';
+import { loadOutbox, removeFromOutbox } from '@/lib/chat-outbox';
+import { useDurableChatOutbox } from '@/hooks/useDurableChatOutbox';
+import { ChatOutboxPanel } from './chat/ChatOutboxPanel';
+import {
+  appendConversationPage,
+  createClientMessageId,
+  mergeConversationPages,
+  mergeMessages,
+  newestServerMessageId,
+  compareServerMessages,
+  replaceMessage,
+  setLocalState,
+  type LocalSendState,
+} from '@/lib/chat-sync';
 
 type ChatChannel = 'customer_admin' | 'customer_driver' | 'admin_driver';
 type ChatRole = 'customer' | 'admin' | 'driver';
@@ -50,11 +66,11 @@ interface ConversationSummary {
   lastMessageSenderRole: ChatRole | null;
   unreadCount: number;
   createdAt: string;
+  lastActivityAt?: string;
+  bookingStatus?: string | null;
 }
 
 interface ConversationDetail {
-  scope?: 'booking' | 'direct_driver';
-  participants?: Array<{ role: ChatRole; name: string; userId: string }>;
   id: string;
   bookingId: string | null;
   bookingRef: string | null;
@@ -62,6 +78,7 @@ interface ConversationDetail {
   status: ConversationStatus;
   locked: boolean;
   muted: boolean;
+  participants?: Array<{ role: ChatRole; name: string | null }>;
 }
 
 interface MessageView {
@@ -75,6 +92,8 @@ interface MessageView {
   attachments: AttachmentView[];
   deleted?: boolean;
   createdAt: string;
+  /** Present only on a message this device is sending or failed to send. */
+  localState?: LocalSendState;
 }
 
 interface AttachmentView {
@@ -88,6 +107,7 @@ interface AttachmentView {
 
 interface ConversationsResponse {
   conversations: ConversationSummary[];
+  nextCursor?: string | null;
 }
 
 interface CreateConversationResponse {
@@ -97,11 +117,17 @@ interface CreateConversationResponse {
 interface MessagesResponse {
   messages: MessageView[];
   nextCursor: string | null;
+  /** Newest message the other side has opened (newest page only). */
+  peerReadUpTo?: { id: string; createdAt: string } | null;
 }
 
 interface Props {
   visible: boolean;
   initialConversationId?: string | null;
+  /** The only kind of thread the notification may open (default: customer). */
+  initialConversationChannel?: 'customer_admin' | 'admin_driver';
+  /** Opens the booking in the bookings screen (after this modal has closed). */
+  onOpenBooking?: (bookingRef: string) => void;
   entryMode?: 'all' | 'drivers';
   onClose: () => void;
   onDismiss?: () => void;
@@ -113,12 +139,23 @@ const CHANNEL_LABELS: Record<ChatChannel, string> = {
   admin_driver: 'Driver / Admin',
 };
 
-const CHANNEL_FILTERS: Array<{ value: 'all' | ChatChannel; label: string }> = [
+type InboxTab = 'all' | 'customers' | 'drivers' | 'closed';
+
+// Customers holds open customer/admin and customer/driver threads; Closed holds
+// closed and archived threads of every kind. A message never reopens a thread.
+const INBOX_TABS: Array<{ value: InboxTab; label: string }> = [
   { value: 'all', label: 'All' },
-  { value: 'admin_driver', label: 'Drivers' },
-  { value: 'customer_admin', label: 'Customers' },
-  { value: 'customer_driver', label: 'Customer/Driver' },
+  { value: 'customers', label: 'Customers' },
+  { value: 'drivers', label: 'Drivers' },
+  { value: 'closed', label: 'Closed' },
 ];
+
+// The inbox reopens on the section the operator last used (for this app session).
+let rememberedInboxTab: InboxTab = 'all';
+
+const LIST_PAGE_SIZE = 100;
+const MESSAGE_PAGE_SIZE = 60;
+const SEARCH_DEBOUNCE_MS = 350;
 
 function formatRelative(dateStr: string | null): string {
   if (!dateStr) return 'No messages';
@@ -166,17 +203,21 @@ function getDriverChatBooking(driver: DriverListItem | null): { id: string; ref:
   return null;
 }
 
-export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', initialConversationId }: Props) {
+export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', initialConversationId, initialConversationChannel = 'customer_admin', onOpenBooking }: Props) {
   const { drivers, loading: driversLoading, error: driversError, reload: reloadDrivers } = useDriverList(visible);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [selected, setSelected] = useState<ConversationSummary | null>(null);
   const [detail, setDetail] = useState<ConversationDetail | null>(null);
   const [messages, setMessages] = useState<MessageView[]>([]);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [loadingOlder, setLoadingOlder] = useState(false);
   const [retryImage, setRetryImage] = useState<ChatLocalAsset | null>(null);
+  const olderRequestRef = useRef<object | null>(null);
   const [query, setQuery] = useState('');
-  const [channel, setChannel] = useState<'all' | ChatChannel>('customer_admin');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [channel, setChannel] = useState<InboxTab>('all');
+  const [listCursor, setListCursor] = useState<string | null>(null);
+  const [loadingMoreList, setLoadingMoreList] = useState(false);
+  const [olderCursor, setOlderCursor] = useState<string | null>(null);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [loadingList, setLoadingList] = useState(false);
   const [loadingChat, setLoadingChat] = useState(false);
   const [openingDriverChat, setOpeningDriverChat] = useState(false);
@@ -184,6 +225,7 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
   const [voiceBusy, setVoiceBusy] = useState(false);
   const [mediaBusy, setMediaBusy] = useState(false);
   const [text, setText] = useState('');
+  const legacyOutboxIdsRef = useRef(new Set<string>());
   const [error, setError] = useState<string | null>(null);
   const [selectedDriverId, setSelectedDriverId] = useState<string | null>(null);
   const [actionTarget, setActionTarget] = useState<MessageView | null>(null);
@@ -191,19 +233,24 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
   const [editText, setEditText] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
   const [previewUri, setPreviewUri] = useState<string | null>(null);
+  const [statusBusy, setStatusBusy] = useState(false);
+  // Read receipts come only from the other side's recorded read marker.
+  const [peerRead, setPeerRead] = useState<{ conversationId: string; id: string; createdAt: string } | null>(null);
+  const [bookingContext, setBookingContext] = useState<{ ref: string; data: ChatBookingContextData | null; loading: boolean; error: string | null } | null>(null);
   const scrollRef = useRef<ScrollView>(null);
+  // Prepending older messages must not jump the view to the bottom.
+  const keepScrollPositionRef = useRef(false);
+  const scrollMetricsRef = useRef({ offset: 0, height: 0, content: 0 });
+  // Media sends keep one client ID and one uploaded attachment per captured
+  // file, so a retry repeats the identical request and the server stores it once.
+  const mediaSendIdsRef = useRef(new Map<string, { id: string; attachment?: object }>());
   const sendRequestRef = useRef<object | null>(null);
-  const pendingTextRef = useRef<PendingChatSend | null>(null);
-  const pendingVoiceRef = useRef<PendingChatSend | null>(null);
-  const pendingImageRef = useRef<PendingChatSend | null>(null);
-  const olderRequestRef = useRef<object | null>(null);
-  const paginationInitializedRef = useRef(false);
-  const followLatestRef = useRef(true);
   const messageFetchRef = useRef(0);
   const acceptedMessagesRef = useRef<{ id: string; messages: MessageView[] } | null>(null);
   const notificationTargetRef = useRef<string | null>(null);
   const bottomPadding = useChatBottomPadding();
   const scopeKey = `${getAdminSessionRevision()}:${getApiContextRevision()}`;
+  const outbox = useDurableChatOutbox(selected?.id ?? null, scopeKey, setText);
   const scopeRef = useRef({ visible, scopeKey, generation: 0, conversationId: null as string | null });
   // Start a new fence generation when visibility or account scope changes.
   // Done in a layout effect (refs must not be written during render); it
@@ -232,10 +279,7 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
     scopeRef.current.conversationId = null;
     driverRequestRef.current = null;
     setOpeningDriverChat(false);
-    setSelected(null); setDetail(null); setMessages([]);
-    setNextCursor(null); setLoadingOlder(false); setRetryImage(null);
-    olderRequestRef.current = null; paginationInitializedRef.current = false; followLatestRef.current = true;
-    pendingTextRef.current = null; pendingVoiceRef.current = null; pendingImageRef.current = null; setText(''); setSending(false); setMediaBusy(false); setVoiceBusy(false);
+    setSelected(null); setDetail(null); setMessages([]); setText(''); setSending(false); setMediaBusy(false); setVoiceBusy(false); setStatusBusy(false); setBookingContext(null);
     setActionTarget(null); setEditTarget(null); setActionBusy(false); setError(null);
   }, [cancelRecording]);
 
@@ -283,67 +327,114 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
     [selectedDriverId, sortedDrivers],
   );
 
-  const markRead = useCallback((id: string) => {
-    api.post(`/api/chat/conversations/${encodeURIComponent(id)}/read`).catch(() => undefined);
+  // The marker is the newest message actually shown, and is sent only while the
+  // app is in the foreground, so nothing that arrives unseen is marked read.
+  const markRead = useCallback((id: string, lastReadMessageId: string | null) => {
+    if (!lastReadMessageId || AppState.currentState !== 'active') return;
+    api.post(`/api/chat/conversations/${encodeURIComponent(id)}/read`, { lastReadMessageId }).catch(() => undefined);
   }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQuery(query.trim()), SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  const listParams = useCallback((before?: string | null) => {
+    const params = new URLSearchParams({ limit: String(LIST_PAGE_SIZE) });
+    if (entryMode === 'drivers') {
+      // Driver search is matched locally against the driver list below.
+      params.set('channel', 'admin_driver');
+    } else {
+      if (debouncedQuery) params.set('q', debouncedQuery);
+      if (channel !== 'all') params.set('box', channel);
+    }
+    if (before) params.set('before', before);
+    return params;
+  }, [channel, debouncedQuery, entryMode]);
+  const listKey = listParams().toString();
+  const listKeyRef = useRef(listKey);
 
   const fetchConversations = useCallback(async () => {
     if (!visible) return;
     const scope = captureScope();
     const request = ++listRequestRef.current;
-    setLoadingList((value) => value || conversations.length === 0);
+    const key = listKey;
+    const filtersChanged = listKeyRef.current !== key;
+    setLoadingList((value) => value || conversations.length === 0 || filtersChanged);
     setError(null);
     try {
-      const params = new URLSearchParams();
-      const trimmed = query.trim();
-      if (trimmed && entryMode !== 'drivers') params.set('bookingRef', trimmed);
-      if (entryMode === 'drivers') {
-        params.set('channel', 'admin_driver');
-      } else if (channel !== 'all') {
-        params.set('channel', channel);
-      }
-      const data = await api.get<ConversationsResponse>(`/api/chat/conversations?${params.toString()}`);
-      if (isCurrent(scope) && request === listRequestRef.current) setConversations(data.conversations ?? []);
+      const data = await api.get<ConversationsResponse>(`/api/chat/conversations?${listParams().toString()}`);
+      if (!isCurrent(scope) || request !== listRequestRef.current) return;
+      const page = data.conversations ?? [];
+      const complete = !data.nextCursor;
+      // A refresh keeps older pages the operator already loaded; new filters start over.
+      const sameFilters = listKeyRef.current === key;
+      listKeyRef.current = key;
+      setConversations((items) => (sameFilters ? mergeConversationPages(items, page, complete) : page));
+      setListCursor((cursor) => (sameFilters && cursor && !complete ? cursor : data.nextCursor ?? null));
     } catch (err) {
       if (isCurrent(scope) && request === listRequestRef.current) setError(err instanceof Error ? err.message : 'Could not load chat hub.');
     } finally {
       if (isCurrent(scope) && request === listRequestRef.current) setLoadingList(false);
     }
-  }, [captureScope, channel, conversations.length, entryMode, isCurrent, query, visible]);
+  }, [captureScope, conversations.length, isCurrent, listKey, listParams, visible]);
 
-  const fetchMessages = useCallback(async (conversationId: string) => {
+  const loadMoreConversations = useCallback(async () => {
+    if (!listCursor || loadingMoreList) return;
+    const scope = captureScope();
+    const key = listKeyRef.current;
+    setLoadingMoreList(true);
+    try {
+      const data = await api.get<ConversationsResponse>(`/api/chat/conversations?${listParams(listCursor).toString()}`);
+      if (!isCurrent(scope) || listKeyRef.current !== key) return;
+      setConversations((items) => appendConversationPage(items, data.conversations ?? []));
+      setListCursor(data.nextCursor ?? null);
+    } catch (err) {
+      if (isCurrent(scope)) setError(err instanceof Error ? err.message : 'Could not load older conversations.');
+    } finally {
+      if (isCurrent(scope)) setLoadingMoreList(false);
+    }
+  }, [captureScope, isCurrent, listCursor, listParams, loadingMoreList]);
+
+  const fetchMessages = useCallback(async (conversationId: string, options?: { initial?: boolean }) => {
     const scope = captureScope();
     const request = ++messageFetchRef.current;
     let data = await api.get<MessagesResponse>(
-      `/api/chat/conversations/${encodeURIComponent(conversationId)}/messages?limit=60`,
+      `/api/chat/conversations/${encodeURIComponent(conversationId)}/messages?limit=${MESSAGE_PAGE_SIZE}`,
     );
     if (!isCurrent(scope, conversationId) || request !== messageFetchRef.current) return;
     const previous = acceptedMessagesRef.current;
     const knownIds = new Set(previous?.id === conversationId ? previous.messages.map((message) => message.id) : []);
-    // A busy room can receive more than one page between polls. Fill that gap
-    // before merging, so the older-history cursor never skips those messages.
+    // Bridge messages received between polls before advancing the visible snapshot.
     const visitedCursors = new Set<string>();
-    while (knownIds.size > 0 && data.nextCursor && !data.messages.some((message) => knownIds.has(message.id))) {
+    while (knownIds.size > 0 && data.nextCursor && !(data.messages ?? []).some((message) => knownIds.has(message.id))) {
       if (visitedCursors.has(data.nextCursor)) break;
       visitedCursors.add(data.nextCursor);
       const page = await api.get<MessagesResponse>(
-        `/api/chat/conversations/${encodeURIComponent(conversationId)}/messages?limit=60&cursor=${encodeURIComponent(data.nextCursor)}`,
+        `/api/chat/conversations/${encodeURIComponent(conversationId)}/messages?limit=${MESSAGE_PAGE_SIZE}&cursor=${encodeURIComponent(data.nextCursor)}`,
       );
       if (!isCurrent(scope, conversationId) || request !== messageFetchRef.current) return;
-      data = { messages: mergeChatMessages(page.messages ?? [], data.messages ?? []), nextCursor: page.nextCursor };
+      // Keep the newest page's read marker; older pages must not move it back.
+      data = { ...data, messages: mergeMessages(page.messages ?? [], data.messages ?? []), nextCursor: page.nextCursor };
     }
-    acceptedMessagesRef.current = { id: conversationId, messages: data.messages ?? [] };
-    setMessages((items) => mergeChatMessages(items, data.messages ?? []));
-    if (!paginationInitializedRef.current || (previous?.id === conversationId && previous.messages.length === 0)) {
-      paginationInitializedRef.current = true;
-      setNextCursor(data.nextCursor);
+    const latest = data.messages ?? [];
+    acceptedMessagesRef.current = { id: conversationId, messages: latest };
+    // Merge rather than replace: older pages and unsent local messages stay.
+    setMessages((items) => mergeMessages(items, latest));
+    if (options?.initial || (previous?.id === conversationId && previous.messages.length === 0)) setOlderCursor(data.nextCursor ?? null);
+    const marker = data.peerReadUpTo;
+    if (marker) {
+      // A receipt never moves backwards, even if responses arrive out of order.
+      setPeerRead((current) => (current?.conversationId === conversationId && compareServerMessages(current, marker) >= 0
+        ? current : { conversationId, ...marker }));
     }
-    observeMessages(data.messages ?? [], conversationId);
-    markRead(conversationId);
+    observeMessages(latest, conversationId);
+    markRead(conversationId, newestServerMessageId(latest));
   }, [captureScope, isCurrent, markRead, observeMessages]);
 
+
   const loadOlderMessages = useCallback(async () => {
-    if (!selected || !nextCursor || olderRequestRef.current) return;
+    if (!selected || !olderCursor || olderRequestRef.current) return;
     const id = selected.id;
     const scope = captureScope();
     if (!isCurrent(scope, id)) return;
@@ -353,20 +444,23 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
     setError(null);
     try {
       const data = await api.get<MessagesResponse>(
-        `/api/chat/conversations/${encodeURIComponent(id)}/messages?limit=60&cursor=${encodeURIComponent(nextCursor)}`,
+        `/api/chat/conversations/${encodeURIComponent(id)}/messages?limit=${MESSAGE_PAGE_SIZE}&cursor=${encodeURIComponent(olderCursor)}`,
       );
       if (!isCurrent(scope, id) || olderRequestRef.current !== request) return;
-      followLatestRef.current = false;
-      // Keep fresher edits/deletions from polling when the pages overlap.
-      setMessages((items) => mergeChatMessages(data.messages ?? [], items));
-      setNextCursor(data.nextCursor);
+      keepScrollPositionRef.current = true;
+      // A late historical page cannot overwrite fresher edits or local outbox state.
+      setMessages((items) => {
+        const existingIds = new Set(items.map((message) => message.id));
+        return mergeMessages(items, (data.messages ?? []).filter((message) => !existingIds.has(message.id)));
+      });
+      setOlderCursor(data.nextCursor ?? null);
     } catch (err) {
-      if (isCurrent(scope, id)) setError(err instanceof Error ? err.message : 'Could not load older messages.');
+      if (isCurrent(scope, id)) setError(err instanceof Error ? err.message : 'Could not load earlier messages.');
     } finally {
       if (olderRequestRef.current === request) olderRequestRef.current = null;
       if (isCurrent(scope, id)) setLoadingOlder(false);
     }
-  }, [captureScope, isCurrent, nextCursor, selected]);
+  }, [captureScope, isCurrent, olderCursor, selected]);
 
   // A fast response can finish before the new chat's layout effect installs its sound scope.
   // Replay only the accepted snapshot after commit; the tracker suppresses duplicate observations.
@@ -375,29 +469,61 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
     if (visible && !loadingChat && snapshot && snapshot.id === selected?.id) observeMessages(snapshot.messages, snapshot.id);
   }, [selected?.id, loadingChat, messages, observeMessages, visible]);
 
+  // Booking and payment context for a booking thread, from the same endpoint
+  // the bookings screen uses. A response for another thread is discarded.
+  const loadBookingContext = useCallback(async (conversationId: string, ref: string) => {
+    const scope = captureScope();
+    setBookingContext((current) => (current?.ref === ref ? { ...current, loading: true, error: null } : { ref, data: null, loading: true, error: null }));
+    try {
+      const data = await api.get<ChatBookingContextData>(`/api/mobile/admin/bookings/${encodeURIComponent(ref)}`);
+      if (isCurrent(scope, conversationId)) setBookingContext({ ref, data, loading: false, error: null });
+    } catch (err) {
+      if (isCurrent(scope, conversationId)) {
+        setBookingContext((current) => ({ ref, data: current?.ref === ref ? current.data : null, loading: false,
+          error: err instanceof Error ? err.message : 'Could not load the booking.' }));
+      }
+    }
+  }, [captureScope, isCurrent]);
+
   const openConversation = useCallback(async (conversation: ConversationSummary) => {
     scopeRef.current.generation += 1;
     scopeRef.current.conversationId = conversation.id;
     acceptedMessagesRef.current = null;
     sendRequestRef.current = null; messageFetchRef.current += 1;
     const scope = captureScope();
-    setSending(false); setMediaBusy(false); setActionBusy(false); setActionTarget(null); setEditTarget(null);
+    setSending(false); setMediaBusy(false); setActionBusy(false); setActionTarget(null); setEditTarget(null); setStatusBusy(false);
     setSelected(conversation);
     setDetail(null);
     setMessages([]);
-    setNextCursor(null); setLoadingOlder(false); setRetryImage(null);
-    olderRequestRef.current = null; paginationInitializedRef.current = false; followLatestRef.current = true;
-    pendingTextRef.current = null; pendingVoiceRef.current = null; pendingImageRef.current = null;
+    setOlderCursor(null);
+    setRetryImage(null); olderRequestRef.current = null;
+    mediaSendIdsRef.current.clear();
+    setPeerRead(null);
+    setLoadingOlder(false);
+    scrollMetricsRef.current = { offset: 0, height: 0, content: 0 };
+    const bookingRef = conversation.bookingId && conversation.scope !== 'direct_driver' ? conversation.bookingRef : null;
+    setBookingContext(bookingRef ? { ref: bookingRef, data: null, loading: true, error: null } : null);
+    if (bookingRef) void loadBookingContext(conversation.id, bookingRef);
     setText('');
     setError(null);
     setLoadingChat(true);
     try {
       const [nextDetail] = await Promise.all([
         api.get<ConversationDetail>(`/api/chat/conversations/${encodeURIComponent(conversation.id)}`),
-        fetchMessages(conversation.id),
+        fetchMessages(conversation.id, { initial: true }),
       ]);
       if (!isCurrent(scope, conversation.id)) return;
       setDetail(nextDetail);
+      const unsent = await loadOutbox(conversation.id);
+      for (const item of unsent) legacyOutboxIdsRef.current.add(item.id);
+      if (unsent.length > 0 && isCurrent(scope, conversation.id)) {
+        setMessages((items) => mergeMessages(items, []).concat(unsent
+          .filter((item) => !items.some((existing) => existing.id === item.id))
+          .map((item): MessageView => ({
+            id: item.id, senderId: '', senderName: 'Admin', senderRole: 'admin', body: item.body, messageType: 'text',
+            deliveryStatus: 'sending', attachments: [], createdAt: item.createdAt, localState: 'failed',
+          }))));
+      }
       setConversations((items) =>
         items.map((item) => (item.id === conversation.id ? { ...item, unreadCount: 0 } : item)),
       );
@@ -406,7 +532,7 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
     } finally {
       if (isCurrent(scope, conversation.id)) setLoadingChat(false);
     }
-  }, [captureScope, fetchMessages, isCurrent]);
+  }, [captureScope, fetchMessages, isCurrent, loadBookingContext]);
 
   const openDriverConversation = useCallback(async (driver: DriverListItem) => {
     if (driverRequestRef.current) return;
@@ -443,15 +569,20 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
     }
   }, [captureScope, isCurrent, openConversation]);
 
-  useEffect(() => {
-    if (!visible) return;
-    void fetchConversations();
-    const timer = setInterval(() => {
-      void fetchConversations();
-      if (selected) fetchMessages(selected.id).catch(() => undefined);
-    }, 10_000);
-    return () => clearInterval(timer);
-  }, [fetchConversations, fetchMessages, scopeKey, selected, visible]);
+  // Never overlapping, paused in the background, and re-run on return to the
+  // foreground so anything missed while away is reconciled from the server.
+  // Requests already discard stale responses through the scope fences.
+  usePolling(fetchConversations, { enabled: visible, intervalMs: 10_000, key: `${scopeKey}|${listKey}` });
+  const selectedId = selected?.id ?? null;
+  const pollMessages = useCallback(async () => {
+    if (selectedId) await fetchMessages(selectedId).catch(() => undefined);
+  }, [fetchMessages, selectedId]);
+  usePolling(pollMessages, { enabled: visible && Boolean(selectedId), intervalMs: 10_000, key: `${scopeKey}|${selectedId}`, immediate: false });
+  const contextRef = bookingContext?.ref ?? null;
+  const pollBookingContext = useCallback(async () => {
+    if (selectedId && contextRef) await loadBookingContext(selectedId, contextRef);
+  }, [contextRef, loadBookingContext, selectedId]);
+  usePolling(pollBookingContext, { enabled: visible && Boolean(selectedId && contextRef), intervalMs: 60_000, key: `${scopeKey}|${selectedId}|${contextRef}`, immediate: false });
 
   useLayoutEffect(() => {
     scopeRef.current.visible = visible;
@@ -469,17 +600,16 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
     setSelected(null);
     setDetail(null);
     setMessages([]);
-    setNextCursor(null); setLoadingOlder(false); setRetryImage(null);
-    olderRequestRef.current = null; paginationInitializedRef.current = false; followLatestRef.current = true;
-    pendingTextRef.current = null; pendingVoiceRef.current = null; pendingImageRef.current = null;
     setText('');
     setError(null);
     setSelectedDriverId(null);
     setActionTarget(null);
     setEditTarget(null);
     setEditText('');
-    // Preserve the operator's explicit audience choice across modal openings.
-    // The drivers entry point uses its own channel without changing this preference.
+    setListCursor(null); setLoadingMoreList(false); setOlderCursor(null); setLoadingOlder(false); setBookingContext(null);
+    mediaSendIdsRef.current.clear();
+    setRetryImage(null); olderRequestRef.current = null;
+    if (visible) setChannel(rememberedInboxTab);
     return () => { scopeRef.current.visible = false; scopeRef.current.generation += 1; };
   }, [entryMode, scopeKey, visible]);
 
@@ -491,52 +621,109 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
     const scope = captureScope();
     void api.get<ConversationDetail>(`/api/chat/conversations/${encodeURIComponent(initialConversationId)}`)
       .then(async (target) => {
-        if (!active || !isCurrent(scope) || !['customer_admin', 'admin_driver', 'customer_driver'].includes(target.channel)) return;
+        if (!active || !isCurrent(scope) || target.channel !== initialConversationChannel) return;
         await openConversation({ ...target, scope: target.bookingId ? 'booking' : 'direct_driver', customerName: '', driverId: null,
           driverName: target.participants?.find((participant) => participant.role === 'driver')?.name ?? null,
           lastMessageBody: null, lastMessageAt: null, lastMessageSenderRole: null, unreadCount: 0, createdAt: '' });
-      }).catch((reason) => { if (active && isCurrent(scope)) setError(reason instanceof Error ? reason.message : 'Could not open chat.'); });
+      }).catch((reason) => { if (active && isCurrent(scope)) setError(reason instanceof Error ? reason.message : 'Could not open this chat.'); });
     return () => { active = false; };
-  }, [captureScope, initialConversationId, isCurrent, openConversation, scopeKey, visible]);
+  }, [captureScope, initialConversationChannel, initialConversationId, isCurrent, openConversation, scopeKey, visible]);
 
   const updateMessage = useCallback((updated: MessageView) => {
     setMessages((items) => items.map((item) => (item.id === updated.id ? updated : item)));
   }, []);
 
-  const handleSend = useCallback(async () => {
-    const body = text.trim();
-    if (!selected || !body || sending || sendRequestRef.current || getRecordingState().phase !== 'idle') return;
+  // Delivers one text message under its client ID. Retrying the same message
+  // reuses the ID, so the server stores it once even if an earlier attempt
+  // succeeded but its response was lost.
+  const deliverText = useCallback(async (message: MessageView) => {
+    if (!selected || sendRequestRef.current) return;
+    const conversationId = selected.id;
     const scope = captureScope();
-    if (!isCurrent(scope, selected.id)) return;
+    if (!isCurrent(scope, conversationId)) return;
     const request = {};
     sendRequestRef.current = request;
     setSending(true);
     setError(null);
-    const pending = pendingChatSend(pendingTextRef.current, body);
-    pendingTextRef.current = pending;
+    setMessages((items) => setLocalState(items, message.id, 'sending'));
     try {
-      const sent = await api.post<MessageView>(
-        `/api/chat/conversations/${encodeURIComponent(selected.id)}/messages`,
-        { body, messageType: 'text', clientMessageId: pending.clientMessageId },
+      const sent = await outbox.send<MessageView>(
+        { conversationId, body: message.body, messageType: 'text', clientMessageId: message.id },
+        () => isCurrent(scope, conversationId),
       );
-      if (!isCurrent(scope, selected.id)) return;
+      if (!isCurrent(scope, conversationId)) return;
       messageFetchRef.current += 1;
-      setMessages((items) => items.some((item) => item.id === sent.id) ? items : [...items, sent]);
-      followLatestRef.current = true;
+      if (legacyOutboxIdsRef.current.has(message.id)) {
+        await removeFromOutbox(conversationId, message.id);
+        legacyOutboxIdsRef.current.delete(message.id);
+      }
+      setMessages((items) => replaceMessage(items, message.id, sent));
       playSent(sent.id);
-      pendingTextRef.current = null;
-      setText('');
-      markRead(selected.id);
+      markRead(conversationId, sent.id);
       void fetchConversations();
     } catch (err) {
-      if (isCurrent(scope, selected.id)) setError(err instanceof Error ? err.message : 'Could not send message.');
+      if (!isCurrent(scope, conversationId)) return;
+      setMessages((items) => setLocalState(items, message.id, 'failed'));
+      setError(err instanceof Error ? `${err.message} Tap the message to try again.` : 'Could not send message. Tap it to try again.');
     } finally {
       if (sendRequestRef.current === request) sendRequestRef.current = null;
-      if (isCurrent(scope, selected.id)) setSending(false);
+      if (isCurrent(scope, conversationId)) setSending(false);
     }
-  }, [captureScope, fetchConversations, getRecordingState, isCurrent, markRead, playSent, selected, sending, text]);
+  }, [captureScope, fetchConversations, isCurrent, markRead, outbox.send, playSent, selected]);
+
+  // Closed threads stay closed: new messages never reopen them, and nobody can
+  // post until staff reopen. History is kept either way.
+  const changeConversationStatus = useCallback(async (next: 'close' | 'reopen') => {
+    if (!selected || statusBusy) return;
+    const conversationId = selected.id;
+    const scope = captureScope();
+    setStatusBusy(true);
+    setError(null);
+    try {
+      await api.patch(`/api/chat/conversations/${encodeURIComponent(conversationId)}`, next === 'close' ? { close: true } : { reopen: true });
+      const nextDetail = await api.get<ConversationDetail>(`/api/chat/conversations/${encodeURIComponent(conversationId)}`);
+      if (!isCurrent(scope, conversationId)) return;
+      setDetail(nextDetail);
+      setConversations((items) => items.map((item) => (item.id === conversationId
+        ? { ...item, status: nextDetail.status, locked: nextDetail.locked } : item)));
+      void fetchConversations();
+    } catch (err) {
+      if (isCurrent(scope, conversationId)) setError(err instanceof Error ? err.message : 'Could not update this conversation.');
+    } finally {
+      if (isCurrent(scope, conversationId)) setStatusBusy(false);
+    }
+  }, [captureScope, fetchConversations, isCurrent, selected, statusBusy]);
+
+  const handleSend = useCallback(async () => {
+    const body = text.trim();
+    if (!selected || !body || sending || sendRequestRef.current || getRecordingState().phase !== 'idle') return;
+    const optimistic: MessageView = {
+      id: createClientMessageId(), senderId: '', senderName: 'Admin', senderRole: 'admin', body,
+      messageType: 'text', deliveryStatus: 'sending', attachments: [], createdAt: new Date().toISOString(), localState: 'sending',
+    };
+    setMessages((items) => mergeMessages(items, []).concat(optimistic));
+    await deliverText(optimistic);
+  }, [deliverText, getRecordingState, selected, sending, text]);
+
+  const discardFailed = useCallback(async (message: MessageView) => {
+    if (message.localState !== 'failed' || !selected) return;
+    const scope = captureScope();
+    try {
+      // The reviewed legacy text becomes a durable draft before its old copy is removed.
+      if (!text && message.body) await outbox.keepDraft(message.body);
+      if (!isCurrent(scope, selected.id)) return;
+      if (legacyOutboxIdsRef.current.has(message.id)) {
+        await removeFromOutbox(selected.id, message.id);
+        legacyOutboxIdsRef.current.delete(message.id);
+      }
+      if (!isCurrent(scope, selected.id)) return;
+      setMessages((items) => items.filter((item) => item.id !== message.id));
+      if (!text && message.body) setText(message.body);
+    } catch (reason) { if (isCurrent(scope, selected.id)) setError(reason instanceof Error ? reason.message : 'The earlier saved copy could not be removed.'); }
+  }, [captureScope, isCurrent, outbox.keepDraft, selected, text]);
 
   const inputDisabled =
+    !outbox.ready ||
     sending ||
     voiceBusy ||
     recorderState.phase !== 'idle' ||
@@ -557,7 +744,6 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
   }, [captureScope, inputDisabled, isCurrent, voiceBusy, startRecording]);
 
   const cancelVoiceRecording = useCallback(async () => {
-    pendingVoiceRef.current = null;
     await cancelRecording();
     setVoiceBusy(false);
   }, [cancelRecording]);
@@ -573,31 +759,31 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
     try {
       const uri = await finishRecording();
       if (!uri || !isCurrent(scope, selected.id)) return;
-      const pending = pendingChatSend(pendingVoiceRef.current, uri);
-      pendingVoiceRef.current = pending;
-      const attachment = pending.attachment ?? await uploadChatVoiceAttachment(uri);
-      pending.attachment = attachment;
-      if (!isCurrent(scope, selected.id) || getRecordingState().phase !== 'ready') return;
-      const sent = await api.post<MessageView>(
-        `/api/chat/conversations/${encodeURIComponent(selected.id)}/messages`,
-        { body: null, messageType: 'audio', attachment, clientMessageId: pending.clientMessageId },
+      const pending = mediaSendIdsRef.current.get(uri) ?? { id: createClientMessageId() };
+      mediaSendIdsRef.current.set(uri, pending);
+      const clientMessageId = pending.id;
+      const sent = await outbox.send<MessageView>(
+        { conversationId: selected.id, body: null, messageType: 'audio', asset: { uri }, clientMessageId },
+        () => isCurrent(scope, selected.id) && getRecordingState().phase === 'ready',
       );
       if (!isCurrent(scope, selected.id)) return;
+      mediaSendIdsRef.current.delete(uri);
       messageFetchRef.current += 1;
-      setMessages((items) => items.some((item) => item.id === sent.id) ? items : [...items, sent]);
-      followLatestRef.current = true;
+      setMessages((items) => mergeMessages(items, [sent]));
       playSent(sent.id);
-      markRead(selected.id);
+      markRead(selected.id, sent.id);
       void fetchConversations();
-      pendingVoiceRef.current = null;
       await cancelRecording();
     } catch (err) {
-      if (isCurrent(scope, selected.id)) setError(err instanceof Error ? err.message : 'Could not send voice message. Tap Send voice to retry.');
+      if (isCurrent(scope, selected.id)) {
+        if (outbox.isSavedError(err)) { mediaSendIdsRef.current.clear(); await cancelRecording(); }
+        setError(err instanceof Error ? err.message : 'Could not send voice message. Review the saved message to retry.');
+      }
     } finally {
       if (sendRequestRef.current === request) sendRequestRef.current = null;
       if (isCurrent(scope, selected.id)) setVoiceBusy(false);
     }
-  }, [captureScope, fetchConversations, getRecordingState, isCurrent, markRead, playSent, selected, sending, voiceBusy, cancelRecording, finishRecording]);
+  }, [captureScope, fetchConversations, getRecordingState, isCurrent, markRead, outbox.isSavedError, outbox.send, playSent, selected, sending, voiceBusy, cancelRecording, finishRecording]);
 
   const sendImageAsset = useCallback(async (asset: ChatLocalAsset) => {
     if (!selected || mediaBusy || sending || sendRequestRef.current || getRecordingState().phase !== 'idle') return;
@@ -608,35 +794,33 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
     setMediaBusy(true);
     setSending(true);
     setError(null);
+    setRetryImage(asset);
     try {
-      const pending = pendingChatSend(pendingImageRef.current, asset.uri);
-      pendingImageRef.current = pending;
-      const attachment = pending.attachment ?? await uploadChatImageAttachment(asset);
-      pending.attachment = attachment;
-      if (!isCurrent(scope, selected.id)) return;
-      const sent = await api.post<MessageView>(
-        `/api/chat/conversations/${encodeURIComponent(selected.id)}/messages`,
-        { body: null, messageType: 'image', attachment, clientMessageId: pending.clientMessageId },
+      const pending = mediaSendIdsRef.current.get(asset.uri) ?? { id: createClientMessageId() };
+      mediaSendIdsRef.current.set(asset.uri, pending);
+      const clientMessageId = pending.id;
+      const sent = await outbox.send<MessageView>(
+        { conversationId: selected.id, body: null, messageType: 'image', asset, clientMessageId },
+        () => isCurrent(scope, selected.id),
       );
       if (!isCurrent(scope, selected.id)) return;
+      mediaSendIdsRef.current.delete(asset.uri);
       messageFetchRef.current += 1;
-      setMessages((items) => items.some((item) => item.id === sent.id) ? items : [...items, sent]);
-      followLatestRef.current = true;
-      playSent(sent.id);
-      pendingImageRef.current = null;
+      setMessages((items) => mergeMessages(items, [sent]));
       setRetryImage(null);
-      markRead(selected.id);
+      playSent(sent.id);
+      markRead(selected.id, sent.id);
       void fetchConversations();
     } catch (err) {
       if (isCurrent(scope, selected.id)) {
-        setRetryImage(asset);
-        setError(err instanceof Error ? err.message : 'Could not send photo. Tap Retry photo.');
+        if (outbox.isSavedError(err)) { mediaSendIdsRef.current.clear(); setRetryImage(null); }
+        setError(err instanceof Error ? err.message : 'Could not send photo. Review the saved message to retry.');
       }
     } finally {
       if (sendRequestRef.current === request) sendRequestRef.current = null;
       if (isCurrent(scope, selected.id)) { setSending(false); setMediaBusy(false); }
     }
-  }, [captureScope, fetchConversations, getRecordingState, isCurrent, markRead, mediaBusy, playSent, selected, sending]);
+  }, [captureScope, fetchConversations, getRecordingState, isCurrent, markRead, mediaBusy, outbox.isSavedError, outbox.send, playSent, selected, sending]);
 
   const pickImageFromLibrary = useCallback(async () => {
     if (inputDisabled || !selected) return;
@@ -799,21 +983,71 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
 
           {selected ? (
             <>
+              {detail ? (
+                <View style={styles.threadBar}>
+                  <Text style={styles.threadStatus} accessibilityLiveRegion="polite">
+                    {detail.status === 'open' ? (detail.locked ? 'Open · locked' : 'Open') : detail.status === 'closed' ? 'Closed' : 'Archived'}
+                  </Text>
+                  <AppButton
+                    label={detail.status === 'open' ? 'Close conversation' : 'Reopen'}
+                    variant="secondary"
+                    onPress={() => { void changeConversationStatus(detail.status === 'open' ? 'close' : 'reopen'); }}
+                    loading={statusBusy}
+                    disabled={statusBusy || loadingChat}
+                    style={styles.threadAction}
+                  />
+                </View>
+              ) : null}
+              {bookingContext ? (
+                <ChatBookingContext
+                  bookingRef={bookingContext.ref}
+                  data={bookingContext.data}
+                  loading={bookingContext.loading}
+                  error={bookingContext.error}
+                  onRefresh={() => { if (selected) void loadBookingContext(selected.id, bookingContext.ref); }}
+                  onOpenBooking={onOpenBooking}
+                />
+              ) : null}
               <ScrollView
                 ref={scrollRef}
                 style={styles.messages}
                 contentContainerStyle={styles.messagesContent}
                 keyboardShouldPersistTaps="handled"
                 keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
-                maintainVisibleContentPosition={{ minIndexForVisible: 1 }}
-                scrollEventThrottle={100}
-                onScroll={({ nativeEvent }) => {
-                  followLatestRef.current = nativeEvent.contentOffset.y + nativeEvent.layoutMeasurement.height >= nativeEvent.contentSize.height - 80;
+                scrollEventThrottle={32}
+                onScroll={(event) => {
+                  const { contentOffset, layoutMeasurement } = event.nativeEvent;
+                  scrollMetricsRef.current.offset = contentOffset.y;
+                  scrollMetricsRef.current.height = layoutMeasurement.height;
                 }}
-                onContentSizeChange={() => { if (followLatestRef.current) scrollRef.current?.scrollToEnd({ animated: true }); }}
+                onContentSizeChange={(_, contentHeight) => {
+                  const metrics = scrollMetricsRef.current;
+                  const previous = metrics.content;
+                  metrics.content = contentHeight;
+                  if (keepScrollPositionRef.current) {
+                    // Older messages were prepended: keep the same message in view.
+                    keepScrollPositionRef.current = false;
+                    scrollRef.current?.scrollTo({ y: metrics.offset + (contentHeight - previous), animated: false });
+                    return;
+                  }
+                  // Follow new messages only when already at the bottom, so reading
+                  // history is never interrupted by an incoming message.
+                  if (previous === 0 || metrics.offset + metrics.height >= previous - 120) {
+                    scrollRef.current?.scrollToEnd({ animated: previous !== 0 });
+                  }
+                }}
               >
-                {nextCursor ? <AppButton label={loadingOlder ? 'Loading older messages...' : 'Load older messages'}
-                  variant="secondary" onPress={() => { void loadOlderMessages(); }} loading={loadingOlder} disabled={loadingOlder} /> : null}
+                {olderCursor ? (
+                  <Pressable
+                    onPress={() => { void loadOlderMessages(); }}
+                    disabled={loadingOlder}
+                    accessibilityRole="button"
+                    accessibilityLabel="Load earlier messages"
+                    style={({ pressed }) => [styles.loadEarlier, pressed && styles.pressed]}
+                  >
+                    {loadingOlder ? <ActivityIndicator color={colors.accent} /> : <Text style={styles.loadEarlierText}>Load earlier messages</Text>}
+                  </Pressable>
+                ) : null}
                 {loadingChat && messages.length === 0 ? (
                   <View style={styles.loading}>
                     <ActivityIndicator color={colors.accent} />
@@ -825,7 +1059,7 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
                     <Text style={styles.muted}>Send the first message from the hub.</Text>
                   </View>
                 ) : (
-                  messages.map((message) => {
+                  messages.filter((message) => !message.localState || !outbox.items.some((item) => item.clientMessageId === message.id)).map((message) => {
                     const mine = message.senderRole === 'admin';
                     const audioAttachment = getAudioAttachment(message);
                     const imageAttachment = getImageAttachment(message);
@@ -861,11 +1095,36 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
                             {chatMessageDisplayText(message.body || 'Attachment')}
                           </Text>
                         )}
-                        <Text style={[styles.time, mine ? styles.timeMine : styles.timeOther]}>
-                          {formatTime(message.createdAt)}
+                        <Text
+                          style={[styles.time, mine ? styles.timeMine : styles.timeOther, message.localState === 'failed' && styles.timeFailed]}
+                          accessibilityLiveRegion={message.localState ? 'polite' : 'none'}
+                        >
+                          {message.localState === 'sending'
+                            ? 'Sending…'
+                            : message.localState === 'failed'
+                              ? 'Not sent · Tap to retry · Hold to remove'
+                              : mine
+                                ? `${formatTime(message.createdAt)} · ${peerRead && peerRead.conversationId === selected?.id && compareServerMessages(message, peerRead) <= 0 ? 'Read' : 'Sent'}`
+                                : formatTime(message.createdAt)}
                         </Text>
                       </>
                     );
+                    if (message.localState) {
+                      return (
+                        <View key={message.id} style={[styles.messageRow, styles.messageRowMine]}>
+                          <Pressable
+                            onPress={() => { if (message.localState === 'failed') void deliverText(message); }}
+                            onLongPress={() => { void discardFailed(message); }}
+                            disabled={message.localState !== 'failed'}
+                            accessibilityRole="button"
+                            accessibilityLabel={message.localState === 'failed' ? 'Message not sent. Double tap to try again.' : 'Sending message'}
+                            style={[bubbleStyle, message.localState === 'sending' && styles.bubbleSending, message.localState === 'failed' && styles.bubbleFailed]}
+                          >
+                            {bubbleContent}
+                          </Pressable>
+                        </View>
+                      );
+                    }
                     return (
                       <View
                         key={message.id}
@@ -886,14 +1145,26 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
                     );
                   })
                 )}
+                <ChatOutboxPanel items={outbox.items} error={outbox.error} disabled={inputDisabled}
+                  retry={async (item) => {
+                    const scope = captureScope();
+                    const sent = await outbox.retry<MessageView>(item);
+                    if (isCurrent(scope, item.conversationId)) {
+                      setMessages((current) => mergeMessages(current, [sent])); playSent(sent.id);
+                      markRead(item.conversationId, sent.id);
+                      void fetchConversations();
+                      if (item.messageType === 'image') setRetryImage(null);
+                      if (item.messageType === 'audio') await cancelRecording();
+                    }
+                  }} discard={outbox.discard} reload={outbox.reload} />
               </ScrollView>
 
               <View style={[styles.composer, { paddingBottom: bottomPadding }]}>
                 {inputDisabled && !loadingChat && !recordingComposerActive ? (
                   <Text style={styles.inputHint}>This conversation cannot accept new messages right now.</Text>
                 ) : null}
-                {retryImage ? <AppButton label="Retry photo" variant="secondary"
-                  onPress={() => { void sendImageAsset(retryImage); }} disabled={inputDisabled} /> : null}
+            {retryImage ? <AppButton label="Retry photo" variant="secondary"
+              onPress={() => { void sendImageAsset(retryImage); }} disabled={inputDisabled} /> : null}
                 {recordingComposerActive ? (
                   <View style={styles.recordingRow}>
                     <View style={styles.recordingPill}>
@@ -922,7 +1193,7 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
                   <View style={styles.composerFields}>
                     <TextInput
                       value={text}
-                      onChangeText={setText}
+                      onChangeText={(value) => { setText(value); outbox.saveDraft(value); }}
                       placeholder="Message..."
                       placeholderTextColor={colors.subtle}
                       editable={!inputDisabled}
@@ -973,10 +1244,14 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
                   value={query}
                   onChangeText={setQuery}
                   onSubmitEditing={() => void fetchConversations()}
-                  placeholder={entryMode === 'drivers' ? 'Search driver name or phone...' : 'Search booking ref...'}
+                  placeholder={entryMode === 'drivers' ? 'Search driver name or phone...' : 'Search ref, name, phone or driver...'}
                   placeholderTextColor={colors.subtle}
                   style={styles.searchInput}
-                  autoCapitalize={entryMode === 'drivers' ? 'none' : 'characters'}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  returnKeyType="search"
+                  clearButtonMode="while-editing"
+                  accessibilityLabel={entryMode === 'drivers' ? 'Search drivers' : 'Search conversations'}
                 />
                 <AppButton label="Refresh" variant="secondary" onPress={fetchConversations} style={styles.refreshButton} />
               </View>
@@ -1022,15 +1297,14 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
                 </View>
               </View>
               {entryMode !== 'drivers' ? <View style={styles.channelFilters}>
-                {CHANNEL_FILTERS.map((item) => {
+                {INBOX_TABS.map((item) => {
                   const active = item.value === channel;
                   return (
                     <Pressable
                       key={item.value}
-                      onPress={() => setChannel(item.value)}
-                      accessibilityLabel={item.label}
+                      onPress={() => { rememberedInboxTab = item.value; setChannel(item.value); }}
+                      accessibilityRole="tab"
                       accessibilityState={{ selected: active }}
-                      accessibilityRole="button"
                       style={({ pressed }) => [
                         styles.filterPill,
                         active && styles.filterPillActive,
@@ -1083,12 +1357,15 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
                       <View style={styles.metaRow}>
                         <Text style={styles.channelLabel}>{CHANNEL_LABELS[conversation.channel]}</Text>
                         <Text style={styles.statusText}>{conversation.status}</Text>
-                        <Text style={styles.timeLabel}>{formatRelative(conversation.lastMessageAt)}</Text>
+                        <Text style={styles.timeLabel}>{formatRelative(conversation.lastMessageAt ?? conversation.lastActivityAt ?? null)}</Text>
                       </View>
                       <Text style={styles.people} numberOfLines={1}>
                         {conversation.scope === 'direct_driver' || !conversation.bookingId ? 'Private driver chat' : conversation.customerName || 'Customer'}
                         {conversation.driverName ? ` - Driver: ${conversation.driverName}` : ''}
                       </Text>
+                      {conversation.bookingId && conversation.bookingStatus ? (
+                        <Text style={styles.bookingStatus} numberOfLines={1}>Booking: {conversation.bookingStatus.replace(/_/g, ' ')}</Text>
+                      ) : null}
                       <Text style={styles.preview} numberOfLines={2}>
                         {conversation.lastMessageSenderRole === 'admin' ? 'You: ' : ''}
                         {conversation.lastMessageBody || 'No message preview yet'}
@@ -1096,6 +1373,15 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
                     </Pressable>
                   ))
                 )}
+                {listCursor && visibleConversations.length > 0 ? (
+                  <AppButton
+                    label="Show older conversations"
+                    variant="secondary"
+                    onPress={() => { void loadMoreConversations(); }}
+                    loading={loadingMoreList}
+                    disabled={loadingMoreList}
+                  />
+                ) : null}
             </ScrollView>
           )}
           <MessageActionsOverlay
@@ -1525,6 +1811,29 @@ const styles = StyleSheet.create({
   deletedBody: { fontStyle: 'italic', opacity: 0.72 },
   time: { fontSize: 10, marginTop: 2, textAlign: 'right' },
   timeMine: { color: 'rgba(9,9,11,0.72)' },
+  // Status text stays dark on the accent bubble; the border carries the state.
+  timeFailed: { color: colors.accentText, fontWeight: '800' },
+  threadBar: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm,
+    paddingHorizontal: space.md, paddingVertical: space.xs, borderBottomWidth: 1, borderBottomColor: colors.border,
+  },
+  threadStatus: { color: colors.muted, fontSize: fontSize.sm, fontWeight: '700', flexShrink: 1 },
+  threadAction: { minHeight: 44 },
+  bookingStatus: { color: colors.muted, fontSize: fontSize.xs, fontWeight: '700' },
+  bubbleSending: { opacity: 0.85 },
+  bubbleFailed: { borderColor: colors.danger, borderWidth: 2 },
+  loadEarlier: {
+    alignSelf: 'center',
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: space.md,
+    marginBottom: space.sm,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  loadEarlierText: { color: colors.text, fontSize: fontSize.sm, fontWeight: '700' },
   timeOther: { color: colors.subtle },
   composer: {
     borderTopWidth: 1,

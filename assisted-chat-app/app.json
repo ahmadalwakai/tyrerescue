@@ -2,7 +2,7 @@
   "expo": {
     "name": "Tyre Rescue Assisted Chat",
     "slug": "tyre-rescue-assisted-chat",
-    "version": "1.0.12",
+    "version": "1.0.17",
     "orientation": "portrait",
     "scheme": "tyrerescueassistedchat",
     "userInterfaceStyle": "dark",
@@ -37,7 +37,7 @@
     },
     "ios": {
       "bundleIdentifier": "uk.tyrerescue.assistedchat",
-      "buildNumber": "52",
+      "buildNumber": "61",
       "supportsTablet": true,
       "icon": "./assets/administration-icon.jpg",
       "infoPlist": {
@@ -92,10 +92,10 @@
         "expo-notifications",
         {
           "sounds": [
-            "./assets/sounds/assisted_notification.wav",
             "./assets/sounds/urgent_booking.mp3",
             "./assets/sounds/chat-send.wav",
-            "./assets/sounds/chat-receive.wav"
+            "./assets/sounds/chat-receive.wav",
+            "./assets/sounds/assisted_notification.wav"
           ]
         }
       ]

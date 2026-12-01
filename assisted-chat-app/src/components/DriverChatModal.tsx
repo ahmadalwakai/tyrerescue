@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Modal,
   Platform,
   Pressable,
@@ -16,15 +17,17 @@ import { getAdminSessionRevision } from '@/hooks/useAdminSession';
 import { useChatSounds } from '@/hooks/useChatSounds';
 import { useChatVoiceRecorder } from '@/hooks/useChatVoiceRecorder';
 import { chatMessageDisplayText } from '@/lib/chat-message-display';
-import { mergeChatMessages, pendingChatSend, type PendingChatSend } from '@/lib/chat-message-state';
 import { AppButton, StatusBanner } from './ui';
 import { colors, fontSize, radius, space } from './theme';
 import { ChatScreenLayout, useChatBottomPadding } from './chat/ChatScreenLayout';
-import { uploadChatImageAttachment, uploadChatVoiceAttachment, type ChatLocalAsset } from '@/lib/chat-attachments';
+import { type ChatLocalAsset } from '@/lib/chat-attachments';
 import { saveChatAttachmentToDevice } from '@/lib/chat-download';
 import { ChatComposerIconButton } from './ChatComposerIconButton';
 import { ChatImageBubble, ChatPhotoPreview } from './ChatImageBubble';
 import { VoiceMessageBubble } from './VoiceMessageBubble';
+import { compareServerMessages, createClientMessageId, mergeMessages, newestServerMessageId } from '@/lib/chat-sync';
+import { useDurableChatOutbox } from '@/hooks/useDurableChatOutbox';
+import { ChatOutboxPanel } from './chat/ChatOutboxPanel';
 
 type ChatRole = 'customer' | 'admin' | 'driver';
 type MessageType = 'text' | 'image' | 'audio' | 'admin_note';
@@ -73,6 +76,8 @@ interface CreateConversationResponse {
 interface MessagesResponse {
   messages: MessageView[];
   nextCursor: string | null;
+  /** Newest message the other side has opened (newest page only). */
+  peerReadUpTo?: { id: string; createdAt: string } | null;
 }
 
 function formatTime(iso: string): string {
@@ -105,7 +110,10 @@ export function DriverChatModal({ visible, bookingId, bookingRef, onClose, onDis
   const [messages, setMessages] = useState<MessageView[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const paginationInitializedRef = useRef(false);
+  const followLatestRef = useRef(true);
   const [retryImage, setRetryImage] = useState<ChatLocalAsset | null>(null);
+  const olderRequestRef = useRef<object | null>(null);
   const [text, setText] = useState('');
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
@@ -119,16 +127,11 @@ export function DriverChatModal({ visible, bookingId, bookingRef, onClose, onDis
   const [previewUri, setPreviewUri] = useState<string | null>(null);
   const scrollRef = useRef<ScrollView>(null);
   const sendRequestRef = useRef<object | null>(null);
-  const pendingTextRef = useRef<PendingChatSend | null>(null);
-  const pendingVoiceRef = useRef<PendingChatSend | null>(null);
-  const pendingImageRef = useRef<PendingChatSend | null>(null);
-  const olderRequestRef = useRef<object | null>(null);
-  const paginationInitializedRef = useRef(false);
-  const followLatestRef = useRef(true);
   const messageFetchRef = useRef(0);
   const acceptedMessagesRef = useRef<{ id: string; messages: MessageView[] } | null>(null);
   const bottomPadding = useChatBottomPadding();
   const scopeKey = `${getAdminSessionRevision()}:${getApiContextRevision()}:${bookingId ?? ''}`;
+  const outbox = useDurableChatOutbox(conversationId, scopeKey, setText);
   const scopeRef = useRef({ visible, scopeKey, generation: 0, conversationId: null as string | null });
   // Start a new fence generation when visibility or account scope changes.
   // Done in a layout effect (refs must not be written during render); it
@@ -158,8 +161,21 @@ export function DriverChatModal({ visible, bookingId, bookingRef, onClose, onDis
     onClose();
   }, [onClose, cancelRecording]);
 
-  const markRead = useCallback((id: string) => {
-    api.post(`/api/chat/conversations/${encodeURIComponent(id)}/read`).catch(() => undefined);
+  // Marks read only up to the newest message actually shown, and only in the foreground.
+  const [peerRead, setPeerRead] = useState<{ conversationId: string; id: string; createdAt: string } | null>(null);
+  const markRead = useCallback((id: string, lastReadMessageId: string | null) => {
+    if (!lastReadMessageId || AppState.currentState !== 'active') return;
+    api.post(`/api/chat/conversations/${encodeURIComponent(id)}/read`, { lastReadMessageId }).catch(() => undefined);
+  }, []);
+  // One client ID per pending text or captured file: a retry of the same
+  // content repeats the identical request and the server stores it once.
+  const pendingSendsRef = useRef(new Map<string, { id: string; attachment?: object }>());
+  const pendingSend = useCallback((key: string) => {
+    const existing = pendingSendsRef.current.get(key);
+    if (existing) return existing;
+    const created: { id: string; attachment?: object } = { id: createClientMessageId() };
+    pendingSendsRef.current.set(key, created);
+    return created;
   }, []);
 
   const fetchMessages = useCallback(async (id: string) => {
@@ -171,27 +187,32 @@ export function DriverChatModal({ visible, bookingId, bookingRef, onClose, onDis
     if (!isCurrent(scope, id) || request !== messageFetchRef.current) return;
     const previous = acceptedMessagesRef.current;
     const knownIds = new Set(previous?.id === id ? previous.messages.map((message) => message.id) : []);
-    // A busy room can receive more than one page between polls. Fill that gap
-    // before merging, so the older-history cursor never skips those messages.
+    // Bridge messages received between polls before advancing the visible snapshot.
     const visitedCursors = new Set<string>();
-    while (knownIds.size > 0 && data.nextCursor && !data.messages.some((message) => knownIds.has(message.id))) {
+    while (knownIds.size > 0 && data.nextCursor && !(data.messages ?? []).some((message) => knownIds.has(message.id))) {
       if (visitedCursors.has(data.nextCursor)) break;
       visitedCursors.add(data.nextCursor);
       const page = await api.get<MessagesResponse>(
         `/api/chat/conversations/${encodeURIComponent(id)}/messages?limit=50&cursor=${encodeURIComponent(data.nextCursor)}`,
       );
       if (!isCurrent(scope, id) || request !== messageFetchRef.current) return;
-      data = { messages: mergeChatMessages(page.messages ?? [], data.messages ?? []), nextCursor: page.nextCursor };
+      // Keep the newest page's read marker; older pages must not move it back.
+      data = { ...data, messages: mergeMessages(page.messages ?? [], data.messages ?? []), nextCursor: page.nextCursor };
     }
-    acceptedMessagesRef.current = { id: id, messages: data.messages ?? [] };
-    setMessages((items) => mergeChatMessages(items, data.messages ?? []));
+    const latest = data.messages ?? [];
+    acceptedMessagesRef.current = { id: id, messages: latest };
+    setMessages((items) => mergeMessages(items, latest));
     if (!paginationInitializedRef.current || (previous?.id === id && previous.messages.length === 0)) {
       paginationInitializedRef.current = true;
-      setNextCursor(data.nextCursor);
+      setNextCursor(data.nextCursor ?? null);
     }
-    observeMessages(data.messages ?? [], id);
-    markRead(id);
+    observeMessages(latest, id);
+    markRead(id, newestServerMessageId(latest));
+    const marker = data.peerReadUpTo;
+    // Receipts come only from the other side's read marker and never move backwards.
+    if (marker) setPeerRead((current) => (current?.conversationId === id && compareServerMessages(current, marker) >= 0 ? current : { conversationId: id, ...marker }));
   }, [captureScope, isCurrent, markRead, observeMessages]);
+
 
   const loadOlderMessages = useCallback(async () => {
     if (!conversationId || !nextCursor || olderRequestRef.current) return;
@@ -208,11 +229,14 @@ export function DriverChatModal({ visible, bookingId, bookingRef, onClose, onDis
       );
       if (!isCurrent(scope, id) || olderRequestRef.current !== request) return;
       followLatestRef.current = false;
-      // Keep fresher edits/deletions from polling when the pages overlap.
-      setMessages((items) => mergeChatMessages(data.messages ?? [], items));
-      setNextCursor(data.nextCursor);
+      // A late historical page cannot overwrite fresher edits or local outbox state.
+      setMessages((items) => {
+        const existingIds = new Set(items.map((message) => message.id));
+        return mergeMessages(items, (data.messages ?? []).filter((message) => !existingIds.has(message.id)));
+      });
+      setNextCursor(data.nextCursor ?? null);
     } catch (err) {
-      if (isCurrent(scope, id)) setError(err instanceof Error ? err.message : 'Could not load older messages.');
+      if (isCurrent(scope, id)) setError(err instanceof Error ? err.message : 'Could not load earlier messages.');
     } finally {
       if (olderRequestRef.current === request) olderRequestRef.current = null;
       if (isCurrent(scope, id)) setLoadingOlder(false);
@@ -266,14 +290,14 @@ export function DriverChatModal({ visible, bookingId, bookingRef, onClose, onDis
     sendRequestRef.current = null; messageFetchRef.current += 1;
     scopeRef.current.conversationId = null;
     acceptedMessagesRef.current = null;
+    olderRequestRef.current = null; paginationInitializedRef.current = false; followLatestRef.current = true;
+    pendingSendsRef.current.clear();
+    setNextCursor(null); setLoadingOlder(false); setRetryImage(null);
     setPreviewUri(null);
     setSending(false); setMediaBusy(false); setVoiceBusy(false); setActionBusy(false);
     setConversationId(null);
     setDetail(null);
     setMessages([]);
-    setNextCursor(null); setLoadingOlder(false); setRetryImage(null);
-    olderRequestRef.current = null; paginationInitializedRef.current = false; followLatestRef.current = true;
-    pendingTextRef.current = null; pendingVoiceRef.current = null; pendingImageRef.current = null;
     setText('');
     setActionTarget(null);
     setEditTarget(null);
@@ -304,30 +328,30 @@ export function DriverChatModal({ visible, bookingId, bookingRef, onClose, onDis
     sendRequestRef.current = request;
     setSending(true);
     setError(null);
-    const pending = pendingChatSend(pendingTextRef.current, body);
-    pendingTextRef.current = pending;
     try {
-      const sent = await api.post<MessageView>(
-        `/api/chat/conversations/${encodeURIComponent(conversationId)}/messages`,
-        { body, messageType: 'text', clientMessageId: pending.clientMessageId },
+      // A new composer send is a new intent. Saved messages retry through their own panel.
+      const pending = { id: createClientMessageId() };
+      const sent = await outbox.send<MessageView>(
+        { conversationId, body, messageType: 'text', clientMessageId: pending.id },
+        () => isCurrent(scope, conversationId),
       );
+      pendingSendsRef.current.delete(`text:${conversationId}:${body}`);
       if (!isCurrent(scope, conversationId)) return;
       messageFetchRef.current += 1;
-      setMessages((prev) => prev.some((item) => item.id === sent.id) ? prev : [...prev, sent]);
-      followLatestRef.current = true;
+      setMessages((prev) => mergeMessages(prev, [sent]));
       playSent(sent.id);
-      pendingTextRef.current = null;
       setText('');
-      markRead(conversationId);
+      markRead(conversationId, sent.id);
     } catch (err) {
       if (isCurrent(scope, conversationId)) setError(err instanceof Error ? err.message : 'Could not send message');
     } finally {
       if (sendRequestRef.current === request) sendRequestRef.current = null;
       if (isCurrent(scope, conversationId)) setSending(false);
     }
-  }, [captureScope, conversationId, getRecordingState, isCurrent, markRead, playSent, sending, text]);
+  }, [captureScope, conversationId, getRecordingState, isCurrent, markRead, outbox.send, playSent, sending, text]);
 
   const inputDisabled =
+    !outbox.ready ||
     loading ||
     sending ||
     voiceBusy ||
@@ -348,7 +372,6 @@ export function DriverChatModal({ visible, bookingId, bookingRef, onClose, onDis
   }, [captureScope, inputDisabled, isCurrent, voiceBusy, startRecording]);
 
   const cancelVoiceRecording = useCallback(async () => {
-    pendingVoiceRef.current = null;
     await cancelRecording();
     setVoiceBusy(false);
   }, [cancelRecording]);
@@ -364,30 +387,28 @@ export function DriverChatModal({ visible, bookingId, bookingRef, onClose, onDis
     try {
       const uri = await finishRecording();
       if (!uri || !isCurrent(scope, conversationId)) return;
-      const pending = pendingChatSend(pendingVoiceRef.current, uri);
-      pendingVoiceRef.current = pending;
-      const attachment = pending.attachment ?? await uploadChatVoiceAttachment(uri);
-      pending.attachment = attachment;
-      if (!isCurrent(scope, conversationId) || getRecordingState().phase !== 'ready') return;
-      const sent = await api.post<MessageView>(
-        `/api/chat/conversations/${encodeURIComponent(conversationId)}/messages`,
-        { body: null, messageType: 'audio', attachment, clientMessageId: pending.clientMessageId },
+      const pending = pendingSend(`voice:${conversationId}:${uri}`);
+      const sent = await outbox.send<MessageView>(
+        { conversationId, body: null, messageType: 'audio', asset: { uri }, clientMessageId: pending.id },
+        () => isCurrent(scope, conversationId) && getRecordingState().phase === 'ready',
       );
+      pendingSendsRef.current.delete(`voice:${conversationId}:${uri}`);
       if (!isCurrent(scope, conversationId)) return;
       messageFetchRef.current += 1;
-      setMessages((items) => items.some((item) => item.id === sent.id) ? items : [...items, sent]);
-      followLatestRef.current = true;
+      setMessages((items) => mergeMessages(items, [sent]));
       playSent(sent.id);
-      markRead(conversationId);
-      pendingVoiceRef.current = null;
+      markRead(conversationId, sent.id);
       await cancelRecording();
     } catch (err) {
-      if (isCurrent(scope, conversationId)) setError(err instanceof Error ? err.message : 'Could not send voice message. Tap Send voice to retry.');
+      if (isCurrent(scope, conversationId)) {
+        if (outbox.isSavedError(err)) { pendingSendsRef.current.clear(); await cancelRecording(); }
+        setError(err instanceof Error ? err.message : 'Could not send voice message. Review the saved message to retry.');
+      }
     } finally {
       if (sendRequestRef.current === request) sendRequestRef.current = null;
       if (isCurrent(scope, conversationId)) setVoiceBusy(false);
     }
-  }, [captureScope, getRecordingState, isCurrent, markRead, playSent, conversationId, sending, voiceBusy, cancelRecording, finishRecording]);
+  }, [captureScope, getRecordingState, isCurrent, markRead, outbox.isSavedError, outbox.send, pendingSend, playSent, conversationId, sending, voiceBusy, cancelRecording, finishRecording]);
 
   const sendImageAsset = useCallback(async (asset: ChatLocalAsset) => {
     if (!conversationId || mediaBusy || sending || sendRequestRef.current || getRecordingState().phase !== 'idle') return;
@@ -398,34 +419,30 @@ export function DriverChatModal({ visible, bookingId, bookingRef, onClose, onDis
     setMediaBusy(true);
     setSending(true);
     setError(null);
+    setRetryImage(asset);
     try {
-      const pending = pendingChatSend(pendingImageRef.current, asset.uri);
-      pendingImageRef.current = pending;
-      const attachment = pending.attachment ?? await uploadChatImageAttachment(asset);
-      pending.attachment = attachment;
-      if (!isCurrent(scope, conversationId)) return;
-      const sent = await api.post<MessageView>(
-        `/api/chat/conversations/${encodeURIComponent(conversationId)}/messages`,
-        { body: null, messageType: 'image', attachment, clientMessageId: pending.clientMessageId },
+      const pending = pendingSend(`image:${conversationId}:${asset.uri}`);
+      const sent = await outbox.send<MessageView>(
+        { conversationId, body: null, messageType: 'image', asset, clientMessageId: pending.id },
+        () => isCurrent(scope, conversationId),
       );
+      pendingSendsRef.current.delete(`image:${conversationId}:${asset.uri}`);
       if (!isCurrent(scope, conversationId)) return;
       messageFetchRef.current += 1;
-      setMessages((prev) => prev.some((item) => item.id === sent.id) ? prev : [...prev, sent]);
-      followLatestRef.current = true;
-      playSent(sent.id);
-      pendingImageRef.current = null;
+      setMessages((prev) => mergeMessages(prev, [sent]));
       setRetryImage(null);
-      markRead(conversationId);
+      playSent(sent.id);
+      markRead(conversationId, sent.id);
     } catch (err) {
       if (isCurrent(scope, conversationId)) {
-        setRetryImage(asset);
-        setError(err instanceof Error ? err.message : 'Could not send photo. Tap Retry photo.');
+        if (outbox.isSavedError(err)) { pendingSendsRef.current.clear(); setRetryImage(null); }
+        setError(err instanceof Error ? err.message : 'Could not send photo. Review the saved message to retry.');
       }
     } finally {
       if (sendRequestRef.current === request) sendRequestRef.current = null;
       if (isCurrent(scope, conversationId)) { setSending(false); setMediaBusy(false); }
     }
-  }, [captureScope, conversationId, getRecordingState, isCurrent, markRead, mediaBusy, playSent, sending]);
+  }, [captureScope, conversationId, getRecordingState, isCurrent, markRead, mediaBusy, outbox.isSavedError, outbox.send, pendingSend, playSent, sending]);
 
   const pickImageFromLibrary = useCallback(async () => {
     if (inputDisabled || !conversationId) return;
@@ -583,14 +600,14 @@ export function DriverChatModal({ visible, bookingId, bookingRef, onClose, onDis
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
             maintainVisibleContentPosition={{ minIndexForVisible: 1 }}
-                scrollEventThrottle={100}
-                onScroll={({ nativeEvent }) => {
-                  followLatestRef.current = nativeEvent.contentOffset.y + nativeEvent.layoutMeasurement.height >= nativeEvent.contentSize.height - 80;
-                }}
-                onContentSizeChange={() => { if (followLatestRef.current) scrollRef.current?.scrollToEnd({ animated: true }); }}
+            scrollEventThrottle={100}
+            onScroll={({ nativeEvent }) => {
+              followLatestRef.current = nativeEvent.contentOffset.y + nativeEvent.layoutMeasurement.height >= nativeEvent.contentSize.height - 80;
+            }}
+            onContentSizeChange={() => { if (followLatestRef.current) scrollRef.current?.scrollToEnd({ animated: true }); }}
           >
-                {nextCursor ? <AppButton label={loadingOlder ? 'Loading older messages...' : 'Load older messages'}
-                  variant="secondary" onPress={() => { void loadOlderMessages(); }} loading={loadingOlder} disabled={loadingOlder} /> : null}
+            {nextCursor ? <AppButton label={loadingOlder ? 'Loading older messages...' : 'Load older messages'}
+              variant="secondary" onPress={() => { void loadOlderMessages(); }} loading={loadingOlder} disabled={loadingOlder} /> : null}
             {loading && messages.length === 0 ? (
               <View style={styles.loading}>
                 <ActivityIndicator color={colors.accent} />
@@ -639,7 +656,9 @@ export function DriverChatModal({ visible, bookingId, bookingRef, onClose, onDis
                       </Text>
                     )}
                     <Text style={[styles.time, mine ? styles.timeMine : styles.timeOther]}>
-                      {formatTime(message.createdAt)}
+                      {mine
+                        ? `${formatTime(message.createdAt)} · ${peerRead && peerRead.conversationId === conversationId && compareServerMessages(message, peerRead) <= 0 ? 'Read' : 'Sent'}`
+                        : formatTime(message.createdAt)}
                     </Text>
                   </>
                 );
@@ -663,7 +682,18 @@ export function DriverChatModal({ visible, bookingId, bookingRef, onClose, onDis
                 );
               })
             )}
-          </ScrollView>
+              <ChatOutboxPanel items={outbox.items} error={outbox.error} disabled={inputDisabled}
+                retry={async (item) => {
+                  const scope = captureScope();
+                  const sent = await outbox.retry<MessageView>(item);
+                  if (isCurrent(scope, item.conversationId)) {
+                    setMessages((current) => mergeMessages(current, [sent])); playSent(sent.id);
+                    markRead(item.conversationId, sent.id);
+                    if (item.messageType === 'image') setRetryImage(null);
+                    if (item.messageType === 'audio') await cancelRecording();
+                  }
+                }} discard={outbox.discard} reload={outbox.reload} />
+            </ScrollView>
 
           <View style={[styles.composer, { paddingBottom: bottomPadding }]}>
             {detail?.locked ? (
@@ -672,8 +702,8 @@ export function DriverChatModal({ visible, bookingId, bookingRef, onClose, onDis
               <Text style={styles.inputHint}>This conversation is closed.</Text>
             ) : null}
             {retryImage ? <AppButton label="Retry photo" variant="secondary"
-                  onPress={() => { void sendImageAsset(retryImage); }} disabled={inputDisabled} /> : null}
-                {recordingComposerActive ? (
+              onPress={() => { void sendImageAsset(retryImage); }} disabled={inputDisabled} /> : null}
+            {recordingComposerActive ? (
               <View style={styles.recordingRow}>
                 <View style={styles.recordingPill}>
                   <View style={styles.recordingDot} />
@@ -701,7 +731,7 @@ export function DriverChatModal({ visible, bookingId, bookingRef, onClose, onDis
               <View style={styles.composerFields}>
                 <TextInput
                   value={text}
-                  onChangeText={setText}
+                    onChangeText={(value) => { setText(value); outbox.saveDraft(value); }}
                   placeholder="Message driver..."
                   placeholderTextColor={colors.subtle}
                   editable={!inputDisabled}

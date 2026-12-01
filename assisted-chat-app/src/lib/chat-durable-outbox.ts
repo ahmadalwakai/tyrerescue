@@ -12,7 +12,11 @@ export interface ChatOutboxScope {
 }
 type SendInput = Pick<ChatOutboxItem, 'clientMessageId' | 'conversationId' | 'messageType' | 'body'> & { asset?: ChatLocalAsset };
 const sending = new Set<string>();
+class MissingSavedChatAttachment extends Error {}
 const listeners = new Set<() => void>();
+export function isDurablyQueuedError(error: unknown): boolean {
+  return Boolean(error && typeof error === 'object' && 'chatOutboxSaved' in error && error.chatOutboxSaved === true);
+}
 export function subscribeChatOutbox(listener: () => void): () => void { listeners.add(listener); return () => { listeners.delete(listener); }; }
 export function notifyChatOutbox(): void { for (const listener of listeners) listener(); }
 
@@ -67,6 +71,7 @@ async function removeAsset(item: ChatOutboxItem | undefined): Promise<void> {
 }
 
 function retryable(error: unknown): boolean {
+  if (error instanceof MissingSavedChatAttachment) return false;
   return !(error instanceof ApiError) || error.status === 0 || error.status === 408 || error.status === 429 || error.status >= 500;
 }
 function assertCurrent(scope: ChatOutboxScope, active?: () => boolean): void {
@@ -74,7 +79,7 @@ function assertCurrent(scope: ChatOutboxScope, active?: () => boolean): void {
 }
 
 /** Durably save before upload/send; an uncertain response always reuses the ID. */
-export async function sendDurableChat<T>(scope: ChatOutboxScope, input: SendInput, active?: () => boolean): Promise<T> {
+export async function sendDurableChat<T>(scope: ChatOutboxScope, input: SendInput, active?: () => boolean, existingOnly = false, onQueued?: () => void): Promise<T> {
   const lock = `${scope.key}:${input.clientMessageId}`;
   if (sending.has(lock)) throw new Error('This saved message is already being sent.');
   sending.add(lock);
@@ -82,18 +87,29 @@ export async function sendDurableChat<T>(scope: ChatOutboxScope, input: SendInpu
   try {
     assertCurrent(scope, active);
     const previous = (await scope.store.read()).items.find((item) => item.clientMessageId === input.clientMessageId);
+    if (existingOnly && !previous) throw new Error('This saved message has already been sent or discarded.');
+    if (previous && (previous.conversationId !== input.conversationId || previous.messageType !== input.messageType || previous.body !== input.body))
+      throw new Error('The saved message does not match this send. Reopen the conversation.');
     const item = await scope.store.enqueue(previous ?? {
       ...input,
       ...(input.asset ? { asset: await keepAsset(input.clientMessageId, input.asset) } : {}),
       createdAt: new Date().toISOString(), status: 'waiting', error: null,
     });
     queued = true;
+    onQueued?.();
     assertCurrent(scope, active);
     await scope.store.patch(item.clientMessageId, { status: 'sending', error: null });
+    assertCurrent(scope, active);
     notifyChatOutbox();
     let attachment = item.attachment;
     if (!attachment && item.messageType !== 'text') {
-      if (!item.asset) throw new Error('The saved attachment is unavailable. Discard it and select it again.');
+      if (!item.asset) throw new MissingSavedChatAttachment('The saved attachment is unavailable. Discard it and select it again.');
+      if (Platform.OS !== 'web') {
+        const fs = await import('expo-file-system/legacy');
+        if (!(await fs.getInfoAsync(item.asset.uri)).exists)
+          throw new MissingSavedChatAttachment('The saved attachment is unavailable. Discard it and select it again.');
+      }
+      assertCurrent(scope, active);
       attachment = item.messageType === 'audio'
         ? await uploadChatVoiceAttachment(item.asset.uri)
         : await uploadChatImageAttachment(item.asset);
@@ -115,6 +131,7 @@ export async function sendDurableChat<T>(scope: ChatOutboxScope, input: SendInpu
         status: retryable(error) ? 'waiting' : 'failed',
         error: error instanceof Error ? error.message : 'Could not send this saved message.',
       });
+      throw Object.assign(error instanceof Error ? error : new Error('Could not send this saved message.'), { chatOutboxSaved: true });
     }
     throw error;
   } finally {
@@ -124,7 +141,7 @@ export async function sendDurableChat<T>(scope: ChatOutboxScope, input: SendInpu
 }
 
 export async function retryDurableChat<T>(scope: ChatOutboxScope, item: ChatOutboxItem): Promise<T> {
-  return sendDurableChat<T>(scope, item, () => AppState.currentState === 'active');
+  return sendDurableChat<T>(scope, item, () => AppState.currentState === 'active', true);
 }
 export async function discardDurableChat(scope: ChatOutboxScope, id: string): Promise<void> {
   if (sending.has(`${scope.key}:${id}`)) throw new Error('Wait for this send to finish before discarding it.');
