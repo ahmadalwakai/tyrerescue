@@ -1,11 +1,13 @@
 /**
  * Budget Tyre Inventory — Single Source of Truth
  *
- * Classifies which tyre sizes are "budget" tier (immediate / direct-sale).
- * All sizes NOT in this list are special-order only (2–3 working days).
+ * Decides which tyres can be fitted straight away and which are special order
+ * (2–3 working days): see classifyTyre. Budget tyres in stock are immediate in
+ * any size; emergency callouts are budget-only (pickEmergencyTyre).
  *
- * Source: Owner-provided inventory dataset.
- * Update the BUDGET_INVENTORY array when stock catalogue changes.
+ * BUDGET_INVENTORY below is the owner's first stock sheet. It still feeds the
+ * "popular sizes" helpers, but a size no longer has to be on it to be sold as
+ * an immediate budget tyre.
  */
 
 /** Normalize any tyre size string to a canonical form for comparison. */
@@ -242,36 +244,40 @@ export interface TyreClassification {
 /**
  * Derive fulfilment classification for a tyre product.
  *
+ * Owner's rule (confirmed 2026-12-01): budget tyres are sold in every size and
+ * are the only tyres fitted on an emergency callout; a later, scheduled
+ * booking can have any type.
+ *
  * Immediate / direct-fit requires ALL of:
- *  - size exists in approved budget inventory list
- *  - season = summer
  *  - tier = budget (or unset — defaults treated as non-budget)
+ *  - season = summer
  *  - stockNew > 0
+ *
+ * The size no longer has to be on the list above. That list was a snapshot of
+ * the first stock sheet; budget tyres added since in other sizes were shown
+ * as "special order, 2–3 working days" while sitting in stock.
  *
  * Everything else is bookable as special order (2–3 working days).
  */
 export function classifyTyre(
-  sizeDisplay: string,
+  _sizeDisplay: string,
   stockNew: number,
   season?: string | null,
   tier?: string | null,
 ): TyreClassification {
-  const approvedSize = isBudgetTyre(sizeDisplay);
   const isSummer = (season ?? '').toLowerCase() === 'summer';
   const isBudgetTier = (tier ?? '').toLowerCase() === 'budget';
   const hasStock = (stockNew ?? 0) > 0;
 
-  const immediate = approvedSize && isSummer && isBudgetTier && hasStock;
+  const immediate = isSummer && isBudgetTier && hasStock;
 
   let reason: string;
   if (immediate) {
-    reason = 'Approved budget summer size with stock';
-  } else if (!approvedSize) {
-    reason = 'Size not in approved immediate list';
-  } else if (!isSummer) {
-    reason = 'Not a summer tyre';
+    reason = 'Budget summer tyre with stock';
   } else if (!isBudgetTier) {
     reason = 'Not budget tier';
+  } else if (!isSummer) {
+    reason = 'Not a summer tyre';
   } else {
     reason = 'No stock available';
   }
@@ -287,4 +293,37 @@ export function classifyTyre(
     isOrderOnly: !immediate,
     orderType: immediate ? 'immediate' : 'special_order',
   };
+}
+
+/** A tyre as the public tyres API returns it, as far as the pick needs. */
+export interface EmergencyTyreCandidate {
+  id: string;
+  priceNew: number | null;
+  /** Stock still available to sell (reservations already taken off). */
+  stockNew: number | null;
+  tier?: string | null;
+  isOrderOnly?: boolean;
+  /** False for a tyre that is ordered in rather than held by us. */
+  isLocalStock?: boolean | null;
+}
+
+/**
+ * The tyre an emergency callout is quoted with: the cheapest budget tyre that
+ * can be fitted now, in the quantity asked for.
+ *
+ * Emergency jobs are budget-only. Without the tier check a size held only as a
+ * mid-range or premium tyre (special order, days away) was picked and sold as
+ * an emergency fitting. Returns null when nothing qualifies, and the customer
+ * is asked to call.
+ */
+export function pickEmergencyTyre<T extends EmergencyTyreCandidate>(tyres: T[], quantity: number): T | null {
+  const candidates = tyres.filter((tyre) =>
+    tyre.priceNew != null && tyre.priceNew > 0
+    && (tyre.tier ?? '').toLowerCase() === 'budget'
+    && tyre.isOrderOnly !== true
+    && tyre.isLocalStock !== false
+    && (tyre.stockNew ?? 0) >= quantity);
+  if (candidates.length === 0) return null;
+  return candidates.reduce((cheapest, tyre) =>
+    (tyre.priceNew as number) < (cheapest.priceNew as number) ? tyre : cheapest);
 }

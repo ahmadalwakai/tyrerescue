@@ -5,6 +5,7 @@ import {
   getBudgetStock,
   getBudgetSizes,
   classifyTyre,
+  pickEmergencyTyre,
 } from '../budget-inventory';
 
 // ── normalizeTyreSize ──
@@ -156,19 +157,23 @@ describe('classifyTyre', () => {
     expect(result.reason).toBe('Not budget tier');
   });
 
-  it('non-approved size = special order regardless of season/tier/stock', () => {
+  it('a budget tyre in stock is immediate in any size, not only the first stock sheet', () => {
+    // Owner's rule: budget tyres are sold in every size. 275/40/R20 is not on
+    // the original list and used to read "special order" while in stock.
     const withStock = classifyTyre('275/40/R20', 10, 'summer', 'budget');
-    expect(withStock.isDirectSale).toBe(false);
-    expect(withStock.isOrderOnly).toBe(true);
-    expect(withStock.orderType).toBe('special_order');
-    expect(withStock.leadTimeLabel).toBe('2\u20133 working days');
-    expect(withStock.reason).toBe('Size not in approved immediate list');
+    expect(withStock.isImmediateAvailable).toBe(true);
+    expect(withStock.isOrderOnly).toBe(false);
+    expect(withStock.orderType).toBe('immediate');
+    expect(withStock.leadTimeLabel).toBeNull();
 
-    const noStock = classifyTyre('275/40/R20', 0);
-    expect(noStock.isDirectSale).toBe(false);
+    const noStock = classifyTyre('275/40/R20', 0, 'summer', 'budget');
     expect(noStock.isOrderOnly).toBe(true);
-    expect(noStock.orderType).toBe('special_order');
     expect(noStock.leadTimeLabel).toBe('2\u20133 working days');
+    expect(noStock.reason).toBe('No stock available');
+
+    const unknownTier = classifyTyre('275/40/R20', 0);
+    expect(unknownTier.isOrderOnly).toBe(true);
+    expect(unknownTier.orderType).toBe('special_order');
   });
 
   it('missing season/tier params default to special order', () => {
@@ -185,16 +190,57 @@ describe('classifyTyre', () => {
   });
 });
 
+// ── Emergency auto-pick ──
+
+describe('pickEmergencyTyre', () => {
+  const tyre = (id: string, priceNew: number | null, stockNew: number, tier: string, isOrderOnly = false) =>
+    ({ id, priceNew, stockNew, tier, isOrderOnly });
+
+  it('picks the cheapest budget tyre that is in stock', () => {
+    const picked = pickEmergencyTyre([
+      tyre('dear', 90, 4, 'budget'), tyre('cheap', 70, 2, 'budget'), tyre('mid', 60, 5, 'mid', true),
+    ], 1);
+    expect(picked?.id).toBe('cheap');
+  });
+
+  it('never picks a mid-range or premium tyre for an emergency, even as the only match', () => {
+    expect(pickEmergencyTyre([tyre('mid', 80, 5, 'mid', true)], 1)).toBeNull();
+    expect(pickEmergencyTyre([tyre('premium', 120, 5, 'premium', true)], 1)).toBeNull();
+    // Tier is the rule, even if a non-budget tyre were ever flagged immediate.
+    expect(pickEmergencyTyre([tyre('mid', 80, 5, 'mid', false)], 1)).toBeNull();
+  });
+
+  it('needs enough stock for the quantity asked for', () => {
+    const tyres = [tyre('one', 70, 1, 'budget'), tyre('four', 85, 4, 'budget')];
+    expect(pickEmergencyTyre(tyres, 1)?.id).toBe('one');
+    expect(pickEmergencyTyre(tyres, 2)?.id).toBe('four');
+    expect(pickEmergencyTyre(tyres, 5)).toBeNull();
+  });
+
+  it('skips special-order, unpriced and out-of-stock budget tyres', () => {
+    expect(pickEmergencyTyre([
+      tyre('order', 70, 3, 'budget', true), tyre('noprice', null, 3, 'budget'), tyre('empty', 70, 0, 'budget'),
+    ], 1)).toBeNull();
+    expect(pickEmergencyTyre([], 1)).toBeNull();
+  });
+
+  it('skips a budget tyre that is ordered in rather than held', () => {
+    expect(pickEmergencyTyre([{ ...tyre('remote', 70, 3, 'budget'), isLocalStock: false }], 1)).toBeNull();
+    expect(pickEmergencyTyre([{ ...tyre('held', 70, 3, 'budget'), isLocalStock: true }], 1)?.id).toBe('held');
+  });
+});
+
 // ── Policy enforcement contracts ──
 
 describe('Tyre sales policy contracts', () => {
   it('emergency flow must block non-budget tyres', () => {
     // Simulates the policy enforced in StepTyreSelection.handleAddToCart
     const bookingType = 'emergency';
-    const tyre = classifyTyre('275/40/R20', 10, 'summer', 'budget');
-
-    const blocked = bookingType === 'emergency' && tyre.isOrderOnly;
-    expect(blocked).toBe(true);
+    for (const tier of ['mid', 'premium']) {
+      const tyre = classifyTyre('275/40/R20', 10, 'summer', tier);
+      const blocked = bookingType === 'emergency' && tyre.isOrderOnly;
+      expect(blocked, tier).toBe(true);
+    }
   });
 
   it('emergency flow allows budget summer tyres with stock', () => {
@@ -231,7 +277,7 @@ describe('Tyre sales policy contracts', () => {
   });
 
   it('no misleading availability label for non-budget tyres with stock', () => {
-    const tyre = classifyTyre('275/40/R20', 10, 'summer', 'budget');
+    const tyre = classifyTyre('275/40/R20', 10, 'summer', 'mid');
     // Even with stock > 0, isDirectSale must be false and isOrderOnly must be true
     expect(tyre.isDirectSale).toBe(false);
     expect(tyre.isOrderOnly).toBe(true);

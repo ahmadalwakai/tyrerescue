@@ -5,6 +5,7 @@ import { Box, VStack, HStack, Text, Button, Spinner } from '@chakra-ui/react';
 import { SLOT_TAKEN_NOTICE, WizardState, WizardStep } from './types';
 import { formatPrice, PricingBreakdown } from '@/lib/pricing-engine';
 import { colorTokens as c, outlineButtonProps } from '@/lib/design-tokens';
+import { pickEmergencyTyre } from '@/lib/budget-inventory';
 import { trackBookingStepError, trackCallClick } from '@/lib/analytics/gtag';
 import { anim } from '@/lib/animations';
 import { API } from '@/lib/api-endpoints';
@@ -45,18 +46,13 @@ async function findCheapestMatchingTyre(
   const tyres: Array<{
     id: string; brand: string; pattern: string; sizeDisplay: string;
     priceNew: number | null; stockNew: number | null;
+    tier?: string | null; isOrderOnly?: boolean; isLocalStock?: boolean | null;
   }> = data.tyres ?? [];
-  if (tyres.length === 0) return null;
 
-  // Cheapest tyre we actually hold enough of. An emergency job is fitted now,
-  // so a priced tyre with no stock is not a match: falling back to one sold
-  // the customer a tyre the driver could not bring.
-  const priced = tyres.filter(t => t.priceNew != null && t.priceNew > 0);
-  const candidates = priced.filter(t => (t.stockNew ?? 0) >= quantity);
-  if (candidates.length === 0) return null;
-
-  candidates.sort((a, b) => (a.priceNew ?? 0) - (b.priceNew ?? 0));
-  const tyre = candidates[0];
+  // Emergency callouts are budget-only and fitted now: the cheapest budget
+  // tyre we hold enough of, never a special-order or out-of-stock one.
+  const tyre = pickEmergencyTyre(tyres, quantity);
+  if (!tyre) return null;
   return {
     tyreId: tyre.id,
     brand: tyre.brand,
