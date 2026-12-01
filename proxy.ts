@@ -8,6 +8,7 @@ import {
   checkProxyRateLimit,
   resetProxyRateLimitForTests,
 } from '@/lib/security/proxy-rate-limit';
+import { getProtectedRouteRoot } from '@/lib/security/protected-routes';
 
 // Re-export for tests that need to clear state between runs.
 export { resetProxyRateLimitForTests as _resetProxyRateLimitForTests };
@@ -139,71 +140,11 @@ export async function proxy(request: NextRequest) {
     );
   }
 
-  // Public routes - always accessible
-  const publicRoutes = [
-    '/',
-    '/login',
-    '/register',
-    '/forgot-password',
-    '/emergency',
-    '/book',
-    '/quote',
-    '/pricing',
-    '/pricing-faq',
-    '/tyres',
-    '/help',
-    '/faq',
-    '/contact',
-    '/privacy-policy',
-    '/terms-of-service',
-    '/refund-policy',
-    '/cookie-policy',
-    '/driver-app',
-  ];
+  // Only the signed-in areas are gated. Every other path is public, so a new
+  // public page never needs registering here to stay out of the login redirect.
+  const protectedRoot = getProtectedRouteRoot(pathname);
 
-  // Service SEO routes (e.g. /mobile-tyre-fitting/glasgow/govan)
-  const serviceRoutes = [
-    '/mobile-tyre-fitting',
-    '/emergency-tyre-fitting',
-    '/tyre-repair',
-    '/puncture-repair',
-    '/tyre-fitting',
-  ];
-
-  // Check if the route is public
-  const isPublicRoute =
-    publicRoutes.includes(pathname) ||
-    serviceRoutes.some((route) => pathname.startsWith(route)) ||
-    pathname.startsWith('/mobile-tyre-fitting-') ||
-    pathname.startsWith('/tyres/') ||
-    pathname.startsWith('/blog') ||
-    pathname.startsWith('/compare') ||
-    pathname.startsWith('/tracking') ||
-    pathname.startsWith('/track/') ||
-    pathname.startsWith('/locate/') ||
-    pathname.startsWith('/success/') ||
-    pathname.startsWith('/services/') ||
-    pathname.startsWith('/reset-password/') ||
-    pathname.startsWith('/verify-email/') ||
-    pathname.startsWith('/api/auth/callback/') ||
-    pathname.startsWith('/api/') ||
-    pathname.startsWith('/_next/') ||
-    pathname.startsWith('/images/') ||
-    pathname.startsWith('/google-ads-import/') ||
-    pathname === '/sw.js' ||
-    pathname.endsWith('.xml') ||
-    pathname.endsWith('.txt') ||
-    pathname.endsWith('.ico') ||
-    pathname.endsWith('.jpg') ||
-    pathname.endsWith('.jpeg') ||
-    pathname.endsWith('.png') ||
-    pathname.endsWith('.svg') ||
-    pathname.endsWith('.webp') ||
-    pathname.endsWith('.avif') ||
-    pathname.endsWith('.json') ||
-    pathname.endsWith('.webmanifest');
-
-  if (isPublicRoute) {
+  if (!protectedRoot) {
     const response = NextResponse.next();
     if (NOINDEX_PREFIXES.some((p) => pathname.startsWith(p))) {
       response.headers.set('X-Robots-Tag', 'noindex, nofollow');
@@ -227,21 +168,21 @@ export async function proxy(request: NextRequest) {
   }
 
   // Admin routes
-  if (pathname.startsWith('/admin')) {
+  if (protectedRoot === '/admin') {
     if (userRole !== 'admin') {
       return NextResponse.redirect(new URL('/', request.url));
     }
   }
 
   // Driver routes
-  if (pathname.startsWith('/driver')) {
+  if (protectedRoot === '/driver') {
     if (userRole !== 'driver' && userRole !== 'admin') {
       return NextResponse.redirect(new URL('/', request.url));
     }
   }
 
   // Dashboard routes (customer only)
-  if (pathname.startsWith('/dashboard')) {
+  if (protectedRoot === '/dashboard') {
     if (userRole !== 'customer' && userRole !== 'admin') {
       return NextResponse.redirect(new URL('/', request.url));
     }
