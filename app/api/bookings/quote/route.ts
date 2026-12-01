@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
+import { getAuthorizedProjectCaller } from '@/lib/integrations/project-auth';
 import { db } from '@/lib/db';
 import {
   tyreProducts,
@@ -182,7 +183,10 @@ export async function POST(
 ): Promise<NextResponse<QuoteResponse | ErrorResponse>> {
   const startTime = Date.now();
   const ip = getClientIp(request);
-  const rl = await checkRateLimit(`booking-quote:${ip}`, RATE_LIMITS.bookingQuote);
+  const projectCaller = getAuthorizedProjectCaller(request);
+  const rl = projectCaller
+    ? await checkRateLimit(`booking-quote:project:${projectCaller.app}`, RATE_LIMITS.projectBookingQuote)
+    : await checkRateLimit(`booking-quote:${ip}`, RATE_LIMITS.bookingQuote);
   if (!rl.ok) {
     logSecurityRejection({
       req: request,

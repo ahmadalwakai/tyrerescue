@@ -15,6 +15,7 @@ import {
   getProjectIntegrationLink,
 } from '../integrations/project-links';
 import { getProjectPricingOrigin } from '../integrations/project-pricing-origin';
+import { getAuthorizedProjectCaller } from '../integrations/project-auth';
 
 describe('project assisted-chat links', () => {
   beforeEach(() => {
@@ -32,7 +33,24 @@ describe('project assisted-chat links', () => {
       'edinburgh_tyre_fitting',
       '247_mo_glasgow',
       'caledonia_tyres',
+      'kerbside_tyres',
     ]);
+  });
+
+  it('maps the Kerbside Tyres domain and www alias to its project source', () => {
+    for (const alias of [
+      'kerbsidetyres.uk',
+      'www.kerbsidetyres.uk',
+      'https://kerbsidetyres.uk',
+      'kerbside_tyres',
+    ]) {
+      expect(getProjectSource(alias)).toMatchObject({
+        app: 'kerbside_tyres',
+        label: 'Kerbside Tyres',
+        origin: 'https://kerbsidetyres.uk',
+        secretEnv: 'KERBSIDE_TYRES_INTEGRATION_SECRET',
+      });
+    }
   });
 
   it('has a code-backed booking handoff route for every external project', () => {
@@ -116,5 +134,40 @@ describe('project assisted-chat links', () => {
         ['edinburgh_tyre_fitting', '247_mo_glasgow'].includes(source.app) ? source.app : null,
       );
     }
+  });
+});
+
+describe('authenticated project caller', () => {
+  beforeEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const request = (headers: Record<string, string>) =>
+    new Request('https://www.tyrerescue.uk/api/bookings/quote', { method: 'POST', headers });
+
+  it('recognises a project only with its own key', () => {
+    vi.stubEnv('KERBSIDE_TYRES_INTEGRATION_SECRET', 'kerbside-secret-value');
+    vi.stubEnv('EDINBURGH_TYRE_FITTING_INTEGRATION_SECRET', 'edinburgh-secret-value');
+
+    expect(
+      getAuthorizedProjectCaller(request({ 'x-source-app': 'kerbside_tyres', 'x-integration-key': 'kerbside-secret-value' }))?.app,
+    ).toBe('kerbside_tyres');
+    expect(
+      getAuthorizedProjectCaller(request({ 'x-source-app': 'kerbside_tyres', 'x-integration-key': 'edinburgh-secret-value' })),
+    ).toBeNull();
+    expect(getAuthorizedProjectCaller(request({ 'x-source-app': 'kerbside_tyres' }))).toBeNull();
+    expect(getAuthorizedProjectCaller(request({ 'x-integration-key': 'kerbside-secret-value' }))).toBeNull();
+    expect(getAuthorizedProjectCaller(request({}))).toBeNull();
+  });
+
+  it('never treats the main site or an unknown name as a project caller', () => {
+    vi.stubEnv('PROJECT_INTEGRATIONS_SECRET', 'shared-secret-value');
+
+    expect(
+      getAuthorizedProjectCaller(request({ 'x-source-app': 'tyre_rescue', 'x-integration-key': 'shared-secret-value' })),
+    ).toBeNull();
+    expect(
+      getAuthorizedProjectCaller(request({ 'x-source-app': 'not_a_project', 'x-integration-key': 'shared-secret-value' })),
+    ).toBeNull();
   });
 });

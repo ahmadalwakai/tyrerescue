@@ -1,5 +1,6 @@
 import { after, NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
+import { getAuthorizedProjectCaller } from '@/lib/integrations/project-auth';
 import { createAdminNotification } from '@/lib/notifications';
 import { sendUrgentBookingTopicPush } from '@/lib/notifications/urgent-booking-push';
 import {
@@ -112,7 +113,10 @@ export async function POST(
   // Per-IP rate limit. Booking creation triggers Stripe PaymentIntent creation
   // and DB writes — strictest limit applied here.
   const clientIp = getClientIp(request);
-  const rl = await checkRateLimit(`booking-create:${clientIp}`, RATE_LIMITS.bookingCreate);
+  const projectCaller = getAuthorizedProjectCaller(request);
+  const rl = projectCaller
+    ? await checkRateLimit(`booking-create:project:${projectCaller.app}`, RATE_LIMITS.projectBookingCreate)
+    : await checkRateLimit(`booking-create:${clientIp}`, RATE_LIMITS.bookingCreate);
   if (!rl.ok) {
     logSecurityRejection({
       req: request,

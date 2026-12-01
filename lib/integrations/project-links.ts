@@ -14,6 +14,7 @@ export const PROJECT_BOOKING_ROUTE_SLUGS = {
   edinburgh_tyre_fitting: 'edinburgh-tyre-fitting',
   '247_mo_glasgow': '247-mo-glasgow',
   caledonia_tyres: 'caledonia-tyres',
+  kerbside_tyres: 'kerbside-tyres',
 } as const satisfies Record<IntegratedProjectSourceApp, string>;
 
 export interface ProjectIntegrationLink {

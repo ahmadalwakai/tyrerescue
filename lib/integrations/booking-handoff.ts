@@ -303,7 +303,13 @@ async function createBookingFromQuote(request: Request, source: ProjectSource, b
   const origin = new URL(request.url).origin;
   const createResponse = await fetch(`${origin}/api/bookings/create`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    // Forward the project's own credentials so the create route rate-limits per project,
+    // not per the address of this server.
+    headers: {
+      'Content-Type': 'application/json',
+      'x-source-app': source.app,
+      'x-integration-key': request.headers.get('x-integration-key') ?? '',
+    },
     body: JSON.stringify({
       quoteId: parsed.data.quoteId,
       customerName: parsed.data.customerName,

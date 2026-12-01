@@ -82,6 +82,14 @@ export const PROJECT_SOURCES = [
     campaign: 'caledonia_tyres_booking_handoff',
     description: 'Caledonia Tyres mobile fitting requests across Scotland, managed in Assisted Chat.',
   },
+  {
+    app: 'kerbside_tyres',
+    label: 'Kerbside Tyres',
+    origin: 'https://kerbsidetyres.uk',
+    secretEnv: 'KERBSIDE_TYRES_INTEGRATION_SECRET',
+    campaign: 'kerbside_tyres_booking_handoff',
+    description: 'Kerbside Tyres website emergency and scheduled bookings across Scotland, managed in Assisted Chat.',
+  },
 ] as const satisfies readonly ProjectSource[];
 
 export const INTEGRATED_PROJECT_SOURCES = PROJECT_SOURCES.filter(
@@ -140,6 +148,10 @@ const SOURCE_ALIASES = new Map<string, string>([
   ['caledonia_tyres_vercel_app', 'caledonia_tyres'],
   ['mobiletyrefittings', 'caledonia_tyres'],
   ['www_mobiletyrefittings', 'caledonia_tyres'],
+  ['kerbside', 'kerbside_tyres'],
+  ['kerbside_tyres', 'kerbside_tyres'],
+  ['kerbsidetyres', 'kerbside_tyres'],
+  ['www_kerbsidetyres', 'kerbside_tyres'],
 ]);
 
 export function normalizeProjectSourceApp(value: string | null | undefined): string | null {

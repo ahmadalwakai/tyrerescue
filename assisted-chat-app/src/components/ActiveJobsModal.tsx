@@ -51,6 +51,7 @@ const SOURCE_LABELS: Record<string, string> = {
   tyrehawk_mobile: 'TyreHawk Mobile',
   tyresos: 'TyreSOS',
   edinburgh_tyre_fitting: 'Edinburgh Tyre Fitting',
+  kerbside_tyres: 'Kerbside Tyres',
 };
 
 const activeJobsPanelShadow = (

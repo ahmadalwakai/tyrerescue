@@ -225,6 +225,10 @@ export const RATE_LIMITS = {
   // Shared mobile/office IPs and customers who retry after a slot or quote
   // change all count here; 3 blocked real checkouts. Proxy also caps 20/min.
   bookingCreate:    { limit: 10, windowMs: 10 * 60_000 },
+  // Authenticated sibling sites call from a handful of server IPs on behalf of all their
+  // customers, so they get one bucket per project instead of sharing a per-IP one.
+  projectBookingQuote:  { limit: 240, windowMs: 10 * 60_000 },
+  projectBookingCreate: { limit: 120, windowMs: 10 * 60_000 },
   validateLocation: { limit: 30, windowMs: 60_000 },
   quoteCalculate:   { limit: 30, windowMs: 60_000 },
   vehicleLookup:    { limit: 30, windowMs: 60_000 },

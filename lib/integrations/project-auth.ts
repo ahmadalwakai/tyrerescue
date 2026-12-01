@@ -1,4 +1,4 @@
-import type { ProjectSource } from './project-sources';
+import { TYRE_RESCUE_SOURCE_APP, getProjectSource, type ProjectSource } from './project-sources';
 
 function constantTimeEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
@@ -25,4 +25,15 @@ export function isAuthorizedProjectIntegrationRequest(request: Request, source: 
   if (!provided) return false;
 
   return constantTimeEqual(provided, secret);
+}
+
+/**
+ * The integrated project a server-to-server request is authenticated as: the `x-source-app`
+ * header names the project and `x-integration-key` proves it. Returns null for anonymous
+ * (browser) traffic, an unknown project, or a wrong key.
+ */
+export function getAuthorizedProjectCaller(request: Request): ProjectSource | null {
+  const source = getProjectSource(request.headers.get('x-source-app'));
+  if (!source || source.app === TYRE_RESCUE_SOURCE_APP) return null;
+  return isAuthorizedProjectIntegrationRequest(request, source) ? source : null;
 }
