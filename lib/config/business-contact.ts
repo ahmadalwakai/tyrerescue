@@ -8,3 +8,8 @@ export const WORKSHOP_ADDRESS = {
 } as const;
 
 export const WORKSHOP_ADDRESS_LABEL = `${WORKSHOP_ADDRESS.streetAddress}, ${WORKSHOP_ADDRESS.addressLocality} ${WORKSHOP_ADDRESS.postalCode}`;
+
+/** Public business line; bOnline must never treat it as a customer caller. */
+export const BUSINESS_PHONE_DISPLAY = '0333 015 2519' as const;
+export const BUSINESS_PHONE_TEL = '03330152519' as const;
+export const BUSINESS_PHONE_E164 = '+443330152519' as const;
