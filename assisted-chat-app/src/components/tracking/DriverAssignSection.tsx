@@ -457,7 +457,7 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: radius.lg,
     borderTopRightRadius: radius.lg,
     borderWidth: 1,
-    borderColor: colors.glowBorder,
+    borderColor: colors.border,
     backgroundColor: colors.surfaceOverlay,
     paddingHorizontal: space.lg,
     paddingTop: space.sm,

@@ -216,7 +216,7 @@ function InvoiceFormView({ invoiceId, initialData, onSuccess, onCancel }: Create
 
   return (
     <View style={{ flex: 1 }}>
-      <AdminModalHeader title={isEdit ? 'Edit Invoice' : 'New Invoice'} onClose={onCancel} />
+      <AdminModalHeader area="money" title={isEdit ? 'Edit Invoice' : 'New Invoice'} onClose={onCancel} />
       <ScrollView style={{ flex: 1 }} contentContainerStyle={s.formBody} keyboardShouldPersistTaps="handled">
 
         {/* Customer */}
@@ -349,7 +349,7 @@ function InvoiceDetailView({ invoiceId, enabled, onClose, onEdit, onAction, acti
 
   return (
     <View style={{ flex: 1 }}>
-      <AdminModalHeader
+      <AdminModalHeader area="money"
         title={detail?.invoiceNumber ?? '...'}
         onClose={onClose}
         actions={detail && !detail.deletedAt ? (
@@ -555,7 +555,7 @@ export function AdminInvoicesModal({ visible, onClose }: Props) {
         {/* ── List ── */}
         {showList && (
           <>
-            <AdminModalHeader
+            <AdminModalHeader area="money"
               title="Invoices"
               subtitle={`${total} total`}
               onClose={onClose}
@@ -641,7 +641,7 @@ export function AdminInvoicesModal({ visible, onClose }: Props) {
         {/* ── Edit ── */}
         {showEdit && editDetail && editDetail.bookingId ? (
           <View style={{ flex: 1 }}>
-            <AdminModalHeader title={editDetail.invoiceNumber} onClose={() => { if (invoiceEditorRef.current) invoiceEditorRef.current.requestClose(); else setScreen('detail'); }} />
+            <AdminModalHeader area="money" title={editDetail.invoiceNumber} onClose={() => { if (invoiceEditorRef.current) invoiceEditorRef.current.requestClose(); else setScreen('detail'); }} />
             {editDetail.bookingRef ? <InvoicePresentationEditor ref={invoiceEditorRef} bookingRef={editDetail.bookingRef} onClose={handleEditSuccess} /> : <View style={{ padding: space.md, gap: space.md }}>
               <StatusBanner kind="err" message="This invoice is linked to a booking, but its reference could not be loaded. Open the booking in Bookings to edit its invoice options." />
               <AppButton label="Back to invoice" variant="secondary" onPress={() => setScreen('detail')} fullWidth />

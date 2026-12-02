@@ -161,7 +161,7 @@ export function AdminCallbacksModal({ visible, onClose, onDismiss }: Props) {
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose} onDismiss={onDismiss}>
       <AdminModalShell>
-        <AdminModalHeader
+        <AdminModalHeader area="people"
           title="Call Me Back"
           subtitle={subtitle}
           onClose={onClose}

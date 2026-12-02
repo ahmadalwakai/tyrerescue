@@ -892,7 +892,7 @@ export function TyreSelectionSection({ draft, update }: Props) {
 }
 
 const tyreCardShadow = Platform.select<ViewStyle>({
-  web: { boxShadow: '0 14px 34px rgba(0,0,0,0.34), inset 0 1px 0 rgba(255,255,255,0.07)' } as ViewStyle,
+  web: { boxShadow: '0 14px 34px rgba(0,0,0,0.34)' } as ViewStyle,
   default: {
     shadowColor: colors.shadow,
     shadowOpacity: 0.28,

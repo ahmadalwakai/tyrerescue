@@ -218,7 +218,7 @@ function AddSizeForm({ onSuccess, onCancel, doAdd, loading }: AddFormProps) {
 
   return (
     <View style={{ flex: 1 }}>
-      <AdminModalHeader title="Add Size" onClose={onCancel} />
+      <AdminModalHeader area="money" title="Add Size" onClose={onCancel} />
       <ScrollView style={{ flex: 1 }} contentContainerStyle={s.formBody} keyboardShouldPersistTaps="handled">
         <View style={s.card}>
           <FieldRow label="Size *">
@@ -320,7 +320,7 @@ function EditForm({ item, onSave, onCancel, loading }: EditFormProps) {
 
   return (
     <View style={{ flex: 1 }}>
-      <AdminModalHeader title={item.sizeDisplay} onClose={onCancel} />
+      <AdminModalHeader area="money" title={item.sizeDisplay} onClose={onCancel} />
       <ScrollView style={{ flex: 1 }} contentContainerStyle={s.formBody} keyboardShouldPersistTaps="handled">
         <View style={s.card}>
           <FieldRow label="Brand">
@@ -713,7 +713,7 @@ function BulkImportScreen({ onBack, onRefresh }: { onBack: () => void; onRefresh
 
   return (
     <View style={{ flex: 1 }}>
-      <AdminModalHeader title="Bulk Import" onClose={onBack} closeLabel="Back" />
+      <AdminModalHeader area="money" title="Bulk Import" onClose={onBack} closeLabel="Back" />
 
       <ScrollView style={{ flex: 1 }} contentContainerStyle={s.formBody} keyboardShouldPersistTaps="handled">
 
@@ -901,7 +901,7 @@ export function AdminStockModal({ visible, onClose }: Props) {
         {/* ── List ── */}
         {screen === 'list' && (
           <>
-            <AdminModalHeader
+            <AdminModalHeader area="money"
               title="Stock"
               subtitle={`${totalCount} products`}
               onClose={onClose}

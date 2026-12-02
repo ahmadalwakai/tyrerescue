@@ -269,11 +269,11 @@ html,body,#m{margin:0;padding:0;width:100%;height:100%;background:#09090B;font-f
 .pin-label{margin-top:3px;font-size:10px;font-weight:900;color:#FAFAFA;background:rgba(9,9,11,.84);padding:2px 6px;border-radius:6px;line-height:1.25;white-space:nowrap}
 @keyframes radar{0%{transform:translate(-50%,-50%) scale(1);opacity:.74}100%{transform:translate(-50%,-50%) scale(3.7);opacity:0}}
 @media (prefers-reduced-motion:reduce){.pin-ring{animation:none;transform:translate(-50%,-50%) scale(1.9);opacity:.18}.pin-ring.r2{display:none}}
-.route-card{position:relative;min-width:230px;overflow:hidden;isolation:isolate;border-radius:15px;padding:13px 14px;background:linear-gradient(145deg,#2A2A2F 0%,#18181B 48%,#0F0F12 100%);border:1px solid rgba(249,115,22,.52);box-shadow:inset 0 1px 0 rgba(255,255,255,.16),inset 0 -18px 30px rgba(0,0,0,.22),0 14px 28px rgba(0,0,0,.52);transform:perspective(560px) rotateX(4deg);transform-origin:center bottom;color:#FAFAFA}
+.route-card{position:relative;min-width:230px;overflow:hidden;isolation:isolate;border-radius:15px;padding:13px 14px;background:linear-gradient(145deg,#2A2A2F 0%,#18181B 48%,#0F0F12 100%);border:1px solid rgba(249,115,22,.52);box-shadow:inset 0 -18px 30px rgba(0,0,0,.22),0 14px 28px rgba(0,0,0,.52);transform:perspective(560px) rotateX(4deg);transform-origin:center bottom;color:#FAFAFA}
 .route-card:before{content:"";position:absolute;inset:0;background:linear-gradient(135deg,rgba(255,255,255,.10),transparent 38%,rgba(249,115,22,.08));pointer-events:none;z-index:1}
 .route-shimmer{position:absolute;z-index:4;top:-38%;bottom:-38%;left:-120px;width:88px;transform:skewX(-18deg);background:linear-gradient(90deg,transparent 0%,rgba(255,255,255,.08) 14%,rgba(255,255,255,.55) 50%,rgba(255,255,255,.08) 86%,transparent 100%);filter:blur(.2px);opacity:.82;mix-blend-mode:screen;pointer-events:none;animation:routeShimmer 1.65s cubic-bezier(.4,0,.2,1) infinite}
 .route-top{position:relative;z-index:2;display:flex;align-items:center;gap:10px}
-.route-avatar{width:38px;height:38px;border-radius:12px;display:flex;align-items:center;justify-content:center;background:linear-gradient(145deg,var(--badge-color),#111827);box-shadow:inset 0 1px 0 rgba(255,255,255,.32),0 8px 15px rgba(0,0,0,.25);font-weight:900;color:#09090B}
+.route-avatar{width:38px;height:38px;border-radius:12px;display:flex;align-items:center;justify-content:center;background:linear-gradient(145deg,var(--badge-color),#111827);box-shadow:0 8px 15px rgba(0,0,0,.25);font-weight:900;color:#09090B}
 .route-copy{min-width:0;flex:1}
 .route-kicker{font-size:9px;font-weight:900;text-transform:uppercase;color:#FCD34D}
 .route-title{font-size:16px;font-weight:900;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 1px rgba(0,0,0,.85)}
@@ -1298,7 +1298,7 @@ function toneLabel(tone: LocationRequestViewState['tone']): string {
 
 const sendSheetShadow = (
   Platform.OS === 'web'
-    ? { boxShadow: '0 -18px 42px rgba(0,0,0,0.46), inset 0 1px 0 rgba(255,255,255,0.08)' }
+    ? { boxShadow: '0 -18px 42px rgba(0,0,0,0.46)' }
     : {
         shadowColor: colors.shadow,
         shadowOpacity: 0.38,
@@ -1310,7 +1310,7 @@ const sendSheetShadow = (
 
 const locationCardShadow = (
   Platform.OS === 'web'
-    ? { boxShadow: '0 14px 34px rgba(0,0,0,0.34), inset 0 1px 0 rgba(255,255,255,0.07)' }
+    ? { boxShadow: '0 14px 34px rgba(0,0,0,0.34)' }
     : {
         shadowColor: colors.shadow,
         shadowOpacity: 0.28,
@@ -1573,7 +1573,7 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: radius.lg,
     borderTopRightRadius: radius.lg,
     borderWidth: 1,
-    borderColor: colors.glowBorder,
+    borderColor: colors.border,
     backgroundColor: colors.surfaceOverlay,
     padding: 14,
     ...(sendSheetShadow ?? {}),

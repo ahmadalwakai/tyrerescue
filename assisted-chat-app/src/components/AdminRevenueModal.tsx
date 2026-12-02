@@ -124,7 +124,7 @@ export function AdminRevenueModal({ visible, onClose }: Props) {
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
       <AdminModalShell>
-        <AdminModalHeader
+        <AdminModalHeader area="money"
           title="Revenue"
           subtitle={data ? `Last ${data.period.days}d · ${fmtCurrency(data.totals.revenue)} total` : 'Loading…'}
           onClose={onClose}

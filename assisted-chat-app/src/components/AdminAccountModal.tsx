@@ -155,7 +155,7 @@ export function AdminAccountModal({ visible, onClose, onDismiss, onLogout, onNot
   return (
     <Modal visible={visible} presentationStyle="fullScreen" animationType="slide" onRequestClose={back} onDismiss={onDismiss} accessibilityViewIsModal>
       <AdminModalShell keyboardAvoidingEnabled={false} chrome="plain" style={styles.shell}>
-        <AdminModalHeader title={t[page]} closeLabel={page === 'account' ? t.close : t.back} onClose={busy ? undefined : back} style={styles.header} />
+        <AdminModalHeader area="setup" title={t[page]} closeLabel={page === 'account' ? t.close : t.back} onClose={busy ? undefined : back} style={styles.header} />
         {page === 'devices' ? <AdminDevicesPanel enabled={visible} onBusyChange={setDeviceBusy} language={preferences.preferences.language}
           formatTimestamp={(value) => formatAccountTimestamp(value, preferences.preferences)} onCurrentDeviceRemoved={onLogout} /> :
           <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">

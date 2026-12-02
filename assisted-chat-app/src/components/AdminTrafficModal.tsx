@@ -194,7 +194,7 @@ export function AdminTrafficModal({ visible, onClose }: Props) {
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
       <AdminModalShell>
-        <AdminModalHeader
+        <AdminModalHeader area="insights"
           title="Traffic Attribution"
           subtitle={data ? `Last ${data.period.days} days · ${totalBookings} bookings · ${fmtCurrency(totalRevenue)}` : 'Loading…'}
           onClose={onClose}

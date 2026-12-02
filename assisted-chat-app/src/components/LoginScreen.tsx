@@ -257,15 +257,7 @@ export function LoginScreen({
 }
 
 function LoginBackdrop() {
-  return (
-    <View style={[styles.backdrop, styles.noPointerEvents]}>
-      <View style={styles.backdropTop} />
-      <View style={styles.backdropCoolBloom} />
-      <View style={styles.backdropWarmBloom} />
-      <View style={styles.backdropPanel} />
-      <View style={styles.backdropBottom} />
-    </View>
-  );
+  return <View style={[styles.backdrop, styles.noPointerEvents]} />;
 }
 
 const webFormStyle = {
@@ -274,7 +266,7 @@ const webFormStyle = {
 };
 
 const panelShadow = Platform.select<ViewStyle>({
-  web: { boxShadow: '0 18px 42px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.08)' } as ViewStyle,
+  web: { boxShadow: '0 18px 42px rgba(0,0,0,0.42)' } as ViewStyle,
   default: {
     shadowColor: colors.shadow,
     shadowOpacity: 0.36,
@@ -285,7 +277,7 @@ const panelShadow = Platform.select<ViewStyle>({
 });
 
 const cardShadow = Platform.select<ViewStyle>({
-  web: { boxShadow: '0 20px 46px rgba(0,0,0,0.48), inset 0 1px 0 rgba(255,255,255,0.08)' } as ViewStyle,
+  web: { boxShadow: '0 20px 46px rgba(0,0,0,0.48)' } as ViewStyle,
   default: {
     shadowColor: colors.shadow,
     shadowOpacity: 0.42,
@@ -326,56 +318,6 @@ const styles = StyleSheet.create({
   },
   noPointerEvents: {
     pointerEvents: 'none',
-  },
-  backdropTop: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    top: 0,
-    height: 240,
-    backgroundColor: colors.surfaceOverlay,
-    opacity: 0.9,
-  },
-  backdropCoolBloom: {
-    position: 'absolute',
-    right: -52,
-    top: 72,
-    width: 214,
-    height: 154,
-    borderRadius: radius.lg,
-    backgroundColor: colors.blueBg,
-    opacity: 0.8,
-  },
-  backdropWarmBloom: {
-    position: 'absolute',
-    left: -44,
-    top: 156,
-    width: 184,
-    height: 118,
-    borderRadius: radius.lg,
-    backgroundColor: colors.accentSoft,
-    opacity: 0.74,
-  },
-  backdropPanel: {
-    position: 'absolute',
-    left: 24,
-    right: 24,
-    top: 112,
-    bottom: 96,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.borderSoft,
-    backgroundColor: colors.glass,
-    opacity: 0.7,
-  },
-  backdropBottom: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: 138,
-    backgroundColor: colors.bgDeep,
-    opacity: 0.66,
   },
   scroll: {
     flexGrow: 1,

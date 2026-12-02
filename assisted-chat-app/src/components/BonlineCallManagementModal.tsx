@@ -173,7 +173,7 @@ export function BonlineCallManagementModal({ visible, onClose, onDismiss, attrib
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose} onDismiss={onDismiss}>
       <AdminModalShell>
-        <AdminModalHeader title="bOnline calls" subtitle="Follow-ups, bookings and business-line calls" onClose={onClose} />
+        <AdminModalHeader area="people" title="bOnline calls" subtitle="Follow-ups, bookings and business-line calls" onClose={onClose} />
         <View style={s.tabs} accessibilityRole="tablist">
           {TABS.map((item) => <Pressable key={item.key} onPress={() => changeTab(item.key)} style={[s.tab, tab === item.key && s.selectedTab]}
             accessibilityRole="tab" accessibilityState={{ selected: tab === item.key }}>
@@ -245,7 +245,7 @@ function ReportLine({ label, value }: { label: string; value: string }) {
 const s = StyleSheet.create({
   tabs: { flexDirection: 'row', marginHorizontal: space.lg, gap: space.xs, marginBottom: space.sm },
   tab: { flex: 1, paddingVertical: space.md, alignItems: 'center', borderRadius: radius.sm, backgroundColor: colors.cardMuted, borderWidth: 1, borderColor: colors.border },
-  selectedTab: { backgroundColor: colors.accentSoft, borderColor: colors.glowBorder },
+  selectedTab: { backgroundColor: colors.accentSoft, borderColor: colors.border },
   tabText: { color: colors.muted, fontSize: fontSize.sm, fontWeight: '700' },
   selectedText: { color: colors.accent },
   filters: { flexDirection: 'row', gap: space.sm, marginHorizontal: space.lg, marginBottom: space.sm },
@@ -275,6 +275,6 @@ const s = StyleSheet.create({
   metricValue: { color: colors.text, fontSize: fontSize.xxl, fontWeight: '900' },
   reportLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md },
   reportValue: { color: colors.text, fontSize: fontSize.md, fontWeight: '800' },
-  revenueCard: { backgroundColor: colors.accentMuted, borderColor: colors.glowBorder },
+  revenueCard: { backgroundColor: colors.accentMuted, borderColor: colors.border },
   revenue: { color: colors.accent, fontSize: fontSize.heroSmall, fontWeight: '900' },
 });

@@ -957,7 +957,7 @@ const styles = StyleSheet.create({
   },
   transcriptBox: {
     borderWidth: 1,
-    borderColor: colors.glowBorder,
+    borderColor: colors.border,
     backgroundColor: colors.accentSoft,
     borderRadius: radius.md,
     padding: space.sm,

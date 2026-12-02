@@ -16,8 +16,8 @@ export const designTokens = {
     secondaryText: '#C6D0EA',
     disabledText: '#7783A5',
     mutedSteel: '#92A0C0',
-    borderSubtle: 'rgba(159, 176, 220, 0.18)',
-    borderActive: 'rgba(255, 146, 59, 0.58)',
+    borderSubtle: 'rgba(159, 176, 220, 0.12)',
+    borderActive: 'rgba(255, 146, 59, 0.34)',
     emergencyOrange: '#FF7A18',
     emergencyOrangeBright: '#FF9B2F',
     controlledBlue: '#4F8CFF',
@@ -100,8 +100,8 @@ export const colors = {
   panelSoft: '#0E172A',
   hero: designTokens.color.heroSurface,
   border: designTokens.color.borderSubtle,
-  borderSoft: 'rgba(255,255,255,0.08)',
-  borderStrong: 'rgba(165,181,230,0.30)',
+  borderSoft: 'rgba(255,255,255,0.07)',
+  borderStrong: 'rgba(165,181,230,0.20)',
   glowBorder: designTokens.color.borderActive,
   text: designTokens.color.primaryText,
   muted: designTokens.color.secondaryText,
@@ -138,6 +138,16 @@ export const colors = {
   shadowWarm: designTokens.color.emergencyOrange,
   shadowCool: designTokens.color.controlledBlue,
 };
+
+/** One colour per area of the app. More uses them for its sections and each screen's header carries its area's colour. */
+export const sectionTones = {
+  dispatch: '#FF8A2A',
+  job: '#FF6B9D',
+  people: '#3DD7FF',
+  money: '#3EE08A',
+  insights: '#A78BFA',
+  setup: '#9DB2D9',
+} as const;
 
 export const radius = {
   sm: designTokens.radius.small,

@@ -507,7 +507,7 @@ export function AdminVisitorsModal({ visible, onClose }: Props) {
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
       <AdminModalShell>
-        <AdminModalHeader
+        <AdminModalHeader area="insights"
           title="Visitors"
           subtitle="Real-time analytics · UK GDPR Compliant"
           onClose={onClose}

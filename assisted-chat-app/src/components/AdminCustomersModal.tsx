@@ -122,7 +122,7 @@ function CustomerDetails({ detail, busy, error, onSave, onAction, onReload, onCl
   };
 
   return <>
-    <AdminModalHeader title="Customer account" subtitle={customer.name} onClose={() => navigate(onClose)} />
+    <AdminModalHeader area="people" title="Customer account" subtitle={customer.name} onClose={() => navigate(onClose)} />
     <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" contentContainerStyle={styles.content}>
       <AppButton label="‹ All customers" variant="ghost" disabled={busy} onPress={() => navigate(onBack)} testID="customer-back" />
       <View style={styles.panel}>
@@ -186,7 +186,7 @@ function CustomerManager({ onClose, onCustomerUpdated }: Pick<Props, 'onClose' |
       onReload={() => { void customers.refreshDetail(); }} onBack={() => setCustomerId(null)} onClose={onClose} onCustomerUpdated={onCustomerUpdated}
     />;
     return <>
-      <AdminModalHeader title="Customer account" onClose={onClose} />
+      <AdminModalHeader area="people" title="Customer account" onClose={onClose} />
       <View style={styles.content}><AppButton label="‹ All customers" variant="ghost" onPress={() => setCustomerId(null)} />
         {customers.detailError ? <ErrorNotice message={customers.detailError} onRetry={() => { void customers.refreshDetail(); }} />
           : <View style={styles.center}><ActivityIndicator color={colors.accent} size="large" /><Text style={styles.body}>Loading customer…</Text></View>}
@@ -199,7 +199,7 @@ function CustomerManager({ onClose, onCustomerUpdated }: Pick<Props, 'onClose' |
   const loading = customers.listLoading || searching;
   const count = list ? `${list.total.toLocaleString('en-GB')} ${query.search || query.verification !== 'all' || query.status !== 'all' ? 'matching ' : ''}customer${list.total === 1 ? '' : 's'}` : 'Search and manage customer accounts';
   return <>
-    <AdminModalHeader title="Customers" subtitle={count} onClose={onClose} />
+    <AdminModalHeader area="people" title="Customers" subtitle={count} onClose={onClose} />
     <View style={styles.searchArea}>
       <Input value={searchInput} onChangeText={setSearchInput} placeholder="Search name, email or phone" accessibilityLabel="Search customers by name, email or phone" testID="customer-search" autoCapitalize="none" autoCorrect={false} maxLength={200} returnKeyType="search"
         onSubmitEditing={() => setQuery((previous) => ({ ...previous, search: searchInput.trim(), page: 1 }))} />

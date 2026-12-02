@@ -594,7 +594,7 @@ export function GarageModal({ visible, onClose }: GarageModalProps) {
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
       <AdminModalShell keyboardAvoidingEnabled={false} chrome="plain">
-        <AdminModalHeader
+        <AdminModalHeader area="money"
           title="Garage"
           subtitle={`${cityLabel} · last 14 days`}
           onClose={onClose}
@@ -901,7 +901,7 @@ const styles = StyleSheet.create({
   actionPanel: {
     borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: colors.glowBorder,
+    borderColor: colors.border,
     backgroundColor: colors.glassStrong,
     padding: space.md,
     gap: space.md,
@@ -1286,7 +1286,7 @@ const styles = StyleSheet.create({
   buyCard: {
     borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: colors.glowBorder,
+    borderColor: colors.border,
     backgroundColor: colors.glassStrong,
     padding: space.md,
     gap: space.md,

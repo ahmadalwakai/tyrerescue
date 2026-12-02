@@ -107,7 +107,7 @@ export function AdminDemandModal({ visible, onClose }: Props) {
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
       <AdminModalShell>
-        <AdminModalHeader
+        <AdminModalHeader area="insights"
           title="Demand Intelligence"
           subtitle="Last 24 hours · hourly demand signals"
           onClose={onClose}

@@ -258,7 +258,7 @@ export function ActiveJobsModal({ visible, onClose, initialSourceApp = null }: P
       onRequestClose={onClose}
     >
       <AdminModalShell>
-        <AdminModalHeader
+        <AdminModalHeader area="dispatch"
           title={projectFilterLabel ? `${projectFilterLabel} active jobs` : 'Active jobs'}
           onClose={onClose}
         />
@@ -517,12 +517,12 @@ html,body,#m{margin:0;padding:0;width:100%;height:100%;background:#09090B}
 .driver-pop{filter:drop-shadow(0 18px 26px rgba(0,0,0,.55))}
 .driver-pop .mapboxgl-popup-content{background:transparent;border:0;padding:0;box-shadow:none}
 .driver-pop .mapboxgl-popup-close-button{top:4px;right:5px;color:#FAFAFA;text-shadow:0 1px 2px rgba(0,0,0,.7);z-index:5}
-.driver-badge{position:relative;min-width:204px;overflow:hidden;isolation:isolate;border-radius:14px;padding:12px 14px;background:linear-gradient(145deg,#2A2A2F 0%,#18181B 48%,#0F0F12 100%);border:1px solid rgba(249,115,22,.58);box-shadow:inset 0 1px 0 rgba(255,255,255,.16),inset 0 -18px 30px rgba(0,0,0,.22),0 12px 24px rgba(0,0,0,.48);transform:perspective(520px) rotateX(5deg);transform-origin:center bottom}
+.driver-badge{position:relative;min-width:204px;overflow:hidden;isolation:isolate;border-radius:14px;padding:12px 14px;background:linear-gradient(145deg,#2A2A2F 0%,#18181B 48%,#0F0F12 100%);border:1px solid rgba(249,115,22,.58);box-shadow:inset 0 -18px 30px rgba(0,0,0,.22),0 12px 24px rgba(0,0,0,.48);transform:perspective(520px) rotateX(5deg);transform-origin:center bottom}
 .driver-badge:before{content:"";position:absolute;inset:0;background:linear-gradient(135deg,rgba(255,255,255,.10),transparent 38%,rgba(249,115,22,.08));pointer-events:none;z-index:1}
 .driver-shimmer{position:absolute;z-index:4;top:-38%;bottom:-38%;left:-120px;width:88px;transform:skewX(-18deg);background:linear-gradient(90deg,transparent 0%,rgba(255,255,255,.08) 14%,rgba(255,255,255,.58) 50%,rgba(255,255,255,.08) 86%,transparent 100%);filter:blur(.2px);opacity:.84;mix-blend-mode:screen;pointer-events:none;animation:driverShimmer 1.65s cubic-bezier(.4,0,.2,1) infinite}
 .driver-badge:after{content:"";position:absolute;left:13px;right:13px;bottom:0;height:3px;border-radius:999px;background:linear-gradient(90deg,rgba(249,115,22,.1),rgba(249,115,22,.86),rgba(34,197,94,.5));box-shadow:0 -6px 18px rgba(249,115,22,.22)}
 .driver-badge-top{position:relative;z-index:2;display:flex;align-items:center;gap:10px}
-.driver-avatar{width:36px;height:36px;border-radius:12px;background:linear-gradient(145deg,#F97316,#EA580C);box-shadow:inset 0 1px 0 rgba(255,255,255,.38),0 7px 14px rgba(249,115,22,.24);display:flex;align-items:center;justify-content:center;color:#09090B;font-size:15px;font-weight:900}
+.driver-avatar{width:36px;height:36px;border-radius:12px;background:linear-gradient(145deg,#F97316,#EA580C);box-shadow:0 7px 14px rgba(249,115,22,.24);display:flex;align-items:center;justify-content:center;color:#09090B;font-size:15px;font-weight:900}
 .driver-name-wrap{min-width:0;flex:1}
 .driver-kicker{font-size:9px;font-weight:800;color:#FCD34D;text-transform:uppercase;letter-spacing:0}
 .driver-name{font-size:15px;font-weight:900;color:#FAFAFA;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 1px rgba(0,0,0,.8)}
@@ -530,7 +530,7 @@ html,body,#m{margin:0;padding:0;width:100%;height:100%;background:#09090B}
 .driver-status{position:relative;z-index:2;display:inline-block;margin-top:8px;font-size:10px;font-weight:900;text-transform:uppercase;letter-spacing:0;padding:3px 8px;border-radius:999px}
 .driver-status.on{background:rgba(34,197,94,.18);color:#86EFAC;border:1px solid rgba(34,197,94,.42)}
 .driver-status.off{background:rgba(156,163,175,.16);color:#D4D4D8;border:1px solid rgba(156,163,175,.32)}
-.driver-call{position:relative;z-index:2;width:100%;min-height:34px;margin-top:10px;border:1px solid rgba(249,115,22,.72);border-radius:10px;background:linear-gradient(180deg,#F97316,#EA580C);color:#09090B;font-size:12px;font-weight:900;cursor:pointer;box-shadow:inset 0 1px 0 rgba(255,255,255,.32),0 8px 16px rgba(249,115,22,.18)}
+.driver-call{position:relative;z-index:2;width:100%;min-height:34px;margin-top:10px;border:1px solid rgba(249,115,22,.72);border-radius:10px;background:linear-gradient(180deg,#F97316,#EA580C);color:#09090B;font-size:12px;font-weight:900;cursor:pointer;box-shadow:0 8px 16px rgba(249,115,22,.18)}
 .driver-call:active{transform:translateY(1px)}
 @keyframes driverShimmer{0%{left:-120px}100%{left:calc(100% + 120px)}}
 @media (prefers-reduced-motion: reduce){.driver-shimmer{animation:driverShimmer 2.4s ease-in-out infinite}.driver-badge{transform:none}}
@@ -1225,7 +1225,7 @@ export function ActiveJobMapModal({ visible, job, onClose }: MapModalProps) {
       onRequestClose={onClose}
     >
       <AdminModalShell>
-        <AdminModalHeader
+        <AdminModalHeader area="dispatch"
           title={`#${job.bookingRef}`}
           titleNode={<ShimmeringJobRef bookingRef={job.bookingRef} />}
           subtitle={statusLabel}
@@ -1626,7 +1626,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     maxHeight: '50%',
     borderTopWidth: 1,
-    borderTopColor: colors.glowBorder,
+    borderTopColor: colors.border,
     backgroundColor: colors.surface,
     ...activeJobsPanelShadow,
   },
@@ -1814,7 +1814,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.lg,
     paddingVertical: space.md,
     borderTopWidth: 1,
-    borderTopColor: colors.glowBorder,
+    borderTopColor: colors.border,
     backgroundColor: colors.surface,
     gap: 4,
   },
@@ -1855,7 +1855,7 @@ const styles = StyleSheet.create({
   pickerSheet: {
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.glowBorder,
+    borderColor: colors.border,
     borderTopLeftRadius: radius.lg,
     borderTopRightRadius: radius.lg,
     maxHeight: '80%',

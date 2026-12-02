@@ -86,7 +86,7 @@ export function MessageSenderModal({
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       <AdminModalShell>
-        <AdminModalHeader title="Message sender" subtitle="SMS phone number and text" onClose={onClose} />
+        <AdminModalHeader area="people" title="Message sender" subtitle="SMS phone number and text" onClose={onClose} />
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           {notice ? <StatusBanner kind={notice.kind} message={notice.text} /> : null}
 

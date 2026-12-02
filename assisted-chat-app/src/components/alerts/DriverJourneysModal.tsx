@@ -23,7 +23,7 @@ export function DriverJourneysModal({ journeys }: { journeys: ReturnType<typeof 
   return (
     <Modal visible={journeys.visible} animationType="slide" onRequestClose={journeys.close}>
       <AdminModalShell>
-        <AdminModalHeader title="Driver journeys" subtitle="Confirm inferred journeys and review updates" onClose={journeys.busy ? undefined : journeys.close} />
+        <AdminModalHeader area="dispatch" title="Driver journeys" subtitle="Confirm inferred journeys and review updates" onClose={journeys.busy ? undefined : journeys.close} />
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <AppButton label={journeys.loading ? 'Refreshing…' : 'Refresh journeys'} onPress={() => { void journeys.refresh(); }} disabled={journeys.busy || journeys.loading} variant="secondary" />
           {journeys.error ? <StatusBanner kind="err" message={journeys.error} /> : null}

@@ -121,7 +121,7 @@ export function LockingWheelNutSection({ draft, update }: Props) {
 }
 
 const lockingCardShadow = Platform.select<ViewStyle>({
-  web: { boxShadow: '0 12px 28px rgba(0,0,0,0.32), inset 0 1px 0 rgba(255,255,255,0.06)' } as ViewStyle,
+  web: { boxShadow: '0 12px 28px rgba(0,0,0,0.32)' } as ViewStyle,
   default: {
     shadowColor: colors.shadow,
     shadowOpacity: 0.26,

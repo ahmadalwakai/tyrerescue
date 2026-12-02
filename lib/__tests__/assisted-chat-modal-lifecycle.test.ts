@@ -10,8 +10,8 @@ const read = (file: string) => fs.readFileSync(path.join(root, 'assisted-chat-ap
 const screen = read('AssistedChatScreen.tsx');
 type Element = { type: string; props: Record<string, unknown> };
 
-function functionHarness(name: string, platform = 'ios') {
-  const ast = ts.createSourceFile('screen.tsx', screen, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+function functionHarness(name: string, platform = 'ios', source = screen) {
+  const ast = ts.createSourceFile('screen.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const declaration = ast.statements.find((statement): statement is ts.FunctionDeclaration => ts.isFunctionDeclaration(statement) && statement.name?.text === name);
   if (!declaration) throw new Error(`Missing function ${name}`);
   const compiled = ts.transpileModule(`${declaration.getText(ast)}\nexports.render = ${name};`, { compilerOptions: {
@@ -32,7 +32,13 @@ function functionHarness(name: string, platform = 'ios') {
     Platform: { OS: platform },
     Modal: 'Modal', Pressable: 'Pressable', View: 'View', Text: 'Text', ScrollView: 'ScrollView',
     AppButton: 'AppButton', AppIcon: 'AppIcon', AdminAccountModal: 'AdminAccountModal',
-    styles: {}, colors: {}, iconForSheetAction: () => 'comments',
+    styles: {}, colors: {}, space: {}, iconForSheetAction: () => 'comments',
+    // What the More sheet needs around it: one section holding every action, and its child components by name.
+    TextInput: 'TextInput', SectionHeader: 'SectionHeader', Tile: 'Tile', Math,
+    useMemo: (create: () => unknown) => create(),
+    useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+    groupMoreActions: (actions: unknown[]) => [{ spec: { key: 'all', title: 'All', color: '#000000' }, actions }],
+    tint: () => 'rgba(0,0,0,0)',
     requireStartupModule: (_: string, load: () => unknown) => load(),
     require: (id: string) => id === 'react/jsx-runtime' ? { jsx, jsxs: jsx } : {
       ChatHubModal: 'ChatHubModal', DriverChatModal: 'DriverChatModal',
@@ -135,11 +141,11 @@ describe('retained native modal hosts', () => {
 
 describe('More menu native transition', () => {
   it('runs the selected destination once only after iOS onDismiss', () => {
-    const render = functionHarness('GuidedActionSheet');
+    const render = functionHarness('MoreSheet', 'ios', read('MoreSheet.tsx'));
     const onClose = vi.fn();
     const onPress = vi.fn();
-    const menu = render({ visible: true, title: 'More', onClose, actions: [{ id: 'chat', label: 'Messages', onPress }] });
-    const action = descendants(menu).find((node) => node.props?.accessibilityRole === 'button');
+    const menu = render({ visible: true, onClose, iconFor: () => 'comments', actions: [{ id: 'chat', label: 'Messages', onPress }] });
+    const action = descendants(menu).find((node) => node.type === 'Tile');
     (action?.props.onPress as () => void)();
     (action?.props.onPress as () => void)();
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -150,10 +156,10 @@ describe('More menu native transition', () => {
   });
 
   it('opens the selected destination immediately on web', () => {
-    const render = functionHarness('GuidedActionSheet', 'web');
+    const render = functionHarness('MoreSheet', 'web', read('MoreSheet.tsx'));
     const onPress = vi.fn();
-    const menu = render({ visible: true, title: 'More', onClose: vi.fn(), actions: [{ id: 'chat', label: 'Messages', onPress }] });
-    const action = descendants(menu).find((node) => node.props?.accessibilityRole === 'button');
+    const menu = render({ visible: true, onClose: vi.fn(), iconFor: () => 'comments', actions: [{ id: 'chat', label: 'Messages', onPress }] });
+    const action = descendants(menu).find((node) => node.type === 'Tile');
     (action?.props.onPress as () => void)();
     expect(onPress).toHaveBeenCalledTimes(1);
   });

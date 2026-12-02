@@ -370,7 +370,7 @@ export function AdminQuotesModal({ visible, onClose, onUseQuote }: Props) {
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       <AdminModalShell>
-        <AdminModalHeader
+        <AdminModalHeader area="money"
           title="Quotes"
           subtitle="Search saved operator quotes"
           onClose={onClose}

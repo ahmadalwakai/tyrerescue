@@ -136,7 +136,7 @@ export function AdminContactsModal({ visible, onClose }: Props) {
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
       <AdminModalShell>
-        <AdminModalHeader title="Contact Messages" subtitle={subtitle} onClose={onClose} />
+        <AdminModalHeader area="people" title="Contact Messages" subtitle={subtitle} onClose={onClose} />
 
         <View style={s.filterRow}>
           {STATUS_FILTERS.map((f) => (

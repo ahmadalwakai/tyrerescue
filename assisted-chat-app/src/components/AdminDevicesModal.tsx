@@ -41,7 +41,7 @@ export function AdminDevicesModal({ visible, onClose, onCurrentDeviceRemoved }: 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={() => { if (!busy) onClose(); }}>
       <AdminModalShell keyboardAvoidingEnabled={false}>
-        <AdminModalHeader title={ar ? 'الأجهزة والجلسات' : 'Devices & sessions'} closeLabel={ar ? 'إغلاق' : 'Close'} onClose={busy ? undefined : onClose} />
+        <AdminModalHeader area="setup" title={ar ? 'الأجهزة والجلسات' : 'Devices & sessions'} closeLabel={ar ? 'إغلاق' : 'Close'} onClose={busy ? undefined : onClose} />
         <AdminDevicesPanel enabled={visible} onCurrentDeviceRemoved={onCurrentDeviceRemoved} onBusyChange={setBusy}
           language={preferences.preferences.language} formatTimestamp={(value) => formatAccountTimestamp(value, preferences.preferences)} />
       </AdminModalShell>

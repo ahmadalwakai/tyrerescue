@@ -1292,7 +1292,7 @@ const styles = StyleSheet.create({
   legendLabel: { color: colors.muted, fontSize: 12 },
   panel: {
     borderTopWidth: 1,
-    borderTopColor: colors.glowBorder,
+    borderTopColor: colors.border,
     backgroundColor: colors.surface,
     paddingHorizontal: space.lg,
     paddingTop: space.md,
@@ -1316,7 +1316,7 @@ const styles = StyleSheet.create({
     marginTop: space.sm,
     paddingTop: space.sm,
     borderTopWidth: 1,
-    borderTopColor: colors.glowBorder,
+    borderTopColor: colors.border,
     flexShrink: 0,
   },
   panelBtn: {
@@ -1406,7 +1406,7 @@ const styles = StyleSheet.create({
   cardBadge3d: {
     borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: colors.glowBorder,
+    borderColor: colors.border,
     backgroundColor: colors.card,
     padding: space.sm,
     gap: space.xs,
@@ -1519,7 +1519,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.sm,
   },
   cardToolBtnCall: {
-    borderColor: colors.glowBorder,
+    borderColor: colors.border,
     backgroundColor: 'rgba(255,121,0,0.12)',
   },
   cardToolBtnSelected: {
@@ -1538,7 +1538,7 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: radius.lg,
     borderTopRightRadius: radius.lg,
     borderTopWidth: 1,
-    borderTopColor: colors.glowBorder,
+    borderTopColor: colors.border,
     maxHeight: '75%',
     paddingBottom: space.lg,
   },
@@ -1547,7 +1547,7 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: radius.lg,
     borderTopRightRadius: radius.lg,
     borderTopWidth: 1,
-    borderTopColor: colors.glowBorder,
+    borderTopColor: colors.border,
     padding: space.lg,
     gap: space.md,
   },
@@ -1558,7 +1558,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.lg,
     paddingVertical: space.md,
     borderBottomWidth: 1,
-    borderBottomColor: colors.glowBorder,
+    borderBottomColor: colors.border,
   },
   sheetTitle: { color: colors.text, fontSize: fontSize.lg, fontWeight: '700' },
   sheetList: { paddingHorizontal: space.lg, paddingTop: space.sm, gap: space.sm },

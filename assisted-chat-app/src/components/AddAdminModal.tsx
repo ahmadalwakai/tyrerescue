@@ -285,7 +285,7 @@ export function AddAdminModal({ visible, onClose }: AddAdminModalProps) {
       <SafeAreaView style={styles.shell} edges={['left', 'right', 'bottom']}>
         <AdminChromeBackdrop />
         <KeyboardAvoidingView style={styles.keyboard} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-          <AdminModalHeader
+          <AdminModalHeader area="setup"
             title="Add Admin"
             subtitle="PIN protected admin creation"
             onClose={closeModal}

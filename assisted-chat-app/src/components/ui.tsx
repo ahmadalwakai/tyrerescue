@@ -73,7 +73,6 @@ export function AppButton({
       accessibilityRole="button"
       accessibilityState={{ disabled: !!isDisabled, busy: !!loading }}
     >
-      {variant === 'primary' ? <View style={[styles.buttonHighlight, styles.noPointerEvents]} /> : null}
       <Animated.View style={[styles.buttonContent, pressScaleStyle]}>
         {loading ? (
           <ActivityIndicator color={variantStyles[variant].textColor} />
@@ -223,7 +222,6 @@ export function InlineNotice({ kind = 'warn', children }: InlineNoticeProps) {
         entranceStyle,
       ]}
     >
-      <View style={[noticeStyles.noticeRail, { backgroundColor: palette.fg }]} />
       <Text style={{ color: palette.fg, fontSize: fontSize.xs, fontWeight: '500' }}>
         {children}
       </Text>
@@ -255,7 +253,6 @@ export function StatusBanner({ kind, message }: StatusBannerProps) {
         entranceStyle,
       ]}
     >
-      <View style={[bannerStyles.rail, { backgroundColor: palette.fg }]} />
       <Text style={[bannerStyles.text, { color: palette.fg }]}>{message}</Text>
     </Animated.View>
   );
@@ -282,34 +279,34 @@ function tonePalette(tone: 'default' | 'accent' | 'success' | 'warn' | 'danger' 
 
 const buttonShadow = (
   Platform.OS === 'web'
-    ? { boxShadow: '0 12px 28px rgba(0,0,0,0.34), inset 0 1px 0 rgba(255,255,255,0.08)' }
+    ? { boxShadow: '0 12px 28px rgba(0,0,0,0.34)' }
     : {
         shadowColor: colors.shadow,
-        shadowOpacity: 0.32,
-        shadowRadius: 18,
-        shadowOffset: { width: 0, height: 10 },
-        elevation: 4,
+        shadowOpacity: 0.16,
+        shadowRadius: 10,
+        shadowOffset: { width: 0, height: 6 },
+        elevation: 2,
       }
 ) as ViewStyle;
 
 const primaryButtonShadow = (
   Platform.OS === 'web'
-    ? { boxShadow: '0 12px 30px rgba(255,122,24,0.34), 0 0 26px rgba(255,122,24,0.22)' }
+    ? { boxShadow: '0 8px 20px rgba(255,122,24,0.22)' }
     : {
         shadowColor: colors.shadowWarm,
-        shadowOpacity: 0.34,
+        shadowOpacity: 0.2,
       }
 ) as ViewStyle;
 
 const cardShadow = (
   Platform.OS === 'web'
-    ? { boxShadow: '0 18px 42px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.08)' }
+    ? { boxShadow: '0 18px 42px rgba(0,0,0,0.42)' }
     : {
         shadowColor: colors.shadow,
-        shadowOpacity: 0.36,
-        shadowRadius: 24,
-        shadowOffset: { width: 0, height: 14 },
-        elevation: 5,
+        shadowOpacity: 0.18,
+        shadowRadius: 14,
+        shadowOffset: { width: 0, height: 8 },
+        elevation: 3,
       }
 ) as ViewStyle;
 
@@ -365,16 +362,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     minHeight: 20,
   },
-  buttonHighlight: {
-    position: 'absolute',
-    left: 1,
-    right: 1,
-    top: 1,
-    height: 16,
-    borderTopLeftRadius: radius.md,
-    borderTopRightRadius: radius.md,
-    backgroundColor: 'rgba(255,255,255,0.24)',
-  },
   noPointerEvents: {
     pointerEvents: 'none',
   },
@@ -412,8 +399,8 @@ const variantStyles = {
 
 const cardStyles = StyleSheet.create({
   card: {
-    backgroundColor: colors.glass,
-    borderColor: colors.borderStrong,
+    backgroundColor: colors.card,
+    borderColor: colors.borderSoft,
     borderWidth: 1,
     borderRadius: radius.lg,
     padding: space.lg,
@@ -422,12 +409,12 @@ const cardStyles = StyleSheet.create({
     ...(cardShadow ?? {}),
   },
   cardElevated: {
-    borderColor: colors.glowBorder,
+    borderColor: colors.border,
     backgroundColor: colors.surfaceOverlay,
   },
   glassCard: {
-    backgroundColor: colors.glass,
-    borderColor: colors.border,
+    backgroundColor: colors.card,
+    borderColor: colors.borderSoft,
     borderWidth: 1,
     borderRadius: radius.lg,
     padding: space.lg,
@@ -447,9 +434,7 @@ const cardStyles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 14,
-    borderWidth: 1,
-    borderColor: colors.glowBorder,
-    backgroundColor: colors.accentMuted,
+    backgroundColor: colors.accentSoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -574,14 +559,6 @@ const noticeStyles = StyleSheet.create({
     overflow: 'hidden',
     position: 'relative',
   },
-  noticeRail: {
-    position: 'absolute',
-    left: 0,
-    top: 0,
-    bottom: 0,
-    width: 3,
-    opacity: 0.9,
-  },
 });
 
 const bannerStyles = StyleSheet.create({
@@ -593,14 +570,6 @@ const bannerStyles = StyleSheet.create({
     overflow: 'hidden',
     position: 'relative',
     ...(bannerShadow ?? {}),
-  },
-  rail: {
-    position: 'absolute',
-    left: 0,
-    top: 0,
-    bottom: 0,
-    width: 3,
-    opacity: 0.95,
   },
   text: {
     fontSize: fontSize.sm,

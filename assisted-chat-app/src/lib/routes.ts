@@ -113,6 +113,20 @@ export interface RouteSuggestion {
   unchanged: boolean;
 }
 
+export interface AutoPlanResult {
+  date: string;
+  routeIds: string[];
+  planned: number;
+  lateStops: number;
+  skipped: { noLocation: number; atGarage: number; hasDriver: number; underway: number };
+}
+
+export interface RoutePlannerSettings {
+  autoPlanEnabled: boolean;
+  lastRunAt: string | null;
+  lastRunDate: string | null;
+}
+
 const BASE = '/api/mobile/admin/routes';
 const routePath = (routeId: string, suffix = ''): string => `${BASE}/${encodeURIComponent(routeId)}${suffix}`;
 
@@ -126,6 +140,9 @@ export const routesApi = {
   suggest: (routeId: string) => api.post<RouteSuggestion>(routePath(routeId, '/suggest')),
   assign: (routeId: string, driverId?: string | null) =>
     api.post<{ result: RouteAssignmentResult; day: DayRoutes }>(routePath(routeId, '/assign'), driverId ? { driverId } : {}),
+  autoPlan: (date: string) => api.post<{ result: AutoPlanResult; day: DayRoutes }>(`${BASE}/auto-plan`, { date }),
+  settings: (signal?: AbortSignal) => api.get<RoutePlannerSettings>(`${BASE}/settings`, { signal }),
+  saveSettings: (autoPlanEnabled: boolean) => api.put<RoutePlannerSettings>(`${BASE}/settings`, { autoPlanEnabled }),
 };
 
 const LONDON_DATE = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -183,4 +200,21 @@ export function moveItem<T>(items: readonly T[], index: number, direction: -1 | 
 export function lateMessage(booking: Pick<RouteBooking, 'sourceLabel' | 'refNumber' | 'customerName'>, arriveAtMs: number): string {
   const first = booking.customerName.trim().split(/\s+/)[0] || 'there';
   return `Hi ${first}, this is ${booking.sourceLabel} about booking ${booking.refNumber}. Our fitter is running behind and now expects to reach you at about ${londonTime(arriveAtMs)}. Sorry for the delay. Reply or call us if that no longer suits.`;
+}
+
+const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
+
+/** What auto-plan did, in one sentence the admin can act on. */
+export function autoPlanMessage(result: AutoPlanResult): string {
+  const left = [
+    result.skipped.noLocation > 0 ? `${plural(result.skipped.noLocation, 'booking has', 'bookings have')} no map position` : null,
+    result.skipped.atGarage > 0 ? `${plural(result.skipped.atGarage, 'is', 'are')} fitted at the garage` : null,
+    result.skipped.hasDriver > 0 ? `${plural(result.skipped.hasDriver, 'already has', 'already have')} a driver` : null,
+  ].filter(Boolean);
+  const leftOut = left.length > 0 ? ` Left out: ${left.join(', ')}.` : '';
+  if (result.routeIds.length === 0) return `Nothing to plan: no unrouted booking can go on a van route.${leftOut}`;
+  const late = result.lateStops > 0
+    ? ` ${plural(result.lateStops, 'stop is', 'stops are')} still outside the arrival window: move them or add a van.`
+    : ' Every stop is inside its window.';
+  return `${plural(result.routeIds.length, 'draft route', 'draft routes')} made from ${plural(result.planned, 'booking', 'bookings')}.${late} Choose drivers, then assign.${leftOut}`;
 }

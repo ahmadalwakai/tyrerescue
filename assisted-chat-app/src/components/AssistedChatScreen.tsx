@@ -1,3 +1,4 @@
+import { MoreSheet } from './MoreSheet';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react';
 import { useNow } from '@/hooks/useNow';
 import { useIncomingPhoneCall } from '@/hooks/useIncomingPhoneCall';
@@ -3164,7 +3165,7 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
         ) : null}
       </View>
 
-      <GuidedActionSheet visible={moreOpen} title="More" actions={sheetActions}
+      <MoreSheet visible={moreOpen} actions={sheetActions} iconFor={iconForSheetAction}
         onClose={() => { setMoreOpen(false); setMoreDismissing(Platform.OS === 'ios'); }}
         onDismiss={() => setMoreDismissing(false)} />
       <DispatchReviewSheet
@@ -4679,6 +4680,14 @@ const SHEET_ACTION_ICONS: Record<string, AppIconName> = {
   'project-sources': 'sitemap',
   'admin-bookings': 'list-alt',
   'admin-routes': 'road',
+  'admin-traffic': 'bar-chart',
+  'admin-revenue': 'gbp',
+  'admin-demand': 'fire',
+  'admin-callbacks': 'phone-square',
+  'bonline-calls': 'volume-control-phone',
+  'admin-contacts': 'address-book-o',
+  'tax-payroll': 'calculator',
+  'admin-devices': 'tablet',
   'virtual-landline': 'phone',
   'admin-visitors': 'line-chart',
   'admin-invoices': 'file-pdf-o',
@@ -4691,7 +4700,7 @@ const SHEET_ACTION_ICONS: Record<string, AppIconName> = {
   logout: 'sign-out',
 };
 
-function iconForSheetAction(action: SheetAction): AppIconName {
+function iconForSheetAction(action: { id: string; icon?: AppIconName }): AppIconName {
   return action.icon ?? SHEET_ACTION_ICONS[action.id] ?? 'circle-o';
 }
 
@@ -4863,96 +4872,6 @@ function PaymentDispatchPanel({
   );
 }
 
-function GuidedActionSheet({ visible, title, actions, onClose, onDismiss }: { visible: boolean; title: string; actions: SheetAction[]; onClose: () => void; onDismiss?: () => void }) {
-  const pendingAction = useRef<SheetAction['onPress'] | null>(null);
-  const closing = useRef(false);
-  useEffect(() => { if (visible) closing.current = false; }, [visible]);
-  useEffect(() => () => { pendingAction.current = null; }, []);
-  const runPendingAction = () => {
-    const action = pendingAction.current;
-    pendingAction.current = null;
-    if (action) void action();
-  };
-  return (
-    <Modal visible={visible} animationType="fade" transparent statusBarTranslucent onRequestClose={onClose} onDismiss={() => { runPendingAction(); onDismiss?.(); }}>
-      <Pressable style={styles.sheetBackdrop} onPress={onClose}>
-        <Pressable style={styles.actionSheet} onPress={() => {}}>
-          <View style={styles.sheetHeader}>
-            <Text style={styles.sheetTitle}>{title}</Text>
-            <AppButton label="Close" variant="danger" onPress={onClose} style={styles.sheetCloseButton} />
-          </View>
-          <ScrollView contentContainerStyle={styles.sheetList}>
-            {actions.map((action) => {
-              const disabled = Boolean(action.disabledReason);
-              const iconName = iconForSheetAction(action);
-              return (
-                <Pressable
-                  key={action.id}
-                  onPress={disabled ? undefined : () => {
-                    if (closing.current) return;
-                    closing.current = true;
-                    pendingAction.current = action.onPress;
-                    onClose();
-                    // iOS must finish dismissing More before presenting its destination.
-                    if (Platform.OS !== 'ios') runPendingAction();
-                  }}
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled }}
-                  style={({ pressed }) => [
-                    styles.sheetAction,
-                    action.destructive && styles.sheetActionDanger,
-                    disabled && styles.sheetActionDisabled,
-                    pressed && !disabled && styles.sheetActionPressed,
-                  ]}
-                >
-                  <View style={styles.sheetActionRow}>
-                    <View
-                      style={[
-                        styles.sheetActionIcon,
-                        action.destructive && styles.sheetActionDangerIcon,
-                        disabled && styles.sheetActionIconDisabled,
-                      ]}
-                    >
-                      <AppIcon
-                        name={iconName}
-                        size={17}
-                        color={action.destructive ? colors.danger : disabled ? colors.muted : colors.accent}
-                      />
-                    </View>
-                    <View style={styles.sheetActionCopy}>
-                      <View style={styles.sheetActionLabelRow}>
-                        <Text
-                          style={[styles.sheetActionLabel, action.destructive && styles.sheetActionDangerLabel]}
-                          numberOfLines={1}
-                          ellipsizeMode="tail"
-                        >
-                          {action.label}
-                        </Text>
-                        <AppIcon
-                          name="angle-right"
-                          size={16}
-                          color={disabled ? colors.subtle : action.destructive ? colors.danger : colors.muted}
-                          style={styles.sheetActionChevron}
-                        />
-                      </View>
-                      {action.description ? (
-                        <Text style={styles.sheetActionDescription} numberOfLines={2}>
-                          {action.description}
-                        </Text>
-                      ) : null}
-                      {action.disabledReason ? <Text style={styles.sheetActionReason}>{action.disabledReason}</Text> : null}
-                    </View>
-                  </View>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        </Pressable>
-      </Pressable>
-    </Modal>
-  );
-}
-
 function DispatchReviewSheet({
   visible,
   draft,
@@ -5082,7 +5001,7 @@ const baseInput: TextStyle = {
 
 const premiumPanelShadow = (
   Platform.OS === 'web'
-    ? { boxShadow: '0 18px 42px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.08)' }
+    ? { boxShadow: '0 18px 42px rgba(0,0,0,0.42)' }
     : {
         shadowColor: colors.shadow,
         shadowOpacity: 0.36,
@@ -5094,7 +5013,7 @@ const premiumPanelShadow = (
 
 const compactCardShadow = (
   Platform.OS === 'web'
-    ? { boxShadow: '0 12px 28px rgba(0,0,0,0.32), inset 0 1px 0 rgba(255,255,255,0.06)' }
+    ? { boxShadow: '0 12px 28px rgba(0,0,0,0.32)' }
     : {
         shadowColor: colors.shadow,
         shadowOpacity: 0.28,
@@ -5129,7 +5048,7 @@ const coolActionShadow = (
 ) as ViewStyle;
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#000000', overflow: 'hidden' },
+  safe: { flex: 1, backgroundColor: colors.bg, overflow: 'hidden' },
   keyboardAvoider: { flex: 1, zIndex: 1, backgroundColor: colors.bg },
   // Screen-level notifications stay below the top utility/call-banner area even
   // when the booking form is scrolled. Native modals pause their visible time.
@@ -5142,11 +5061,10 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     paddingBottom: 14,
     borderBottomWidth: 0,
-    backgroundColor: '#000000',
-    overflow: 'hidden',
+    // Same colour as the page: a black block here showed as a box with hard edges.
+    backgroundColor: 'transparent',
     position: 'relative',
     borderRadius: 0,
-    ...(premiumPanelShadow ?? {}),
   },
   headerTopRow: {
     flexDirection: 'row',
@@ -5187,7 +5105,7 @@ const styles = StyleSheet.create({
     height: 34,
     borderRadius: 15,
     borderWidth: 1,
-    borderColor: colors.glowBorder,
+    borderColor: colors.border,
     backgroundColor: 'rgba(255,122,24,0.13)',
     alignItems: 'center',
     justifyContent: 'center',
@@ -5549,7 +5467,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     position: 'relative',
     ...(Platform.OS === 'web'
-      ? { boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.26), 0 10px 22px rgba(0,0,0,0.34)' }
+      ? { boxShadow: '0 10px 22px rgba(0,0,0,0.34)' }
       : {
           shadowColor: colors.shadow,
           shadowOpacity: 0.28,
@@ -5921,25 +5839,6 @@ const styles = StyleSheet.create({
   paymentLinkHint: { color: colors.muted, fontSize: fontSize.sm, marginBottom: 8 },
   paymentLinkAmount: { color: colors.text, fontSize: fontSize.md, fontWeight: '700', marginBottom: 2 },
   paymentLinkStatus: { color: colors.warning, fontSize: fontSize.sm, fontWeight: '700' },
-  sheetBackdrop: { flex: 1, backgroundColor: colors.overlay, justifyContent: 'flex-end' },
-  actionSheet: {
-    maxHeight: '86%',
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.glowBorder,
-    backgroundColor: colors.surfaceOverlay,
-    padding: 16,
-    ...(premiumPanelShadow ?? {}),
-  },
-  sheetGrabber: {
-    alignSelf: 'center',
-    width: 38,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: colors.accent,
-    marginBottom: 12,
-  },
   sheetHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -5951,83 +5850,13 @@ const styles = StyleSheet.create({
   },
   sheetTitle: { flex: 1, color: colors.text, fontSize: fontSize.lg, fontWeight: '900' },
   sheetCloseButton: { minWidth: 96 },
-  sheetList: { gap: 9, paddingBottom: space.md },
-  sheetAction: {
-    minHeight: 64,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    borderRadius: 16,
-    backgroundColor: 'rgba(17,24,48,0.82)',
-    paddingHorizontal: 12,
-    paddingVertical: 11,
-    justifyContent: 'center',
-    ...(compactCardShadow ?? {}),
-  },
-  sheetActionPressed: { backgroundColor: 'rgba(30,41,79,0.94)', borderColor: colors.glowBorder },
-  sheetActionDisabled: { opacity: 0.58 },
-  sheetActionDanger: { borderColor: colors.dangerBorder, backgroundColor: colors.dangerBg },
-  sheetActionRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  sheetActionIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: colors.glowBorder,
-    backgroundColor: 'rgba(255,122,24,0.12)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...(Platform.OS === 'web'
-      ? { boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.18), 0 8px 18px rgba(255,122,24,0.12)' }
-      : {
-          shadowColor: colors.shadowWarm,
-          shadowOpacity: 0.16,
-          shadowRadius: 9,
-          shadowOffset: { width: 0, height: 5 },
-          elevation: 2,
-        }),
-  },
-  sheetActionDangerIcon: {
-    borderColor: colors.dangerBorder,
-    backgroundColor: colors.dangerBg,
-  },
-  sheetActionIconDisabled: {
-    borderColor: colors.borderStrong,
-    backgroundColor: colors.glass,
-  },
-  sheetActionCopy: { flex: 1, minWidth: 0 },
-  sheetActionLabelRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    minWidth: 0,
-  },
-  sheetActionLabel: {
-    flex: 1,
-    minWidth: 0,
-    color: colors.text,
-    fontSize: 15,
-    lineHeight: 19,
-    fontWeight: '900',
-    letterSpacing: 0,
-  },
-  sheetActionDangerLabel: { color: colors.danger },
-  sheetActionChevron: { flexShrink: 0 },
-  sheetActionDescription: {
-    color: colors.muted,
-    fontSize: 11,
-    lineHeight: 16,
-    marginTop: 3,
-    fontWeight: '600',
-    letterSpacing: 0,
-  },
-  sheetActionReason: { color: colors.warning, fontSize: 11, lineHeight: 16, marginTop: 4, fontWeight: '800' },
   reviewBackdrop: { flex: 1, backgroundColor: colors.overlay, justifyContent: 'flex-end' },
   reviewSheet: {
     maxHeight: '88%',
     borderTopLeftRadius: radius.lg,
     borderTopRightRadius: radius.lg,
     borderWidth: 1,
-    borderColor: colors.glowBorder,
+    borderColor: colors.border,
     backgroundColor: colors.surfaceOverlay,
     padding: 16,
     ...(premiumPanelShadow ?? {}),
@@ -6045,7 +5874,7 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: radius.lg,
     borderTopRightRadius: radius.lg,
     borderWidth: 1,
-    borderColor: colors.glowBorder,
+    borderColor: colors.border,
     padding: space.lg,
     gap: space.md,
     ...(premiumPanelShadow ?? {}),

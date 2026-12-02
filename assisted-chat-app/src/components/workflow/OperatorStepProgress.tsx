@@ -196,7 +196,7 @@ const styles = StyleSheet.create({
     paddingBottom: space.xs,
     paddingHorizontal: space.xs,
     ...(Platform.OS === 'web'
-      ? ({ boxShadow: '0 10px 26px rgba(0,0,0,0.30), inset 0 1px 0 rgba(255,255,255,0.06)' } as ViewStyle)
+      ? ({ boxShadow: '0 10px 26px rgba(0,0,0,0.30)' } as ViewStyle)
       : ({
           shadowColor: colors.shadow,
           shadowOpacity: 0.22,
@@ -220,7 +220,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderWidth: 1,
-    borderColor: colors.glowBorder,
+    borderColor: colors.border,
   },
   counterText: {
     fontSize: fontSize.xs,

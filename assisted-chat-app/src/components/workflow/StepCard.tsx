@@ -131,16 +131,6 @@ export function StepCard({
         entranceStyle,
       ]}
     >
-      <View
-        style={[
-          styles.statusRail,
-          { pointerEvents: 'none' },
-          status === 'active' && styles.statusRailActive,
-          status === 'complete' && styles.statusRailComplete,
-          status === 'blocked' && styles.statusRailBlocked,
-          status === 'error' && styles.statusRailError,
-        ]}
-      />
       {headerInteractive ? (
         <Pressable
           onPress={handlePress}
@@ -174,7 +164,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     position: 'relative',
     ...Platform.select<ViewStyle>({
-      web: { boxShadow: '0 16px 38px rgba(0,0,0,0.38), inset 0 1px 0 rgba(255,255,255,0.07)' } as ViewStyle,
+      web: { boxShadow: '0 16px 38px rgba(0,0,0,0.38)' } as ViewStyle,
       default: {
         shadowColor: colors.shadow,
         shadowOpacity: 0.32,
@@ -190,27 +180,6 @@ const styles = StyleSheet.create({
   },
   cardComplete: {
     borderColor: colors.successBorder,
-  },
-  statusRail: {
-    position: 'absolute',
-    left: 0,
-    top: 0,
-    bottom: 0,
-    width: 3,
-    backgroundColor: colors.borderStrong,
-    opacity: 0.9,
-  },
-  statusRailActive: {
-    backgroundColor: colors.accent,
-  },
-  statusRailComplete: {
-    backgroundColor: colors.success,
-  },
-  statusRailBlocked: {
-    backgroundColor: colors.warning,
-  },
-  statusRailError: {
-    backgroundColor: colors.danger,
   },
   header: {
     paddingHorizontal: space.md,

@@ -38,7 +38,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: colors.border,
     ...Platform.select<ViewStyle>({
-      web: { boxShadow: '0 -18px 40px rgba(0,0,0,0.44), inset 0 1px 0 rgba(255,255,255,0.08)' } as ViewStyle,
+      web: { boxShadow: '0 -18px 40px rgba(0,0,0,0.44)' } as ViewStyle,
       default: {
         shadowColor: colors.shadow,
         shadowOpacity: 0.36,

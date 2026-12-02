@@ -42,7 +42,7 @@ interface VariantPalette {
 }
 
 const buttonShadow = Platform.select<ViewStyle>({
-  web: { boxShadow: '0 12px 28px rgba(0,0,0,0.34), inset 0 1px 0 rgba(255,255,255,0.08)' } as ViewStyle,
+  web: { boxShadow: '0 12px 28px rgba(0,0,0,0.34)' } as ViewStyle,
   default: {
     shadowColor: colors.shadow,
     shadowOpacity: 0.32,

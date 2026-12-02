@@ -308,7 +308,7 @@ export function BookingTrackingCard({
 }
 
 const trackingCardShadow = Platform.select<ViewStyle>({
-  web: { boxShadow: '0 16px 38px rgba(0,0,0,0.38), inset 0 1px 0 rgba(255,255,255,0.07)' } as ViewStyle,
+  web: { boxShadow: '0 16px 38px rgba(0,0,0,0.38)' } as ViewStyle,
   default: {
     shadowColor: colors.shadow,
     shadowOpacity: 0.32,

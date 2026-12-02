@@ -8,6 +8,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   View,
 } from 'react-native';
@@ -21,6 +22,7 @@ import {
   londonToday,
   minutesLabel,
   moveItem,
+  autoPlanMessage,
   routesApi,
   shiftDate,
   windowLabel,
@@ -29,6 +31,7 @@ import {
   type PlannedStop,
   type RouteBooking,
   type RouteDriver,
+  type RoutePlannerSettings,
 } from '@/lib/routes';
 import { AdminModalHeader, AdminModalShell } from './layout/AdminModalShell';
 import { buildRouteMapHtml, type RouteMapStop } from './routes/route-map-html';
@@ -198,6 +201,8 @@ export function RoutesModal({ visible, onClose }: Props) {
   const [selected, setSelected] = useState<string[]>([]);
   const [pickerRouteId, setPickerRouteId] = useState<string | null>(null);
   const [mapRouteId, setMapRouteId] = useState<string | null>(null);
+  const [planner, setPlanner] = useState<RoutePlannerSettings | null>(null);
+  const [plannerSaving, setPlannerSaving] = useState(false);
   const requestId = useRef(0);
   const busyRef = useRef(false);
 
@@ -225,6 +230,14 @@ export function RoutesModal({ visible, onClose }: Props) {
     }, REFRESH_MS);
     return () => clearInterval(timer);
   }, [visible, date, load]);
+
+  useEffect(() => {
+    if (!visible) return undefined;
+    const controller = new AbortController();
+    // The planner card stays hidden when this fails: the rest of the screen does not depend on it.
+    routesApi.settings(controller.signal).then(setPlanner).catch(() => undefined);
+    return () => controller.abort();
+  }, [visible]);
 
   const changeDate = useCallback((next: string) => {
     setDate(next);
@@ -279,6 +292,30 @@ export function RoutesModal({ visible, onClose }: Props) {
     if (ids.length === 0) return;
     const ok = await run(`add:${route.id}`, () => routesApi.update(route.id, { bookingIds: [...route.stopIds, ...ids] }), 'Failed to add the stops.');
     if (ok) setSelected([]);
+  };
+
+  const autoPlan = async () => {
+    await run('auto-plan', async () => {
+      const response = await routesApi.autoPlan(date);
+      setSelected([]);
+      setNotice(autoPlanMessage(response.result));
+      return response;
+    }, 'Failed to plan the day.');
+  };
+
+  const setAutomatic = async (enabled: boolean) => {
+    if (!planner || plannerSaving) return;
+    const previous = planner;
+    setPlannerSaving(true);
+    setPlanner({ ...planner, autoPlanEnabled: enabled });
+    try {
+      setPlanner(await routesApi.saveSettings(enabled));
+    } catch (err) {
+      setPlanner(previous);
+      setError(errorText(err, 'Failed to save the planner setting.'));
+    } finally {
+      setPlannerSaving(false);
+    }
   };
 
   const saveOrder = (route: DayRoute, stopIds: string[]) => run(`order:${route.id}`, () => routesApi.update(route.id, { bookingIds: stopIds }), 'Failed to save the order.');
@@ -461,7 +498,7 @@ export function RoutesModal({ visible, onClose }: Props) {
   return (
     <Modal visible={visible} animationType="slide" statusBarTranslucent onRequestClose={onClose}>
       <AdminModalShell keyboardAvoidingEnabled={false}>
-        <AdminModalHeader title="Routes" subtitle="Scheduled jobs by driver and day" onClose={onClose} />
+        <AdminModalHeader area="dispatch" title="Routes" subtitle="Scheduled jobs by driver and day" onClose={onClose} />
 
         <View style={styles.dateRow}>
           <SmallButton label="<" accessibilityLabel="Previous day" onPress={() => changeDate(shiftDate(date, -1))} />
@@ -495,6 +532,40 @@ export function RoutesModal({ visible, onClose }: Props) {
         <ScrollView contentContainerStyle={styles.body}>
           {day ? (
             <>
+              <View style={styles.planner}>
+                <View style={styles.plannerHead}>
+                  <View style={styles.plannerCopy}>
+                    <Text style={styles.plannerTitle}>Route planner</Text>
+                    <Text style={styles.plannerText}>
+                      {planner?.autoPlanEnabled
+                        ? 'Automatic: every evening at 6pm tomorrow\'s bookings are drafted into routes and you are notified.'
+                        : 'On demand: routes are drafted only when you press the button.'}
+                    </Text>
+                  </View>
+                  {planner ? (
+                    <View style={styles.plannerSwitch}>
+                      <Text style={[styles.plannerMode, planner.autoPlanEnabled && styles.plannerModeOn]}>{planner.autoPlanEnabled ? 'AUTO' : 'MANUAL'}</Text>
+                      <Switch
+                        value={planner.autoPlanEnabled}
+                        disabled={plannerSaving}
+                        onValueChange={(value) => { void setAutomatic(value); }}
+                        accessibilityLabel="Draft tomorrow's routes automatically every evening"
+                        trackColor={{ false: colors.borderStrong, true: colors.accent }}
+                        thumbColor={colors.text}
+                        ios_backgroundColor={colors.borderStrong}
+                      />
+                    </View>
+                  ) : null}
+                </View>
+                <SmallButton
+                  label={busy === 'auto-plan' ? 'Planning...' : unrouted.length > 0 ? `Auto-plan ${dayLabel(date, today).toLowerCase()} (${unrouted.length} unrouted)` : 'Nothing left to plan'}
+                  tone="primary"
+                  disabled={unrouted.length === 0 || busy !== null}
+                  onPress={() => { void autoPlan(); }}
+                />
+                <Text style={styles.plannerNote}>Drafts have no driver. Nothing reaches a driver or a customer until you assign a route.</Text>
+              </View>
+
               <Text style={styles.sectionTitle}>Not on a route ({unrouted.length})</Text>
               {unrouted.length === 0 ? (
                 <Text style={styles.empty}>{day.bookings.length === 0 ? 'No scheduled bookings on this day.' : 'Every scheduled booking is on a route.'}</Text>
@@ -576,6 +647,15 @@ const styles = StyleSheet.create({
   noticeText: { color: colors.text, fontSize: fontSize.sm },
   body: { paddingHorizontal: space.md, paddingBottom: space.xxl, gap: space.sm },
   sectionTitle: { color: colors.text, fontSize: fontSize.lg, fontWeight: '800', marginTop: space.md },
+  planner: { borderRadius: radius.lg, borderWidth: 1, borderColor: colors.accentSoft, backgroundColor: colors.accentMuted, padding: space.md, gap: space.sm },
+  plannerHead: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  plannerCopy: { flex: 1, gap: 2 },
+  plannerTitle: { color: colors.text, fontSize: fontSize.md, fontWeight: '800' },
+  plannerText: { color: colors.muted, fontSize: fontSize.sm, lineHeight: 19 },
+  plannerSwitch: { alignItems: 'center', gap: space.xxs },
+  plannerMode: { color: colors.subtle, fontSize: 10, fontWeight: '900', letterSpacing: 1 },
+  plannerModeOn: { color: colors.accent },
+  plannerNote: { color: colors.subtle, fontSize: fontSize.xs },
   empty: { color: colors.muted, fontSize: fontSize.sm, paddingVertical: space.sm },
   footnote: { color: colors.subtle, fontSize: fontSize.xs, marginTop: space.md },
   stop: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.surface, padding: space.sm, gap: space.xs },
