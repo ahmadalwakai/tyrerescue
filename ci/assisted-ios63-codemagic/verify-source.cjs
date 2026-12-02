@@ -9,7 +9,7 @@ const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 function check(condition, label) { if (!condition) throw Error(label); }
 const releaseLock = JSON.parse(fs.readFileSync(path.join(__dirname, 'release-lock.json'), 'utf8'));
-check(releaseLock.version === '1.0.18' && releaseLock.buildNumber === '62' && releaseLock.bundleIdentifier === 'uk.tyrerescue.assistedchat' && releaseLock.teamId === 'BXK52CMHR2', 'Wrong finalized release identity');
+check(releaseLock.version === '1.0.19' && releaseLock.buildNumber === '63' && releaseLock.bundleIdentifier === 'uk.tyrerescue.assistedchat' && releaseLock.teamId === 'BXK52CMHR2', 'Wrong finalized release identity');
 check(manifest.version === releaseLock.version && manifest.buildNumber === releaseLock.buildNumber && manifest.bundleIdentifier === releaseLock.bundleIdentifier && manifest.projectId === '7b51b2be-7b4e-484e-bb94-82628e8253e5', 'Frozen manifest identity differs from finalized release');
 check(/^[a-f0-9]{64}$/.test(releaseLock.sourceManifestSha256) && manifest.sourceManifestSha256 === releaseLock.sourceManifestSha256, 'Wrong frozen release');
 check(Array.isArray(manifest.files) && hash(JSON.stringify(manifest.files)) === manifest.sourceManifestSha256 && manifest.files.length === manifest.fileCount && manifest.fileCount === releaseLock.sourceFiles && manifest.fileCount >= 288, 'Invalid frozen source manifest');
@@ -38,7 +38,7 @@ walk();
 check(count === manifest.fileCount, 'Frozen source file count mismatch');
 const expo = JSON.parse(fs.readFileSync(path.join(app, 'app.json'), 'utf8')).expo;
 const pkg = JSON.parse(fs.readFileSync(path.join(app, 'package.json'), 'utf8'));
-check(expo.version === '1.0.18' && pkg.version === '1.0.18' && expo.ios.buildNumber === '62', 'Unexpected app version');
+check(expo.version === '1.0.19' && pkg.version === '1.0.19' && expo.ios.buildNumber === '63', 'Unexpected app version');
 check(expo.ios.bundleIdentifier === 'uk.tyrerescue.assistedchat' && expo.extra.eas.projectId === '7b51b2be-7b4e-484e-bb94-82628e8253e5', 'Unexpected application identity');
 check(pkg.main === './src/startup-entry.js' && pkg.scripts.postinstall === 'node scripts/apply-patches.js', 'Startup or patch guard changed');
 check(pkg.engines.node === '24.x', 'Unexpected Node engine');
@@ -113,4 +113,4 @@ if (process.argv.includes('--installed')) {
   const secureStoreModule = JSON.parse(fs.readFileSync(path.join(app, 'node_modules/expo-secure-store/expo-module.config.json'), 'utf8'));
   check(secureStoreModule.apple.modules.includes('SecureStoreModule'), 'Native secure storage module registration missing');
 }
-console.log(JSON.stringify({ verified: true, version: '1.0.18', buildNumber: '62', sourceFiles: count, sourceManifestSha256: manifest.sourceManifestSha256, dependenciesVerified: process.argv.includes('--installed') }));
+console.log(JSON.stringify({ verified: true, version: '1.0.19', buildNumber: '63', sourceFiles: count, sourceManifestSha256: manifest.sourceManifestSha256, dependenciesVerified: process.argv.includes('--installed') }));
