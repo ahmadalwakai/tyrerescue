@@ -31,6 +31,8 @@ export interface ActiveJobItem {
   externalReference: string | null;
   bookingId: string;
   status: (typeof ACTIVE_STATUSES)[number];
+  /** 'emergency' or 'scheduled': the list colours a job by it. */
+  bookingType: string;
   scheduledAt: string | null;
   assignedAt: string | null;
   acceptedAt: string | null;
@@ -90,6 +92,7 @@ export async function GET(request: NextRequest) {
       sourceLabel: bookings.sourceLabel,
       externalReference: bookings.externalReference,
       status: bookings.status,
+      bookingType: bookings.bookingType,
       scheduledAt: bookings.scheduledAt,
       assignedAt: bookings.assignedAt,
       acceptedAt: bookings.acceptedAt,
@@ -198,6 +201,7 @@ export async function GET(request: NextRequest) {
       externalReference: row.externalReference,
       bookingId: row.bookingId,
       status: row.status as (typeof ACTIVE_STATUSES)[number],
+      bookingType: row.bookingType,
       scheduledAt: row.scheduledAt ? new Date(row.scheduledAt).toISOString() : null,
       assignedAt: row.assignedAt ? new Date(row.assignedAt).toISOString() : null,
       acceptedAt: row.acceptedAt ? new Date(row.acceptedAt).toISOString() : null,

@@ -227,6 +227,14 @@ export default function JobsListScreen() {
               </Text>
             </View>
           </AnimatedPressable>
+          <AnimatedPressable
+            style={styles.filterChip}
+            onPress={() => { lightHaptic(); router.push('/(tabs)/jobs/today'); }}
+            pressScale={0.96}
+          >
+            <Ionicons name="map-outline" size={16} color={colors.accent} />
+            <Text style={styles.filterChipText} numberOfLines={1}>{t('dayRoute.entry')}</Text>
+          </AnimatedPressable>
           {hasFilters && (
             <AnimatedPressable
               style={styles.clearFiltersChip}

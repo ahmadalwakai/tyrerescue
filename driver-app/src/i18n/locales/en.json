@@ -113,6 +113,24 @@
     "iosLocationHint": "Enable location permissions to share GPS while Online",
     "iosTimeSensitiveEnabled": "iOS Time Sensitive alerts enabled"
   },
+  "dayRoute": {
+    "entry": "Today's route",
+    "title": "My route",
+    "today": "Today",
+    "tomorrow": "Tomorrow",
+    "summary": "{{count}} stops · {{done}} done · about {{miles}} miles",
+    "next": "Next",
+    "navigate": "Navigate",
+    "openJob": "Open job",
+    "specialOrder": "special order",
+    "planned": "Planned arrival {{time}}",
+    "plannedLate": "Planned arrival {{time}}, {{minutes}} min after the window",
+    "empty": "No route for this day",
+    "emptyHint": "When the office assigns you a route, the stops appear here in order.",
+    "loadFailed": "Could not load the route",
+    "pullToRetry": "Pull down to try again.",
+    "footnote": "The order is set by the office. Planned times are estimates."
+  },
   "jobs": {
     "workQueue": "Work queue",
     "queueSubtitle": "Live jobs, scheduled bookings, and completed work.",

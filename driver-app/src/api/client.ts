@@ -578,6 +578,9 @@ export const driverApi = {
 
   getJobs: () => api<JobsResponse>('/api/driver/jobs'),
 
+  /** The route the office assigned for a day (YYYY-MM-DD, London). Empty stops when there is none. */
+  getDayRoute: (date: string) => api<DayRoute>(`/api/driver/day-route?date=${encodeURIComponent(date)}`),
+
   getJob: (ref: string) => api<JobDetail>(`/api/driver/jobs/${encodeURIComponent(ref)}`),
 
   acceptJob: (ref: string) =>
@@ -791,6 +794,34 @@ export const chatApi = {
 };
 
 // ── Notification types ──
+
+export interface DayRouteStop {
+  position: number;
+  bookingId: string;
+  refNumber: string;
+  status: string;
+  customerName: string;
+  customerPhone: string;
+  addressLine: string;
+  lat: number | null;
+  lng: number | null;
+  scheduledAt: string;
+  windowEndAt: string;
+  tyreSize: string | null;
+  quantity: number | null;
+  specialOrder: boolean;
+  plannedArrivalAt: string | null;
+  lateMinutes: number;
+}
+
+export interface DayRoute {
+  date: string;
+  routeId: string | null;
+  assignedAt: string | null;
+  stops: DayRouteStop[];
+  totalMiles: number;
+  nextStopRef: string | null;
+}
 
 export interface DriverNotification {
   id: string;

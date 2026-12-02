@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
-import { and, desc, eq, exists, gte, ilike, lte, or, sql } from 'drizzle-orm';
+import { adSourceLabel, isRouteDate, isSpecialOrder, londonDayRange } from '@/lib/routes/day-routes';
+import { getBookingPaymentSummaryMap } from '@/lib/payments/payment-summary';
+import { and, asc, desc, eq, exists, gte, ilike, lt, lte, or, sql } from 'drizzle-orm';
 import { db, bookings, bookingTyres, tyreProducts, drivers, users, quickBookings } from '@/lib/db';
 import { getMobileAdminUser, parsePageParams, unauthorizedResponse } from '@/app/api/mobile/admin/_lib';
 import { haversineDistanceMiles } from '@/lib/mapbox';
@@ -41,6 +43,14 @@ export async function GET(request: Request) {
   const sourceApp = normalizeProjectSourceApp(url.searchParams.get('sourceApp'));
   const dateFrom = url.searchParams.get('dateFrom') || '';
   const dateTo = url.searchParams.get('dateTo') || '';
+  // Type and visit-day filters. The visit day is a London calendar day (YYYY-MM-DD).
+  const bookingType = url.searchParams.get('bookingType') || '';
+  const scheduledFrom = url.searchParams.get('scheduledFrom') || '';
+  const scheduledTo = url.searchParams.get('scheduledTo') || '';
+  if ((scheduledFrom && !isRouteDate(scheduledFrom)) || (scheduledTo && !isRouteDate(scheduledTo))) {
+    return NextResponse.json({ error: 'scheduledFrom and scheduledTo must be YYYY-MM-DD' }, { status: 400 });
+  }
+  const byVisitDay = Boolean(scheduledFrom || scheduledTo);
 
   const conditions = [];
 
@@ -82,6 +92,9 @@ export async function GET(request: Request) {
     conditions.push(lte(bookings.createdAt, end));
   }
 
+  if (bookingType === 'emergency' || bookingType === 'scheduled') conditions.push(eq(bookings.bookingType, bookingType));
+  if (scheduledFrom) conditions.push(gte(bookings.scheduledAt, londonDayRange(scheduledFrom).from));
+  if (scheduledTo) conditions.push(lt(bookings.scheduledAt, londonDayRange(scheduledTo).to));
   const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
   const [rows, countRows] = await Promise.all([
@@ -117,19 +130,45 @@ export async function GET(request: Request) {
         utmMedium: bookings.utmMedium,
         gclid: bookings.gclid,
         utmCampaign: bookings.utmCampaign,
+        notes: bookings.notes,
+        hasPreOrderItems: bookings.hasPreOrderItems,
+        paymentType: bookings.paymentType,
+        subtotal: bookings.subtotal,
+        vatAmount: bookings.vatAmount,
+        depositAmountPence: bookings.depositAmountPence,
+        remainingBalancePence: bookings.remainingBalancePence,
+        depositPaidAt: bookings.depositPaidAt,
+        stripePiId: bookings.stripePiId,
+        stripeDepositPiId: bookings.stripeDepositPiId,
       })
       .from(bookings)
       .leftJoin(drivers, eq(bookings.driverId, drivers.id))
       .leftJoin(users, eq(drivers.userId, users.id))
       .leftJoin(quickBookings, eq(quickBookings.bookingId, bookings.id))
       .where(whereClause)
-      .orderBy(desc(bookings.createdAt))
+      .orderBy(...(byVisitDay ? [asc(bookings.scheduledAt), asc(bookings.refNumber)] : [desc(bookings.createdAt)]))
       .limit(perPage)
       .offset(offset),
     db.select({ count: sql<number>`count(*)::int` }).from(bookings).where(whereClause),
   ]);
 
   const totalCount = Number(countRows[0]?.count || 0);
+  const payments = await getBookingPaymentSummaryMap(
+    rows.map((booking) => ({
+      id: booking.id,
+      refNumber: booking.refNumber,
+      status: booking.status,
+      paymentType: booking.paymentType,
+      totalAmount: booking.totalAmount?.toString() ?? null,
+      subtotal: booking.subtotal?.toString() ?? null,
+      vatAmount: booking.vatAmount?.toString() ?? null,
+      depositAmountPence: booking.depositAmountPence,
+      remainingBalancePence: booking.remainingBalancePence,
+      depositPaidAt: booking.depositPaidAt,
+      stripePiId: booking.stripePiId,
+      stripeDepositPiId: booking.stripeDepositPiId,
+    })),
+  );
 
   return NextResponse.json({
     items: rows.map((booking) => {
@@ -180,6 +219,11 @@ export async function GET(request: Request) {
         utmMedium: booking.utmMedium ?? null,
         gclid: booking.gclid ?? null,
         utmCampaign: booking.utmCampaign ?? null,
+        specialOrder: isSpecialOrder(booking),
+        adSource: adSourceLabel({ gclid: booking.gclid, utmMedium: booking.utmMedium, utmCampaign: booking.utmCampaign, notes: booking.notes }),
+        paymentState: payments.get(booking.id)?.state ?? null,
+        paymentLabel: payments.get(booking.id)?.label ?? null,
+        paymentTone: payments.get(booking.id)?.tone ?? null,
         bookingOrigin,
         isCustomerOriginated: bookingOrigin === 'customer',
         driverSituation: calculateDriverSituation({

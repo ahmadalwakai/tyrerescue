@@ -254,6 +254,11 @@ function RootNavigator({ onReady }: { onReady: () => void }) {
         handleJobNotificationAction(ref, response.actionIdentifier, customerPhone, router);
       } else if (type === 'chat_message' && conversationId) {
         router.push(`/(tabs)/chat/${conversationId}`);
+      } else if (type === 'route_assigned') {
+        const routeDate = (response.notification.request.content.data as Record<string, unknown> | undefined)?.date;
+        router.push(typeof routeDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(routeDate)
+          ? `/(tabs)/jobs/today?date=${routeDate}`
+          : '/(tabs)/jobs/today');
       }
     });
 
@@ -272,6 +277,11 @@ function RootNavigator({ onReady }: { onReady: () => void }) {
         handleJobNotificationAction(ref, response.actionIdentifier, customerPhone, router);
       } else if (type === 'chat_message' && conversationId) {
         router.push(`/(tabs)/chat/${conversationId}`);
+      } else if (type === 'route_assigned') {
+        const routeDate = (response.notification.request.content.data as Record<string, unknown> | undefined)?.date;
+        router.push(typeof routeDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(routeDate)
+          ? `/(tabs)/jobs/today?date=${routeDate}`
+          : '/(tabs)/jobs/today');
       }
     });
 

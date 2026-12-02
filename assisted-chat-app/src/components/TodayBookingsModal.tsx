@@ -17,6 +17,7 @@ import { formatAssistedChatServiceType } from '@/lib/assisted-chat-workflow';
 import { formatBookingSchedule } from '@/lib/booking-schedule';
 import { CopyAddressButton } from './CopyAddressButton';
 import { BookingOperationsCard } from './BookingOperationsCard';
+import { BookingTypeTag, bookingTypeEdge } from './ui/BookingTypeTag';
 
 interface Props {
   visible: boolean;
@@ -275,6 +276,7 @@ export function TodayBookingsModal({ visible, items, onClose }: Props) {
                     key={item.bookingReference}
                     style={({ pressed }) => [
                       styles.itemCard,
+                      bookingTypeEdge(item.bookingType),
                       pressed && styles.itemCardPressed,
                     ]}
                     onPress={() => setSelectedRef(item.bookingReference)}
@@ -285,6 +287,7 @@ export function TodayBookingsModal({ visible, items, onClose }: Props) {
                       <Text style={styles.itemRef}>{item.bookingReference}</Text>
                       <Text style={styles.itemTime}>{formatTime(item.createdAtIso)}</Text>
                     </View>
+                    <BookingTypeTag bookingType={item.bookingType} />
                     <Text style={styles.itemMeta}>
                       {formatDate(item.createdAtIso)} · {formatAssistedChatServiceType(item.serviceType)} · {PAYMENT_LABEL[item.paymentChoice]}
                       {total ? ` · ${total}` : ''}

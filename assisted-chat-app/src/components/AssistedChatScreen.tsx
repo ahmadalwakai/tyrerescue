@@ -349,6 +349,16 @@ function DeferredActiveJobsModal(props: ComponentProps<typeof import('./ActiveJo
   return <ActiveJobsModal {...props} />;
 }
 
+function DeferredRoutesModal(props: ComponentProps<typeof import('./RoutesModal')['RoutesModal']>) {
+  if (!props.visible) return null;
+  const { RoutesModal } = requireStartupModule(
+    'Routes import',
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- Defer native modal loading until opened to protect iOS startup.
+    () => require('./RoutesModal') as typeof import('./RoutesModal'),
+  );
+  return <RoutesModal {...props} />;
+}
+
 function DeferredActiveJobMapModal(props: ComponentProps<typeof import('./ActiveJobsModal')['ActiveJobMapModal']>) {
   if (!props.visible) return null;
   const { ActiveJobMapModal } = requireStartupModule(
@@ -760,6 +770,7 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
   const [modalPresentation] = useState(() => new ModalPresentationController());
   const primaryPresentation = useSyncExternalStore(modalPresentation.subscribe, modalPresentation.getState, modalPresentation.getState);
   const [activeJobsOpen, setActiveJobsOpen] = useState(false);
+  const [routesOpen, setRoutesOpen] = useState(false);
   const [activeJobsInitialSource, setActiveJobsInitialSource] = useState<string | null>(workspaceSourceApp);
   const [driverTrackingOpen, setDriverTrackingOpen] = useState(false);
   const [chatHubOpen, setChatHubOpen] = useState(false);
@@ -2327,6 +2338,14 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
     });
 
     actions.push({
+      id: 'admin-routes',
+      label: 'Routes',
+      description: 'Plan scheduled jobs by day, order the stops and assign a route to a driver.',
+      disabledReason: noToken,
+      onPress: () => setRoutesOpen(true),
+    });
+
+    actions.push({
       id: 'admin-visitors',
       label: 'Visitors',
       description: 'Real-time visitor analytics and live feed.',
@@ -2647,7 +2666,7 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
   const operatorModalActive = Boolean(primaryPresentation.owner || historyOpen || recentOpen || quotesOpen || bookingsOpen
     || projectSourcesOpen || visitorsOpen || customersOpen || customersDismissing || invoicesOpen || stockOpen || garageOpen || trafficOpen || callbacksOpen || callbacksDismissing
     || bonlineCallsOpen || bonlineCallsDismissing
-    || revenueOpen || contactsOpen || demandOpen || addAdminOpen || devicesOpen || activeJobsOpen || driverTrackingOpen
+    || revenueOpen || contactsOpen || demandOpen || addAdminOpen || devicesOpen || activeJobsOpen || routesOpen || driverTrackingOpen
     || messageSenderOpen || virtualLandlineOpen || trackingMapOpen || moreOpen || moreDismissing || reviewOpen || editPriceOpen || notifSetupOpen);
   const incomingCallHasSavedBooking = Boolean(draft.quickBookingId || draft.savedQuoteId || draft.savedQuoteRef
     || draft.paymentLink || draft.dispatchedBookingId || draft.dispatchedRefNumber);
@@ -3255,6 +3274,7 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
         onClose={closeActiveJobsInApp}
         initialSourceApp={activeJobsInitialSource}
       />
+      <DeferredRoutesModal visible={routesOpen} onClose={() => setRoutesOpen(false)} />
       <DeferredTrackingModal visible={driverTrackingOpen} onClose={() => setDriverTrackingOpen(false)} />
       <DeferredChatHubModal visible={chatHubOpen}
         initialConversationId={chatNotificationTarget?.apiRevision === getApiContextRevision() && chatNotificationTarget.sessionRevision === getAdminSessionRevision() ? chatNotificationTarget.conversationId : null}
@@ -4658,6 +4678,7 @@ const SHEET_ACTION_ICONS: Record<string, AppIconName> = {
   'whatsapp-payment-link': 'whatsapp',
   'project-sources': 'sitemap',
   'admin-bookings': 'list-alt',
+  'admin-routes': 'road',
   'virtual-landline': 'phone',
   'admin-visitors': 'line-chart',
   'admin-invoices': 'file-pdf-o',

@@ -47,6 +47,8 @@ export interface ActiveJobItem {
   externalReference: string | null;
   bookingId: string;
   status: 'driver_assigned' | 'en_route' | 'arrived' | 'in_progress' | string;
+  /** 'emergency' or 'scheduled'. Absent from a server older than the route-planning release. */
+  bookingType?: string;
   scheduledAt: string | null;
   assignedAt: string | null;
   acceptedAt: string | null;

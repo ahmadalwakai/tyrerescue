@@ -2357,3 +2357,28 @@ export const driverJourneyEvents = pgTable('driver_journey_events', {
   pushAttempts: integer('push_attempts').notNull().default(0),
   pushAcceptedAt: timestamp('push_accepted_at', { withTimezone: true }),
 }, (table) => [index('driver_journey_events_created_idx').on(table.createdAt)]);
+
+// Day routes for scheduled bookings (migration 0046). An admin orders a day's
+// scheduled jobs into a list per driver; a booking is a stop on at most one route.
+export const driverRoutes = pgTable('driver_routes', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  routeDate: date('route_date').notNull(),
+  driverId: uuid('driver_id').references(() => drivers.id, { onDelete: 'set null' }),
+  status: text('status').notNull().default('draft'),
+  assignedAt: timestamp('assigned_at', { withTimezone: true }),
+  assignedBy: uuid('assigned_by').references(() => users.id, { onDelete: 'set null' }),
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index('driver_routes_date_idx').on(table.routeDate),
+  uniqueIndex('driver_routes_one_per_driver_day').on(table.routeDate, table.driverId).where(sql`${table.driverId} IS NOT NULL`),
+  check('driver_routes_status_check', sql`${table.status} IN ('draft', 'assigned')`),
+]);
+
+export const driverRouteStops = pgTable('driver_route_stops', {
+  bookingId: uuid('booking_id').primaryKey().references(() => bookings.id, { onDelete: 'cascade' }),
+  routeId: uuid('route_id').notNull().references(() => driverRoutes.id, { onDelete: 'cascade' }),
+  position: integer('position').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [index('driver_route_stops_route_idx').on(table.routeId, table.position)]);

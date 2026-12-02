@@ -22,6 +22,7 @@ import { colors, fontSize, radius, space } from './theme';
 import { api } from '@/lib/api';
 import { useActiveJobs, type ActiveJobItem } from '@/hooks/useActiveJobs';
 import { AdminModalHeader, AdminModalShell } from './layout/AdminModalShell';
+import { BookingTypeTag, bookingTypeEdge } from './ui/BookingTypeTag';
 import { DriverLocationShareActions } from '@/components/tracking/DriverLocationShareActions';
 import { CopyAddressButton } from './CopyAddressButton';
 
@@ -304,7 +305,7 @@ export function ActiveJobsModal({ visible, onClose, initialSourceApp = null }: P
             ) : null
           }
           renderItem={({ item }) => (
-            <View style={styles.row}>
+            <View style={[styles.row, bookingTypeEdge(activeJobType(item))]}>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Open live map for ${item.bookingRef}`}
@@ -324,6 +325,7 @@ export function ActiveJobsModal({ visible, onClose, initialSourceApp = null }: P
                     {STATUS_LABEL[item.status] ?? item.status}
                   </Text>
                 </View>
+                <BookingTypeTag bookingType={activeJobType(item)} />
                 <Text style={styles.rowPrimary}>{item.customer.name || 'Customer'}</Text>
                 {item.customer.address ? (
                   <Text style={styles.rowAddress} numberOfLines={2}>
@@ -1492,6 +1494,11 @@ export function ActiveJobMapModal({ visible, job, onClose }: MapModalProps) {
       </AdminModalShell>
     </Modal>
   );
+}
+
+/** A server older than the route-planning release sends no type: a job with a visit time is scheduled. */
+function activeJobType(job: Pick<ActiveJobItem, 'bookingType' | 'scheduledAt'>): string {
+  return job.bookingType ?? (job.scheduledAt ? 'scheduled' : 'emergency');
 }
 
 const styles = StyleSheet.create({

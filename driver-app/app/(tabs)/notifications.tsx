@@ -22,6 +22,7 @@ const ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
   new_job: 'briefcase',
   status_update: 'swap-horizontal',
   chat_message: 'chatbubble',
+  route_assigned: 'map',
   system: 'information-circle',
 };
 
@@ -70,7 +71,9 @@ export default function NotificationsScreen() {
       );
     }
     // Navigate if applicable
-    if (n.bookingRef) {
+    if (n.type === 'route_assigned') {
+      router.push('/(tabs)/jobs/today');
+    } else if (n.bookingRef) {
       if (n.type === 'chat_message') {
         // Deep-link into chat (bookingRef used to find conversation)
         router.push('/(tabs)/chat');

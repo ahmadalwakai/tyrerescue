@@ -26,6 +26,8 @@ import { CopyCoordinatesButton } from './CopyCoordinatesButton';
 import { formatBookingCoordinatesForCopy } from '@/lib/booking-coordinates';
 import { InvoicePresentationEditor, type InvoicePresentationEditorHandle } from './invoices/InvoicePresentationEditor';
 import { ModalSafeAreaView } from './layout/ModalSafeAreaView';
+import { BookingTypeTag, bookingTypeEdge, isLiveBookingStatus } from './ui/BookingTypeTag';
+import { londonToday, shiftDate } from '@/lib/routes';
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -49,6 +51,11 @@ interface MobileListItem {
   utmMedium?: string | null;
   gclid?: string | null;
   utmCampaign?: string | null;
+  /** Present once the server carries the route-planning release. */
+  specialOrder?: boolean;
+  adSource?: string | null;
+  paymentLabel?: string;
+  paymentTone?: 'success' | 'warning' | 'danger' | 'neutral';
 }
 
 interface MobileListResponse {
@@ -308,7 +315,36 @@ const SOURCE_OPTIONS = [
   { value: 'tyresos', label: 'TyreSOS' },
   { value: 'edinburgh_tyre_fitting', label: 'Edinburgh Tyre Fitting' },
   { value: '247_mobile_tyres_glasgow', label: '247 Mobile Tyres Glasgow' },
+  { value: 'kerbside_tyres', label: 'Kerbside Tyres' },
 ];
+
+const TYPE_OPTIONS = [
+  { value: 'all', label: 'All types' },
+  { value: 'emergency', label: 'Emergency' },
+  { value: 'scheduled', label: 'Scheduled' },
+];
+
+// Filters on the day of the visit, not the day the booking was made.
+const VISIT_OPTIONS = [
+  { value: 'any', label: 'Any visit day' },
+  { value: 'today', label: 'Visit today' },
+  { value: 'tomorrow', label: 'Visit tomorrow' },
+  { value: 'week', label: 'Visit in 7 days' },
+];
+
+interface ExtraFilters {
+  bookingType: string;
+  visitDay: string;
+}
+
+const NO_EXTRA_FILTERS: ExtraFilters = { bookingType: 'all', visitDay: 'any' };
+
+const PAYMENT_TONE_COLOR: Record<string, string> = {
+  success: colors.success,
+  warning: colors.warning,
+  danger: colors.danger,
+  neutral: colors.muted,
+};
 
 const DATE_FMT = new Intl.DateTimeFormat('en-GB', {
   day: '2-digit',
@@ -380,6 +416,7 @@ function buildListPath(
   search: string,
   dateFrom: string,
   dateTo: string,
+  extra: ExtraFilters = NO_EXTRA_FILTERS,
 ): string {
   const params = new URLSearchParams({ page: String(page) });
   if (status && status !== 'all') params.set('status', status);
@@ -387,6 +424,13 @@ function buildListPath(
   if (search.trim()) params.set('search', search.trim());
   if (dateFrom) params.set('dateFrom', dateFrom);
   if (dateTo) params.set('dateTo', dateTo);
+  if (extra.bookingType !== 'all') params.set('bookingType', extra.bookingType);
+  if (extra.visitDay !== 'any') {
+    const today = londonToday();
+    const from = extra.visitDay === 'tomorrow' ? shiftDate(today, 1) : today;
+    params.set('scheduledFrom', from);
+    params.set('scheduledTo', extra.visitDay === 'week' ? shiftDate(today, 6) : from);
+  }
   return `/api/mobile/admin/bookings?${params.toString()}`;
 }
 
@@ -1064,9 +1108,7 @@ function BookingDetailView({
               {/* Status + type */}
               <View style={styles.detailStatusRow}>
                 <StatusBadge status={data.booking.status} />
-                <Text style={styles.detailType}>
-                  {data.booking.bookingType === 'scheduled' ? 'Scheduled' : 'Emergency'}
-                </Text>
+                <BookingTypeTag bookingType={data.booking.bookingType} live={isLiveBookingStatus(data.booking.status)} />
               </View>
 
               {/* Action bar */}
@@ -1343,20 +1385,22 @@ export function AdminBookingsModal({ visible, onClose, initialRefNumber = null, 
   const [sourceFilter, setSourceFilter] = useState(initialSourceApp ?? 'all');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [extraFilters, setExtraFilters] = useState<ExtraFilters>(NO_EXTRA_FILTERS);
 
   const [appliedSearch, setAppliedSearch] = useState('');
   const [appliedStatus, setAppliedStatus] = useState('all');
   const [appliedSource, setAppliedSource] = useState(initialSourceApp ?? 'all');
   const [appliedDateFrom, setAppliedDateFrom] = useState('');
   const [appliedDateTo, setAppliedDateTo] = useState('');
+  const [appliedExtra, setAppliedExtra] = useState<ExtraFilters>(NO_EXTRA_FILTERS);
 
   const [selectedRef, setSelectedRef] = useState<string | null>(null);
 
-  const loadItems = useCallback(async (p: number, s: string, st: string, source: string, df: string, dt: string) => {
+  const loadItems = useCallback(async (p: number, s: string, st: string, source: string, df: string, dt: string, extra: ExtraFilters = NO_EXTRA_FILTERS) => {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.get<MobileListResponse>(buildListPath(p, st, source, s, df, dt));
+      const res = await api.get<MobileListResponse>(buildListPath(p, st, source, s, df, dt, extra));
       setItems(res.items);
       setPage(res.page);
       setTotalPages(res.totalPages);
@@ -1374,7 +1418,7 @@ export function AdminBookingsModal({ visible, onClose, initialRefNumber = null, 
       setSourceFilter(nextSource);
       setAppliedSource(nextSource);
       setSelectedRef(initialRefNumber);
-      void loadItems(1, appliedSearch, appliedStatus, nextSource, appliedDateFrom, appliedDateTo);
+      void loadItems(1, appliedSearch, appliedStatus, nextSource, appliedDateFrom, appliedDateTo, appliedExtra);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, initialRefNumber, initialSourceApp]);
@@ -1385,8 +1429,9 @@ export function AdminBookingsModal({ visible, onClose, initialRefNumber = null, 
     setAppliedSource(sourceFilter);
     setAppliedDateFrom(dateFrom);
     setAppliedDateTo(dateTo);
-    void loadItems(1, search, statusFilter, sourceFilter, dateFrom, dateTo);
-  }, [search, statusFilter, sourceFilter, dateFrom, dateTo, loadItems]);
+    setAppliedExtra(extraFilters);
+    void loadItems(1, search, statusFilter, sourceFilter, dateFrom, dateTo, extraFilters);
+  }, [search, statusFilter, sourceFilter, dateFrom, dateTo, extraFilters, loadItems]);
 
   const clearFilters = useCallback(() => {
     setSearch('');
@@ -1399,14 +1444,16 @@ export function AdminBookingsModal({ visible, onClose, initialRefNumber = null, 
     setAppliedSource('all');
     setAppliedDateFrom('');
     setAppliedDateTo('');
+    setExtraFilters(NO_EXTRA_FILTERS);
+    setAppliedExtra(NO_EXTRA_FILTERS);
     void loadItems(1, '', 'all', 'all', '', '');
   }, [loadItems]);
 
   const goToPage = useCallback(
     (p: number) => {
-      void loadItems(p, appliedSearch, appliedStatus, appliedSource, appliedDateFrom, appliedDateTo);
+      void loadItems(p, appliedSearch, appliedStatus, appliedSource, appliedDateFrom, appliedDateTo, appliedExtra);
     },
-    [loadItems, appliedSearch, appliedStatus, appliedSource, appliedDateFrom, appliedDateTo],
+    [loadItems, appliedSearch, appliedStatus, appliedSource, appliedDateFrom, appliedDateTo, appliedExtra],
   );
 
   const handleClose = useCallback(() => {
@@ -1468,6 +1515,12 @@ export function AdminBookingsModal({ visible, onClose, initialRefNumber = null, 
             <View style={styles.filterStatusWrap}>
               <SourcePicker value={sourceFilter} onChange={setSourceFilter} />
             </View>
+            <View style={styles.filterStatusWrap}>
+              <OptionPicker value={extraFilters.bookingType} options={TYPE_OPTIONS} onChange={(bookingType) => setExtraFilters((current) => ({ ...current, bookingType }))} />
+            </View>
+            <View style={styles.filterStatusWrap}>
+              <OptionPicker value={extraFilters.visitDay} options={VISIT_OPTIONS} onChange={(visitDay) => setExtraFilters((current) => ({ ...current, visitDay }))} />
+            </View>
             <TextInput
               value={dateFrom}
               onChangeText={setDateFrom}
@@ -1521,7 +1574,7 @@ export function AdminBookingsModal({ visible, onClose, initialRefNumber = null, 
             <AppButton
               label="Retry"
               variant="secondary"
-              onPress={() => loadItems(page, appliedSearch, appliedStatus, appliedSource, appliedDateFrom, appliedDateTo)}
+              onPress={() => loadItems(page, appliedSearch, appliedStatus, appliedSource, appliedDateFrom, appliedDateTo, appliedExtra)}
               style={styles.retryBtn}
             />
           </View>
@@ -1534,7 +1587,7 @@ export function AdminBookingsModal({ visible, onClose, initialRefNumber = null, 
                 <Pressable
                   key={item.id}
                   onPress={() => setSelectedRef(item.refNumber)}
-                  style={({ pressed }) => [styles.bookingCard, pressed && styles.bookingCardPressed]}
+                  style={({ pressed }) => [styles.bookingCard, bookingTypeEdge(item.bookingType), pressed && styles.bookingCardPressed]}
                 >
                   <View style={styles.bookingCardTop}>
                     <View style={styles.bookingRefBlock}>
@@ -1550,8 +1603,16 @@ export function AdminBookingsModal({ visible, onClose, initialRefNumber = null, 
                   <Text style={styles.bookingCustomer} numberOfLines={1}>
                     {item.customerName}
                   </Text>
+                  <View style={styles.bookingBadgeRow}>
+                    <BookingTypeTag bookingType={item.bookingType} live={isLiveBookingStatus(item.status)} />
+                    {item.paymentLabel ? (
+                      <Text style={[styles.bookingBadge, { color: PAYMENT_TONE_COLOR[item.paymentTone ?? 'neutral'] ?? colors.muted }]}>{item.paymentLabel}</Text>
+                    ) : null}
+                    {item.specialOrder ? <Text style={[styles.bookingBadge, { color: colors.purple }]}>Special order</Text> : null}
+                    {item.adSource ? <Text style={[styles.bookingBadge, { color: colors.cyan }]}>{item.adSource}</Text> : null}
+                  </View>
                   {(() => {
-                    const ch = getTrafficChannel(item);
+                    const ch = item.adSource ? null : getTrafficChannel(item);
                     return ch ? (
                       <Text style={[styles.channelBadge, { color: ch.color }]}>{ch.label}</Text>
                     ) : null;
@@ -1797,6 +1858,22 @@ const styles = StyleSheet.create({
   },
   bookingCardPressed: {
     backgroundColor: colors.card,
+  },
+  bookingBadgeRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+  },
+  bookingBadge: {
+    fontSize: fontSize.xs,
+    fontWeight: '800',
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.pill,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    overflow: 'hidden',
   },
   bookingCardTop: {
     flexDirection: 'row',
