@@ -1,0 +1,7 @@
+{
+  "git": {
+    "deploymentEnabled": {
+      "release/assisted-chat-ios64-20261202": false
+    }
+  }
+}
