@@ -1,9 +1,9 @@
 {
-  "version": "1.0.19",
-  "buildNumber": "63",
+  "version": "1.0.20",
+  "buildNumber": "64",
   "bundleIdentifier": "uk.tyrerescue.assistedchat",
   "projectId": "7b51b2be-7b4e-484e-bb94-82628e8253e5",
-  "sourceManifestSha256": "158a68c1080547165be47fb694ca3eb67b29ba6ee477fb784923ab4986c812bf",
+  "sourceManifestSha256": "25823ccf72396e1eccaeb149c09d5532668e0988e6e95aed5d38dee27e3d53e6",
   "files": [
     {
       "path": ".easignore",
@@ -23,7 +23,7 @@
     {
       "path": "app.json",
       "bytes": 3643,
-      "sha256": "8a6482d16fb72b8d4cccf904bd832dc5484877e36f991cec8c6af3194cdd3612"
+      "sha256": "9c22bde2f3866a68c21525b36e6c54c4134fecff49167a5aef238aa844add74d"
     },
     {
       "path": "app/_layout.tsx",
@@ -228,12 +228,12 @@
     {
       "path": "package-lock.json",
       "bytes": 366134,
-      "sha256": "e4cfe040f8d7d8fff20fa3b4333308cbeff1103dcc49882f7707e2dd3b27bb11"
+      "sha256": "21eefba8b7ad06eb47652369c00766ff3f553da388b84be244ad9aa0266c6cfb"
     },
     {
       "path": "package.json",
       "bytes": 2068,
-      "sha256": "4260d835f276c0d9d83ffe49224ba9135b57acf5fcb514e10f37f579064dd957"
+      "sha256": "a0cb600b1dee889d885a2e415d6f33849ff4c55ee0180727d0b5ef867f92171d"
     },
     {
       "path": "patches/expo-notifications+55.0.25.patch",
@@ -446,6 +446,11 @@
       "sha256": "d356ac6a0e70216dd072c70bfc79a191d07ab0c4f73a916b04365f9c5f38fbb8"
     },
     {
+      "path": "scripts/more-sheet-and-auto-plan.test.cjs",
+      "bytes": 5332,
+      "sha256": "64a326f54880b8d1dc808bf1e164e1111c1f288d9907a9dacd77e0b0a0166d75"
+    },
+    {
       "path": "scripts/payment-method-selection.test.cjs",
       "bytes": 63599,
       "sha256": "b41fb06ab578ab87416e4677d2a5ad942f168c241a0822444de4826db8a874cc"
@@ -517,18 +522,18 @@
     },
     {
       "path": "src/components/ActiveJobsModal.tsx",
-      "bytes": 79607,
-      "sha256": "766533bada85c54c1d5872cd71c9ac657e6c9e8a90c276a4f887bc34599aaad3"
+      "bytes": 79519,
+      "sha256": "69da009f0b2af7f7ebeb8b28ea9939b4762ce81bae7e23a2d2673ea897d474a8"
     },
     {
       "path": "src/components/AddAdminModal.tsx",
-      "bytes": 21750,
-      "sha256": "046f11d4ab27ffb9d17782ce93277c243c1870110619e51bf5b93b887c161ad3"
+      "bytes": 21763,
+      "sha256": "ded3b57edc5699a23e7d6b013b13a2d147a3f9fb6dc6191fa97d369fbe1de984"
     },
     {
       "path": "src/components/AdminAccountModal.tsx",
-      "bytes": 21228,
-      "sha256": "ae584f46502a41c219cc4d6e5a124b097245988ffb0ab79de15ab085706268fd"
+      "bytes": 21241,
+      "sha256": "67427ccdc8f210ca239f0248a5e2494da7715c4c69fc14e61bd5d190edf5695d"
     },
     {
       "path": "src/components/AdminBookingsModal.tsx",
@@ -537,63 +542,63 @@
     },
     {
       "path": "src/components/AdminCallbacksModal.tsx",
-      "bytes": 14592,
-      "sha256": "513fcaffd6428caddfd6d84c519625b48f52a586193c8a623a0e823c3c515e4e"
+      "bytes": 14606,
+      "sha256": "a75aad706fc3c1c1ca625c0b5dffd47fac40716db7286deeec9c55a9899515ed"
     },
     {
       "path": "src/components/AdminContactsModal.tsx",
-      "bytes": 12169,
-      "sha256": "69ecbc9cbf656b8c1dc15c59f689034e86c458ec319aa97a9321aa2041c2a40b"
+      "bytes": 12183,
+      "sha256": "8920c77b3f0f672f3e55f65107e7c372a4dd2f65ea9d7d99ee0fd69ab4c3df29"
     },
     {
       "path": "src/components/AdminCustomersModal.tsx",
-      "bytes": 21496,
-      "sha256": "87ba6c0816f437f24e5d73840e44484bb50dff43270e74e11c0851c9578024b9"
+      "bytes": 21538,
+      "sha256": "0df45d54cd1cfc8dc6d455b4390cfe6eb4d6e56ffdeaf284babe5143baae5fa2"
     },
     {
       "path": "src/components/AdminDemandModal.tsx",
-      "bytes": 12646,
-      "sha256": "65c56a9ac901b678163dece02bfa4985a0498bf15e551777066fd1bf7f0d98b9"
+      "bytes": 12662,
+      "sha256": "98c729c778960b8054d56e5b56c549099b0ae3d52ff36f31f9d44757bd9e9ee4"
     },
     {
       "path": "src/components/AdminDevicesModal.tsx",
-      "bytes": 11240,
-      "sha256": "906b3ce2efe19f97595e4fe678384af4937b6cfb42ce3a43447dea77cc39f16e"
+      "bytes": 11253,
+      "sha256": "d2271425e2a08aceafcb094c057ce53ebd61e1e44fb20ef59ed1d05cb83c55d9"
     },
     {
       "path": "src/components/AdminInvoicesModal.tsx",
-      "bytes": 39378,
-      "sha256": "aade60e32b1982d4834f42f6bc59072ccd86143c561c68f0f7e25e16aa60a8ba"
+      "bytes": 39430,
+      "sha256": "617efc1a5330690d3802cf341d5daf1e7f98347c3dcb4003547a29aa1a54ce6b"
     },
     {
       "path": "src/components/AdminQuotesModal.tsx",
-      "bytes": 29091,
-      "sha256": "e407cc819c90259c747b611104b5957eee4df6b7baa25c83dc1ad0a8c3ad4a67"
+      "bytes": 29104,
+      "sha256": "8d9327d9977f29a8e42969ddff83ec5bb9415cdb5e7ab69f28735fecc46c58d0"
     },
     {
       "path": "src/components/AdminRevenueModal.tsx",
-      "bytes": 14042,
-      "sha256": "cedb57216945ee0a3f5f2dca3ee136c7e593080679ed051a1ae0373a417fc5a4"
+      "bytes": 14055,
+      "sha256": "d3b54fb23891b7ecc619e49fe396698d0e89f2e285e56269068f55ea56041c66"
     },
     {
       "path": "src/components/AdminStockModal.tsx",
-      "bytes": 48524,
-      "sha256": "de785f0ba2c4877dda90e19d974b30fbf1a7c04924443ae4aaa43ec48026c087"
+      "bytes": 48576,
+      "sha256": "df80704b54c5588857fa310204baaefe9e9a8a047f1329412a9077f5f0bdeaa9"
     },
     {
       "path": "src/components/AdminTrafficModal.tsx",
-      "bytes": 18316,
-      "sha256": "93eed01e455c08c6f793132d256c08593db599445b61c19221cc1c62d17f4046"
+      "bytes": 18332,
+      "sha256": "8e1d54c2eb13cc04525211e661bb7d118723f4b0cfb886041728f8760e34447d"
     },
     {
       "path": "src/components/AdminVisitorsModal.tsx",
-      "bytes": 30864,
-      "sha256": "f536ba5114971f76aa6799f3aad9b63d6aafd40575c49440ca112a7f6635ffd8"
+      "bytes": 30880,
+      "sha256": "3555f7a809338eaed83632412c7a01a189ffc827e344e2d87c923bef681e66d8"
     },
     {
       "path": "src/components/AssistedChatScreen.tsx",
-      "bytes": 248162,
-      "sha256": "1ae17820c7ea94d5e48f5312ade98abd6289119d0f0c69eb4c02a22eb528a429"
+      "bytes": 241548,
+      "sha256": "24a523e20c3d857d5bf248a410596c40644c2684c199fc0628f1580e27b56309"
     },
     {
       "path": "src/components/BonlineCallButton.tsx",
@@ -602,8 +607,8 @@
     },
     {
       "path": "src/components/BonlineCallManagementModal.tsx",
-      "bytes": 19784,
-      "sha256": "8604327966f5222a0a2ce03426d77c75a3dc5b85d2990556aae484347296e1da"
+      "bytes": 19790,
+      "sha256": "3471bcab0ca76cd378e255605c80fec2dcee777c9e78e73273c16281b0bdc835"
     },
     {
       "path": "src/components/BookingOperationsCard.tsx",
@@ -677,8 +682,8 @@
     },
     {
       "path": "src/components/GarageModal.tsx",
-      "bytes": 47387,
-      "sha256": "b06d0b74acb9b6ba57d753708e00aeaa53948392472f3eeb2a7ba9bebf5df21f"
+      "bytes": 47392,
+      "sha256": "2a99de7f94892b846cfcda0b5602ba339248426b43e1834634faf3263af43bfc"
     },
     {
       "path": "src/components/HeaderIncomingCallPopup.tsx",
@@ -697,33 +702,38 @@
     },
     {
       "path": "src/components/LocationSection.tsx",
-      "bytes": 70037,
-      "sha256": "98a1a531ecf479d46291e33d73d6d619778e7b34579f04b5f5ebeac0fd5eb79c"
+      "bytes": 69885,
+      "sha256": "c26e10d1cb689f81022c782276b00a454b5e5330f299e058bc3dcb7428186210"
     },
     {
       "path": "src/components/LockingWheelNutSection.tsx",
-      "bytes": 6626,
-      "sha256": "5b30c47cb3e569882a368c5132b84fb51d48b7c15a93da31745030a5fbe2fc53"
+      "bytes": 6588,
+      "sha256": "54d0db7751948e480091a95f06733f43d24b19b030371573b798bb4062183353"
     },
     {
       "path": "src/components/LoginScreen.tsx",
-      "bytes": 15581,
-      "sha256": "966a06027861ce6e6c5492f8d51ada3ae32444927513c716bdbd685c503cd655"
+      "bytes": 14277,
+      "sha256": "128aefdda82f53e95334dcc64bee11ced560dd2d78005e379516802be0ebb88f"
     },
     {
       "path": "src/components/MessageSenderModal.tsx",
-      "bytes": 5673,
-      "sha256": "de5c754e2afc39f95c76d4a4acb6e55182a026b197b181922b0f7abdcafedda2"
+      "bytes": 5687,
+      "sha256": "000f8508dc2bec0be8b7ff4466a92037281d06c37d6126e29821438bef1c2b61"
+    },
+    {
+      "path": "src/components/MoreSheet.tsx",
+      "bytes": 18647,
+      "sha256": "001030b79a369428875e0fc478935f0004939dc86169a1d3f0098ca54911ae07"
     },
     {
       "path": "src/components/PaymentLinkCard.tsx",
-      "bytes": 6758,
-      "sha256": "2167abf8d1e9fd137fda25fb32169555a3913b7a2e170c2366cade394b00bc6f"
+      "bytes": 6720,
+      "sha256": "cd8d46627e61ce0bf53773fdfc84bc8f910444148f1ae1eb52d42b982f1e1cfa"
     },
     {
       "path": "src/components/PriceSummary.tsx",
-      "bytes": 13347,
-      "sha256": "55998c3793dec0457c914d09f2daa492a565f1e378142ffb38b0252eb81d8ea0"
+      "bytes": 13309,
+      "sha256": "19f087aaeec41e87e0ae4fe5c6d8eb9a25f8970629e4773f8a5613c4f32ac5dd"
     },
     {
       "path": "src/components/ProjectSourcesModal.tsx",
@@ -747,8 +757,8 @@
     },
     {
       "path": "src/components/RoutesModal.tsx",
-      "bytes": 33260,
-      "sha256": "9819ea42ec0e31ca9866fdceb49e1d1ad5208a99c64e008d2ec6e8ba2f99687f"
+      "bytes": 37255,
+      "sha256": "1516a4f6a2093120e81bc2cb766b14d4c180066fa98018b2cc82e37155dcc3c0"
     },
     {
       "path": "src/components/SessionRecoveryScreen.tsx",
@@ -762,18 +772,18 @@
     },
     {
       "path": "src/components/TrackingModal.tsx",
-      "bytes": 63356,
-      "sha256": "3ace2344f8116fa1f2bb7b503876e7a9f4b27d12b5bfedd7d0c60ba627e71685"
+      "bytes": 63328,
+      "sha256": "0a807e698e173d9967aaf3540b0249e83a0ae268ac167132765b1f6e6bf22a35"
     },
     {
       "path": "src/components/TyreSelectionSection.tsx",
-      "bytes": 42508,
-      "sha256": "f11dc6fe39988dd82e1e77d3798b865dd9fc9312c75aff5f920daaabf0fef120"
+      "bytes": 42470,
+      "sha256": "0b3187594c41c893bfe0871945cff80a71f5a7e9213868caf4baf6698a63af8a"
     },
     {
       "path": "src/components/VirtualLandlineModal.tsx",
-      "bytes": 34661,
-      "sha256": "2a818a367fca347494253a14805286af0d1470d11adc05b445f4f229c1c4bb3f"
+      "bytes": 34657,
+      "sha256": "f41abec42fb16918a0b43e97d3616993954a6ef2a88a49e1055be3444d058378"
     },
     {
       "path": "src/components/VoiceMessageBubble.tsx",
@@ -787,8 +797,8 @@
     },
     {
       "path": "src/components/alerts/DriverJourneysModal.tsx",
-      "bytes": 6072,
-      "sha256": "96a9c5b708c5a18b3c93f8ba2dff44d7c9fdd3506aa3f335d81402cd83410214"
+      "bytes": 6088,
+      "sha256": "d463e4ada99dd785daaad72f8c694ca55112b8718bd3e4e8cfad3e653cfb69e0"
     },
     {
       "path": "src/components/alerts/NotificationReliabilityCard.tsx",
@@ -827,13 +837,13 @@
     },
     {
       "path": "src/components/layout/AdminModalShell.tsx",
-      "bytes": 9473,
-      "sha256": "6ba18a22a3192a4d71f29a10a1d90ba9f7f176147e62e490e78bfb1a99eae646"
+      "bytes": 7121,
+      "sha256": "1498f564729ebf6ba5383d2ef34bb568e27a70c587e84551b7c4a0257d077634"
     },
     {
       "path": "src/components/layout/BottomSafeActionBar.tsx",
-      "bytes": 1702,
-      "sha256": "f1c9f7a7ea7f057b3a61fc060bea36d4f6045149adc2fd7dec4669fadc1feb91"
+      "bytes": 1664,
+      "sha256": "9e66bd0160d9238e2c4f61e515548de059c0f581bc1dd75291f8a70e67c39adb"
     },
     {
       "path": "src/components/layout/ModalSafeAreaView.tsx",
@@ -867,8 +877,8 @@
     },
     {
       "path": "src/components/quote/CompactQuoteCard.tsx",
-      "bytes": 9951,
-      "sha256": "b0550c17d8263d35fa22eacc748610c2a0561998572169fa8257acfd61470db6"
+      "bytes": 9913,
+      "sha256": "0be56d28bc25a5240078315530ff1a3fcb9e41c326b41ff72e19d0c2858e0df0"
     },
     {
       "path": "src/components/quote/EditQuotePriceModal.tsx",
@@ -887,18 +897,18 @@
     },
     {
       "path": "src/components/theme.ts",
-      "bytes": 4713,
-      "sha256": "16cfcc6cd28319770f6aa06beff911be4124f8203890c897d2ae4615dbe1354c"
+      "bytes": 5004,
+      "sha256": "438a3244c37585ef9e83a04d8b97150e171fee7f5f4326f16ca35ea0a68675c4"
     },
     {
       "path": "src/components/tracking/BookingTrackingCard.tsx",
-      "bytes": 13783,
-      "sha256": "e167e66bc922a4235ea40c295f7580462542068195aac023101e77212751bd35"
+      "bytes": 13745,
+      "sha256": "2675ed440bb3f5611af1024e02781f443035fe27e3df24fd3f2995e315574b8b"
     },
     {
       "path": "src/components/tracking/DriverAssignSection.tsx",
-      "bytes": 18424,
-      "sha256": "c133e2574958271bbe6a0412f5124f7094338fc773fe45f39fe571719b1c749b"
+      "bytes": 18420,
+      "sha256": "1187db9a36674be1450470be52398b054f0b50f36aa4629527cf6367cc79ac3d"
     },
     {
       "path": "src/components/tracking/DriverLocationShareActions.tsx",
@@ -917,13 +927,13 @@
     },
     {
       "path": "src/components/ui.tsx",
-      "bytes": 16120,
-      "sha256": "770fe8b60c2ca0a7c7f20fdd8c4267c0e436979c6ae6f37c5976893d8a4eb7a3"
+      "bytes": 15224,
+      "sha256": "aaaa7ac140a3abaec8299ea78d0b86a3ce6c8b6abf752ff142c5495fa85831bb"
     },
     {
       "path": "src/components/ui/ActionButton.tsx",
-      "bytes": 7376,
-      "sha256": "d1b03ce2c583de22ee9cc85cbbd953545a1cc08eaa145e0fcdd7970f5196f87f"
+      "bytes": 7338,
+      "sha256": "7aea6609e9e988cec3ebc7f710abc2d31fe32b930a7c7114c059a6e13f1d55d0"
     },
     {
       "path": "src/components/ui/AlertActionButton.tsx",
@@ -942,13 +952,13 @@
     },
     {
       "path": "src/components/workflow/OperatorStepProgress.tsx",
-      "bytes": 10301,
-      "sha256": "7bf621a4140fe24851e3e6737afb879b20b69765ad69605fdb4f2f812a4c2f76"
+      "bytes": 10259,
+      "sha256": "3ceedf22abda2091f2dab8d2834b6869f2c2ee8962ed645115a85fe8dedcab09"
     },
     {
       "path": "src/components/workflow/StepCard.tsx",
-      "bytes": 6631,
-      "sha256": "2eefa4b993bbd0d6203f4d67c2212f7689ab04f507cdc6bbfbd8e21a0c2cde2f"
+      "bytes": 5825,
+      "sha256": "b0f337bcb8058f420a6c9a740df7aee2db96fc339417833fb4e4fb8e4cefb950"
     },
     {
       "path": "src/components/workflow/WorkingStatusCard.tsx",
@@ -1537,8 +1547,8 @@
     },
     {
       "path": "src/lib/routes.ts",
-      "bytes": 6456,
-      "sha256": "19a4c12d8e97b1d4a5c027833aea943025abdb839c58755559c6bdc6aa5c4fcf"
+      "bytes": 8343,
+      "sha256": "1b0ce505677a8851ca561a1715bc7f75de98cd7e215809a717d8053da85116aa"
     },
     {
       "path": "src/lib/session-startup-config.ts",
@@ -1681,5 +1691,5 @@
       "sha256": "fdeefdc1272476c88fc72e83bb77b15fdd05d47f1ea12bc4e3dcb353d396427f"
     }
   ],
-  "fileCount": 335
+  "fileCount": 337
 }

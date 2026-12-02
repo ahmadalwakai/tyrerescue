@@ -1,6 +1,6 @@
 {
   "name": "tyre-rescue-assisted-chat",
-  "version": "1.0.19",
+  "version": "1.0.20",
   "private": true,
   "main": "./src/startup-entry.js",
   "engines": {
