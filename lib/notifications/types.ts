@@ -17,6 +17,7 @@ export const NOTIFICATION_TYPES = {
   PAYMENT_FOLLOW_UP: "payment.follow_up",
   TESTIMONIAL_SUBMITTED: "testimonial.submitted",
   VIRTUAL_LANDLINE_MISSED_CALLS_IMPORTED: "virtual_landline.missed_calls_imported",
+  ROUTES_DRAFTED: "routes.drafted",
 } as const;
 
 export type NotificationType =
@@ -35,7 +36,8 @@ export type NotificationEntityType =
   | "availability"
   | "payment"
   | "testimonial"
-  | "virtual_landline";
+  | "virtual_landline"
+  | "route";
 
 export interface AdminNotificationMetadata extends Record<string, unknown> {
   refNumber?: string;

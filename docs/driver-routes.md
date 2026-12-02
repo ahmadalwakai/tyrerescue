@@ -79,6 +79,31 @@ from the garage. These numbers order stops and flag likely lateness; they are no
 a promise to the customer. Up to eight stops are ordered exhaustively, larger
 routes by nearest neighbour and 2-opt. Stops already under way keep their place.
 
+## Auto-plan
+
+`lib/routes/auto-plan.ts`. Two ways to run the same planner; both only make draft
+routes without a driver. Choosing a driver and assigning stays a person's step,
+because assigning emails the customers.
+
+- **On demand**: the "Auto-plan" button on the Routes screen,
+  `POST /api/mobile/admin/routes/auto-plan` with `{ date }`.
+- **Automatic**: the switch on the same screen
+  (`GET`/`PUT /api/mobile/admin/routes/settings`, off by default). When on, the cron
+  `/api/cron/auto-plan-routes` (18:00 UTC daily, `vercel.json`) drafts the next
+  London day once and creates a `routes.drafted` admin notification. A retried
+  cron does nothing: the day it last planned is stored.
+
+How it splits the day: one group per 8 stops, grouped by area (k-means with
+farthest-point seeds, no randomness), each ordered by the existing `suggestOrder`.
+While a route cannot keep every arrival window, its late stops move to a route of
+their own, up to 6 driverless drafts per day. Left out and counted in the result:
+garage fittings, bookings without a map position, bookings that already have a
+driver, and jobs under way or finished. Existing routes are never changed, so
+running it again only picks up bookings that are still unrouted.
+
+Migration `0047_route_planner_settings` adds the one-row settings table. It must be
+applied before the server is deployed: the settings endpoints and the cron read it.
+
 ## Releasing
 
 - Server: deploy this branch. Both apps tolerate the old server (new fields are

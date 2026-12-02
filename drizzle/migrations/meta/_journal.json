@@ -330,6 +330,13 @@
       "when": 1796212800000,
       "tag": "0046_driver_routes",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1796299200000,
+      "tag": "0047_route_planner_settings",
+      "breakpoints": true
     }
   ]
 }

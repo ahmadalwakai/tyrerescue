@@ -2382,3 +2382,13 @@ export const driverRouteStops = pgTable('driver_route_stops', {
   position: integer('position').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [index('driver_route_stops_route_idx').on(table.routeId, table.position)]);
+
+// One row (id 1): the switch for the evening run that drafts the next day's routes.
+export const routePlannerSettings = pgTable('route_planner_settings', {
+  id: integer('id').primaryKey().default(1),
+  autoPlanEnabled: boolean('auto_plan_enabled').notNull().default(false),
+  lastRunAt: timestamp('last_run_at', { withTimezone: true }),
+  lastRunDate: date('last_run_date'),
+  updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [check('route_planner_settings_single_row', sql`${table.id} = 1`)]);
