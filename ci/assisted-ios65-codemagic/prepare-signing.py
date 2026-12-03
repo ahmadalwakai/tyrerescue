@@ -9,7 +9,7 @@ import plistlib
 import re
 import subprocess
 
-signing = Path(os.environ['ASSISTED_CI_TEMP']) / 'assisted-ios64-signing'
+signing = Path(os.environ['ASSISTED_CI_TEMP']) / 'assisted-ios65-signing'
 signing.mkdir(mode=0o700, exist_ok=False)
 source = Path(os.environ['ASSISTED_STORED_PROFILE_PATH']).resolve(strict=True)
 assert source.is_file() and source.suffix == '.mobileprovision', 'Stored profile unavailable'
