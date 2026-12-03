@@ -1,9 +1,9 @@
 {
-  "version": "1.0.21",
-  "buildNumber": "65",
+  "version": "1.0.22",
+  "buildNumber": "66",
   "bundleIdentifier": "uk.tyrerescue.assistedchat",
   "projectId": "7b51b2be-7b4e-484e-bb94-82628e8253e5",
-  "sourceManifestSha256": "12c5f1ed780e503c58e0fba0f2e8046a8446672289a3420d6a52decf7d6eb72c",
+  "sourceManifestSha256": "c02c9c8bebc3469edde05ba09183f7467bdfbe332d297e7a696829a4551e5f7b",
   "files": [
     {
       "path": ".easignore",
@@ -23,7 +23,7 @@
     {
       "path": "app.json",
       "bytes": 3643,
-      "sha256": "c47f07863bee69c520263dfcfb461cba0a353d4f0560699a2fd02dbd375918cf"
+      "sha256": "a35d6cf891970540aeff9c85b70da7f90ecb2b131e990f14701d65600eec64f6"
     },
     {
       "path": "app/_layout.tsx",
@@ -146,6 +146,11 @@
       "sha256": "eb2f2044c68ca1edb88d19df43c5e34da5c5dbbe073aaf42059ae4226da6bfdc"
     },
     {
+      "path": "assets/slipvault-icon.png",
+      "bytes": 2175,
+      "sha256": "9875801456a80b1ab82b19e236eb48c98d58a94539d1eca04810c61f03a33018"
+    },
+    {
       "path": "assets/sounds/CHAT-SOUNDS.md",
       "bytes": 2915,
       "sha256": "64ee7ff70be89e4a24eaba472e3ee582cde5e49e859f965c1f69d77b25c6c28b"
@@ -228,12 +233,12 @@
     {
       "path": "package-lock.json",
       "bytes": 366134,
-      "sha256": "4352649a7967e50ae8301bf7ca78f053f98aa21e70625d0b2b3d486ea542a4e6"
+      "sha256": "ee97348106d490cb82846785aade95b4c1f4588650494d46b24c0987343cfabb"
     },
     {
       "path": "package.json",
       "bytes": 2068,
-      "sha256": "708484999bb6589fa6fe89be4d64cbf9c941270a0f1216b7b733569e6007f7de"
+      "sha256": "64d7c9736ba1d97b649d143aee1d55f0e50a7233cc2b5da41bac6b4e47cae608"
     },
     {
       "path": "patches/expo-notifications+55.0.25.patch",
@@ -526,6 +531,11 @@
       "sha256": "b2a91559b8bb1c67b769d805b62cbf1b806977c45580122026c80615fb6c0fd5"
     },
     {
+      "path": "scripts/slipvault-screen.test.cjs",
+      "bytes": 1475,
+      "sha256": "c6d06285ca49ad929de3c67e281862bdbc49fcaa7cb5afb83d7dbdb4ce6e5d13"
+    },
+    {
       "path": "scripts/startup-notification-replay.test.cjs",
       "bytes": 6778,
       "sha256": "163f42f5571cd8a739be6f2c7ab5ef455c0ba70caeb0cd5af9580241c63f6c40"
@@ -642,8 +652,8 @@
     },
     {
       "path": "src/components/AssistedChatScreen.tsx",
-      "bytes": 240816,
-      "sha256": "3bfc72950f4b1dc7c790dfddba9eb06498bd730957498ee9603a137af37b29e1"
+      "bytes": 241272,
+      "sha256": "1c3da4f7bc5e6b69f8fdf5d7c6685d9cff38d2212a9f0b9e559b032542f81096"
     },
     {
       "path": "src/components/BonlineCallButton.tsx",
@@ -772,8 +782,8 @@
     },
     {
       "path": "src/components/MoreSheet.tsx",
-      "bytes": 18666,
-      "sha256": "27bbd70ba70ff3b96879c5f2fb17d29346f34d79e0bfce669d893ca31a2c16b9"
+      "bytes": 18683,
+      "sha256": "81fd4b8f0a78eea89dfc6fccd4bea664951c831e4cc2d94534cdcc7a8cbf817d"
     },
     {
       "path": "src/components/PaymentLinkCard.tsx",
@@ -814,6 +824,11 @@
       "path": "src/components/SessionRecoveryScreen.tsx",
       "bytes": 2393,
       "sha256": "1a1fc7db741c05d989cc60d6b69e222e8f6104fb364d9f4dac9ad1debf883de4"
+    },
+    {
+      "path": "src/components/SlipVaultModal.tsx",
+      "bytes": 5711,
+      "sha256": "eda4f4a5ee98f7c640f25bb04d4ac93c6337dab8a6391f1adfd06d0269e7ab79"
     },
     {
       "path": "src/components/TodayBookingsModal.tsx",
@@ -1626,6 +1641,11 @@
       "sha256": "7c215f24c6e2ce5cc128c1dbcddf0fb13b2b8322c79c7cff07fdd4ed843bfe3d"
     },
     {
+      "path": "src/lib/slipvault-app.ts",
+      "bytes": 2293,
+      "sha256": "b950020e1e329736f2a2b116ed5211002e575253acceaf14bf7f69ee19ac3fd6"
+    },
+    {
       "path": "src/lib/startup-logging.ts",
       "bytes": 14845,
       "sha256": "7efed85626f781d1f3c0f86f21b9f6d8a6aceaf53124e6027d7e988046e18403"
@@ -1761,5 +1781,5 @@
       "sha256": "fdeefdc1272476c88fc72e83bb77b15fdd05d47f1ea12bc4e3dcb353d396427f"
     }
   ],
-  "fileCount": 351
+  "fileCount": 355
 }

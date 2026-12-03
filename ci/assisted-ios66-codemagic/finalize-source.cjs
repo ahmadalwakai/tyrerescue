@@ -37,14 +37,14 @@ const readJson = filename => JSON.parse(fs.readFileSync(path.join(app, filename)
 const expo = readJson('app.json').expo;
 const pkg = readJson('package.json');
 const packageLock = readJson('package-lock.json');
-assert(expo.version === '1.0.21' && pkg.version === '1.0.21' && expo.ios.buildNumber === '65', 'Wrong integrated release version');
-assert(packageLock.version === '1.0.21' && packageLock.packages[''].version === '1.0.21', 'Lockfile release version differs');
+assert(expo.version === '1.0.22' && pkg.version === '1.0.22' && expo.ios.buildNumber === '66', 'Wrong integrated release version');
+assert(packageLock.version === '1.0.22' && packageLock.packages[''].version === '1.0.22', 'Lockfile release version differs');
 assert(expo.ios.bundleIdentifier === 'uk.tyrerescue.assistedchat' && expo.extra.eas.projectId === '7b51b2be-7b4e-484e-bb94-82628e8253e5', 'Wrong application identity');
 const selectedSound = files.find(file => file.path === 'assets/sounds/assisted_notification.wav');
 assert(selectedSound?.sha256 === '0479a7f42bbb815ba38f824c9b619fd70ace09ea381aa4c80ea692b723628ea2', 'Selected external notification sound changed');
 const sourceManifestSha256 = hash(JSON.stringify(files));
 const manifest = {
-  version: '1.0.21', buildNumber: '65', bundleIdentifier: expo.ios.bundleIdentifier,
+  version: '1.0.22', buildNumber: '66', bundleIdentifier: expo.ios.bundleIdentifier,
   projectId: expo.extra.eas.projectId, sourceManifestSha256, files, fileCount: files.length,
 };
 const releaseLock = {
