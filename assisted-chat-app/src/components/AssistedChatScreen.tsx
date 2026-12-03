@@ -89,6 +89,7 @@ import { AddAdminModal } from './AddAdminModal';
 import { useRouter } from 'expo-router';
 import { MessageSenderModal } from './MessageSenderModal';
 import { AdminTrafficModal } from './AdminTrafficModal';
+import { SlipVaultModal } from './SlipVaultModal';
 import { AdminCallbacksModal } from './AdminCallbacksModal';
 import { BonlineCallManagementModal } from './BonlineCallManagementModal';
 import { BonlineCallButton } from './BonlineCallButton';
@@ -759,6 +760,7 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
   const [stockOpen, setStockOpen] = useState(false);
   const [garageOpen, setGarageOpen] = useState(false);
   const [trafficOpen, setTrafficOpen] = useState(false);
+  const [slipVaultOpen, setSlipVaultOpen] = useState(false);
   const [callbacksOpen, setCallbacksOpen] = useState(false);
   const [bonlineCallsOpen, setBonlineCallsOpen] = useState(false);
   const [bonlineCallsDismissing, setBonlineCallsDismissing] = useState(false);
@@ -2344,6 +2346,12 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
         disabledReason: noToken,
         onPress: () => setProjectSourcesOpen(true),
       });
+      actions.push({
+        id: 'slipvault-app',
+        label: 'SlipVault app',
+        description: 'Release status of our receipt scanner app.',
+        onPress: () => setSlipVaultOpen(true),
+      });
     }
 
     actions.push({
@@ -2683,7 +2691,7 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
   // Background feeds keep their unread state, but never present another UIKit
   // controller over a screen the operator is opening, using or dismissing.
   const operatorModalActive = Boolean(primaryPresentation.owner || historyOpen || recentOpen || quotesOpen || bookingsOpen
-    || projectSourcesOpen || visitorsOpen || customersOpen || customersDismissing || invoicesOpen || stockOpen || garageOpen || trafficOpen || callbacksOpen || callbacksDismissing
+    || projectSourcesOpen || visitorsOpen || customersOpen || customersDismissing || invoicesOpen || stockOpen || garageOpen || trafficOpen || slipVaultOpen || callbacksOpen || callbacksDismissing
     || bonlineCallsOpen || bonlineCallsDismissing
     || revenueOpen || contactsOpen || demandOpen || addAdminOpen || devicesOpen || activeJobsOpen || routesOpen || driverTrackingOpen
     || messageSenderOpen || virtualLandlineOpen || trackingMapOpen || moreOpen || moreDismissing || reviewOpen || editPriceOpen || notifSetupOpen);
@@ -3245,6 +3253,7 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
         onDismiss={() => setCustomersDismissing(false)} />
       <AdminInvoicesModal visible={invoicesOpen} onClose={() => setInvoicesOpen(false)} />
       <AdminTrafficModal visible={trafficOpen} onClose={() => setTrafficOpen(false)} />
+      <SlipVaultModal visible={slipVaultOpen} onClose={() => setSlipVaultOpen(false)} />
       <AdminCallbacksModal visible={callbacksOpen}
         onClose={() => { setCallbacksOpen(false); setCallbacksDismissing(Platform.OS === 'ios'); }}
         onDismiss={() => setCallbacksDismissing(false)} />
@@ -4679,6 +4688,7 @@ const SHEET_ACTION_ICONS: Record<string, AppIconName> = {
   'open-payment-link': 'external-link',
   'whatsapp-payment-link': 'whatsapp',
   'project-sources': 'sitemap',
+  'slipvault-app': 'file-text',
   'admin-bookings': 'list-alt',
   'admin-routes': 'road',
   'admin-traffic': 'bar-chart',

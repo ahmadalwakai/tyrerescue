@@ -103,7 +103,7 @@ const SECTIONS: readonly SectionSpec[] = [
     icon: 'sliders',
     color: sectionTones.setup,
     shimmer: 'drift',
-    ids: ['project-sources', 'admin-devices', 'add-admin', 'notification-setup', 'test-urgent-alert', 'logout'],
+    ids: ['project-sources', 'slipvault-app', 'admin-devices', 'add-admin', 'notification-setup', 'test-urgent-alert', 'logout'],
   },
 ];
 
