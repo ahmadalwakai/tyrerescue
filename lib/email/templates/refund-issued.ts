@@ -1,10 +1,13 @@
 import { baseEmailTemplate } from './base';
+import { getMessageBrand, getMessageSender, type BrandedEmail } from '@/lib/config/message-brand';
 
 export interface RefundIssuedData {
   customerName: string;
   amount: number;
   refNumber: string;
   last4: string;
+  /** The booking's source app. Decides the brand the email speaks as; omitted means Tyre Rescue. */
+  sourceApp?: string | null;
 }
 
 function formatPrice(amount: number): string {
@@ -14,7 +17,8 @@ function formatPrice(amount: number): string {
   }).format(amount);
 }
 
-export function refundIssued(data: RefundIssuedData): { subject: string; html: string } {
+export function refundIssued(data: RefundIssuedData): BrandedEmail {
+  const brand = getMessageBrand(data.sourceApp);
   const { customerName, amount, refNumber, last4 } = data;
 
   const content = `
@@ -43,7 +47,7 @@ export function refundIssued(data: RefundIssuedData): { subject: string; html: s
     <h2>Processing Time</h2>
     <p>The refund has been submitted to your bank. Please allow <strong>3 to 5 business days</strong> for the funds to appear in your account, depending on your bank's processing times.</p>
 
-    <p style="font-size: 14px; color: #666666; margin-top: 24px;">If you do not see the refund after 5 business days, please contact your bank first, then get in touch with us on 0333 015 2519.</p>
+    <p style="font-size: 14px; color: #666666; margin-top: 24px;">If you do not see the refund after 5 business days, please contact your bank first, then get in touch with us on ${brand.phoneDisplay}.</p>
   `;
 
   return {
@@ -51,6 +55,8 @@ export function refundIssued(data: RefundIssuedData): { subject: string; html: s
     html: baseEmailTemplate({
       preheader: `Refund of ${formatPrice(amount)} has been processed`,
       content,
+      brand,
     }),
+    sender: getMessageSender(data.sourceApp),
   };
 }

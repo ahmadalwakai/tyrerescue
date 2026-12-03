@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { buildCustomerBookingTrackingUrl } from '@/lib/customer-booking-access';
 import { getOutboundUrl } from '@/lib/config/site';
+import { getCustomerTrackingOrigin, getMessageBrand, getSmsSenderId } from '@/lib/config/message-brand';
 import { db, bookings, bookingTyres, tyreProducts } from '@/lib/db';
 import { sendBookingEmailOnce } from '@/lib/email/resend';
 import { bookingConfirmed, paymentReceipt, adminNewBooking } from '@/lib/email/templates';
@@ -66,8 +67,10 @@ async function notifyCustomerOfPayment(booking: typeof bookings.$inferSelect) {
       message: buildBookingConfirmationSmsMessage({
         customerName: booking.customerName,
         refNumber: booking.refNumber,
-        trackingUrl: await buildCustomerBookingTrackingUrl(getOutboundUrl(booking.sourceApp), booking),
+        trackingUrl: await buildCustomerBookingTrackingUrl(getCustomerTrackingOrigin(booking.sourceApp), booking),
+        brandName: getMessageBrand(booking.sourceApp).name,
       }),
+      senderId: getSmsSenderId(booking.sourceApp),
     });
   } catch (err) {
     console.error('[payment] confirmation SMS failed', { bookingId: booking.id, errorType: err instanceof Error ? err.name : 'UnknownError' });
@@ -91,7 +94,7 @@ async function sendFullPaymentEmails(booking: typeof bookings.$inferSelect) {
     vatAmount: number;
     total: number;
   };
-  const customerSiteUrl = getOutboundUrl(booking.sourceApp);
+  const customerSiteUrl = getCustomerTrackingOrigin(booking.sourceApp);
   const adminSiteUrl = getOutboundUrl();
   const trackingUrl = await buildCustomerBookingTrackingUrl(customerSiteUrl, booking);
 
@@ -109,12 +112,14 @@ async function sendFullPaymentEmails(booking: typeof bookings.$inferSelect) {
       tyreLines: tyreDisplay.tyreDisplayLines,
       totalTyreQuantity: tyreDisplay.totalQuantity,
       trackingUrl,
+      sourceApp: booking.sourceApp,
     });
 
     await sendBookingEmailOnce({
       to: booking.customerEmail,
       subject: confirmedEmail.subject,
       html: confirmedEmail.html,
+      sender: confirmedEmail.sender,
       type: 'booking-confirmed',
       userId: booking.userId,
       bookingId,
@@ -142,12 +147,14 @@ async function sendFullPaymentEmails(booking: typeof bookings.$inferSelect) {
       total: priceSnapshot.total,
       vatRegistered: false,
       vatNumber: '',
+      sourceApp: booking.sourceApp,
     });
 
     await sendBookingEmailOnce({
       to: booking.customerEmail,
       subject: receiptEmail.subject,
       html: receiptEmail.html,
+      sender: receiptEmail.sender,
       type: 'payment-receipt',
       userId: booking.userId,
       bookingId,

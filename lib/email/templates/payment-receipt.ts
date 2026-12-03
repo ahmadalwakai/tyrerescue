@@ -1,4 +1,5 @@
 import { baseEmailTemplate } from './base';
+import { getMessageBrand, getMessageSender, type BrandedEmail } from '@/lib/config/message-brand';
 
 export interface LineItem {
   description: string;
@@ -17,6 +18,8 @@ export interface BookingReceiptData {
   total: number;
   vatRegistered?: boolean; // Deprecated - VAT removed from system
   vatNumber?: string; // Deprecated - VAT removed from system
+  /** The booking's source app. Decides the brand the email speaks as; omitted means Tyre Rescue. */
+  sourceApp?: string | null;
 }
 
 function formatPrice(amount: number): string {
@@ -34,7 +37,8 @@ function formatDate(date: Date): string {
   }).format(date);
 }
 
-export function paymentReceipt(data: BookingReceiptData): { subject: string; html: string } {
+export function paymentReceipt(data: BookingReceiptData): BrandedEmail {
+  const brand = getMessageBrand(data.sourceApp);
   const {
     customerName,
     refNumber,
@@ -102,7 +106,7 @@ export function paymentReceipt(data: BookingReceiptData): { subject: string; htm
     </div>
 
     <p style="font-size: 14px; color: #666666; margin-top: 24px;">
-      If you have any questions about this receipt, please contact us on 0333 015 2519.
+      If you have any questions about this receipt, please contact us on ${brand.phoneDisplay}.
     </p>
   `;
 
@@ -111,6 +115,8 @@ export function paymentReceipt(data: BookingReceiptData): { subject: string; htm
     html: baseEmailTemplate({
       preheader: `Payment receipt for booking ${refNumber}`,
       content,
+      brand,
     }),
+    sender: getMessageSender(data.sourceApp),
   };
 }

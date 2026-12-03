@@ -8,12 +8,28 @@ export interface BaseEmailProps {
   content: string;
   isMarketing?: boolean;
   siteUrl?: string;
+  /** The brand the customer booked with. Omitted: Tyre Rescue. */
+  brand?: MessageBrand;
 }
 
 import { getOutboundUrl } from '@/lib/config/site';
+import { TYRE_RESCUE_MESSAGE_BRAND, type MessageBrand } from '@/lib/config/message-brand';
 
-export function baseEmailTemplate({ preheader, content, isMarketing = false, siteUrl }: BaseEmailProps): string {
-  const url = siteUrl || getOutboundUrl();
+export function baseEmailTemplate({ preheader, content, isMarketing = false, siteUrl, brand = TYRE_RESCUE_MESSAGE_BRAND }: BaseEmailProps): string {
+  const url = siteUrl || brand.siteUrl || getOutboundUrl();
+  const { header } = brand;
+  const logo = header.wordmark
+    ? `<table role="presentation" style="width: auto; margin: 0 auto; border-collapse: collapse;"><tr>
+        <td style="padding: 0 12px 0 0; border: 0;"><img src="${header.logoUrl}" alt="" width="${header.logoWidth}" height="${header.logoHeight}" style="display: block; border-radius: 10px;" /></td>
+        <td style="padding: 0; border: 0; font-size: 24px; font-weight: 800; color: #F5F7FA; letter-spacing: 0.2px;">${header.wordmark}</td>
+      </tr></table>`
+    : `<img
+        src="${header.logoUrl}"
+        alt="${brand.name}"
+        width="${header.logoWidth}"
+        height="${header.logoHeight}"
+        style="display: block; margin: 0 auto;"
+      />`;
   
   return `
 <!DOCTYPE html>
@@ -21,7 +37,7 @@ export function baseEmailTemplate({ preheader, content, isMarketing = false, sit
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Tyre Rescue</title>
+  <title>${brand.name}</title>
   ${preheader ? `<span style="display:none;font-size:1px;color:#ffffff;line-height:1px;max-height:0px;max-width:0px;opacity:0;overflow:hidden;">${preheader}</span>` : ''}
   <style>
     body {
@@ -161,35 +177,30 @@ export function baseEmailTemplate({ preheader, content, isMarketing = false, sit
 </head>
 <body>
   <div class="container">
-    <div style="text-align: center; padding: 24px 40px 20px; background-color: #09090B; border-bottom: 2px solid #F97316;">
-      <img
-        src="https://www.tyrerescue.uk/logo.svg"
-        alt="Tyre Rescue"
-        width="160"
-        height="48"
-        style="display: block; margin: 0 auto;"
-      />
-      <div style="font-size: 14px; color: #A1A1AA; margin-top: 8px;">Emergency Mobile Tyre Fitting</div>
+    <div style="text-align: center; padding: 24px 40px 20px; background-color: ${header.background}; border-bottom: 2px solid ${header.accent};">
+      ${logo}
+      <div style="font-size: 14px; color: #A1A1AA; margin-top: 8px;">${header.tagline}</div>
       <div style="font-size: 12px; color: #888888; margin-top: 4px; line-height: 1.4;">
-        3, 10 Gateside St, Glasgow G31 1PD<br>
-        0333 015 2519
+        ${brand.address}<br>
+        ${brand.phoneDisplay}
       </div>
     </div>
     <div class="content">
       ${content}
     </div>
     <div class="footer">
-      <p><strong>Tyre Rescue</strong></p>
-      <p>3, 10 Gateside St, Glasgow G31 1PD</p>
-      <p>Phone: 0333 015 2519 (24/7)</p>
-      <p>Workshop: 8am to Midnight, Every Day</p>
-      <div class="footer-links">
-        <a href="${url}/privacy-policy">Privacy Policy</a> |
-        <a href="${url}/terms-of-service">Terms of Service</a>
+      <p><strong>${brand.name}</strong></p>
+      <p>${brand.address}</p>
+      <p>${brand.footerPhoneLine}</p>
+      <p>${brand.footerHoursLine}</p>
+      ${brand.legalLine ? `<p>${brand.legalLine}</p>
+      ` : ''}<div class="footer-links">
+        <a href="${url}${brand.privacyPath}">Privacy Policy</a> |
+        <a href="${url}${brand.termsPath}">Terms of Service</a>
       </div>
       ${isMarketing ? `
       <div class="disclaimer">
-        You are receiving this email because you subscribed to marketing communications from Tyre Rescue.
+        You are receiving this email because you subscribed to marketing communications from ${brand.name}.
         <br><a href="${url}/unsubscribe" style="color: #999999;">Unsubscribe</a>
       </div>
       ` : ''}

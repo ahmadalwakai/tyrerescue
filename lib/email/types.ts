@@ -16,6 +16,8 @@ export interface EmailOptions {
   text?: string;
   notificationId?: string;
   attachments?: EmailAttachment[];
+  /** Sender name and, when the brand has its own verified address, the address. Omitted: the provider default. */
+  sender?: { name: string; address?: string };
 }
 
 export interface EmailResult {

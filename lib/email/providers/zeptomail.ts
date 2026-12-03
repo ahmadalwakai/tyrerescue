@@ -70,8 +70,8 @@ export class ZeptoMailProvider implements EmailSender {
 
     const body: Record<string, unknown> = {
       from: {
-        address: this.fromEmail,
-        name: 'Tyre Rescue',
+        address: options.sender?.address || this.fromEmail,
+        name: options.sender?.name || 'Tyre Rescue',
       },
       to: toAddresses,
       subject: options.subject,

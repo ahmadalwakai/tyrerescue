@@ -6,7 +6,7 @@ import { jobCancelled, refundIssued } from '@/lib/email/templates';
 import { bookingCancelled } from '@/lib/email/templates/booking-cancelled';
 import { bookingRescheduled } from '@/lib/email/templates/booking-rescheduled';
 import { buildCustomerBookingTrackingUrl } from '@/lib/customer-booking-access';
-import { getOutboundUrl } from '@/lib/config/site';
+import { getCustomerTrackingOrigin } from '@/lib/config/message-brand';
 import { createAdminNotification } from '@/lib/notifications';
 import { notifyCustomerBookingStatus } from '@/lib/notifications/customer-push';
 import { notifyDriverStatusUpdate } from '@/lib/notifications/driver-push';
@@ -120,7 +120,7 @@ export async function notifyIfRescheduled(params: {
     try {
       let trackingUrl: string | null = null;
       try {
-        trackingUrl = await buildCustomerBookingTrackingUrl(getOutboundUrl(booking.sourceApp ?? undefined), booking);
+        trackingUrl = await buildCustomerBookingTrackingUrl(getCustomerTrackingOrigin(booking.sourceApp), booking);
       } catch {
         // The email is still worth sending without the button.
       }
@@ -130,11 +130,13 @@ export async function notifyIfRescheduled(params: {
         previousTime,
         newTime,
         trackingUrl,
+        sourceApp: booking.sourceApp,
       });
       await createNotificationAndSend({
         to: booking.customerEmail,
         subject: email.subject,
         html: email.html,
+        sender: email.sender,
         type: 'booking_rescheduled',
         userId: booking.userId ?? undefined,
         bookingId: booking.id,
@@ -181,18 +183,20 @@ export async function notifyBookingCancelled(params: {
     addressLine: string | null;
     serviceType: string | null;
     scheduledAt: Date | null;
+    sourceApp?: string | null;
   };
   reason?: string | null;
 }): Promise<void> {
   const { booking } = params;
   if (booking.customerEmail) {
     try {
-      const { subject, html } = bookingCancelled({
+      const { subject, html, sender } = bookingCancelled({
         customerName: booking.customerName ?? 'Customer',
         refNumber: booking.refNumber,
         reason: params.reason || undefined,
         serviceType: booking.serviceType ?? 'tyre_replacement',
         scheduledAt: booking.scheduledAt ? booking.scheduledAt.toISOString() : null,
+        sourceApp: booking.sourceApp,
       });
       await createNotificationAndSend({
         userId: booking.userId ?? undefined,
@@ -201,6 +205,7 @@ export async function notifyBookingCancelled(params: {
         to: booking.customerEmail,
         subject,
         html,
+        sender,
       });
     } catch {
       console.error('[job-change] cancellation email failed', { bookingId: booking.id });
@@ -235,6 +240,7 @@ export async function notifyRefundIssued(params: {
     bookingType: string | null;
     serviceType: string | null;
     scheduledAt: Date | null;
+    sourceApp?: string | null;
   };
   result: Extract<RefundResult, { ok: true }>;
   reason: string;
@@ -282,11 +288,13 @@ export async function notifyRefundIssued(params: {
           amount: refundedAmount,
           refNumber: booking.refNumber,
           last4: result.last4 ?? '****',
+          sourceApp: booking.sourceApp,
         });
         await createNotificationAndSend({
           to: booking.customerEmail,
           subject: refundEmail.subject,
           html: refundEmail.html,
+          sender: refundEmail.sender,
           type: 'refund-issued',
           userId: booking.userId,
           bookingId: booking.id,

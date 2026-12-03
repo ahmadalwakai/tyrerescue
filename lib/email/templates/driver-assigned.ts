@@ -1,4 +1,5 @@
 import { baseEmailTemplate } from './base';
+import { getMessageBrand, getMessageSender, type BrandedEmail } from '@/lib/config/message-brand';
 
 export interface DriverAssignedData {
   customerName: string;
@@ -13,9 +14,12 @@ export interface DriverAssignedData {
    */
   scheduledFor?: string;
   trackingUrl: string;
+  /** The booking's source app. Decides the brand the email speaks as; omitted means Tyre Rescue. */
+  sourceApp?: string | null;
 }
 
-export function driverAssigned(data: DriverAssignedData): { subject: string; html: string } {
+export function driverAssigned(data: DriverAssignedData): BrandedEmail {
+  const brand = getMessageBrand(data.sourceApp);
   const {
     customerName,
     refNumber,
@@ -81,6 +85,8 @@ export function driverAssigned(data: DriverAssignedData): { subject: string; htm
           ? `Your driver ${driverName} is on the way - ETA ${etaMinutes} minutes`
           : `Your driver ${driverName} is on the way`,
       content,
+      brand,
     }),
+    sender: getMessageSender(data.sourceApp),
   };
 }

@@ -1,6 +1,6 @@
 import { buildCustomerBookingTrackingUrl } from '@/lib/customer-booking-access';
 import { NextResponse } from 'next/server';
-import { getOutboundUrl } from '@/lib/config/site';
+import { getCustomerTrackingOrigin } from '@/lib/config/message-brand';
 import { requireAdminMobile } from '@/lib/auth';
 import { db, bookings, drivers, bookingStatusHistory, tyreProducts, bookingTyres, users } from '@/lib/db';
 import { and, eq } from 'drizzle-orm';
@@ -224,8 +224,7 @@ export async function PATCH(request: Request, { params }: Props) {
     });
 
     // Send notification emails — outbound customer link must always be production URL.
-    const siteUrl = getOutboundUrl(booking.sourceApp);
-    const trackingUrl = await buildCustomerBookingTrackingUrl(siteUrl, booking);
+    const trackingUrl = await buildCustomerBookingTrackingUrl(getCustomerTrackingOrigin(booking.sourceApp), booking);
 
     const tyreRows = await db
       .select({
@@ -266,12 +265,14 @@ export async function PATCH(request: Request, { params }: Props) {
           : undefined,
         trackingUrl,
         refNumber: booking.refNumber,
+        sourceApp: booking.sourceApp,
       });
 
       await createNotificationAndSend({
         to: booking.customerEmail,
         subject: customerEmail.subject,
         html: customerEmail.html,
+        sender: customerEmail.sender,
         type: 'driver-assigned',
         userId: booking.userId,
         bookingId: booking.id,

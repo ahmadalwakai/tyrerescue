@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { after } from 'next/server';
 import { getOutboundUrl } from '@/lib/config/site';
+import { getCustomerTrackingOrigin, getMessageBrand, getSmsSenderId } from '@/lib/config/message-brand';
 import { hasZeptoMail } from '@/lib/email';
 import { z } from 'zod';
 import { db } from '@/lib/db';
@@ -206,7 +207,7 @@ export async function POST(request: NextRequest) {
     // getAppOrigin() here would send `http://localhost:3002/tracking/...`
     // to a real customer phone number when running locally.
     if (booking.customerPhone) {
-      const siteUrl = getOutboundUrl(booking.sourceApp);
+      const siteUrl = getCustomerTrackingOrigin(booking.sourceApp);
       after(async () => {
         try {
           await sendVoodooSms({
@@ -215,7 +216,9 @@ export async function POST(request: NextRequest) {
               customerName: booking.customerName,
               refNumber: booking.refNumber,
               trackingUrl: await buildCustomerBookingTrackingUrl(siteUrl, booking),
+              brandName: getMessageBrand(booking.sourceApp).name,
             }),
+            senderId: getSmsSenderId(booking.sourceApp),
           });
         } catch (err) {
           console.error('[confirm] Booking confirmation SMS error:', err);
@@ -345,7 +348,7 @@ async function sendConfirmationEmails(
   tyreDisplay: BookingTyreEmailDisplay,
 ) {
   // Customer-facing email link: must always be the production URL.
-  const customerSiteUrl = getOutboundUrl(booking.sourceApp);
+  const customerSiteUrl = getCustomerTrackingOrigin(booking.sourceApp);
   const adminSiteUrl = getOutboundUrl();
   const trackingUrl = await buildCustomerBookingTrackingUrl(customerSiteUrl, booking);
 
@@ -369,11 +372,13 @@ async function sendConfirmationEmails(
       tyreLines: tyreDisplay.tyreDisplayLines,
       totalTyreQuantity: tyreDisplay.totalQuantity,
       trackingUrl,
+      sourceApp: booking.sourceApp,
     });
     await sendBookingEmailOnce({
       to: booking.customerEmail,
       subject: confirmedEmail.subject,
       html: confirmedEmail.html,
+      sender: confirmedEmail.sender,
       type: 'booking-confirmed',
       userId: booking.userId,
       bookingId: booking.id,
@@ -401,11 +406,13 @@ async function sendConfirmationEmails(
       total: priceSnapshot.total,
       vatRegistered: false,
       vatNumber: '',
+      sourceApp: booking.sourceApp,
     });
     await sendBookingEmailOnce({
       to: booking.customerEmail,
       subject: receiptEmail.subject,
       html: receiptEmail.html,
+      sender: receiptEmail.sender,
       type: 'payment-receipt',
       userId: booking.userId,
       bookingId: booking.id,

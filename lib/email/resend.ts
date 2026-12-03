@@ -75,6 +75,8 @@ export interface CreateNotificationAndSendOptions {
   bookingId?: string | null;
   text?: string;
   attachments?: EmailOptions['attachments'];
+  /** The brand the email goes out as. Omitted: Tyre Rescue. */
+  sender?: EmailOptions['sender'];
 }
 
 /**
@@ -105,6 +107,7 @@ export async function createNotificationAndSend(
     text: options.text,
     notificationId: notification.id,
     attachments: options.attachments,
+    sender: options.sender,
   });
 
   return {
@@ -184,6 +187,7 @@ export async function sendBookingEmailOnce(
     text: options.text,
     notificationId: claim.id,
     attachments: options.attachments,
+    sender: options.sender,
   });
 
   if (result.success) {

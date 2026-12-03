@@ -195,4 +195,19 @@ describe('ZeptoMailProvider', () => {
       Buffer.from('pdf-content').toString('base64')
     );
   });
+
+  it('sends as Tyre Rescue from the configured address unless the email names a sender', async () => {
+    mockFetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({ request_id: 'zepto-req-4' }) });
+
+    await provider.send(baseEmail);
+    await provider.send({ ...baseEmail, sender: { name: 'Kerbside Tyres' } });
+    await provider.send({ ...baseEmail, sender: { name: 'Kerbside Tyres', address: 'bookings@kerbsidetyres.uk' } });
+
+    const from = mockFetch.mock.calls.map((call) => JSON.parse(call[1].body).from);
+    expect(from).toEqual([
+      { address: 'noreply@tyrerescue.uk', name: 'Tyre Rescue' },
+      { address: 'noreply@tyrerescue.uk', name: 'Kerbside Tyres' },
+      { address: 'bookings@kerbsidetyres.uk', name: 'Kerbside Tyres' },
+    ]);
+  });
 });
