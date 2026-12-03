@@ -59,13 +59,35 @@ change is deployed here. Otherwise Kerbside customers get links that 404.
 
 ## Environment
 
-Both are optional. Without them the brand name still changes; only the address
-and the SMS sender stay Tyre Rescue's.
+All are optional. Without the first two the brand name still changes; only the
+address and the SMS sender stay Tyre Rescue's.
 
 | Variable | Effect | Before setting it |
 | --- | --- | --- |
 | `KERBSIDE_FROM_EMAIL` | From address of Kerbside emails | Verify the kerbsidetyres.uk domain in ZeptoMail. ZeptoMail rejects mail from a domain it has not verified, so setting this early stops Kerbside emails. |
 | `VOODOO_SMS_SENDER_ID_KERBSIDE` | Sender name of the Kerbside confirmation SMS | Register the sender name with Voodoo SMS (11 characters at most, no spaces). |
+| `RESEND_API_KEY` | Turns on the backup email provider for Kerbside | Create a key in the Resend account that holds `notify.kerbsidetyres.uk`, with sending access to that domain only. |
+
+## Backup email provider
+
+ZeptoMail sends every email. When it cannot send a Kerbside customer email,
+`lib/email/sender.ts` sends it through Resend instead, from
+`Kerbside Tyres <bookings@notify.kerbsidetyres.uk>`, with replies going to
+`support@kerbsidetyres.uk`.
+
+- **Takes over** when ZeptoMail rejects the message (bad key, blocked account, no
+  credit, throttling), cannot be reached, still fails after the retries, or has
+  no API key.
+- **Does not take over** after a ZeptoMail timeout: the message may already be on
+  its way, and the customer would get two.
+- Only a sender with a `backup` address can use it. Today that is Kerbside, so
+  Tyre Rescue and Duke Street emails behave as before, as do SMS and the staff
+  alerts.
+- Without `RESEND_API_KEY` the backup is off.
+
+A send that used the backup logs `[email] ZeptoMail did not send (…), using the
+Resend backup`. The notification row is marked `sent`; if both providers fail,
+its `last_error` holds both reasons.
 
 ## Not branded
 
@@ -90,4 +112,5 @@ brand with a `siteUrl` must serve `/tracking/<ref>?accessToken=…` on that site
 `lib/__tests__/message-brand.test.ts` renders all seven templates for a Kerbside
 booking and for the other sources, and checks the senders, the tracking origin
 and the SMS wording. `email-zeptomail.test.ts` covers the From name and address,
+`email-resend-backup.test.ts` when the backup takes over,
 `job-change-notifications.test.ts` the sender reaching the send call.

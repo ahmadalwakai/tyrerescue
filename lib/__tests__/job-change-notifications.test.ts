@@ -66,7 +66,11 @@ describe('notifyIfRescheduled', () => {
 
   it('writes to a Kerbside customer as Kerbside Tyres', async () => {
     await notifyIfRescheduled({ booking: { ...booking, sourceApp: 'kerbside_tyres' }, updates: { scheduledAt: new Date('2027-07-02T09:00:00Z') } });
-    expect(state.emails[0].sender).toEqual({ name: 'Kerbside Tyres', address: undefined });
+    expect(state.emails[0].sender).toMatchObject({
+      name: 'Kerbside Tyres',
+      address: undefined,
+      backup: { address: 'bookings@notify.kerbsidetyres.uk' },
+    });
     expect(state.emails[0].html).toContain('your Kerbside Tyres booking');
     expect(state.emails[0].html).toContain('https://kerbsidetyres.uk/privacy');
   });

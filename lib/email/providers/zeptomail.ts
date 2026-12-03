@@ -148,6 +148,7 @@ export class ZeptoMailProvider implements EmailSender {
         // Timeout is ambiguous — server may have accepted the email.
         // Do NOT fall back to avoid duplicate sends.
         retriable: !isAbort,
+        mayHaveSent: isAbort,
       };
     } finally {
       clearTimeout(timeout);

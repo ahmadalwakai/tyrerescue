@@ -69,10 +69,11 @@ describe('senders', () => {
   it('names the email sender after the brand and keeps the default address until a Kerbside one is set', () => {
     expect(getMessageSender(undefined)).toEqual({ name: 'Tyre Rescue' });
     expect(getMessageSender('duke_street_tyres')).toEqual({ name: 'Tyre Rescue' });
-    expect(getMessageSender(KERBSIDE)).toEqual({ name: 'Kerbside Tyres', address: undefined });
+    const backup = { address: 'bookings@notify.kerbsidetyres.uk', replyTo: 'support@kerbsidetyres.uk' };
+    expect(getMessageSender(KERBSIDE)).toEqual({ name: 'Kerbside Tyres', address: undefined, backup });
 
     process.env.KERBSIDE_FROM_EMAIL = ' bookings@kerbsidetyres.uk ';
-    expect(getMessageSender(KERBSIDE)).toEqual({ name: 'Kerbside Tyres', address: 'bookings@kerbsidetyres.uk' });
+    expect(getMessageSender(KERBSIDE)).toEqual({ name: 'Kerbside Tyres', address: 'bookings@kerbsidetyres.uk', backup });
     expect(getMessageSender(undefined)).toEqual({ name: 'Tyre Rescue' });
   });
 

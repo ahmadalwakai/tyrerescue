@@ -43,6 +43,8 @@ export interface MessageBrand {
 export interface MessageSender {
   name: string;
   address?: string;
+  /** Used by the Resend backup when ZeptoMail cannot send. Unset: no backup. */
+  backup?: { address: string; replyTo?: string };
 }
 
 /** A rendered customer email with the sender it should go out as. */
@@ -107,13 +109,22 @@ export function getMessageBrand(sourceApp?: string | null): MessageBrand {
 
 const envValue = (name: string): string | undefined => process.env[name]?.trim() || undefined;
 
+// notify.kerbsidetyres.uk is verified in Resend. It receives no mail, so replies
+// go to the Kerbside mailbox.
+const KERBSIDE_BACKUP_SENDER = {
+  address: 'bookings@notify.kerbsidetyres.uk',
+  replyTo: 'support@kerbsidetyres.uk',
+};
+
 /**
  * The sender of a customer email. A brand's own address is used only when it is
  * configured, because the mail provider rejects a domain it has not verified.
  */
 export function getMessageSender(sourceApp?: string | null): MessageSender {
   const brand = getMessageBrand(sourceApp);
-  if (brand === KERBSIDE_MESSAGE_BRAND) return { name: brand.name, address: envValue('KERBSIDE_FROM_EMAIL') };
+  if (brand === KERBSIDE_MESSAGE_BRAND) {
+    return { name: brand.name, address: envValue('KERBSIDE_FROM_EMAIL'), backup: KERBSIDE_BACKUP_SENDER };
+  }
   return { name: brand.name };
 }
 

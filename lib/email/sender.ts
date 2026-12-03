@@ -1,24 +1,32 @@
-import { hasZeptoMail, getPrimaryProvider } from './config';
+import { hasZeptoMail, hasResend, getPrimaryProvider } from './config';
 import { ZeptoMailProvider } from './providers/zeptomail';
+import { ResendProvider } from './providers/resend';
 import { validateRecipientEmail } from './validate-recipient';
-import type { EmailOptions, EmailProviderResult, EmailProviderName } from './types';
+import type { EmailOptions, EmailProviderResult, EmailProviderName, EmailSender } from './types';
 
 /**
- * Email sender using ZeptoMail.
+ * Email sender: ZeptoMail, with Resend as the backup for senders that ask for it.
  * No database writes — callers handle notification tracking.
  */
 
-// Lazy singleton — only created when first needed
+// Lazy singletons — only created when first needed
 let zeptoMailProvider: ZeptoMailProvider | null = null;
+let resendProvider: ResendProvider | null = null;
 
 function getZeptoMail(): ZeptoMailProvider {
   if (!zeptoMailProvider) zeptoMailProvider = new ZeptoMailProvider();
   return zeptoMailProvider;
 }
 
+function getResend(): ResendProvider {
+  if (!resendProvider) resendProvider = new ResendProvider();
+  return resendProvider;
+}
+
 /** @internal Reset cached provider singletons (for tests only) */
 export function _resetProviders() {
   zeptoMailProvider = null;
+  resendProvider = null;
 }
 
 export interface FallbackEmailResult extends EmailProviderResult {
@@ -32,16 +40,43 @@ const MAX_RETRIES = 2; // total attempts = 1 + MAX_RETRIES = 3
 const RETRY_BACKOFF_MS = [500, 1500] as const;
 const MAX_INLINE_RETRY_DELAY_MS = 2000;
 
+async function sendWithRetry(
+  provider: EmailSender,
+  label: string,
+  options: EmailOptions,
+): Promise<EmailProviderResult> {
+  let result = await provider.send(options);
+  let attempt = 0;
+
+  while (!result.success && result.retriable && attempt < MAX_RETRIES) {
+    const wait = Math.max(RETRY_BACKOFF_MS[attempt] ?? 1500, result.retryAfterMs ?? 0);
+    if (wait > MAX_INLINE_RETRY_DELAY_MS) break;
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    attempt++;
+    console.warn(
+      `[email] ${label} send failed (attempt ${attempt}/${MAX_RETRIES + 1}), retrying: ${result.error}`,
+    );
+    result = await provider.send(options);
+  }
+
+  return result;
+}
+
 /**
  * Send email via ZeptoMail with retry on transient failures.
  *
- * يتحقق من صحة جميع عناوين المستلمين قبل أي طلب إلى Zepto Mail.
+ * Resend takes over only when the sender has a backup address, RESEND_API_KEY is
+ * set, and ZeptoMail is known not to have sent the message: it rejected it, could
+ * not be reached or is not configured. After a timeout the message may already be
+ * on its way, so it is not sent a second time.
+ *
+ * يتحقق من صحة جميع عناوين المستلمين قبل أي طلب إلى مزوّد البريد.
  * إذا كان أي عنوان غير صالح (فارغ، وهمي، أو غير مُنسَّق)، يُرفض الإرسال فوراً.
  */
 export async function sendWithFallback(
   options: EmailOptions
 ): Promise<FallbackEmailResult> {
-  // التحقق من جميع عناوين المستلمين قبل الاتصال بـ Zepto Mail
+  // التحقق من جميع عناوين المستلمين قبل الاتصال بمزوّد البريد
   const recipients = Array.isArray(options.to) ? options.to : [options.to];
   for (const addr of recipients) {
     const check = validateRecipientEmail(addr);
@@ -57,39 +92,39 @@ export async function sendWithFallback(
     }
   }
 
-  const primary = getPrimaryProvider();
+  const zeptoMailAvailable = Boolean(getPrimaryProvider()) && hasZeptoMail;
+  const backupAvailable = Boolean(options.sender?.backup) && hasResend;
   const attemptedProviders: EmailProviderName[] = [];
+  let primaryError: string | undefined;
 
-  if (!primary || !hasZeptoMail) {
+  if (zeptoMailAvailable) {
+    attemptedProviders.push('zeptomail');
+    const result = await sendWithRetry(getZeptoMail(), 'ZeptoMail', options);
+    if (result.success || result.mayHaveSent || !backupAvailable) {
+      return { ...result, attemptedProviders, fallbackUsed: false };
+    }
+    primaryError = result.error;
+  } else if (!backupAvailable) {
     return {
       success: false,
       provider: 'zeptomail',
       error: 'No email provider configured (ZeptoMail API key not set)',
-      attemptedProviders: [],
+      attemptedProviders,
       fallbackUsed: false,
     };
   }
 
-  attemptedProviders.push('zeptomail');
-  const provider = getZeptoMail();
-
-  let result = await provider.send(options);
-  let attempt = 0;
-
-  while (!result.success && result.retriable && attempt < MAX_RETRIES) {
-    const wait = Math.max(RETRY_BACKOFF_MS[attempt] ?? 1500, result.retryAfterMs ?? 0);
-    if (wait > MAX_INLINE_RETRY_DELAY_MS) break;
-    await new Promise((resolve) => setTimeout(resolve, wait));
-    attempt++;
-    console.warn(
-      `[email] ZeptoMail send failed (attempt ${attempt}/${MAX_RETRIES + 1}), retrying: ${result.error}`,
-    );
-    result = await provider.send(options);
-  }
+  console.warn(
+    `[email] ZeptoMail did not send (${primaryError ?? 'not configured'}), using the Resend backup`,
+  );
+  attemptedProviders.push('resend');
+  const result = await sendWithRetry(getResend(), 'Resend', options);
 
   return {
     ...result,
+    // Keep both reasons, so the notification record shows why each provider failed.
+    error: result.success ? undefined : [primaryError, result.error].filter(Boolean).join('; '),
     attemptedProviders,
-    fallbackUsed: false,
+    fallbackUsed: true,
   };
 }

@@ -22,7 +22,8 @@ function buildEnv() {
     VOODOO_SMS_SENDER_ID: optional('VOODOO_SMS_SENDER_ID', 'TyreRescue'),
     VOODOO_SMS_ENABLED: optional('VOODOO_SMS_ENABLED', 'true'),
 
-    // Email provider (ZeptoMail)
+    // Email provider (ZeptoMail). RESEND_API_KEY enables the backup provider.
+    RESEND_API_KEY: optional('RESEND_API_KEY', ''),
     ADMIN_ALERT_TO_EMAIL: optional('ADMIN_ALERT_TO_EMAIL', 'dukesttyres@gmail.com'),
     APP_URL: optional('APP_URL', ''),
     ZEPTOMAIL_API_KEY: optional('ZEPTOMAIL_API_KEY', ''),

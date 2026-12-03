@@ -17,7 +17,12 @@ export interface EmailOptions {
   notificationId?: string;
   attachments?: EmailAttachment[];
   /** Sender name and, when the brand has its own verified address, the address. Omitted: the provider default. */
-  sender?: { name: string; address?: string };
+  sender?: {
+    name: string;
+    address?: string;
+    /** Set for a brand whose mail may go through Resend when ZeptoMail cannot send it. */
+    backup?: { address: string; replyTo?: string };
+  };
 }
 
 export interface EmailResult {
@@ -26,7 +31,7 @@ export interface EmailResult {
   error?: string;
 }
 
-export type EmailProviderName = 'zeptomail';
+export type EmailProviderName = 'zeptomail' | 'resend';
 
 export interface EmailProviderResult extends EmailResult {
   provider: EmailProviderName;
@@ -34,6 +39,8 @@ export interface EmailProviderResult extends EmailResult {
   retryAfterMs?: number;
   /** Whether another immediate attempt may help without risking a duplicate. */
   retriable?: boolean;
+  /** The provider may have accepted the message, so no other provider may send it. */
+  mayHaveSent?: boolean;
 }
 
 export interface EmailSender {
