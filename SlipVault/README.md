@@ -22,7 +22,16 @@ bash ci/build-and-test.sh
 
 It runs the tests on an iPhone simulator, makes a Release build for devices
 without signing, and saves screenshots of the four tabs on iPhone and iPad to
-`build/artifacts/`. `ci/codemagic-workflow.yaml` is the matching Codemagic entry.
+`build/artifacts/`. `ci/codemagic-workflow.yaml` holds the matching Codemagic
+entries.
+
+## TestFlight
+
+The Codemagic workflow `slipvault-ios-testflight` signs a Release build with the
+stored `slipvault_app_store` profile and uploads it to App Store Connect, where
+the app is listed as "SlipVault Receipts" (Apple ID 6842627504). It does not send
+the build to external testers or to App Store review. Raise
+`CURRENT_PROJECT_VERSION` before each new upload.
 
 ## Layout
 
