@@ -1,4 +1,5 @@
 import { baseEmailTemplate } from './base';
+import { getMessageBrand, getMessageSender, type BrandedEmail } from '@/lib/config/message-brand';
 
 export interface BookingConfirmedData {
   customerName: string;
@@ -12,6 +13,8 @@ export interface BookingConfirmedData {
   tyreLines?: string[];
   totalTyreQuantity?: number;
   trackingUrl: string;
+  /** The booking's source app. Decides the brand the email speaks as; omitted means Tyre Rescue. */
+  sourceApp?: string | null;
 }
 
 function tyreDetailRows(input: { tyreSummary: string; quantity: number; tyreLines?: string[]; totalTyreQuantity?: number }): string {
@@ -39,7 +42,8 @@ function tyreDetailRows(input: { tyreSummary: string; quantity: number; tyreLine
   `;
 }
 
-export function bookingConfirmed(data: BookingConfirmedData): { subject: string; html: string } {
+export function bookingConfirmed(data: BookingConfirmedData): BrandedEmail {
+  const brand = getMessageBrand(data.sourceApp);
   const {
     customerName,
     refNumber,
@@ -113,7 +117,7 @@ export function bookingConfirmed(data: BookingConfirmedData): { subject: string;
       <a href="${trackingUrl}" class="button">Track Your Booking</a>
     </div>
 
-    <p style="font-size: 14px; color: #666666;">If you have any questions, please call us on 0333 015 2519.</p>
+    <p style="font-size: 14px; color: #666666;">If you have any questions, please call us on ${brand.phoneDisplay}.</p>
   `;
 
   return {
@@ -121,6 +125,8 @@ export function bookingConfirmed(data: BookingConfirmedData): { subject: string;
     html: baseEmailTemplate({
       preheader: `Your booking ${refNumber} has been confirmed.`,
       content,
+      brand,
     }),
+    sender: getMessageSender(data.sourceApp),
   };
 }

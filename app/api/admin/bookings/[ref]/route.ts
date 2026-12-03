@@ -932,12 +932,13 @@ export async function PATCH(request: NextRequest, { params }: Props) {
     // Send cancellation email to customer
     if (newStatus === 'cancelled' && booking.customerEmail) {
       try {
-        const { subject, html } = bookingCancelled({
+        const { subject, html, sender } = bookingCancelled({
           customerName: booking.customerName ?? 'Customer',
           refNumber: booking.refNumber,
           reason: note || undefined,
           serviceType: booking.serviceType ?? 'tyre_replacement',
           scheduledAt: booking.scheduledAt ? booking.scheduledAt.toISOString() : null,
+          sourceApp: booking.sourceApp,
         });
         await createNotificationAndSend({
           userId: booking.userId ?? undefined,
@@ -946,6 +947,7 @@ export async function PATCH(request: NextRequest, { params }: Props) {
           to: booking.customerEmail,
           subject,
           html,
+          sender,
         });
       } catch (emailErr) {
         console.error('Failed to send cancellation email:', emailErr);

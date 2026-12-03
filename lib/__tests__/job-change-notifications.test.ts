@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({
-  emails: [] as Array<{ to: string; subject: string; html: string; type: string }>,
+  emails: [] as Array<{ to: string; subject: string; html: string; type: string; sender?: { name: string; address?: string } }>,
   driverPush: vi.fn(),
   customerPush: vi.fn(),
   driverRows: [] as unknown[],
@@ -22,7 +22,7 @@ vi.mock('@/lib/db', async () => {
   return { db: { select }, users: schema.users };
 });
 vi.mock('@/lib/email/resend', () => ({
-  createNotificationAndSend: async (input: { to: string; subject: string; html: string; type: string }) => { state.emails.push(input); },
+  createNotificationAndSend: async (input: { to: string; subject: string; html: string; type: string; sender?: { name: string; address?: string } }) => { state.emails.push(input); },
 }));
 vi.mock('@/lib/notifications', () => ({ createAdminNotification: vi.fn(async () => ({ id: 'n' })) }));
 vi.mock('@/lib/notifications/customer-push', () => ({ notifyCustomerBookingStatus: state.customerPush }));
@@ -62,6 +62,19 @@ describe('notifyIfRescheduled', () => {
     expect(state.emails[0].html).not.toContain('<b>Customer</b>');
     expect(state.customerPush).toHaveBeenCalledWith(expect.objectContaining({ title: 'Appointment time changed' }));
     expect(state.driverPush).toHaveBeenCalledWith('d1', booking.refNumber, 'Job time changed', expect.stringContaining('10:00'));
+  });
+
+  it('writes to a Kerbside customer as Kerbside Tyres', async () => {
+    await notifyIfRescheduled({ booking: { ...booking, sourceApp: 'kerbside_tyres' }, updates: { scheduledAt: new Date('2027-07-02T09:00:00Z') } });
+    expect(state.emails[0].sender).toEqual({ name: 'Kerbside Tyres', address: undefined });
+    expect(state.emails[0].html).toContain('your Kerbside Tyres booking');
+    expect(state.emails[0].html).toContain('https://kerbsidetyres.uk/privacy');
+  });
+
+  it('keeps writing to everyone else as Tyre Rescue', async () => {
+    await notifyIfRescheduled({ booking, updates: { scheduledAt: new Date('2027-07-02T09:00:00Z') } });
+    expect(state.emails[0].sender).toEqual({ name: 'Tyre Rescue' });
+    expect(state.emails[0].html).toContain('your Tyre Rescue booking');
   });
 
   it('accepts the new time as an ISO string', async () => {

@@ -186,20 +186,24 @@ export interface BookingConfirmationSmsContext {
   customerName: string;
   refNumber: string;
   trackingUrl: string;
+  /** The brand the customer booked with. Omitted: Tyre Rescue. */
+  brandName?: string;
 }
 
 export function buildBookingConfirmationSmsMessage(ctx: BookingConfirmationSmsContext): string {
   const firstName = getFirstName(ctx.customerName);
-  return `Tyre Rescue - Ref ${ctx.refNumber}. Hi ${firstName}, your booking is confirmed! Track your technician here: ${ctx.trackingUrl}`;
+  return `${ctx.brandName ?? 'Tyre Rescue'} - Ref ${ctx.refNumber}. Hi ${firstName}, your booking is confirmed! Track your technician here: ${ctx.trackingUrl}`;
 }
 
 export interface TrackingSmsContext {
   customerName: string;
   refNumber: string;
   trackingUrl: string;
+  /** The brand the customer booked with. Omitted: Tyre Rescue. */
+  brandName?: string;
 }
 
 export function buildTrackingSmsMessage(ctx: TrackingSmsContext): string {
   const firstName = getFirstName(ctx.customerName);
-  return `Hi ${firstName}, your Tyre Rescue technician is on the way! Track live: ${ctx.trackingUrl} (Ref ${ctx.refNumber})`;
+  return `Hi ${firstName}, your ${ctx.brandName ?? 'Tyre Rescue'} technician is on the way! Track live: ${ctx.trackingUrl} (Ref ${ctx.refNumber})`;
 }

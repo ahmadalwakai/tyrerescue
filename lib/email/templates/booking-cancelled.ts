@@ -1,4 +1,5 @@
 import { baseEmailTemplate } from './base';
+import { getMessageBrand, getMessageSender, type BrandedEmail } from '@/lib/config/message-brand';
 
 export interface BookingCancelledData {
   customerName: string;
@@ -6,6 +7,8 @@ export interface BookingCancelledData {
   reason?: string;
   serviceType: string;
   scheduledAt?: string | null;
+  /** The booking's source app. Decides the brand the email speaks as; omitted means Tyre Rescue. */
+  sourceApp?: string | null;
 }
 
 const SERVICE_LABELS: Record<string, string> = {
@@ -14,7 +17,11 @@ const SERVICE_LABELS: Record<string, string> = {
   locking_nut_removal: 'Locking Nut Removal',
 };
 
-export function bookingCancelled(data: BookingCancelledData): { subject: string; html: string } {
+export function bookingCancelled(data: BookingCancelledData): BrandedEmail {
+  const brand = getMessageBrand(data.sourceApp);
+  const contactLine = brand.supportEmail
+    ? `please contact us on <strong>${brand.phoneDisplay}</strong> or email <strong>${brand.supportEmail}</strong>.`
+    : `please contact us on <strong>${brand.phoneDisplay}</strong>.`;
   const { customerName, refNumber, reason, serviceType, scheduledAt } = data;
 
   const scheduledInfo = scheduledAt
@@ -52,7 +59,7 @@ export function bookingCancelled(data: BookingCancelledData): { subject: string;
 
     <p>If a payment was taken, a refund will be processed separately and you will receive a confirmation email once it has been issued.</p>
 
-    <p style="font-size: 14px; color: #666666; margin-top: 24px;">If you have any questions or believe this was done in error, please contact us on <strong>0333 015 2519</strong> or email <strong>support@tyrerescue.uk</strong>.</p>
+    <p style="font-size: 14px; color: #666666; margin-top: 24px;">If you have any questions or believe this was done in error, ${contactLine}</p>
   `;
 
   return {
@@ -60,6 +67,8 @@ export function bookingCancelled(data: BookingCancelledData): { subject: string;
     html: baseEmailTemplate({
       preheader: `Your booking ${refNumber} has been cancelled`,
       content,
+      brand,
     }),
+    sender: getMessageSender(data.sourceApp),
   };
 }

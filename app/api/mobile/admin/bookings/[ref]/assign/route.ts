@@ -9,7 +9,7 @@ import { notifyDriverNewJob, notifyDriverReassignment } from '@/lib/notification
 import { sendAdminStatusUpdatePush } from '@/lib/notifications/admin-status-push';
 import { notifyCustomerBookingStatus } from '@/lib/notifications/customer-push';
 import { getBookingPaymentSummary } from '@/lib/payments/payment-summary';
-import { getOutboundUrl } from '@/lib/config/site';
+import { getCustomerTrackingOrigin } from '@/lib/config/message-brand';
 import { createNotificationAndSend } from '@/lib/email/resend';
 import { driverAssigned, jobAssigned } from '@/lib/email/templates';
 import {
@@ -143,8 +143,7 @@ export async function PATCH(request: Request, { params }: Props) {
     }
 
     // Notification emails — outbound customer link must always be production URL.
-    const siteUrl = getOutboundUrl(booking.sourceApp);
-    const trackingUrl = await buildCustomerBookingTrackingUrl(siteUrl, booking);
+    const trackingUrl = await buildCustomerBookingTrackingUrl(getCustomerTrackingOrigin(booking.sourceApp), booking);
 
     const tyreRows = await db
       .select({
@@ -185,11 +184,13 @@ export async function PATCH(request: Request, { params }: Props) {
           : undefined,
         trackingUrl,
         refNumber: booking.refNumber,
+        sourceApp: booking.sourceApp,
       });
       await createNotificationAndSend({
         to: booking.customerEmail,
         subject: customerEmail.subject,
         html: customerEmail.html,
+        sender: customerEmail.sender,
         type: 'driver-assigned',
         userId: booking.userId,
         bookingId: booking.id,

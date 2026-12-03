@@ -216,12 +216,14 @@ export async function PATCH(request: Request, { params }: Props) {
           customerName: booking.customerName,
           refNumber: booking.refNumber,
           reviewUrl,
+          sourceApp: booking.sourceApp,
         });
 
         await createNotificationAndSend({
           to: booking.customerEmail,
           subject: completeEmail.subject,
           html: completeEmail.html,
+          sender: completeEmail.sender,
           type: 'job-complete',
           userId: booking.userId,
           bookingId: booking.id,

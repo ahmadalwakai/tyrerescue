@@ -1,18 +1,22 @@
 import { baseEmailTemplate } from './base';
+import { getMessageBrand, getMessageSender, type BrandedEmail } from '@/lib/config/message-brand';
 
 export interface JobCompleteData {
   customerName: string;
   refNumber: string;
   reviewUrl: string;
+  /** The booking's source app. Decides the brand the email speaks as; omitted means Tyre Rescue. */
+  sourceApp?: string | null;
 }
 
-export function jobComplete(data: JobCompleteData): { subject: string; html: string } {
+export function jobComplete(data: JobCompleteData): BrandedEmail {
+  const brand = getMessageBrand(data.sourceApp);
   const { customerName, refNumber, reviewUrl } = data;
 
   const content = `
     <h1>Job Complete</h1>
     <p>Hi ${customerName},</p>
-    <p>Thank you for choosing Tyre Rescue. Your job has been completed successfully.</p>
+    <p>Thank you for choosing ${brand.name}. Your job has been completed successfully.</p>
     
     <div class="info-box">
       <div style="text-align: center;">
@@ -30,7 +34,7 @@ export function jobComplete(data: JobCompleteData): { subject: string; html: str
 
     <p>Thank you again for your business. We look forward to serving you in the future.</p>
 
-    <p style="font-size: 14px; color: #666666;">If you have any questions or concerns about the service you received, please do not hesitate to contact us on 0333 015 2519.</p>
+    <p style="font-size: 14px; color: #666666;">If you have any questions or concerns about the service you received, please do not hesitate to contact us on ${brand.phoneDisplay}.</p>
   `;
 
   return {
@@ -38,6 +42,8 @@ export function jobComplete(data: JobCompleteData): { subject: string; html: str
     html: baseEmailTemplate({
       preheader: `Your job ${refNumber} has been completed`,
       content,
+      brand,
     }),
+    sender: getMessageSender(data.sourceApp),
   };
 }

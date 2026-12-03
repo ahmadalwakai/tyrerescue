@@ -6,7 +6,7 @@ import { and, asc, eq } from 'drizzle-orm';
 import { db, bookings, bookingStatusHistory, drivers, driverRoutes, driverRouteStops, users } from '@/lib/db';
 import { canAssignDriverFromStatus, isActiveAssignmentStatus } from '@/lib/bookings/assignment-status';
 import { notifyDriverJobRemoved } from '@/lib/bookings/job-change-notifications';
-import { getOutboundUrl } from '@/lib/config/site';
+import { getCustomerTrackingOrigin } from '@/lib/config/message-brand';
 import { buildCustomerBookingTrackingUrl } from '@/lib/customer-booking-access';
 import { createNotificationAndSend } from '@/lib/email/resend';
 import { driverAssigned } from '@/lib/email/templates';
@@ -104,7 +104,7 @@ export async function assignRouteToDriver(input: { routeId: string; driverId?: u
       }
 
       try {
-        const trackingUrl = await buildCustomerBookingTrackingUrl(getOutboundUrl(booking.sourceApp), booking);
+        const trackingUrl = await buildCustomerBookingTrackingUrl(getCustomerTrackingOrigin(booking.sourceApp), booking);
         const email = driverAssigned({
           customerName: booking.customerName,
           driverName: driver.name || 'Your driver',
@@ -113,8 +113,9 @@ export async function assignRouteToDriver(input: { routeId: string; driverId?: u
           scheduledFor: formatLondon(scheduledAt, { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }),
           trackingUrl,
           refNumber: booking.refNumber,
+          sourceApp: booking.sourceApp,
         });
-        await createNotificationAndSend({ to: booking.customerEmail, subject: email.subject, html: email.html, type: 'driver-assigned', userId: booking.userId, bookingId: booking.id });
+        await createNotificationAndSend({ to: booking.customerEmail, subject: email.subject, html: email.html, sender: email.sender, type: 'driver-assigned', userId: booking.userId, bookingId: booking.id });
       } catch (error) {
         console.error('[route-assign] customer email failed', booking.refNumber, error instanceof Error ? error.message : error);
       }

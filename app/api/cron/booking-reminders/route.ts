@@ -1,7 +1,7 @@
 import { buildCustomerBookingTrackingUrl } from '@/lib/customer-booking-access';
 import { NextResponse } from 'next/server';
 import { isAuthorizedCronRequest } from '@/lib/security/cron-auth';
-import { getOutboundUrl } from '@/lib/config/site';
+import { getCustomerTrackingOrigin, getMessageBrand, getMessageSender } from '@/lib/config/message-brand';
 import { db } from '@/lib/db';
 import { bookings, notifications } from '@/lib/db/schema';
 import { and, gte, lte, inArray } from 'drizzle-orm';
@@ -29,6 +29,7 @@ export async function GET(request: Request) {
       serviceType: bookings.serviceType,
       addressLine: bookings.addressLine,
       userId: bookings.userId,
+      sourceApp: bookings.sourceApp,
     })
     .from(bookings)
     .where(
@@ -42,11 +43,10 @@ export async function GET(request: Request) {
     );
 
   let sent = 0;
-  // Customer-facing tracking link — always production URL.
-  const siteUrl = getOutboundUrl();
-
   for (const booking of upcoming) {
-    const trackingUrl = await buildCustomerBookingTrackingUrl(siteUrl, booking);
+    // Customer-facing tracking link: always a production URL, on the site the customer booked with.
+    const brandName = getMessageBrand(booking.sourceApp).name;
+    const trackingUrl = await buildCustomerBookingTrackingUrl(getCustomerTrackingOrigin(booking.sourceApp), booking);
     // Create notification record
     const [notification] = await db
       .insert(notifications)
@@ -69,17 +69,18 @@ export async function GET(request: Request) {
 
     await sendEmail({
       to: booking.customerEmail,
-      subject: `Reminder: Your Tyre Rescue booking ${booking.refNumber}`,
+      subject: `Reminder: Your ${brandName} booking ${booking.refNumber}`,
       html: `
         <h2>Booking Reminder</h2>
         <p>Hi ${escapeHtml(booking.customerName)},</p>
-        <p>This is a reminder that your Tyre Rescue booking is scheduled for <strong>${scheduledTime}</strong>.</p>
+        <p>This is a reminder that your ${brandName} booking is scheduled for <strong>${scheduledTime}</strong>.</p>
         <p><strong>Location:</strong> ${escapeHtml(booking.addressLine)}</p>
         <p><strong>Reference:</strong> ${booking.refNumber}</p>
         <p>You can track your driver on the day at: ${trackingUrl}</p>
-        <p>Thanks,<br/>Tyre Rescue</p>
+        <p>Thanks,<br/>${brandName}</p>
       `,
       notificationId: notification.id,
+      sender: getMessageSender(booking.sourceApp),
     });
 
     sent++;
