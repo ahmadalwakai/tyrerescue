@@ -19,9 +19,8 @@ final class LibraryTests: XCTestCase {
         do {
             let first = try Harness(root: root)
             let receipt = try first.library.save(Fixtures.draft()).receipt
-            var fields = ReceiptFields(receipt)
-            fields.merchant = "Corner Garage"
-            try first.library.update(receipt, with: fields)
+            receipt.merchant = "Corner Garage"
+            try first.library.commit()
             id = receipt.id
         }
         let second = try Harness(root: root)
@@ -47,19 +46,6 @@ final class LibraryTests: XCTestCase {
         _ = try harness.library.save(Fixtures.draft(hash: "same"))
         XCTAssertEqual(try harness.library.allReceipts().count, 1)
         XCTAssertEqual(harness.contents(of: harness.locations.receiptsDirectory).count, 1)
-    }
-
-    func testManualReceiptsAreCreatedOnceAndDoNotMatchEachOther() throws {
-        let harness = try Harness()
-        let id = UUID()
-        var fields = ReceiptFields()
-        fields.title = "  Parking  "
-        try harness.library.createManual(id: id, fields: fields)
-        try harness.library.createManual(id: id, fields: fields)
-        try harness.library.createManual(id: UUID(), fields: fields)
-
-        XCTAssertEqual(try harness.library.allReceipts().count, 2)
-        XCTAssertEqual(try harness.library.receipt(id: id)?.title, "Parking")
     }
 
     func testNothingIsInventedForANewReceipt() throws {
@@ -121,10 +107,10 @@ final class LibraryTests: XCTestCase {
     func testDeletingACategoryKeepsItsReceipts() throws {
         let harness = try Harness()
         let category = try harness.library.addCategory(named: "Fuel")
-        var fields = ReceiptFields()
-        fields.categoryID = category.id
-        let id = UUID()
-        try harness.library.createManual(id: id, fields: fields)
+        let receipt = try harness.library.save(Fixtures.draft()).receipt
+        receipt.category = category
+        try harness.library.commit()
+        let id = receipt.id
 
         try harness.library.delete(category)
 

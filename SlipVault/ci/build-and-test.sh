@@ -55,10 +55,16 @@ for pair in "iphone:$iphone" "ipad:$ipad"; do
   xcrun simctl uninstall "$udid" uk.tyrerescue.slipvault 2>/dev/null || true
   xcrun simctl install "$udid" "$app"
   # -uiPreview stands in for the server: no account, no request.
-  for tab in home receipts scan settings; do
+  for tab in home transactions scan settings; do
     xcrun simctl launch --terminate-running-process "$udid" uk.tyrerescue.slipvault -uiPreview signedIn -initialTab "$tab"
     sleep 4
     xcrun simctl io "$udid" screenshot "$out/artifacts/$name-$tab.png"
+  done
+  # Made-up transactions: the list, one transaction and the review form.
+  for mode in list detail review; do
+    xcrun simctl launch --terminate-running-process "$udid" uk.tyrerescue.slipvault -uiPreview signedIn -sampleData "$mode"
+    sleep 5
+    xcrun simctl io "$udid" screenshot "$out/artifacts/$name-sample-$mode.png"
   done
   for screen in signedOut register forgot verify; do
     xcrun simctl launch --terminate-running-process "$udid" uk.tyrerescue.slipvault -uiPreview "$screen"

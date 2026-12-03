@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 enum AppTab: String, Hashable {
-    case home, receipts, scan, settings
+    case home, transactions, scan, settings
 }
 
 @MainActor
@@ -10,6 +10,8 @@ enum AppTab: String, Hashable {
 final class AppRouter {
     var tab: AppTab = .home
     var selectedReceiptID: UUID?
+    /// A new capture whose extracted data is to be reviewed once it is read.
+    var pendingReviewID: UUID?
 
     init() {
         #if DEBUG
@@ -22,6 +24,6 @@ final class AppRouter {
 
     func open(_ receiptID: UUID) {
         selectedReceiptID = receiptID
-        tab = .receipts
+        tab = .transactions
     }
 }

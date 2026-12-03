@@ -11,9 +11,9 @@ struct RootView: View {
             HomeView()
                 .tabItem { Label("Home", systemImage: "house") }
                 .tag(AppTab.home)
-            ReceiptsView()
-                .tabItem { Label("Receipts", systemImage: "doc.text") }
-                .tag(AppTab.receipts)
+            TransactionsView()
+                .tabItem { Label("Transactions", systemImage: "list.bullet.rectangle") }
+                .tag(AppTab.transactions)
             ScanView()
                 .tabItem { Label("Scan", systemImage: "doc.viewfinder") }
                 .tag(AppTab.scan)

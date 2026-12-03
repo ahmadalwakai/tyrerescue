@@ -29,6 +29,25 @@ final class Receipt {
     var contentHash: String
     var category: ReceiptCategory?
 
+    // The transaction read from the receipt. `merchant` above is its merchant
+    // name. Everything here is optional: nil means not known.
+    /// The purchase date as `yyyy-MM-dd`.
+    var transactionDay: String?
+    /// `HH:mm`.
+    var transactionTime: String?
+    /// Amounts are kept as text so they stay exact.
+    var subtotalText: String?
+    var vatText: String?
+    var totalText: String?
+    var currencyCode: String?
+    var paymentMethod: String?
+    var receiptNumber: String?
+    /// When the user checked and saved the transaction.
+    var reviewedAt: Date?
+
+    @Relationship(deleteRule: .cascade, inverse: \LineItem.receipt)
+    var lineItems: [LineItem] = []
+
     @Relationship(deleteRule: .cascade, inverse: \ReceiptPage.receipt)
     var pages: [ReceiptPage] = []
 
@@ -66,6 +85,34 @@ final class Receipt {
     var orderedPages: [ReceiptPage] { pages.sorted { $0.index < $1.index } }
 
     var isPDF: Bool { orderedPages.first?.kind == .pdf }
+
+    var needsReview: Bool { reviewedAt == nil }
+
+    var orderedLineItems: [LineItem] { lineItems.sorted { $0.index < $1.index } }
+
+    var itemCount: Int { ItemCount.of(lineItems.map(\.quantity)) }
+
+    var subtotal: Decimal? { Money.fromStored(subtotalText) }
+    var vatAmount: Decimal? { Money.fromStored(vatText) }
+    var totalAmount: Decimal? { Money.fromStored(totalText) }
+
+    var merchantName: String? { merchant.isEmpty ? nil : merchant }
+
+    /// The saved transaction. Values that are not known are nil.
+    var transaction: TransactionValues {
+        TransactionValues(
+            merchantName: merchantName,
+            day: transactionDay,
+            time: transactionTime,
+            subtotal: subtotal,
+            vatAmount: vatAmount,
+            totalAmount: totalAmount,
+            currency: currencyCode,
+            paymentMethod: paymentMethod,
+            receiptNumber: receiptNumber,
+            lineItems: orderedLineItems.map(\.values)
+        )
+    }
 
     var displayTitle: String {
         if !title.isEmpty { return title }

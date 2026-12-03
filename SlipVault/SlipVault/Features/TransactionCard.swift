@@ -6,17 +6,15 @@ extension Date {
     }
 }
 
-struct ReceiptRow: View {
+/// Merchant, then date, number of items and category, then the total.
+struct TransactionCard: View {
     let receipt: Receipt
     @Environment(AppServices.self) var services
 
     private var firstPage: ReceiptPage? { receipt.orderedPages.first }
 
-    private var detail: String {
-        [receipt.date.receiptDay, receipt.category?.name].compactMap { $0 }.joined(separator: " · ")
-    }
-
     var body: some View {
+        let summary = TransactionSummary(receipt)
         HStack(spacing: 12) {
             Group {
                 if let page = firstPage {
@@ -35,12 +33,12 @@ struct ReceiptRow: View {
             .clipShape(RoundedRectangle(cornerRadius: 6))
             .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(receipt.displayTitle).font(.headline)
-                if !receipt.merchant.isEmpty, receipt.merchant != receipt.displayTitle {
-                    Text(receipt.merchant).font(.subheadline)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(summary.title).font(.headline)
+                Text(summary.detail).font(.subheadline).foregroundStyle(.secondary)
+                if let amount = summary.amount {
+                    Text(amount).font(.body.weight(.semibold)).monospacedDigit()
                 }
-                Text(detail).font(.subheadline).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
             if receipt.isFavorite {

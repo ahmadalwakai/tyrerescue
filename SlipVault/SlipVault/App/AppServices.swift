@@ -36,6 +36,7 @@ final class AppServices {
     let container: ModelContainer
     let files: ReceiptFileStore
     let library: ReceiptLibrary
+    var transactions: TransactionRepository { TransactionRepository(library: library) }
     let recognition: RecognitionCoordinator
     let capture: CaptureCoordinator
     let router: AppRouter
@@ -64,6 +65,9 @@ final class AppServices {
         library.recoverInterruptedChanges()
         ReceiptExporter.clearExports()
         try? library.seedDefaultCategories(folder: folder)
+        #if DEBUG
+        SampleData.insertIfRequested(library: library, router: router)
+        #endif
         await lock.unlockIfNeeded()
         await recognition.resumePending()
     }

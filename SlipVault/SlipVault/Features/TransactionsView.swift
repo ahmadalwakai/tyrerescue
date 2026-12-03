@@ -1,7 +1,8 @@
 import SwiftData
 import SwiftUI
 
-struct ReceiptsView: View {
+/// All transactions, grouped by date.
+struct TransactionsView: View {
     @Environment(AppServices.self) private var services
     @Environment(AppRouter.self) private var router
     @Query private var receipts: [Receipt]
@@ -9,58 +10,48 @@ struct ReceiptsView: View {
 
     @State private var query = ReceiptQuery()
     @State private var isFiltering = false
-    @State private var newReceipt: NewReceipt?
+    @State private var newTransaction: NewTransaction?
     @State private var pendingDelete: Receipt?
     @State private var alert: AppAlert?
 
-    /// The id is fixed when the form opens, so saving it twice adds one receipt.
-    private struct NewReceipt: Identifiable {
+    /// The id is fixed when the form opens, so saving it twice adds one
+    /// transaction.
+    private struct NewTransaction: Identifiable {
         let id = UUID()
     }
 
     var body: some View {
         @Bindable var router = router
-        let results = query.apply(to: receipts)
+        let sections = TransactionSection.group(query.apply(to: receipts), sort: query.sort)
 
         NavigationSplitView {
             Group {
                 if receipts.isEmpty {
                     ContentUnavailableView {
-                        Label("No Receipts", systemImage: "doc.text")
+                        Label("No Transactions", systemImage: "list.bullet.rectangle")
                     } description: {
-                        Text("Scan or import a receipt, or add one by hand.")
+                        Text("Scan or import a receipt, or add a transaction by hand.")
                     } actions: {
                         Button("Scan or Import") { router.tab = .scan }
                             .buttonStyle(.borderedProminent)
-                        Button("Add by Hand") { newReceipt = NewReceipt() }
+                        Button("Add by Hand") { newTransaction = NewTransaction() }
                     }
                 } else {
                     List(selection: $router.selectedReceiptID) {
-                        ForEach(results) { receipt in
-                            NavigationLink(value: receipt.id) {
-                                ReceiptRow(receipt: receipt)
-                            }
-                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                Button("Delete", systemImage: "trash") { pendingDelete = receipt }
-                                    .tint(.red)
-                            }
-                            .swipeActions(edge: .leading) {
-                                Button(
-                                    receipt.isFavorite ? "Unfavourite" : "Favourite",
-                                    systemImage: receipt.isFavorite ? "star.slash" : "star"
-                                ) {
-                                    toggleFavorite(receipt)
+                        ForEach(sections) { section in
+                            Section(section.title) {
+                                ForEach(section.receipts) { receipt in
+                                    row(receipt)
                                 }
-                                .tint(.orange)
                             }
                         }
                     }
                     .overlay {
-                        if results.isEmpty {
+                        if sections.isEmpty {
                             ContentUnavailableView {
                                 Label("No Matches", systemImage: "magnifyingglass")
                             } description: {
-                                Text("No receipt matches your search and filters.")
+                                Text("No transaction matches your search and filters.")
                             } actions: {
                                 Button("Clear Search and Filters") { query = ReceiptQuery(sort: query.sort) }
                             }
@@ -68,8 +59,8 @@ struct ReceiptsView: View {
                     }
                 }
             }
-            .navigationTitle("Receipts")
-            .searchable(text: $query.searchText, prompt: "Merchant, title or text")
+            .navigationTitle("Transactions")
+            .searchable(text: $query.searchText, prompt: "Merchant, item or text")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button {
@@ -84,35 +75,35 @@ struct ReceiptsView: View {
                     }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    Button("Add by Hand", systemImage: "plus") { newReceipt = NewReceipt() }
+                    Button("Add by Hand", systemImage: "plus") { newTransaction = NewTransaction() }
                 }
             }
         } detail: {
             if let receipt = receipts.first(where: { $0.id == router.selectedReceiptID }) {
-                ReceiptDetailView(receipt: receipt) { delete(receipt) }
+                TransactionDetailView(receipt: receipt) { delete(receipt) }
                     .id(receipt.id)
             } else {
-                ContentUnavailableView("Select a Receipt", systemImage: "doc.text")
+                ContentUnavailableView("Select a Transaction", systemImage: "list.bullet.rectangle")
             }
         }
         .sheet(isPresented: $isFiltering) {
             FilterView(query: $query, categories: categories)
         }
-        .sheet(item: $newReceipt) { draft in
-            EditReceiptView(heading: "New Receipt", fields: ReceiptFields()) { fields in
-                let receipt = try services.library.createManual(id: draft.id, fields: fields)
+        .sheet(item: $newTransaction) { draft in
+            TransactionEditorView(heading: "New Transaction", form: TransactionForm(), receiptText: "") { form in
+                let receipt = try services.transactions.createManual(id: draft.id, form: form)
                 router.selectedReceiptID = receipt.id
             }
         }
         .alert(
-            "Delete This Receipt?",
+            "Delete This Transaction?",
             isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
             presenting: pendingDelete
         ) { receipt in
             Button("Delete", role: .destructive) { delete(receipt) }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
-            Text("The receipt and its files are removed from this device. This can't be undone.")
+            Text("The transaction and its files are removed from this device. This can't be undone.")
         }
         .onChange(of: categories.map(\.id)) { _, ids in
             if let selected = query.categoryID, !ids.contains(selected) {
@@ -120,6 +111,25 @@ struct ReceiptsView: View {
             }
         }
         .appAlert($alert)
+    }
+
+    private func row(_ receipt: Receipt) -> some View {
+        NavigationLink(value: receipt.id) {
+            TransactionCard(receipt: receipt)
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button("Delete", systemImage: "trash") { pendingDelete = receipt }
+                .tint(.red)
+        }
+        .swipeActions(edge: .leading) {
+            Button(
+                receipt.isFavorite ? "Unfavourite" : "Favourite",
+                systemImage: receipt.isFavorite ? "star.slash" : "star"
+            ) {
+                toggleFavorite(receipt)
+            }
+            .tint(.orange)
+        }
     }
 
     private func toggleFavorite(_ receipt: Receipt) {

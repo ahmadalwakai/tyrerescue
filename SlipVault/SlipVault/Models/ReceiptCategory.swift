@@ -18,5 +18,5 @@ final class ReceiptCategory {
         self.createdAt = createdAt
     }
 
-    static let defaultNames = ["Fuel", "Tyres & Parts", "Tools", "Vehicle", "Meals", "Office", "Travel", "Other"]
+    static let defaultNames = ["Fuel", "Tyres & Parts", "Tools & Equipment", "Vehicle", "Meals", "Office", "Travel", "Other"]
 }

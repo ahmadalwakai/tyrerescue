@@ -52,7 +52,8 @@ struct ReceiptQuery: Equatable {
     }
 
     private func matches(_ receipt: Receipt, _ term: String) -> Bool {
-        [receipt.merchant, receipt.title, receipt.text, receipt.notes]
+        let fields = [receipt.merchant, receipt.title, receipt.text, receipt.notes, receipt.receiptNumber ?? ""]
+        return (fields + receipt.lineItems.map(\.name))
             .contains { $0.localizedStandardContains(term) }
     }
 

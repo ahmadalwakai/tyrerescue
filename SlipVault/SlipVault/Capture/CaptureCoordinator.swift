@@ -32,6 +32,7 @@ final class CaptureCoordinator {
             router.open(id)
             switch result {
             case .created:
+                router.pendingReviewID = id
                 recognition.start(id)
             case .alreadySaved:
                 alert = AppAlert(title: "Already Saved", message: "This file was imported before. Here it is.")

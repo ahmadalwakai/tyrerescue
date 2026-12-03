@@ -6,7 +6,9 @@ struct HomeView: View {
     @Query(sort: \Receipt.createdAt, order: .reverse) private var receipts: [Receipt]
 
     private var thisMonth: Int {
-        receipts.filter { Calendar.current.isDate($0.date, equalTo: .now, toGranularity: .month) }.count
+        receipts.filter {
+            !$0.needsReview && Calendar.current.isDate($0.date, equalTo: .now, toGranularity: .month)
+        }.count
     }
 
     var body: some View {
@@ -33,7 +35,8 @@ struct HomeView: View {
         let favourites = receipts.filter(\.isFavorite)
         return List {
             Section("Summary") {
-                LabeledContent("All Receipts", value: "\(receipts.count)")
+                LabeledContent("All Transactions", value: "\(receipts.count)")
+                LabeledContent("Needs Review", value: "\(receipts.filter(\.needsReview).count)")
                 LabeledContent("Dated This Month", value: "\(thisMonth)")
                 LabeledContent("Favourites", value: "\(favourites.count)")
             }
@@ -53,7 +56,7 @@ struct HomeView: View {
                 Button {
                     router.open(receipt.id)
                 } label: {
-                    ReceiptRow(receipt: receipt)
+                    TransactionCard(receipt: receipt)
                 }
                 .buttonStyle(.plain)
             }

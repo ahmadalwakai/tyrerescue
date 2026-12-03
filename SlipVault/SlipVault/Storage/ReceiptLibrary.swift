@@ -17,25 +17,6 @@ struct ReceiptDraft: Sendable {
     var contentHash: String
 }
 
-/// The editable details of a receipt.
-struct ReceiptFields: Equatable {
-    var title = ""
-    var merchant = ""
-    var date = Date.now
-    var categoryID: UUID?
-    var notes = ""
-
-    init() {}
-
-    init(_ receipt: Receipt) {
-        title = receipt.title
-        merchant = receipt.merchant
-        date = receipt.date
-        categoryID = receipt.category?.id
-        notes = receipt.notes
-    }
-}
-
 enum LibraryError: LocalizedError, Equatable {
     case noPages
     case emptyCategoryName
@@ -133,32 +114,6 @@ struct ReceiptLibrary {
         return .created(receipt)
     }
 
-    /// A receipt typed in by hand, with no files. The id comes from the form, so
-    /// saving the form twice makes one receipt.
-    @discardableResult
-    func createManual(id: UUID, fields: ReceiptFields) throws -> Receipt {
-        if let existing = try receipt(id: id) { return existing }
-        let receipt = Receipt(id: id, recognitionState: .done)
-        context.insert(receipt)
-        try apply(fields, to: receipt)
-        try commit()
-        return receipt
-    }
-
-    func update(_ receipt: Receipt, with fields: ReceiptFields) throws {
-        try apply(fields, to: receipt)
-        try commit()
-    }
-
-    private func apply(_ fields: ReceiptFields, to receipt: Receipt) throws {
-        receipt.title = fields.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        receipt.merchant = fields.merchant.trimmingCharacters(in: .whitespacesAndNewlines)
-        receipt.date = fields.date
-        receipt.notes = fields.notes
-        receipt.category = try category(id: fields.categoryID)
-        receipt.updatedAt = .now
-    }
-
     func toggleFavorite(_ receipt: Receipt) throws {
         receipt.isFavorite.toggle()
         try commit()
@@ -251,11 +206,26 @@ struct ReceiptLibrary {
     ) throws {
         // Once for each account's library.
         let key = folder == LibraryRegistry.original ? "didSeedCategories" : "didSeedCategories.\(folder)"
+        try renameToolsCategory(defaults: defaults, folder: folder)
         guard !defaults.bool(forKey: key) else { return }
         if try categories().isEmpty {
             for name in ReceiptCategory.defaultNames {
                 context.insert(ReceiptCategory(name: name))
             }
+            try commit()
+        }
+        defaults.set(true, forKey: key)
+    }
+
+    /// Libraries made by earlier versions have the starter category "Tools".
+    /// It is renamed once, so the category rules can find it.
+    private func renameToolsCategory(defaults: UserDefaults, folder: String) throws {
+        let key = "didRenameTools.\(folder)"
+        guard !defaults.bool(forKey: key) else { return }
+        let all = try categories()
+        if let old = all.first(where: { $0.name == "Tools" }),
+           !all.contains(where: { $0.name == "Tools & Equipment" }) {
+            old.name = "Tools & Equipment"
             try commit()
         }
         defaults.set(true, forKey: key)
