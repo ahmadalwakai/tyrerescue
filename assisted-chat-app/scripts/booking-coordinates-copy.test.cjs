@@ -65,6 +65,8 @@ function harness() {
     '@/lib/invoice-download': {}, '@/components/tracking/DriverLocationShareActions': { DriverLocationShareActions: 'DriverLocationShareActions' },
     './invoices/InvoicePresentationEditor': { InvoicePresentationEditor: 'InvoicePresentationEditor' },
     './layout/ModalSafeAreaView': { ModalSafeAreaView: 'ModalSafeAreaView' },
+    './ui/FlashOverlay': { FlashOverlay: 'FlashOverlay' },
+    './ui/LoadingSpinner': { LoadingSpinner: 'LoadingSpinner' },
     './ui/BookingTypeTag': { BookingTypeTag: 'BookingTypeTag', bookingTypeEdge: () => ({}), isLiveBookingStatus: () => true },
     '@/lib/routes': { londonToday: () => '2026-01-01', shiftDate: (date) => date },
   });

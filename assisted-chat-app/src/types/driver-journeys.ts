@@ -37,6 +37,48 @@ export function canDecideDriverJourney(item: DriverJourneyItem, now = Date.now()
   return item.kind === 'confirmation' && item.status === 'pending' && Date.parse(item.expiresAt) > now;
 }
 
+export interface DriverJourneySummary {
+  /** urgent: a driver has stopped on the way. attention: a journey is waiting for a yes or no. */
+  level: 'urgent' | 'attention' | 'none';
+  stopped: number;
+  toConfirm: number;
+  headline: string;
+  detail: string | null;
+  /** The event to open first: the newest stop, else the newest open confirmation. */
+  firstEventId: string | null;
+}
+
+const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+
+/**
+ * What on the journey feed needs the operator. A stop counts until it is read or the
+ * journey is over; a confirmation counts while it can still be answered. "Arriving
+ * soon" notices and anything already read or expired need nothing, so they count for
+ * nothing here.
+ */
+export function summariseDriverJourneys(items: DriverJourneyItem[], now = Date.now()): DriverJourneySummary {
+  const stopped = items.filter((item) => item.kind === 'stopped' && !item.isRead && (item.status === 'pending' || item.status === 'confirmed'));
+  const toConfirm = items.filter((item) => canDecideDriverJourney(item, now));
+  const confirmText = toConfirm.length ? `${plural(toConfirm.length, 'journey', 'journeys')} to confirm` : null;
+  if (stopped.length) {
+    return {
+      level: 'urgent', stopped: stopped.length, toConfirm: toConfirm.length,
+      headline: stopped.length === 1 ? `${stopped[0].driverName} stopped on the way` : `${stopped.length} drivers stopped on the way`,
+      detail: [stopped.length === 1 ? `Booking #${stopped[0].refNumber}` : null, confirmText].filter(Boolean).join(' · ') || null,
+      firstEventId: stopped[0].eventId,
+    };
+  }
+  if (toConfirm.length) {
+    return {
+      level: 'attention', stopped: 0, toConfirm: toConfirm.length,
+      headline: confirmText!,
+      detail: toConfirm.length === 1 ? `${toConfirm[0].driverName} · #${toConfirm[0].refNumber}` : 'Is each driver heading to that customer?',
+      firstEventId: toConfirm[0].eventId,
+    };
+  }
+  return { level: 'none', stopped: 0, toConfirm: 0, headline: 'Nothing needs you', detail: null, firstEventId: null };
+}
+
 export function driverJourneyTitle(item: DriverJourneyItem): string {
   if (item.kind === 'confirmation') return 'Confirm driver journey';
   return item.kind === 'near' ? 'Driver arriving soon' : 'Driver stopped on the way';

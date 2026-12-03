@@ -277,7 +277,11 @@ test('download card labels pending without zero, available coverage without clai
   const h = cardHarness();
   h.state.audience.downloads.visible = true;
   h.state.audience.downloads.data = downloadSummary({ status: 'pending', firstTimeDownloads: null, periodStart: null, periodEnd: null, lastReportDate: null, message: 'Apple is preparing the first report.' });
-  assert.equal(h.find('app-store-downloads-count').props.children, '—');
+  // Until Apple reports a number the panel shows no downloads figure at all, never a
+  // blank or a zero; the status is in the breakdown.
+  assert.equal(h.find('app-store-downloads-count'), undefined);
+  assert.doesNotMatch(JSON.stringify(h.read()), /Preparing Apple reports/);
+  h.find('customer-audience-details').props.onPress();
   assert.match(JSON.stringify(h.read()), /Preparing Apple reports/);
   h.state.audience.downloads.data = downloadSummary({ lastReportDate: '2026-10-28' });
   assert.equal(h.find('app-store-downloads-count').props.children, '37');
@@ -287,7 +291,7 @@ test('download card labels pending without zero, available coverage without clai
   assert.doesNotMatch(JSON.stringify(h.read()), /All time/);
   h.state.audience.downloads.data = downloadSummary({ stale: true, message: 'Apple reporting is temporarily unavailable.' });
   assert.match(JSON.stringify(h.read()), /Last available report/);
-  h.find('customer-audience-details').props.onPress();
+  assert.match(JSON.stringify(h.read()), /Out of date/);
   assert.match(JSON.stringify(h.read()), /Apple ID, not unique people/);
   assert.match(JSON.stringify(h.read()), /Updates and redownloads are excluded/);
 });

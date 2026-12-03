@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Linking,
@@ -17,9 +16,12 @@ import {
 import { api, getApiContextRevision } from '@/lib/api';
 import { downloadInvoicePdfToDevice } from '@/lib/invoice-download';
 import { AppButton, StatusBanner } from './ui';
-import { colors, fontSize, radius, space } from './theme';
+import { colors, fontSize, radius, sectionTones, space } from './theme';
 import { DriverLocationShareActions } from '@/components/tracking/DriverLocationShareActions';
 import { CopyAddressButton } from './CopyAddressButton';
+import { copyToClipboard } from '@/lib/clipboard';
+import { FlashOverlay } from './ui/FlashOverlay';
+import { LoadingSpinner } from './ui/LoadingSpinner';
 import { BookingOperationsCard } from './BookingOperationsCard';
 import { formatBookingSchedule } from '@/lib/booking-schedule';
 import { CopyCoordinatesButton } from './CopyCoordinatesButton';
@@ -453,6 +455,94 @@ function DetailRow({ label, value, selectable = false }: { label: string; value:
     <View style={styles.detailRow}>
       <Text style={styles.detailLabel}>{label}</Text>
       <Text selectable={selectable} style={styles.detailValue}>{value}</Text>
+    </View>
+  );
+}
+
+/** Payment state → traffic-light colour for the key-facts tile. */
+export function paymentFactColor(state?: string | null, isFullyPaid?: boolean): string {
+  if (isFullyPaid || state === 'paid') return colors.success;
+  if (state === 'failed') return colors.danger;
+  if (state === 'unknown' || !state) return colors.muted;
+  return colors.warning;
+}
+
+function KeyFact({ testID, label, value, color, wide = false, flash = false, detail }: {
+  testID: string;
+  label: string;
+  value: string;
+  color: string;
+  wide?: boolean;
+  /** Pulses the tile so an urgent booking cannot be missed. */
+  flash?: boolean;
+  detail?: string | null;
+}) {
+  const [status, setStatus] = useState<'ok' | 'err' | null>(null);
+  useEffect(() => { setStatus(null); }, [value]);
+  useEffect(() => {
+    if (!status) return undefined;
+    const timer = setTimeout(() => setStatus(null), 1800);
+    return () => clearTimeout(timer);
+  }, [status]);
+  const copy = async () => {
+    try { setStatus((await copyToClipboard(value)) ? 'ok' : 'err'); } catch { setStatus('err'); }
+  };
+  return (
+    <Pressable
+      testID={testID}
+      onPress={() => { void copy(); }}
+      accessibilityRole="button"
+      accessibilityLabel={`Copy ${label.toLowerCase()}`}
+      accessibilityHint="Copies this value."
+      style={({ pressed }) => [styles.keyFact, wide && styles.keyFactWide, { borderColor: `${color}66`, backgroundColor: `${color}${pressed ? '33' : '1A'}` }]}
+    >
+      {flash ? <FlashOverlay color={color} /> : null}
+      <View style={[styles.keyFactBar, { backgroundColor: color }]} />
+      <View style={styles.keyFactBody}>
+        <View style={styles.keyFactHead}>
+          <Text style={[styles.keyFactLabel, { color }]} numberOfLines={1}>{label}</Text>
+          <Text style={[styles.keyFactCopy, { color: status === 'err' ? colors.danger : color }]}>
+            {status === 'ok' ? 'Copied ✓' : status === 'err' ? 'Copy failed' : 'Tap to copy'}
+          </Text>
+        </View>
+        <Text style={styles.keyFactValue}>{value}</Text>
+        {detail ? <Text style={[styles.keyFactDetail, { color }]}>{detail}</Text> : null}
+      </View>
+    </Pressable>
+  );
+}
+
+function KeyFacts({ booking, paymentSummary }: { booking: MobileBooking; paymentSummary: MobileDetailResponse['paymentSummary'] }) {
+  const sizes = (booking.tyreDisplayLines ?? []).length > 0
+    ? (booking.tyreDisplayLines ?? []).join('\n')
+    : booking.tyreSizeDisplay;
+  const external = isExternalSource(booking.sourceApp, booking.externalReference);
+  const source = external ? (booking.sourceLabel || 'External app') : 'Tyre Rescue';
+  const sourceValue = external && booking.externalReference?.trim() ? `${source} · ${booking.externalReference.trim()}` : source;
+  const paymentText = paymentSummary?.label ?? booking.paymentType ?? 'Unknown';
+  const emergency = booking.bookingType !== 'scheduled';
+  const scheduleText = emergency ? null : formatBookingSchedule({ bookingType: 'scheduled', scheduledAt: booking.scheduledAt });
+  const quantity = booking.quantity > 0 ? ` × ${booking.quantity}` : '';
+  return (
+    <View style={styles.keyFacts} testID="booking-key-facts">
+      <KeyFact
+        testID="booking-key-type"
+        label="BOOKING TYPE"
+        wide
+        flash={emergency && isLiveBookingStatus(booking.status)}
+        color={emergency ? colors.danger : sectionTones.people}
+        value={emergency ? 'URGENT · Emergency call-out' : 'SCHEDULED · Booked visit'}
+        detail={emergency ? 'Needs a driver as soon as possible' : (scheduleText ? `Visit: ${scheduleText}` : 'Visit time not set')}
+      />
+      <KeyFact testID="booking-key-tyre" label="TYRE SIZE" value={sizes ? `${sizes}${(booking.tyreDisplayLines ?? []).length > 0 ? '' : quantity}` : 'Not given'} color={sectionTones.insights} />
+      <KeyFact
+        testID="booking-key-payment"
+        label="PAYMENT"
+        value={paymentSummary?.methodLabel ? `${paymentText} · ${paymentSummary.methodLabel}` : paymentText}
+        color={paymentFactColor(paymentSummary?.state, paymentSummary?.isFullyPaid)}
+      />
+      <KeyFact testID="booking-key-source" label="BOOKING SOURCE" value={sourceValue} color={external ? sectionTones.dispatch : sectionTones.job} />
+      <KeyFact testID="booking-key-address" label="ADDRESS" value={booking.addressLine || 'No address'} color={sectionTones.people} wide />
     </View>
   );
 }
@@ -949,7 +1039,7 @@ function BookingDetailView({
         ) : null}
 
         {suggestLoading ? (
-          <ActivityIndicator color={colors.accent} style={{ marginVertical: 12 }} />
+          <LoadingSpinner size={32} style={{ marginVertical: 12 }} />
         ) : rankedDrivers.length > 0 ? (
           <>
             <Text style={styles.fieldLabel}>AI Suggestions (proximity + workload)</Text>
@@ -1089,7 +1179,7 @@ function BookingDetailView({
 
       {loading ? (
         <View style={styles.centeredMessage}>
-          <ActivityIndicator color={colors.accent} />
+          <LoadingSpinner size={44} />
         </View>
       ) : error ? (
         <View style={styles.centeredMessage}>
@@ -1110,6 +1200,8 @@ function BookingDetailView({
                 <StatusBadge status={data.booking.status} />
                 <BookingTypeTag bookingType={data.booking.bookingType} live={isLiveBookingStatus(data.booking.status)} />
               </View>
+
+              <KeyFacts booking={data.booking} paymentSummary={data.paymentSummary} />
 
               {/* Action bar */}
               {renderActionBar()}
@@ -1566,7 +1658,7 @@ export function AdminBookingsModal({ visible, onClose, initialRefNumber = null, 
 
         {loading ? (
           <View style={styles.centeredMessage}>
-            <ActivityIndicator color={colors.accent} />
+            <LoadingSpinner size={44} />
           </View>
         ) : error ? (
           <View style={styles.centeredMessage}>
@@ -1598,7 +1690,14 @@ export function AdminBookingsModal({ visible, onClose, initialRefNumber = null, 
                         </Text>
                       ) : null}
                     </View>
-                    <StatusBadge status={item.status} />
+                    <View style={styles.bookingTopRight}>
+                      <StatusBadge status={item.status} />
+                      <LoadingSpinner
+                        size={28}
+                        color={STATUS_COLORS[item.status] ?? colors.muted}
+                        label={`${STATUS_LABELS[item.status] ?? item.status} booking`}
+                      />
+                    </View>
                   </View>
                   <Text style={styles.bookingCustomer} numberOfLines={1}>
                     {item.customerName}
@@ -1881,6 +1980,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: space.sm,
   },
+  bookingTopRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   bookingRefBlock: {
     flex: 1,
     minWidth: 0,
@@ -2023,6 +2123,24 @@ const styles = StyleSheet.create({
     marginBottom: 2,
     paddingHorizontal: 2,
   },
+  keyFacts: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  keyFact: {
+    flexGrow: 1,
+    flexBasis: '45%',
+    minWidth: 140,
+    flexDirection: 'row',
+    borderWidth: 1,
+    borderRadius: radius.md,
+    overflow: 'hidden',
+  },
+  keyFactWide: { flexBasis: '100%' },
+  keyFactBar: { width: 5 },
+  keyFactBody: { flex: 1, paddingVertical: 9, paddingHorizontal: 11, gap: 3 },
+  keyFactDetail: { fontSize: fontSize.xs, fontWeight: '700' },
+  keyFactHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  keyFactCopy: { fontSize: 10, fontWeight: '700', letterSpacing: 0, opacity: 0.85 },
+  keyFactLabel: { fontSize: 10, fontWeight: '800', letterSpacing: 0 },
+  keyFactValue: { color: colors.text, fontSize: fontSize.md, fontWeight: '800' },
   detailRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',

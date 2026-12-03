@@ -52,7 +52,7 @@ const SECTIONS: readonly SectionSpec[] = [
     icon: 'truck',
     color: sectionTones.dispatch,
     shimmer: 'sweep',
-    ids: ['today-bookings', 'active-jobs', 'admin-routes', 'driver-tracking', 'admin-bookings'],
+    ids: ['today-bookings', 'active-jobs', 'admin-routes', 'driver-tracking', 'driver-journeys', 'admin-bookings'],
   },
   {
     key: 'job',

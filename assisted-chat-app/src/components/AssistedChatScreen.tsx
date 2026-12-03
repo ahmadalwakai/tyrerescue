@@ -1,3 +1,5 @@
+import { HeaderBookingsButton } from './HeaderBookingsButton';
+import { DriverJourneysAlert } from './alerts/DriverJourneysAlert';
 import { MoreSheet } from './MoreSheet';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react';
 import { useNow } from '@/hooks/useNow';
@@ -705,6 +707,7 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
   useChatOutboxWorker(`${getAdminSessionRevision()}:${getApiContextRevision()}`);
   const driverJourneys = useDriverJourneys(activeProjectId);
   const openDriverJourney = driverJourneys.open;
+  const driverJourneyUnread = driverJourneys.unreadCount;
   const router = useRouter();
   const { draft, hydrated, update, replace, clear } = useAssistedChatDraft();
   const draftRef = useLatestRef(draft);
@@ -2206,6 +2209,13 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
         onPress: () => setDriverTrackingOpen(true),
       },
       {
+        id: 'driver-journeys',
+        label: driverJourneyUnread ? `Driver journeys (${driverJourneyUnread})` : 'Driver journeys',
+        description: 'Stops, arrivals and journeys waiting for your yes or no.',
+        disabledReason: noToken,
+        onPress: () => { void openDriverJourney(); },
+      },
+      {
         id: 'chat-hub',
         label: 'Chat hub',
         description: 'All customer and driver conversations in one place.',
@@ -2515,6 +2525,8 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
         ]
       : actionsWithClear;
   }, [
+    driverJourneyUnread,
+    openDriverJourney,
     activeProjectId,
     workspaceSourceApp,
     workspaceLabel,
@@ -2831,6 +2843,8 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
             onOpenChatHub={handleOpenHeaderChatHub}
             onOpenNotifications={handleOpenHeaderNotifications}
             onOpenProfile={handleOpenProfile}
+            onOpenBookings={api.hasAdminToken ? () => openBookingsInApp() : undefined}
+            bookingsLabel={workspaceSourceApp ? 'Bookings' : 'All bookings'}
             liveVisitors={liveVisitors}
             notificationUnreadCount={headerNotificationUnreadCount}
             notificationState={headerNotificationVisualState}
@@ -2842,12 +2856,10 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
             invoiceBusy={headerInvoiceBusy}
           />
 
-          <View style={styles.workspaceBanner} testID="current-workspace-banner">
-            <Text style={styles.workspaceLabel}>Workspace · {workspaceLabel}</Text>
-            <Text style={styles.workspaceHint}>Quotes, stock, garage and drivers are shared across workspaces.</Text>
-          </View>
           {!api.hasAdminToken ? <InlineNotice kind="warn">No admin token. Log in to enable API calls.</InlineNotice> : null}
-          <CustomerAudienceCard key={`${customersScopeKey}:${customerManagementRevision}`} enabled={api.hasAdminToken} projectId={activeProjectId}
+          {/* Prefixed: the schedule card below is a sibling whose key has the same shape. */}
+          <CustomerAudienceCard key={`customers:${customersScopeKey}:${customerManagementRevision}`} enabled={api.hasAdminToken} projectId={activeProjectId}
+            workspaceLabel={workspaceLabel} workspaceScoped={Boolean(workspaceSourceApp)}
             onManageCustomers={() => { Keyboard.dismiss(); setCustomersScope(customersScopeKey); }} />
           {actionNotice ? <StatusBanner kind={actionNotice.kind} message={actionNotice.text} /> : null}
           {callAttributionError ? <InlineNotice kind="warn">{callAttributionError}</InlineNotice> : null}
@@ -2888,10 +2900,7 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
             onClearDraft={() => { void handleConfirmClear(); }}
             onDownloadInvoice={handleDownloadHeaderInvoice}
           />
-          <DriverJourneysRow
-            unreadCount={driverJourneys.unreadCount}
-            onPress={() => { void driverJourneys.open(); }}
-          />
+          <DriverJourneysAlert items={driverJourneys.items} onOpen={(eventId) => { void driverJourneys.open(eventId); }} />
 
           {bonlineProjectEnabled && customerDialNumber ? <BonlineCallButton
             phone={customerDialNumber}
@@ -4082,6 +4091,8 @@ function PremiumAppHeader({
   onOpenChatHub,
   onOpenNotifications,
   onOpenProfile,
+  onOpenBookings,
+  bookingsLabel,
   liveVisitors,
   notificationUnreadCount,
   notificationState,
@@ -4094,6 +4105,9 @@ function PremiumAppHeader({
   onOpenChatHub: () => void;
   onOpenNotifications: () => void;
   onOpenProfile: () => void;
+  /** Absent while signed out. */
+  onOpenBookings?: () => void;
+  bookingsLabel: string;
   liveVisitors: LiveVisitorCountState;
   notificationUnreadCount: number;
   notificationState: HeaderNotificationVisualState;
@@ -4164,12 +4178,16 @@ function PremiumAppHeader({
           </Pressable>
         </View>
       </View>
-      <View style={styles.heroCopyBlock}>
-        <Text style={styles.heroTitle} numberOfLines={2}>
-          <Text>{heroLead}</Text>
-          {heroAccent ? <Text style={styles.heroTitleAccent}> {heroAccent}</Text> : null}
-        </Text>
-        <Text style={styles.heroHelper} numberOfLines={2}>{heroHelper}</Text>
+      <View style={styles.heroRow}>
+        <View style={styles.heroCopyBlock}>
+          <Text style={styles.heroTitle} numberOfLines={2}>
+            <Text>{heroLead}</Text>
+            {heroAccent ? <Text style={styles.heroTitleAccent}> {heroAccent}</Text> : null}
+          </Text>
+          <Text style={styles.heroHelper} numberOfLines={2}>{heroHelper}</Text>
+        </View>
+        {/* Not in the top bar: a third round button there leaves "Assisted Chat" too little room at 360px. */}
+        {onOpenBookings ? <HeaderBookingsButton label={bookingsLabel} onPress={onOpenBookings} /> : null}
       </View>
     </View>
   );
@@ -4294,30 +4312,6 @@ function PrimaryActionDeck({
         label="Clear"
       />
     </View>
-  );
-}
-
-function DriverJourneysRow({ unreadCount, onPress }: { unreadCount: number; onPress: () => void }) {
-  const hasUnread = unreadCount > 0;
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`Driver journeys, ${unreadCount} unread alerts`}
-      testID="assisted-chat-driver-journeys-button"
-      style={({ pressed }) => [styles.journeysRow, pressed && styles.contactButtonPressed]}
-    >
-      <View style={styles.journeysIcon}>
-        <AppIcon name="truck" size={16} color={colors.accent} />
-      </View>
-      <Text style={styles.journeysLabel} numberOfLines={1}>Driver journeys</Text>
-      {hasUnread ? (
-        <View style={styles.journeysBadge}>
-          <Text style={styles.journeysBadgeText}>{unreadCount} unread</Text>
-        </View>
-      ) : null}
-      <AppIcon name="chevron-right" size={14} color={colors.subtle} />
-    </Pressable>
   );
 }
 
@@ -4662,6 +4656,7 @@ const SHEET_ACTION_ICONS: Record<string, AppIconName> = {
   'recent-customers': 'users',
   'active-jobs': 'briefcase',
   'driver-tracking': 'map',
+  'driver-journeys': 'truck',
   'chat-hub': 'comments-o',
   'message-sender': 'paper-plane',
   'saved-quotes': 'file-text-o',
@@ -5065,7 +5060,7 @@ const styles = StyleSheet.create({
     // too little room for the title beside the brand mark at 360px).
     paddingHorizontal: 0,
     paddingTop: 12,
-    paddingBottom: 14,
+    paddingBottom: 4,
     borderBottomWidth: 0,
     // Same colour as the page: a black block here showed as a box with hard edges.
     backgroundColor: 'transparent',
@@ -5142,25 +5137,23 @@ const styles = StyleSheet.create({
     minWidth: 46,
     minHeight: 46,
     borderWidth: 1,
-    borderColor: colors.borderStrong,
-    borderRadius: 23,
-    backgroundColor: 'rgba(17,27,51,0.78)',
+    borderColor: colors.borderSoft,
+    borderRadius: 14,
+    backgroundColor: colors.card,
     alignItems: 'center',
     justifyContent: 'center',
-    ...(compactCardShadow ?? {}),
   },
   headerNotificationButton: {
     minWidth: 46,
     minHeight: 46,
     borderWidth: 1,
-    borderColor: colors.glowBorder,
-    borderRadius: 23,
-    backgroundColor: colors.glass,
+    borderColor: colors.borderSoft,
+    borderRadius: 14,
+    backgroundColor: colors.card,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
     overflow: 'visible',
-    ...(warmActionShadow ?? {}),
   },
   headerNotificationButtonPressed: {
     opacity: 0.84,
@@ -5175,7 +5168,7 @@ const styles = StyleSheet.create({
     width: 31,
     height: 31,
     borderRadius: 16,
-    backgroundColor: colors.accentSoft,
+    backgroundColor: 'transparent',
   },
   notificationBadge: {
     position: 'absolute',
@@ -5316,9 +5309,6 @@ const styles = StyleSheet.create({
   headerClearDraftLabelDisabled: { color: colors.muted },
   contactButtonPressed: { opacity: 0.82 },
   scroll: { paddingHorizontal: 14, paddingTop: 0, gap: 10, paddingBottom: 148 },
-  workspaceBanner: { paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, gap: 4 },
-  workspaceLabel: { color: colors.text, fontSize: fontSize.sm, fontWeight: '800' },
-  workspaceHint: { color: colors.muted, fontSize: fontSize.xs, lineHeight: 18 },
   iconBadge: {
     width: 44,
     height: 44,
@@ -5362,9 +5352,9 @@ const styles = StyleSheet.create({
   heroStatusText: { fontSize: fontSize.xs, fontWeight: '900' },
   heroTitle: {
     color: colors.text,
-    fontSize: 24,
-    fontWeight: '900',
-    lineHeight: 30,
+    fontSize: 28,
+    fontWeight: '800',
+    lineHeight: 34,
     letterSpacing: 0,
   },
   heroTitleAccent: { color: colors.accent },
@@ -5377,8 +5367,17 @@ const styles = StyleSheet.create({
   // In normal flow below the top row (the fixed 220px box and absolute copy
   // were leftovers of the removed video background), so a two-line title can
   // never overlap the customer name and phone.
-  heroCopyBlock: {
+  heroRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    gap: 10,
     marginTop: 12,
+  },
+  heroCopyBlock: {
+    flexGrow: 1,
+    flexShrink: 1,
+    minWidth: 0,
   },
   actionCard: {
     flexGrow: 1,
@@ -5400,45 +5399,6 @@ const styles = StyleSheet.create({
     gap: 4,
     minWidth: 0,
     maxWidth: '100%',
-  },
-  journeysRow: {
-    minHeight: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    backgroundColor: colors.glass,
-  },
-  journeysIcon: {
-    width: 28,
-    height: 28,
-    borderRadius: 9,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.accentMuted,
-  },
-  journeysLabel: {
-    flex: 1,
-    minWidth: 0,
-    color: colors.text,
-    fontSize: fontSize.sm,
-    fontWeight: '800',
-  },
-  journeysBadge: {
-    borderRadius: radius.pill,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    backgroundColor: colors.warningBg,
-    borderWidth: 1,
-    borderColor: colors.warningBorder,
-  },
-  journeysBadgeText: {
-    color: colors.warning,
-    fontSize: fontSize.xs,
-    fontWeight: '800',
   },
   actionCardLabel: {
     fontSize: fontSize.xs,
