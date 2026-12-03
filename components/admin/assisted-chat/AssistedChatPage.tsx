@@ -18,6 +18,9 @@ import { colorTokens as c, inputProps, textareaProps } from '@/lib/design-tokens
 import { QuickBookMap } from '@/components/admin/quick-book/QuickBookMap';
 import { AdminQuotePanel } from '@/components/admin/assisted-chat/AdminQuotePanel';
 import { useAssistedChatDraft } from '@/lib/hooks/useAssistedChatDraft';
+import type { AddressFeature } from '@/lib/address-search';
+import { useAddressAutocomplete, type ConfirmedAddress } from '@/lib/hooks/useAddressAutocomplete';
+import { AddressSearchStatus } from '@/components/admin/AddressSearchStatus';
 import type {
   AssistedChatDraft,
   AssistedChatPaymentChoice,
@@ -41,13 +44,6 @@ const QUOTE_STAGE_LABELS: readonly string[] = [
   'Preparing quote',
 ];
 const QUOTE_STAGE_MS = 850; // ~3.4s minimum across the four stages
-
-interface MapboxFeature {
-  id: string;
-  place_name: string;
-  center: [number, number];
-  context?: { id: string; text: string }[];
-}
 
 interface TyreSizeSuggestion {
   size: string;
@@ -229,11 +225,7 @@ export function AssistedChatPage() {
   }, [hydrated, draft]);
 
   // Address autocomplete
-  const [addrSuggestions, setAddrSuggestions] = useState<MapboxFeature[]>([]);
   const [showAddrSuggestions, setShowAddrSuggestions] = useState(false);
-  const [addrSearching, setAddrSearching] = useState(false);
-  const [addrError, setAddrError] = useState<string | null>(null);
-  const addrTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Tyre autocomplete
   const [tyreSuggestions, setTyreSuggestions] = useState<TyreSizeSuggestion[]>([]);
@@ -278,63 +270,38 @@ export function AssistedChatPage() {
     dispatchedRefNumber: null,
   } satisfies Partial<AssistedChatDraft>;
 
-  // ── Mapbox address search ──
-  const searchAddress = useCallback(async (q: string) => {
-    if (!q || q.length < 3) {
-      setAddrSuggestions([]);
-      return;
-    }
-    const token = process.env.NEXT_PUBLIC_MAPBOX_TOKEN;
-    if (!token) {
-      setAddrError('Mapbox token missing');
-      return;
-    }
-    setAddrSearching(true);
-    setAddrError(null);
-    try {
-      const encoded = encodeURIComponent(q);
-      const res = await fetch(
-        `https://api.mapbox.com/geocoding/v5/mapbox.places/${encoded}.json?country=gb&types=address,postcode,place&proximity=-4.2518,55.8617&language=en&limit=6&access_token=${token}`,
-      );
-      if (!res.ok) {
-        setAddrError('Address lookup failed. Try again.');
-        setAddrSuggestions([]);
-        return;
-      }
-      const data = (await res.json()) as { features?: MapboxFeature[] };
-      setAddrSuggestions(data.features ?? []);
-    } catch {
-      setAddrError('Address lookup failed. Check your connection.');
-      setAddrSuggestions([]);
-    } finally {
-      setAddrSearching(false);
-    }
-  }, []);
+  // ── Mapbox address search (addresses and full postcodes only) ──
+  // Once a booking exists, editing the address would silently drop the
+  // booking reference and allow a second dispatch, so the field is locked.
+  const bookingSaved = Boolean(draft.dispatchedRefNumber || paymentResult);
+
+  const confirmAddress = useCallback((address: ConfirmedAddress) => {
+    setAddressInput(address.label);
+    update({
+      location: { label: address.label, lat: address.lat, lng: address.lng, postcode: address.postcode },
+      savedQuoteId: null,
+      savedQuoteRef: null,
+      quote: null,
+      paymentChoice: null,
+      dispatchedRefNumber: null,
+    });
+    setLocationLink(null);
+  }, [update]);
+  const addressSearch = useAddressAutocomplete(confirmAddress);
+  const { clearPostcodeScope } = addressSearch;
 
   const handleAddressChange = (value: string) => {
+    if (bookingSaved) return;
     setAddressInput(value);
     update({ location: { label: value, lat: null, lng: null, postcode: null }, ...clearPricedState });
     setLocationLink(null);
     setShowAddrSuggestions(true);
-    if (addrTimer.current) clearTimeout(addrTimer.current);
-    addrTimer.current = setTimeout(() => searchAddress(value), 250);
+    addressSearch.queueSearch(value);
   };
 
-  const selectAddress = (f: MapboxFeature) => {
-    const [lng, lat] = f.center;
-    const postcodeCtx = f.context?.find((ctx) => ctx.id.startsWith('postcode'));
-    setAddressInput(f.place_name);
-    update({
-      location: {
-        label: f.place_name,
-        lat,
-        lng,
-        postcode: postcodeCtx?.text ?? null,
-      },
-      ...clearPricedState,
-    });
-    setLocationLink(null);
-    setAddrSuggestions([]);
+  const selectAddress = (f: AddressFeature) => {
+    if (bookingSaved) return;
+    if (!addressSearch.select(f)) setAddressInput('');
     setShowAddrSuggestions(false);
   };
 
@@ -875,6 +842,7 @@ export function AssistedChatPage() {
     clear();
     setPhoneInput('');
     setAddressInput('');
+    addressSearch.clearPostcodeScope();
     setTyreSizeInput('');
     setNoteInput('');
     setLockingNutChargeInput('');
@@ -941,11 +909,12 @@ export function AssistedChatPage() {
       });
       setPhoneInput(quote.customerPhone ?? '');
       setAddressInput(quote.address ?? '');
+      clearPostcodeScope();
       setTyreSizeInput(quote.tyreSize ?? '');
       setNoteInput(quote.internalNotes ?? '');
       setLockingNutChargeInput(quote.lockingWheelNutChargePence ? String(quote.lockingWheelNutChargePence / 100) : '');
     },
-    [draft.customer, update],
+    [draft.customer, update, clearPostcodeScope],
   );
 
   // ── Build chat transcript ──
@@ -1115,33 +1084,49 @@ export function AssistedChatPage() {
             {/* ── Section: Address + location-link actions ── */}
             <SectionCard title="Customer address">
               <Box position="relative">
-                <FieldLabel>Customer address (Mapbox)</FieldLabel>
+                <FieldLabel>
+                  {addressSearch.postcodeScope
+                    ? `House number and street in ${addressSearch.postcodeScope.postcode}`
+                    : 'Customer address (Mapbox)'}
+                </FieldLabel>
                 <Input
                   {...inputProps}
                   value={addressInput}
                   onChange={(e) => handleAddressChange(e.target.value)}
                   onFocus={() => setShowAddrSuggestions(true)}
-                  placeholder="Start typing the address or postcode"
+                  onBlur={() => setTimeout(() => setShowAddrSuggestions(false), 200)}
+                  placeholder={addressSearch.postcodeScope ? 'e.g. 45 Main Street' : 'Start typing the address or postcode'}
                   autoComplete="off"
+                  readOnly={bookingSaved}
+                  opacity={bookingSaved ? 0.6 : 1}
                 />
-                {addrSearching && (
+                {bookingSaved && (
+                  <Text color={c.muted} fontSize="12px" mt={1}>
+                    This booking is saved. Change the address from the booking itself, or start a new booking.
+                  </Text>
+                )}
+                {addressSearch.searching && (
                   <Text position="absolute" right={3} top="34px" color={c.muted} fontSize="12px">
                     searching…
                   </Text>
                 )}
-                {addrError && (
-                  <Text color="red.300" fontSize="12px" mt={1}>
-                    {addrError}{' '}
-                    <button
-                      type="button"
-                      style={{ background: 'none', border: 0, color: c.accent, cursor: 'pointer', padding: 0, textDecoration: 'underline' }}
-                      onClick={() => searchAddress(addressInput)}
-                    >
-                      Retry
-                    </button>
-                  </Text>
+                {!bookingSaved && (
+                  <AddressSearchStatus
+                    query={addressInput}
+                    searching={addressSearch.searching}
+                    error={addressSearch.error}
+                    searchedQuery={addressSearch.searchedQuery}
+                    resultCount={addressSearch.suggestions.length}
+                    postcodeScope={addressSearch.postcodeScope}
+                    onRetry={() => addressSearch.retry(addressInput)}
+                    onUsePostcodeCentre={addressSearch.applyPostcodeCentre}
+                    onChangePostcode={() => {
+                      addressSearch.clearPostcodeScope();
+                      setAddressInput('');
+                    }}
+                  />
                 )}
-                {showAddrSuggestions && addrSuggestions.length > 0 && (
+                {showAddrSuggestions && !bookingSaved && addressSearch.suggestions.length > 0 && (
                   <Box
                     position="absolute"
                     top="100%"
@@ -1155,7 +1140,7 @@ export function AssistedChatPage() {
                     overflowY="auto"
                     zIndex={20}
                   >
-                    {addrSuggestions.map((f) => (
+                    {addressSearch.suggestions.map((f) => (
                       <button
                         key={f.id}
                         type="button"

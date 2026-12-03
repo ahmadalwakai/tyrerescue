@@ -7,6 +7,9 @@ import { loadStripe } from '@stripe/stripe-js';
 import { QuickBookMap } from './QuickBookMap';
 import { colorTokens as c, inputProps } from '@/lib/design-tokens';
 import { anim } from '@/lib/animations';
+import type { AddressFeature } from '@/lib/address-search';
+import { useAddressAutocomplete, type ConfirmedAddress } from '@/lib/hooks/useAddressAutocomplete';
+import { AddressSearchStatus } from '@/components/admin/AddressSearchStatus';
 import {
   buildLocationCopyMessage,
   type LocationMessageContext,
@@ -34,12 +37,6 @@ interface FormState {
   tyreSize: string;
   tyreCount: number;
   notes: string;
-}
-
-interface MapboxFeature {
-  id: string;
-  place_name: string;
-  center: [number, number];
 }
 
 interface TyreSizeSuggestion {
@@ -340,10 +337,7 @@ export function QuickBookForm() {
   const [adjustmentSaving, setAdjustmentSaving] = useState(false);
 
   // Address autocomplete
-  const [addressSuggestions, setAddressSuggestions] = useState<MapboxFeature[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
-  const [isSearchingAddress, setIsSearchingAddress] = useState(false);
-  const searchTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Tyre size autocomplete
   const [tyreSuggestions, setTyreSuggestions] = useState<TyreSizeSuggestion[]>([]);
@@ -354,44 +348,27 @@ export function QuickBookForm() {
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
 
-  // ── Mapbox address autocomplete ──
-  const searchAddress = useCallback(async (query: string) => {
-    if (!query || query.length < 3) {
-      setAddressSuggestions([]);
-      return;
-    }
-    setIsSearchingAddress(true);
-    try {
-      const token = process.env.NEXT_PUBLIC_MAPBOX_TOKEN;
-      if (!token) return;
-      const encoded = encodeURIComponent(query);
-      const res = await fetch(
-        `https://api.mapbox.com/geocoding/v5/mapbox.places/${encoded}.json?country=gb&types=address,postcode,place&proximity=-4.2518,55.8617&language=en&limit=6&access_token=${token}`
-      );
-      const data = await res.json();
-      setAddressSuggestions(data.features || []);
-    } catch { /* silent */ }
-    finally { setIsSearchingAddress(false); }
+  // ── Mapbox address autocomplete (addresses and full postcodes only) ──
+  const confirmAddress = useCallback((address: ConfirmedAddress) => {
+    setForm((f) => ({
+      ...f,
+      locationAddress: address.label,
+      locationLat: address.lat,
+      locationLng: address.lng,
+    }));
   }, []);
+  const addressSearch = useAddressAutocomplete(confirmAddress);
 
   const handleAddressChange = (value: string) => {
     set('locationAddress', value);
     set('locationLat', null);
     set('locationLng', null);
     setShowSuggestions(true);
-    if (searchTimeout.current) clearTimeout(searchTimeout.current);
-    searchTimeout.current = setTimeout(() => searchAddress(value), 250);
+    addressSearch.queueSearch(value);
   };
 
-  const selectAddress = (feature: MapboxFeature) => {
-    const [lng, lat] = feature.center;
-    setForm((f) => ({
-      ...f,
-      locationAddress: feature.place_name,
-      locationLat: lat,
-      locationLng: lng,
-    }));
-    setAddressSuggestions([]);
+  const selectAddress = (feature: AddressFeature) => {
+    if (!addressSearch.select(feature)) set('locationAddress', '');
     setShowSuggestions(false);
   };
 
@@ -1648,19 +1625,24 @@ export function QuickBookForm() {
         {form.locationMethod === 'address' && (
           <Box position="relative" style={anim.fadeUp('0.3s')}>
             <Input
-              placeholder="Start typing address or postcode..."
+              placeholder={
+                addressSearch.postcodeScope
+                  ? `House number and street in ${addressSearch.postcodeScope.postcode}, e.g. 45 Main Street`
+                  : 'Start typing address or postcode...'
+              }
               value={form.locationAddress}
               onChange={(e) => handleAddressChange(e.target.value)}
               onFocus={() => setShowSuggestions(true)}
               onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
+              autoComplete="off"
               {...inputProps}
             />
-            {isSearchingAddress && (
+            {addressSearch.searching && (
               <Box position="absolute" right="12px" top="50%" transform="translateY(-50%)">
                 <Spinner size="xs" color={c.accent} />
               </Box>
             )}
-            {showSuggestions && addressSuggestions.length > 0 && (
+            {showSuggestions && addressSearch.suggestions.length > 0 && (
               <Box
                 position="absolute"
                 top="100%"
@@ -1675,7 +1657,7 @@ export function QuickBookForm() {
                 overflow="auto"
                 boxShadow="0 8px 24px rgba(0,0,0,0.3)"
               >
-                {addressSuggestions.map((s) => (
+                {addressSearch.suggestions.map((s) => (
                   <Box
                     key={s.id}
                     px={4}
@@ -1690,6 +1672,20 @@ export function QuickBookForm() {
                 ))}
               </Box>
             )}
+            <AddressSearchStatus
+              query={form.locationAddress}
+              searching={addressSearch.searching}
+              error={addressSearch.error}
+              searchedQuery={addressSearch.searchedQuery}
+              resultCount={addressSearch.suggestions.length}
+              postcodeScope={addressSearch.postcodeScope}
+              onRetry={() => addressSearch.retry(form.locationAddress)}
+              onUsePostcodeCentre={addressSearch.applyPostcodeCentre}
+              onChangePostcode={() => {
+                addressSearch.clearPostcodeScope();
+                set('locationAddress', '');
+              }}
+            />
             {form.locationLat && (
               <Text color="#22C55E" fontSize="xs" mt={1}>
                 ✓ Location confirmed ({form.locationLat.toFixed(4)}, {form.locationLng?.toFixed(4)})

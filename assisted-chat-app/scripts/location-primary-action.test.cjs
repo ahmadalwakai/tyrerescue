@@ -92,6 +92,8 @@ function createHarness(options = {}) {
   function typeAddress(text) {
     execute(`(${callback(locationSection, 'handleAddressChange')})`, {
       draft: state.draft,
+      bookingSaved: Boolean(state.draft.dispatchedBookingId || state.draft.dispatchedRefNumber || state.draft.paymentLink),
+      postcodeScope: null,
       setAddressInput: () => {}, setShowSuggestions: () => {},
       update: read().update, timer: { current: null }, clearTimeout: () => {},
       // Debounced search remains inert; this test never geocodes or calls an API.
@@ -159,18 +161,31 @@ test('manual address confirmation rejects missing, nonfinite, out-of-range coord
 });
 
 test('editing a confirmed address invalidates old coordinates and price until another address is selected', async () => {
-  const h = createHarness({ draft: { quote: { total: 120 }, paymentChoice: 'cash', paymentLink: { paymentUrl: 'https://example.invalid/payment' } } });
+  const h = createHarness({ draft: { quote: { total: 120 }, paymentChoice: 'cash' } });
   h.typeAddress('Another example street');
   assert.equal(h.state.draft.location.address, 'Another example street');
   assert.equal(h.state.draft.location.lat, null);
   assert.equal(h.state.draft.location.lng, null);
   assert.equal(h.state.draft.quote, null);
   assert.equal(h.state.draft.paymentChoice, null);
-  assert.equal(h.state.draft.paymentLink, null);
   assert.equal(h.read().disabled, true);
   await h.read().press();
   assert.equal(h.read().stage, 'LOCATION');
   assert.deepEqual(h.state.links, []);
+});
+
+test('once a payment link or booking exists, typing cannot wipe the saved booking from the draft', () => {
+  for (const saved of [
+    { paymentLink: { paymentUrl: 'https://example.invalid/payment' } },
+    { dispatchedRefNumber: 'TR-EXAMPLE' },
+    { dispatchedBookingId: 'booking-example' },
+  ]) {
+    const h = createHarness({ draft: { quote: { total: 120 }, paymentChoice: 'cash', ...saved } });
+    const before = h.state.draft;
+    h.typeAddress('Another example street');
+    assert.equal(h.state.draft, before, JSON.stringify(saved));
+    assert.deepEqual(h.state.updates, []);
+  }
 });
 
 test('Done Editing resumes pricing when tyre details are already confirmed', async () => {
