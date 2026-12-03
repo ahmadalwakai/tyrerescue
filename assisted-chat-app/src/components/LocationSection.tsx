@@ -36,6 +36,8 @@ const GARAGE_LOCATION = { lat: 55.8547, lng: -4.2206 } as const;
 const ROUTE_MAP_MESSAGE_SOURCE = 'tyrerescue-location-route-map';
 /** How long the web route map HTML must stay unchanged before the iframe is created. */
 const WEB_ROUTE_MAP_SETTLE_MS = 250;
+/** Garage-to-customer route refresh (live traffic). */
+const ROUTE_REFRESH_MS = 60_000;
 /** Address search starts at this many characters (shorter queries are too vague). */
 const MIN_ADDRESS_QUERY_LENGTH = 3;
 
@@ -681,11 +683,14 @@ export function LocationSection({
     const showLoading = options.showLoading !== false;
     if (showLoading) setRouteLoading(true);
     try {
-      const response = await fetch(
-        `https://api.mapbox.com/directions/v5/mapbox/driving/` +
-          `${GARAGE_LOCATION.lng},${GARAGE_LOCATION.lat};${draft.location.lng},${draft.location.lat}` +
-          `?geometries=polyline&overview=simplified&access_token=${encodeURIComponent(mapToken)}`,
-      );
+      const routeUrl = (profile: 'driving-traffic' | 'driving') =>
+        `https://api.mapbox.com/directions/v5/mapbox/${profile}/` +
+        `${GARAGE_LOCATION.lng},${GARAGE_LOCATION.lat};${draft.location.lng},${draft.location.lat}` +
+        `?geometries=polyline&overview=simplified&access_token=${encodeURIComponent(mapToken)}`;
+      // Live traffic for "now": the plain driving profile ignores traffic and
+      // time of day, and often picks a longer route than a driver would take.
+      let response = await fetch(routeUrl('driving-traffic'));
+      if (!response.ok) response = await fetch(routeUrl('driving'));
       if (!response.ok) {
         setRouteInfo({ encodedPolyline: null, drivingKm: null, drivingMinutes: null });
         return;
@@ -719,9 +724,11 @@ export function LocationSection({
     void fetchGarageRoute();
     if (!hasCoords || !mapToken) return;
 
+    // Traffic changes over minutes, and every request is billed: refresh once a
+    // minute. A new customer position refetches straight away (effect deps).
     const interval = setInterval(() => {
       void fetchGarageRoute({ showLoading: false });
-    }, 3000);
+    }, ROUTE_REFRESH_MS);
 
     return () => clearInterval(interval);
   }, [fetchGarageRoute, hasCoords, mapToken]);
