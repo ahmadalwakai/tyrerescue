@@ -34,6 +34,8 @@ import { CopyAddressButton } from './CopyAddressButton';
 
 const GARAGE_LOCATION = { lat: 55.8547, lng: -4.2206 } as const;
 const ROUTE_MAP_MESSAGE_SOURCE = 'tyrerescue-location-route-map';
+/** How long the web route map HTML must stay unchanged before the iframe is created. */
+const WEB_ROUTE_MAP_SETTLE_MS = 250;
 /** Address search starts at this many characters (shorter queries are too vague). */
 const MIN_ADDRESS_QUERY_LENGTH = 3;
 
@@ -773,6 +775,21 @@ export function LocationSection({
     () => (mapToken && routeMapState ? buildRouteMapHtml(mapToken, routeMapState) : null),
     [mapToken, routeMapState],
   );
+  // Web: the map HTML changes two or three times in the first frames after
+  // mount (address text, then the route). Re-navigating a sandboxed srcdoc
+  // iframe while its first load is still running left the frame with no
+  // layout, so the map stayed blank. Wait until the HTML has settled, and
+  // give each version its own iframe element instead of reloading one.
+  const [webRouteMapFrame, setWebRouteMapFrame] = useState<{ html: string; version: number } | null>(null);
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !routeMapHtml) return undefined;
+    const timer = setTimeout(() => {
+      setWebRouteMapFrame((current) =>
+        current?.html === routeMapHtml ? current : { html: routeMapHtml, version: (current?.version ?? 0) + 1 });
+    }, WEB_ROUTE_MAP_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [routeMapHtml]);
+  const webRouteMapReady = Boolean(routeMapHtml && webRouteMapFrame?.html === routeMapHtml);
 
   const [pollClock, setPollClock] = useState(() => Date.now());
   useEffect(() => {
@@ -1039,15 +1056,22 @@ export function LocationSection({
           <View style={[styles.mapWrap, mapExpanded && styles.mapWrapExpanded]}>
             {routeMapHtml ? (
               Platform.OS === 'web' ? (
-                // eslint-disable-next-line react-hooks/refs -- attaching a ref to an element is not reading it; createElement is needed because RN types have no <iframe>.
-                createElement('iframe', {
-                  ref: routeMapFrameRef,
-                  srcDoc: routeMapHtml,
-                  style: { width: '100%', height: '100%', border: 0, background: '#09090B' },
-                  sandbox: 'allow-scripts',
-                  referrerPolicy: 'strict-origin-when-cross-origin',
-                  title: 'Garage to customer route map',
-                })
+                !webRouteMapReady || !webRouteMapFrame ? (
+                  <View style={styles.mapFallback} testID="route-map-preparing">
+                    <ActivityIndicator color={colors.accent} />
+                  </View>
+                ) : (
+                  // eslint-disable-next-line react-hooks/refs -- attaching a ref to an element is not reading it; createElement is needed because RN types have no <iframe>.
+                  createElement('iframe', {
+                    key: `route-map-${webRouteMapFrame.version}`,
+                    ref: routeMapFrameRef,
+                    srcDoc: webRouteMapFrame.html,
+                    style: { width: '100%', height: '100%', border: 0, background: '#09090B' },
+                    sandbox: 'allow-scripts',
+                    referrerPolicy: 'strict-origin-when-cross-origin',
+                    title: 'Garage to customer route map',
+                  })
+                )
               ) : (
                 <WebView
                   ref={routeMapWebRef}
