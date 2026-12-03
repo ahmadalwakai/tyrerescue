@@ -246,8 +246,11 @@ struct ReceiptLibrary {
 
     /// Adds the starter categories on the first launch only, so deleted ones stay
     /// deleted.
-    func seedDefaultCategories(defaults: UserDefaults = .standard) throws {
-        let key = "didSeedCategories"
+    func seedDefaultCategories(
+        defaults: UserDefaults = .standard, folder: String = LibraryRegistry.original
+    ) throws {
+        // Once for each account's library.
+        let key = folder == LibraryRegistry.original ? "didSeedCategories" : "didSeedCategories.\(folder)"
         guard !defaults.bool(forKey: key) else { return }
         if try categories().isEmpty {
             for name in ReceiptCategory.defaultNames {

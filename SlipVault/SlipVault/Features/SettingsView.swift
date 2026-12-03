@@ -18,6 +18,8 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                AccountSection()
+
                 Section {
                     Toggle("Lock with \(lock.methodName)", isOn: Binding(
                         get: { lock.isEnabled },
@@ -56,7 +58,7 @@ struct SettingsView: View {
 
                 Section("About") {
                     LabeledContent("Version", value: version)
-                    Text("No accounts, no adverts, no tracking. Text is read on the device.")
+                    Text("No adverts, no tracking. Text is read on the device, and receipts are never uploaded.")
                 }
             }
             .navigationTitle("Settings")

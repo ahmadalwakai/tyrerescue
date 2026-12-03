@@ -7,10 +7,14 @@ import UIKit
 final class PrivacyWindowPresenter {
     private var windows: [UIWindow] = []
 
+    func hide() {
+        windows.forEach { $0.isHidden = true }
+        windows = []
+    }
+
     func update(lock: AppLock) {
         guard lock.isCoverVisible else {
-            windows.forEach { $0.isHidden = true }
-            windows = []
+            hide()
             return
         }
         // The keyboard sits above other windows and could show typed text.

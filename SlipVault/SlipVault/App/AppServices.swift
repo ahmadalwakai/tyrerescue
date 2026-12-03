@@ -14,19 +14,16 @@ enum AppLocale {
 @Observable
 final class AppLauncher {
     enum State {
+        case opening
         case ready(AppServices)
         case failed(String)
     }
 
-    private(set) var state: State = .failed("")
+    private(set) var state: State = .opening
 
-    init() {
-        load()
-    }
-
-    func load() {
+    func load(folder: String) {
         do {
-            state = .ready(try AppServices(locations: StorageLocations.standard()))
+            state = .ready(try AppServices(locations: StorageLocations.standard(folder: folder)))
         } catch {
             state = .failed(error.localizedDescription)
         }
@@ -45,9 +42,11 @@ final class AppServices {
     let lock: AppLock
     let privacy = PrivacyWindowPresenter()
 
+    private let folder: String
     private var hasStarted = false
 
     init(locations: StorageLocations) throws {
+        folder = locations.root.lastPathComponent
         try locations.prepare()
         container = try PersistenceController.makeContainer(storeURL: locations.storeURL)
         files = ReceiptFileStore(locations: locations)
@@ -64,7 +63,7 @@ final class AppServices {
         hasStarted = true
         library.recoverInterruptedChanges()
         ReceiptExporter.clearExports()
-        try? library.seedDefaultCategories()
+        try? library.seedDefaultCategories(folder: folder)
         await lock.unlockIfNeeded()
         await recognition.resumePending()
     }

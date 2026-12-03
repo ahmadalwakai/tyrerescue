@@ -10,11 +10,12 @@ struct StorageLocations: Sendable {
     var stagingDirectory: URL { root.appendingPathComponent("Staging", isDirectory: true) }
     var trashDirectory: URL { root.appendingPathComponent("Trash", isDirectory: true) }
 
-    static func standard() throws -> StorageLocations {
+    /// The folder of one account's receipts, named by `LibraryRegistry`.
+    static func standard(folder: String) throws -> StorageLocations {
         let support = try FileManager.default.url(
             for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
         )
-        return StorageLocations(root: support.appendingPathComponent("SlipVault", isDirectory: true))
+        return StorageLocations(root: support.appendingPathComponent(folder, isDirectory: true))
     }
 
     /// Creates the folders with iOS data protection: files are encrypted and

@@ -1,15 +1,44 @@
 # SlipVault
 
 A local-first receipt scanner and organiser for iPhone and iPad, owned by Tyre
-Rescue. It shares no code, data or server with the rest of this repository.
+Rescue. It shares no code with the rest of this repository.
 
-No accounts, backend, API calls, subscriptions, analytics, adverts or chat. Text
+Users sign in with a Tyre Rescue account (see Accounts). Receipts are never
+uploaded: there are no subscriptions, analytics, adverts or chat, and text
 recognition is Apple Vision, on the device. English only.
 
 - Bundle id: `uk.tyrerescue.slipvault`
 - iOS / iPadOS 17 or later
 - Swift, SwiftUI, SwiftData, VisionKit, Vision, Core Image, PDFKit, PhotosUI,
   LocalAuthentication. No third-party packages.
+
+## Accounts
+
+SlipVault uses Tyre Rescue's existing customer account API
+(`https://www.tyrerescue.uk/api/mobile/customer/`): `auth/register`,
+`auth/login`, `auth/forgot-password`, `auth/resend-verification`, `me` and
+`DELETE account`. Nothing was added to the server.
+
+- An account made here is an ordinary Tyre Rescue customer account, and an
+  existing customer signs in with the same password. Staff and driver addresses
+  cannot register or sign in.
+- Emails come from Tyre Rescue. The confirmation and password-reset links open
+  pages on tyrerescue.uk.
+- The app opens only once the email address is confirmed.
+- The session token is kept in the Keychain; the password is not stored. The
+  server's token lasts 7 days. A confirmed account stays signed in after that,
+  and while offline. A token the server rejects before it runs out (new password,
+  suspension) signs the user out.
+- Each account on a device has its own receipts. The first one takes the
+  receipts saved before accounts existed.
+- Deleting the account in the app deletes the Tyre Rescue account. Receipts on
+  the device are kept.
+- Changing those server routes can break shipped versions of this app.
+
+Before App Store review: the privacy answers in App Store Connect must list name,
+email and user ID, the privacy policy must cover this app, the reviewer needs a
+confirmed demo account, and guideline 5.1.1(v) may be raised, because the app
+requires an account for features that work on the device alone.
 
 ## Build and test
 
@@ -21,7 +50,7 @@ bash ci/build-and-test.sh
 ```
 
 It runs the tests on an iPhone simulator, makes a Release build for devices
-without signing, and saves screenshots of the four tabs on iPhone and iPad to
+without signing, and saves screenshots of the tabs and account screens on iPhone and iPad to
 `build/artifacts/`. `ci/codemagic-workflow.yaml` holds the matching Codemagic
 entries.
 
@@ -38,6 +67,7 @@ the build to external testers or to App Store review. Raise
 | Folder | What it holds |
 | --- | --- |
 | `App/` | Start-up, tabs, navigation |
+| `Account/` | Sign-in, session, which receipts belong to whom |
 | `Models/` | `Receipt`, `ReceiptPage`, `ReceiptCategory` (SwiftData) |
 | `Storage/` | The database, the receipt files and every change to them |
 | `Capture/` | Document camera, photo and file import, image processing |
@@ -76,4 +106,5 @@ the build to external testers or to App Store review. Raise
 
 The simulator has no document camera or Face ID, so these need a device: scanning
 several pages, refusing and then allowing the camera, locking with Face ID,
-sharing, and printing.
+sharing, and printing. Accounts need a real round trip as well: register, open
+the confirmation email, reset a password, and delete a throwaway account.
