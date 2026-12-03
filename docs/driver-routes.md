@@ -79,6 +79,25 @@ from the garage. These numbers order stops and flag likely lateness; they are no
 a promise to the customer. Up to eight stops are ordered exhaustively, larger
 routes by nearest neighbour and 2-opt. Stops already under way keep their place.
 
+Each route carries two sets of timings (3 December 2026):
+
+- `schedule`, the fixed timetable: every stop in the saved order, out from the
+  garage in time for the first window and back. It depends only on the bookings
+  and their order, so it reads the same whenever it is loaded. The screen's
+  "planned" time comes from here, and a finished stop keeps it next to the time
+  the job was completed.
+- `plan`, the live one: the stops still to do from where the van is now. A job
+  under way is timed first, wherever it sits in the saved order. When a stop's
+  live arrival is five minutes or more away from its planned one, the screen adds
+  "now expected". Waits and lateness come from the live plan, and every wait is
+  shown.
+
+Both end with the drive back to the garage (`returnMiles`, `returnMinutes`,
+`backAtMs`). That leg is reported on its own: `totalMiles` and
+`totalDriveMinutes` still cover the stops only, and the order suggested for a
+route does not take it into account. The route line on the screen adds it in and
+shows "back at the garage about".
+
 ## Auto-plan
 
 `lib/routes/auto-plan.ts`. Two ways to run the same planner; both only make draft

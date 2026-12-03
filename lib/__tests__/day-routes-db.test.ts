@@ -186,6 +186,40 @@ describe('building a route', () => {
     expect(day.drivers.find((driver) => driver.id === sam)?.routeId).toBe(routeId);
   });
 
+  it('keeps one fixed timetable from the garage while the live plan moves with the clock', async () => {
+    const a = await insertBooking(1);
+    const b = await insertBooking(2, { scheduled_at: '2026-12-03T12:00:00Z' });
+    await createRoute({ date: DAY, bookingIds: [a, b], adminId: admin });
+
+    const before = (await loadDayRoutes(DAY, now)).routes[0];
+    // The evening before, both read the same.
+    expect(before.schedule.stops.map((stop) => stop.arriveAtMs)).toEqual(before.plan.stops.map((stop) => stop.arriveAtMs));
+    expect(before.schedule.stops[0].arriveAtMs).toBe(Date.parse('2026-12-03T10:00:00Z'));
+    expect(before.schedule.backAtMs).toBe((before.schedule.finishAtMs as number) + before.schedule.returnMinutes * 60_000);
+    expect(before.schedule.returnMinutes).toBeGreaterThan(0);
+
+    // On the day at 11:30 the van has not left: the live plan slips, the timetable does not.
+    const late = (await loadDayRoutes(DAY, new Date('2026-12-03T11:30:00Z'))).routes[0];
+    expect(late.schedule).toEqual(before.schedule);
+    expect(late.plan.stops[0].arriveAtMs).toBeGreaterThan(before.plan.stops[0].arriveAtMs);
+    expect(late.plan.backAtMs).not.toBeNull();
+  });
+
+  it('keeps a finished stop on the timetable and times a job under way first', async () => {
+    const done = await insertBooking(1, { status: 'completed', driver_id: sam, completed_at: '2026-12-03T10:40:00Z' });
+    const waiting = await insertBooking(2, { status: 'driver_assigned', driver_id: sam, scheduled_at: '2026-12-03T12:00:00Z' });
+    const underWay = await insertBooking(3, { status: 'en_route', driver_id: sam, scheduled_at: '2026-12-03T12:00:00Z', lat: '55.845600', lng: '-4.423900' });
+    await createRoute({ date: DAY, driverId: sam, bookingIds: [done, waiting, underWay], adminId: admin });
+
+    const day = await loadDayRoutes(DAY, new Date('2026-12-03T11:00:00Z'));
+    const route = day.routes[0];
+    expect(route.stopIds).toEqual([done, waiting, underWay]);
+    expect(route.schedule.stops.map((stop) => stop.id)).toEqual([done, waiting, underWay]);
+    expect(route.plan.stops.map((stop) => stop.id)).toEqual([underWay, waiting]);
+    expect(day.bookings.find((booking) => booking.id === done)?.completedAt).toBe('2026-12-03T10:40:00.000Z');
+    expect(day.bookings.find((booking) => booking.id === waiting)?.completedAt).toBeNull();
+  });
+
   it('suggests the order that keeps both windows, without saving it', async () => {
     const a = await insertBooking(1);
     const b = await insertBooking(2, { scheduled_at: '2026-12-03T12:00:00Z', lat: '55.953300', lng: '-3.188300' });

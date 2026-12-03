@@ -45,7 +45,13 @@ export interface RoutePlan {
   totalLateMinutes: number;
   lateStops: number;
   startAtMs: number | null;
+  /** When the last stop is finished. */
   finishAtMs: number | null;
+  /** The drive from the last stop back to the end point. Zero when no end point is given. */
+  returnMiles: number;
+  returnMinutes: number;
+  /** When the van is back at the end point. Null with no end point or no stops. */
+  backAtMs: number | null;
 }
 
 /** The arrival window promised to a mobile customer, from the slot start. */
@@ -80,8 +86,12 @@ export function serviceMinutesForQuantity(quantity: number | null | undefined): 
 
 const round1 = (value: number): number => Math.round(value * 10) / 10;
 
-/** Walks the stops in the given order and works out when each is reached. */
-export function planRoute(start: RouteStart, stops: readonly RouteStopInput[]): RoutePlan {
+/**
+ * Walks the stops in the given order and works out when each is reached. With an
+ * end point, also the drive back to it after the last stop; that leg is reported
+ * on its own and is not part of the totals.
+ */
+export function planRoute(start: RouteStart, stops: readonly RouteStopInput[], end: RoutePoint | null = null): RoutePlan {
   const planned: PlannedStop[] = [];
   let position: RoutePoint = start;
   let clock: number | null = start.departAtMs;
@@ -115,6 +125,10 @@ export function planRoute(start: RouteStart, stops: readonly RouteStopInput[]): 
     clock = departAtMs;
   }
 
+  const finishAtMs = planned.length > 0 ? planned[planned.length - 1].departAtMs : null;
+  const returnMiles = end !== null && finishAtMs !== null ? roadMiles(position, end) : 0;
+  const returnMinutes = driveMinutesForMiles(returnMiles);
+
   return {
     stops: planned,
     totalMiles: round1(totalMiles),
@@ -123,7 +137,10 @@ export function planRoute(start: RouteStart, stops: readonly RouteStopInput[]): 
     totalLateMinutes,
     lateStops,
     startAtMs,
-    finishAtMs: planned.length > 0 ? planned[planned.length - 1].departAtMs : null,
+    finishAtMs,
+    returnMiles: round1(returnMiles),
+    returnMinutes,
+    backAtMs: end !== null && finishAtMs !== null ? finishAtMs + returnMinutes * MINUTE_MS : null,
   };
 }
 

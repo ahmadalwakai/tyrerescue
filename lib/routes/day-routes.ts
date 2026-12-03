@@ -107,6 +107,8 @@ export interface RouteBookingDto {
   adSource: string | null;
   routeId: string | null;
   locked: boolean;
+  /** When the job was finished, for a completed stop. */
+  completedAt: string | null;
 }
 
 export interface RouteDto {
@@ -120,8 +122,16 @@ export interface RouteDto {
   stopIds: string[];
   /** Where the plan starts from. */
   start: { lat: number; lng: number; label: string };
-  /** Timings for the stops still to do, in order. Finished stops are left out. */
+  /**
+   * Timings for the stops still to do, from where the van is now. A job already
+   * under way is timed first. Finished stops are left out. Moves with the clock.
+   */
   plan: RoutePlan;
+  /**
+   * The fixed timetable: every stop in the saved order, from the garage. It depends
+   * only on the bookings and their order, so it reads the same whenever it is loaded.
+   */
+  schedule: RoutePlan;
 }
 
 export interface RouteDriverDto {
@@ -180,6 +190,7 @@ const BOARD_SELECTION = {
   utmMedium: bookings.utmMedium,
   utmCampaign: bookings.utmCampaign,
   driverId: bookings.driverId,
+  completedAt: bookings.completedAt,
 } as const;
 
 interface DriverRow {
@@ -239,13 +250,21 @@ export function routeStart(date: string, driver: DriverRow | undefined, now: Dat
 
 function planFor(date: string, driver: DriverRow | undefined, stops: RouteBookingDto[], now: Date): { plan: RoutePlan; start: RouteStart; label: string } {
   const { start, label } = routeStart(date, driver, now);
-  const inputs = stops.filter((stop) => stop.status !== 'completed').map(stopInput).filter((stop): stop is RouteStopInput => stop !== null);
-  let plan = planRoute(start, inputs);
+  const open = stops.filter((stop) => stop.status !== 'completed').map(stopInput).filter((stop): stop is RouteStopInput => stop !== null);
+  // The job the driver is on now is what they do next, wherever it sits in the saved order.
+  const inputs = [...open.filter((stop) => stop.locked), ...open.filter((stop) => !stop.locked)];
+  let plan = planRoute(start, inputs, GARAGE_LOCATION);
   // Today, a plan that would have started in the past starts now instead.
   if (start.departAtMs === null && date === londonToday(now) && plan.startAtMs !== null && plan.startAtMs < now.getTime()) {
-    plan = planRoute({ ...start, departAtMs: now.getTime() }, inputs);
+    plan = planRoute({ ...start, departAtMs: now.getTime() }, inputs, GARAGE_LOCATION);
   }
   return { plan, start, label };
+}
+
+/** The route's fixed timetable: out from the garage in time for the first window, every stop in order, and back. */
+function scheduleFor(stops: RouteBookingDto[]): RoutePlan {
+  const inputs = stops.map(stopInput).filter((stop): stop is RouteStopInput => stop !== null);
+  return planRoute({ ...GARAGE_LOCATION, departAtMs: null }, inputs, GARAGE_LOCATION);
 }
 
 /** Everything the Routes screen shows for one London day. */
@@ -316,6 +335,7 @@ export async function loadDayRoutes(date: string, now: Date = new Date()): Promi
       adSource: adSourceLabel(row),
       routeId: routeIdByBooking.get(row.id) ?? null,
       locked: LOCKED_STATUSES.has(row.status),
+      completedAt: row.status === 'completed' ? row.completedAt?.toISOString() ?? null : null,
     };
   });
   const bookingById = new Map(board.map((booking) => [booking.id, booking]));
@@ -335,6 +355,7 @@ export async function loadDayRoutes(date: string, now: Date = new Date()): Promi
       stopIds: stops.map((stop) => stop.id),
       start: { lat: start.lat, lng: start.lng, label },
       plan,
+      schedule: scheduleFor(stops),
     };
   });
 
@@ -467,7 +488,7 @@ export async function suggestRouteOrder(routeId: string, now: Date = new Date())
   const ordered = suggestOrder(start, inputs);
   const stopIds = [...done.map((stop) => stop.id), ...ordered, ...unplaced];
   const inputById = new Map(inputs.map((stop) => [stop.id, stop]));
-  const plan = planRoute(start, ordered.map((id) => inputById.get(id) as RouteStopInput));
+  const plan = planRoute(start, ordered.map((id) => inputById.get(id) as RouteStopInput), GARAGE_LOCATION);
   return { date: route.routeDate, stopIds, plan, unchanged: stopIds.join() === current.stopIds.join() };
 }
 

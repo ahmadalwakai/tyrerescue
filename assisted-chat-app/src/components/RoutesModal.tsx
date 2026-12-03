@@ -20,11 +20,13 @@ import {
   lateMessage,
   londonTime,
   londonToday,
-  minutesLabel,
   moveItem,
   autoPlanMessage,
+  planMiles,
+  routeSummaryLine,
   routesApi,
   shiftDate,
+  stopTimingLine,
   windowLabel,
   type DayRoute,
   type DayRoutes,
@@ -330,7 +332,7 @@ export function RoutesModal({ visible, onClose }: Props) {
       const result = await routesApi.update(route.id, { bookingIds: suggestion.stopIds });
       setNotice(suggestion.plan.lateStops > 0
         ? `Order updated. ${suggestion.plan.lateStops} ${suggestion.plan.lateStops === 1 ? 'stop is' : 'stops are'} still outside the window: move a stop to another driver.`
-        : `Order updated: every stop inside its window, about ${suggestion.plan.totalMiles} miles of driving.`);
+        : `Order updated: every stop inside its window, about ${planMiles(suggestion.plan)} miles of driving.`);
       return result;
     }, 'Failed to suggest an order.');
   };
@@ -399,11 +401,14 @@ export function RoutesModal({ visible, onClose }: Props) {
     ]);
   };
 
-  const renderStop = (route: DayRoute, booking: RouteBooking, index: number, planned: Map<string, PlannedStop>) => {
+  const renderStop = (route: DayRoute, booking: RouteBooking, index: number, planned: Map<string, PlannedStop>, fixed: Map<string, PlannedStop>) => {
     const plan = planned.get(booking.id);
     const late = (plan?.lateMinutes ?? 0) > 0;
     const working = busy !== null;
     const done = booking.status === 'completed';
+    const timing = stopTimingLine({ fixed: fixed.get(booking.id), live: plan, done, completedAt: booking.completedAt });
+    // A job under way is timed first even when open stops sit above it in the list.
+    const timedFirst = booking.locked && !done && route.stopIds.slice(0, index).some((id) => bookingById.get(id)?.locked === false);
     const otherDriver = booking.driverId !== null && route.driverId !== null && booking.driverId !== route.driverId;
     return (
       <View key={booking.id} style={[styles.stop, bookingTypeEdge(booking.bookingType), late && styles.stopLate, done && styles.stopDone]}>
@@ -424,14 +429,8 @@ export function RoutesModal({ visible, onClose }: Props) {
         </Text>
         {otherDriver ? <Text style={styles.stopWarn}>Currently with {booking.driverName ?? 'another driver'}</Text> : null}
         {booking.lat === null || booking.lng === null ? <Text style={styles.stopWarn}>No map position: this stop is not in the plan.</Text> : null}
-        {plan ? (
-          <Text style={[styles.stopPlan, late && styles.stopPlanLate]}>
-            {plan.driveMinutes > 0 ? `${minutesLabel(plan.driveMinutes)} drive (${plan.driveMiles} mi) · ` : ''}
-            planned {londonTime(plan.arriveAtMs)}
-            {plan.waitMinutes > 15 ? ` · ${minutesLabel(plan.waitMinutes)} wait` : ''}
-            {late ? ` · ${minutesLabel(plan.lateMinutes)} after the window` : ''}
-          </Text>
-        ) : null}
+        {timedFirst ? <Text style={styles.stopWarn}>Under way now: timed first, ahead of the stops above it.</Text> : null}
+        {timing ? <Text style={[styles.stopPlan, late && styles.stopPlanLate]}>{timing}</Text> : null}
         <View style={styles.stopActions}>
           <SmallButton label="Up" accessibilityLabel={`Move ${booking.refNumber} earlier`} disabled={working || index === 0} onPress={() => { void saveOrder(route, moveItem(route.stopIds, index, -1)); }} />
           <SmallButton label="Down" accessibilityLabel={`Move ${booking.refNumber} later`} disabled={working || index === route.stopIds.length - 1} onPress={() => { void saveOrder(route, moveItem(route.stopIds, index, 1)); }} />
@@ -446,6 +445,7 @@ export function RoutesModal({ visible, onClose }: Props) {
   const renderRoute = (route: DayRoute) => {
     const stops = route.stopIds.map((id) => bookingById.get(id)).filter((stop): stop is RouteBooking => Boolean(stop));
     const planned = new Map(route.plan.stops.map((stop) => [stop.id, stop]));
+    const fixed = new Map((route.schedule?.stops ?? []).map((stop) => [stop.id, stop]));
     const working = busy !== null;
     const selectedCount = unrouted.filter((booking) => selected.includes(booking.id)).length;
     return (
@@ -453,11 +453,7 @@ export function RoutesModal({ visible, onClose }: Props) {
         <View style={styles.routeHead}>
           <View style={styles.routeHeadCopy}>
             <Text style={styles.routeTitle} numberOfLines={1}>{route.driverName ?? 'No driver yet'}</Text>
-            <Text style={styles.routeMeta}>
-              {stops.length} {stops.length === 1 ? 'stop' : 'stops'}
-              {route.plan.stops.length > 0 ? ` · ${route.plan.totalMiles} mi · ${minutesLabel(route.plan.totalDriveMinutes)} driving` : ''}
-              {route.plan.finishAtMs ? ` · done about ${londonTime(route.plan.finishAtMs)}` : ''}
-            </Text>
+            <Text style={styles.routeMeta}>{routeSummaryLine(route.plan, stops.length)}</Text>
             <Text style={styles.routeMeta}>
               Starts from: {route.start.label}{route.plan.startAtMs ? `, leaving about ${londonTime(route.plan.startAtMs)}` : ''}
             </Text>
@@ -482,7 +478,7 @@ export function RoutesModal({ visible, onClose }: Props) {
           <SmallButton label="Delete" tone="danger" disabled={working} onPress={() => removeRoute(route)} />
         </View>
         {mapRouteId === route.id ? <RouteMap route={route} stops={stops} planned={planned} /> : null}
-        {stops.length === 0 ? <Text style={styles.empty}>No stops yet. Select bookings above and add them.</Text> : stops.map((stop, index) => renderStop(route, stop, index, planned))}
+        {stops.length === 0 ? <Text style={styles.empty}>No stops yet. Select bookings above and add them.</Text> : stops.map((stop, index) => renderStop(route, stop, index, planned, fixed))}
         <SmallButton
           label={busy === `assign:${route.id}` ? 'Assigning...' : route.status === 'assigned' ? 'Assign again (after changes)' : route.driverId ? `Assign route to ${route.driverName ?? 'driver'}` : 'Choose a driver to assign'}
           tone="primary"
