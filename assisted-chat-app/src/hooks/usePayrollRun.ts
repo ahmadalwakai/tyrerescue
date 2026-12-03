@@ -19,12 +19,14 @@ export function usePayrollRun(companyId: string, runId: string) {
   const [finaliseResult, setFinaliseResult] = useState<FinalisedRunSummaryDto | null>(null);
   const [review, setReview] = useState<ReviewDto | null>(null);
   const [payslips, setPayslips] = useState<PayslipDocumentDto[]>([]);
+  const [payslipsLoading, setPayslipsLoading] = useState(false);
+  const [payslipsError, setPayslipsError] = useState<string | null>(null);
   const [rtiGuard, setRtiGuard] = useState<SubmissionReadinessDto | null>(null);
 
   const loadReview = useCallback(async () => {
     try {
       const res = await api.get<{ review: ReviewDto | null }>(
-        `/api/admin/tax/companies/${companyId}/payroll/runs/${runId}/review`,
+        `/api/admin/tax/companies/${encodeURIComponent(companyId)}/payroll/runs/${encodeURIComponent(runId)}/review`,
       );
       setReview(res.review);
     } catch {
@@ -38,7 +40,7 @@ export function usePayrollRun(companyId: string, runId: string) {
       setReviewError(null);
       try {
         const res = await api.post<{ review: ReviewDto }>(
-          `/api/admin/tax/companies/${companyId}/payroll/runs/${runId}/review`,
+          `/api/admin/tax/companies/${encodeURIComponent(companyId)}/payroll/runs/${encodeURIComponent(runId)}/review`,
           req,
         );
         setReview(res.review);
@@ -63,7 +65,7 @@ export function usePayrollRun(companyId: string, runId: string) {
       setReviewError(null);
       try {
         const res = await api.patch<{ review: ReviewDto }>(
-          `/api/admin/tax/companies/${companyId}/payroll/runs/${runId}/review`,
+          `/api/admin/tax/companies/${encodeURIComponent(companyId)}/payroll/runs/${encodeURIComponent(runId)}/review`,
           req,
         );
         setReview(res.review);
@@ -88,7 +90,7 @@ export function usePayrollRun(companyId: string, runId: string) {
       setFinaliseError(null);
       try {
         const result = await api.post<FinalisedRunSummaryDto>(
-          `/api/admin/tax/companies/${companyId}/payroll/runs/${runId}/finalise`,
+          `/api/admin/tax/companies/${encodeURIComponent(companyId)}/payroll/runs/${encodeURIComponent(runId)}/finalise`,
           req,
         );
         setFinaliseResult(result);
@@ -108,20 +110,24 @@ export function usePayrollRun(companyId: string, runId: string) {
   );
 
   const loadPayslips = useCallback(async () => {
+    setPayslipsLoading(true);
+    setPayslipsError(null);
     try {
       const res = await api.get<{ payslips: PayslipDocumentDto[] }>(
-        `/api/admin/tax/companies/${companyId}/payroll/runs/${runId}/payslips`,
+        `/api/admin/tax/companies/${encodeURIComponent(companyId)}/payroll/runs/${encodeURIComponent(runId)}/payslips`,
       );
       setPayslips(res.payslips);
-    } catch {
-      // non-fatal
+    } catch (err) {
+      setPayslipsError(err instanceof Error ? err.message : 'Could not load payslips.');
+    } finally {
+      setPayslipsLoading(false);
     }
   }, [companyId, runId]);
 
   const checkRtiReadiness = useCallback(async () => {
     try {
       const guard = await api.get<SubmissionReadinessDto>(
-        `/api/admin/tax/companies/${companyId}/payroll/runs/${runId}/rti`,
+        `/api/admin/tax/companies/${encodeURIComponent(companyId)}/payroll/runs/${encodeURIComponent(runId)}/rti`,
       );
       setRtiGuard(guard);
     } catch {
@@ -137,6 +143,8 @@ export function usePayrollRun(companyId: string, runId: string) {
     finaliseError,
     finaliseResult,
     payslips,
+    payslipsLoading,
+    payslipsError,
     rtiGuard,
     loadReview,
     submitForReview,

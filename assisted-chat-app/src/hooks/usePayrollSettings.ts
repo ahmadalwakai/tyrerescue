@@ -11,7 +11,7 @@ export function usePayrollSettings(companyId: string) {
   const [write,setWrite]=useState<{scope:object;saving:boolean;error:TaxApiError|null;notice:string|null}>({scope,saving:false,error:null,notice:null});
   const pending=useRef<object|null>(null); const reads=useRef(0);
   useEffect(()=>{pending.current=null;reads.current+=1;},[scope]);
-  const path=`/api/admin/tax/companies/${companyId}/payroll/settings`;
+  const path=`/api/admin/tax/companies/${encodeURIComponent(companyId)}/payroll/settings`;
   const load=useCallback(async()=>{
     if(!isCurrent()||pending.current)return;
     const sequence=++reads.current;setState({scope,data:null,setup:null,loading:true,error:null});

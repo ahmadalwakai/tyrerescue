@@ -49,7 +49,7 @@ export function useTaxPayrollOverview(companyId: string) {
     setState({ scope, data: null, loading: true, error: null });
     try {
       const payload = await api.get<unknown>(
-        `/api/admin/tax/companies/${companyId}/overview`,
+        `/api/admin/tax/companies/${encodeURIComponent(companyId)}/overview`,
         { signal: controller.signal },
       );
       if (!isCurrent() || controller.signal.aborted || sequence.current !== request) return;

@@ -1,6 +1,8 @@
 import { useCallback, useEffect } from 'react';
 import {
+  ActivityIndicator,
   FlatList,
+  Pressable,
   StyleSheet,
   Text,
   View,
@@ -12,7 +14,7 @@ import type { PayslipDocumentDto } from '@/types/tax-payroll';
 
 export default function PayslipsScreen() {
   const { companyId, runId } = useLocalSearchParams<{ companyId: string; runId: string }>();
-  const { payslips, loadPayslips } = usePayrollRun(companyId, runId);
+  const { payslips, payslipsLoading, payslipsError, loadPayslips } = usePayrollRun(companyId, runId);
 
   useEffect(() => {
     void loadPayslips();
@@ -31,6 +33,30 @@ export default function PayslipsScreen() {
       )}
     </View>
   ), []);
+
+  if (payslipsLoading && !payslips.length) {
+    return (
+      <View style={styles.centered}>
+        <ActivityIndicator color={colors.text} />
+      </View>
+    );
+  }
+
+  if (payslipsError && !payslips.length) {
+    return (
+      <View style={styles.centered}>
+        <Text style={styles.error}>Could not load payslips. {payslipsError}</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Retry loading payslips"
+          onPress={() => void loadPayslips()}
+          style={styles.retry}
+        >
+          <Text style={styles.retryText}>Retry</Text>
+        </Pressable>
+      </View>
+    );
+  }
 
   if (!payslips.length) {
     return (
@@ -63,4 +89,7 @@ const styles = StyleSheet.create({
   filename: { fontSize: 13, fontWeight: '600', color: colors.text },
   meta: { fontSize: 11, color: colors.muted },
   hint: { fontSize: 11, color: colors.muted, fontStyle: 'italic' },
+  error: { fontSize: 13, color: colors.text, textAlign: 'center', marginBottom: 12 },
+  retry: { minHeight: 44, paddingHorizontal: 18, justifyContent: 'center', borderRadius: 8, backgroundColor: colors.surface },
+  retryText: { fontSize: 14, fontWeight: '600', color: colors.text },
 });
