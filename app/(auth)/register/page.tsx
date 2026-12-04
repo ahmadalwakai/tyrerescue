@@ -16,6 +16,7 @@ import {
 } from '@chakra-ui/react';
 
 import { colorTokens as c, inputProps } from '@/lib/design-tokens';
+import { HONEYPOT_FIELD } from '@/lib/security/honeypot';
 import { anim } from '@/lib/animations';
 
 export default function RegisterPage() {
@@ -26,6 +27,8 @@ export default function RegisterPage() {
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  // Honeypot: must stay empty. People never see or focus the field.
+  const [companyWebsite, setCompanyWebsite] = useState('');
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
@@ -51,7 +54,7 @@ export default function RegisterPage() {
       const res = await fetch('/api/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, email, password, phone: phone || undefined }),
+        body: JSON.stringify({ name, email, password, phone: phone || undefined, [HONEYPOT_FIELD]: companyWebsite }),
       });
 
       const data = await res.json();
@@ -196,6 +199,17 @@ export default function RegisterPage() {
                 required
               />
             </Field.Root>
+
+            <Box aria-hidden="true" position="absolute" left="-10000px" width="1px" height="1px" overflow="hidden">
+              <input
+                type="text"
+                name={HONEYPOT_FIELD}
+                tabIndex={-1}
+                autoComplete="off"
+                value={companyWebsite}
+                onChange={(e) => setCompanyWebsite(e.target.value)}
+              />
+            </Box>
 
             <Button
               type="submit"

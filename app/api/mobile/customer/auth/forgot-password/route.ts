@@ -43,7 +43,9 @@ export async function POST(request: Request) {
       .where(eq(users.email, email))
       .limit(1);
 
-    if (!user || user.role !== 'customer') {
+    // Staff and driver addresses get the link too, as the website's form already
+    // does. Answering "sent" and sending nothing left them waiting for it.
+    if (!user) {
       return NextResponse.json({ success: true, message: SUCCESS_MESSAGE });
     }
 

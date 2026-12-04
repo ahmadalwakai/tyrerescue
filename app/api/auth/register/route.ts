@@ -10,6 +10,8 @@ import { v4 as uuidv4 } from 'uuid';
 import { createNotificationAndSend } from '@/lib/email/resend';
 import { welcome, verifyEmail } from '@/lib/email/templates';
 import { checkRateLimit, getClientIp, RATE_LIMITS, logSecurityRejection, rateLimitedResponse } from '@/lib/security';
+import { isHoneypotFilled } from '@/lib/security/honeypot';
+import { looksMachineMadeName, MACHINE_NAME_MESSAGE } from '@/lib/security/signup-abuse';
 
 const registerSchema = z.object({
   name: z.string().min(2, 'Name must be at least 2 characters'),
@@ -34,6 +36,16 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
 
+    // A bot that fills every field also fills the hidden one. Answer as if it
+    // had worked, so there is nothing to learn from the reply.
+    if (isHoneypotFilled(body)) {
+      logSecurityRejection({ req: request, reason: 'honeypot', route: '/api/auth/register', status: 200, routeKey: 'register' });
+      return NextResponse.json({
+        success: true,
+        message: 'Account created successfully. Please check your email to verify your account.',
+      });
+    }
+
     // Validate input
     const validation = registerSchema.safeParse(body);
     if (!validation.success) {
@@ -44,6 +56,11 @@ export async function POST(request: NextRequest) {
     }
 
     const { name, email, password, phone } = validation.data;
+
+    if (looksMachineMadeName(name)) {
+      logSecurityRejection({ req: request, reason: 'invalid_input', route: '/api/auth/register', status: 400, routeKey: 'register' });
+      return NextResponse.json({ error: MACHINE_NAME_MESSAGE }, { status: 400 });
+    }
 
     // Check if email already exists
     const [existingUser] = await db

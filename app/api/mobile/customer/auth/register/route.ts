@@ -11,6 +11,7 @@ import {
 import { db } from '@/lib/db';
 import { users } from '@/lib/db/schema';
 import { checkRateLimit, getClientIp, RATE_LIMITS, logSecurityRejection, rateLimitedResponse } from '@/lib/security';
+import { looksMachineMadeName, MACHINE_NAME_MESSAGE } from '@/lib/security/signup-abuse';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -47,6 +48,10 @@ export async function POST(request: Request) {
     }
 
     const data = parsed.data;
+    if (looksMachineMadeName(data.name)) {
+      logSecurityRejection({ req: request, reason: 'invalid_input', route: '/api/mobile/customer/auth/register', status: 400, routeKey: 'register' });
+      return NextResponse.json({ error: MACHINE_NAME_MESSAGE }, { status: 400 });
+    }
     const email = data.email.trim().toLowerCase();
     const [existingUser] = await db
       .select()
