@@ -1,3 +1,5 @@
+import { PUBLIC_PRICES as P, gbp } from '@/lib/pricing';
+
 export type CampaignNetwork = 'Search Network Only';
 export type CurrencyCode = 'GBP';
 export type BiddingStrategy = 'Maximize Conversions';
@@ -88,25 +90,25 @@ export const EMERGENCY_PRICE_ITEMS = [
     id: 'fitting',
     service: 'mobile-tyre-fitting',
     label: 'Tyre fitting',
-    fromAmount: 20,
-    unit: 'per tyre fitting fee',
-    note: 'Tyre price varies by size and brand.',
+    fromAmount: P.mobileJobFrom,
+    unit: 'one tyre fitted at your address',
+    note: `Fitting ${gbp(P.fittingPerTyre)} per tyre, travel from ${gbp(P.travelFrom)}. Tyre price varies by size and brand.`,
   },
   {
     id: 'emergency',
     service: 'emergency-tyre-fitting',
     label: 'Emergency callout',
-    fromAmount: 49,
-    unit: 'callout fee',
-    note: 'Confirmed before dispatch. Tyre price is separate.',
+    fromAmount: P.emergencyJobFrom,
+    unit: 'emergency callout, one tyre',
+    note: `Includes the ${gbp(P.emergencyPriorityFee)} priority fee, fitting and travel. Confirmed before dispatch. Tyre price is separate.`,
   },
   {
     id: 'punctureRepair',
     service: 'puncture-repair',
     label: 'Puncture repair',
-    fromAmount: 25,
-    unit: 'repair where safe',
-    note: 'Subject to the tyre being legally repairable.',
+    fromAmount: P.mobileRepairFrom,
+    unit: 'repair visit where safe',
+    note: `Repair ${gbp(P.repairPerTyre)} plus travel from ${gbp(P.travelFrom)}. Subject to the tyre being legally repairable.`,
   },
 ] as const satisfies readonly PriceItem[];
 

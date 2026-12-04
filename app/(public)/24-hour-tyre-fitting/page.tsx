@@ -5,6 +5,7 @@ import { Nav } from '@/components/ui/Nav';
 import { Footer } from '@/components/ui/Footer';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { SEO_RESPONSE_TIME_LABEL } from '@/lib/seo/response-time';
+import { PUBLIC_PRICES as P, gbp } from '@/lib/pricing';
 import {
   getLocalBusinessSchema,
   getBreadcrumbSchema,
@@ -55,7 +56,7 @@ const faqs = [
   {
     question: 'How much does a 24-hour emergency tyre callout cost?',
     answer:
-      'Our emergency callout fee starts from £49, which is confirmed before we dispatch a fitter. The tyre cost is separate and depends on size and brand. We give you a full itemised quote including callout fee, tyre, and fitting before any work begins — no surprises on your bill.',
+      `An emergency callout starts from ${gbp(P.emergencyJobFrom)} plus the tyre: a ${gbp(P.emergencyPriorityFee)} priority fee, fitting at ${gbp(P.emergencyFittingPerTyre)} per tyre and travel from ${gbp(P.emergencyTravelFrom)}, which rises with distance. The tyre cost is separate and depends on size and brand. We give you the total before any work begins, and the rate is the same day and night.`,
   },
   {
     question: 'How quickly can a fitter reach me in the middle of the night?',
@@ -173,7 +174,7 @@ export default function TwentyFourHourTyreFittingPage() {
             <div style={s.trustBar}>
               <span style={s.trustItem}>★ Available right now — 24/7</span>
               <span style={s.trustItem}>★ Night callouts answered immediately</span>
-              <span style={s.trustItem}>★ Emergency callout from £49</span>
+              <span style={s.trustItem}>★ Emergency callout from {gbp(P.emergencyJobFrom)} + tyre</span>
               <span style={s.trustItem}>★ All of Scotland covered</span>
             </div>
           </div>
@@ -208,14 +209,16 @@ export default function TwentyFourHourTyreFittingPage() {
           <div style={s.wrap}>
             <h2 style={s.h2}>24 Hour Callout Pricing</h2>
             <p style={s.lead2}>
-              All prices confirmed before dispatch. Our 24-hour emergency rate is the same
+              All prices confirmed before dispatch. The smallest emergency job is{' '}
+              {gbp(P.emergencyJobFrom)} plus the tyre. Our 24-hour emergency rate is the same
               as our daytime emergency rate — no night premium.
             </p>
             <div style={s.pricingRow}>
               {[
-                { label: 'Emergency callout fee', amount: 'from £49', note: 'Confirmed before we dispatch. Same rate day and night.' },
-                { label: 'Tyre fitting (per tyre)', amount: 'from £20', note: 'Tyre cost is separate. We quote the total before starting.' },
-                { label: 'Puncture repair', amount: 'from £25', note: 'Only where the tyre is legally repairable.' },
+                { label: 'Emergency priority fee', amount: gbp(P.emergencyPriorityFee), note: 'Same rate day and night.' },
+                { label: 'Travel to you', amount: `from ${gbp(P.emergencyTravelFrom)}`, note: 'Rises with distance. Confirmed before we dispatch.' },
+                { label: 'Tyre fitting (per tyre)', amount: gbp(P.emergencyFittingPerTyre), note: 'Tyre cost is separate. We quote the total before starting.' },
+                { label: 'Puncture repair', amount: gbp(P.emergencyRepairPerTyre), note: 'Instead of fitting, only where the tyre is legally repairable.' },
               ].map((item) => (
                 <div key={item.label} style={s.pricingCard}>
                   <p style={s.pricingLabel}>{item.label}</p>

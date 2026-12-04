@@ -6,7 +6,7 @@ import { getCityLocalBusinessSchema, getLocalBusinessSchema } from '@/lib/seo/sc
 import { getCityPriceData, priceCitySlugs } from '@/lib/seo/cities';
 import { cityContent } from '@/lib/data/cityContent';
 import { WORKSHOP_ADDRESS, WORKSHOP_ADDRESS_LABEL } from '@/lib/config/business-contact';
-import { SERVICE_PRICING } from '@/lib/pricing';
+import { SERVICE_PRICING, gbp } from '@/lib/pricing';
 import { SEO_RESPONSE_TIME_LABEL } from '@/lib/seo/response-time';
 
 // The booking widget has its own coverage. Here the real server page is rendered
@@ -17,11 +17,11 @@ vi.mock('@/app/(public)/mobile-tyre-fitting-price/[city]/CityQuoteWidget', () =>
 
 describe('SEO service offer prices', () => {
   it.each([
-    ['mobile-tyre-fitting', 20, 'per tyre'],
-    ['tyre-fitting', 20, 'per tyre'],
-    ['emergency-tyre-fitting', 49, 'charged separately'],
-    ['tyre-repair', 25, 'repairable'],
-    ['puncture-repair', 25, 'repairable'],
+    ['mobile-tyre-fitting', 47, 'travel to you starts at £24'],
+    ['tyre-fitting', 47, 'per tyre'],
+    ['emergency-tyre-fitting', 96.6, 'charged separately'],
+    ['tyre-repair', 49, 'repairable'],
+    ['puncture-repair', 49, 'travel to you starts at £24'],
   ])('publishes a numeric fee with its conditions for %s', (slug, fee, condition) => {
     const schema = getCityLocalBusinessSchema({
       cityName: 'Glasgow',
@@ -61,17 +61,18 @@ describe('City price pages', () => {
     expect(title.absolute).toBe(`Mobile Tyre Fitting ${city.name} Prices | Tyre Rescue`);
     expect(title.absolute.match(/Tyre Rescue/g)).toHaveLength(1);
     expect(metadata.alternates?.canonical).toBe(`https://www.tyrerescue.uk/mobile-tyre-fitting-${slug}-price`);
-    expect(metadata.description).toContain(`£${SERVICE_PRICING.fitting.from} per tyre plus tyre cost`);
-    expect(metadata.description).toContain(`callout from £${SERVICE_PRICING.emergency.from}`);
+    expect(metadata.description).toContain(`A fitting visit from ${gbp(SERVICE_PRICING.fitting.from)} plus tyre cost`);
+    expect(metadata.description).toContain(`callout from ${gbp(SERVICE_PRICING.emergency.from)} plus tyre`);
     expect(metadata.description).not.toMatch(/£45|£65|£90/);
 
     const rows = $('tbody tr').map((_, row) => $(row).text()).get();
-    expect(rows[0]).toContain(`From £${SERVICE_PRICING.fitting.from}`);
+    expect(rows[0]).toContain(`From ${gbp(SERVICE_PRICING.fitting.from)}`);
     expect(rows[0]).toContain('charged separately');
     expect(rows[1]).toContain('Quote by size and brand');
-    expect(rows[2]).toContain(`From £${SERVICE_PRICING.emergency.from}`);
+    expect(rows[2]).toContain(`From ${gbp(SERVICE_PRICING.emergency.from)}`);
     expect(rows[2]).toContain('charged separately');
-    expect(rows[3]).toContain(`From £${SERVICE_PRICING.punctureRepair.from}`);
+    expect(rows[3]).toContain(`From ${gbp(SERVICE_PRICING.punctureRepair.from)}`);
+    expect($('main').text()).toContain('rises with the distance our fitter travels');
     expect($('main').text()).not.toMatch(/VAT not applicable|all including fitting|£45|£65|£90/);
 
     const structured = $('script[type="application/ld+json"]').toArray()

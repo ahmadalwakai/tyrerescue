@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   alternates: { canonical: 'https://www.tyrerescue.uk/tyres' },
   openGraph: {
     title: 'Buy Tyres Scotland | Mobile Fitting Included | Tyre Rescue',
-    description: 'Browse and buy tyres online. Mobile fitting to your location across all of Scotland. Budget from ~£40, premium from ~£80. Call 0333 015 2519.',
+    description: 'Browse and buy tyres online. Mobile fitting to your location across all of Scotland, or fitting at our Glasgow shop. Prices are shown per tyre. Call 0333 015 2519.',
     url: 'https://www.tyrerescue.uk/tyres',
     type: 'website',
   },

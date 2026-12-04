@@ -5,6 +5,7 @@ import { Nav } from '@/components/ui/Nav';
 import { Footer } from '@/components/ui/Footer';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { SEO_RESPONSE_TIME_LABEL } from '@/lib/seo/response-time';
+import { PUBLIC_PRICES as P, gbp } from '@/lib/pricing';
 import {
   getLocalBusinessSchema,
   getBreadcrumbSchema,
@@ -17,7 +18,7 @@ const SITE_URL = 'https://www.tyrerescue.uk';
 export const metadata: Metadata = {
   title: 'Mobile Tyre Fitting Scotland | All Cities | 24/7 | Tyre Rescue',
   description:
-    'Mobile tyre fitting across all of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Dundee, Perth, Highlands, Borders and Islands. We come to you. Fitting from £20. Emergency callout from £49. Call 0333 015 2519.',
+    `Mobile tyre fitting across all of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Dundee, Perth, Highlands, Borders and Islands. We come to you. Fitting visit from ${gbp(P.mobileJobFrom)} + tyre. Emergency callout from ${gbp(P.emergencyJobFrom)} + tyre. Call 0333 015 2519.`,
   keywords: [
     'mobile tyre fitting scotland',
     'mobile tyre fitter scotland',
@@ -34,7 +35,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: 'Mobile Tyre Fitting Scotland | All Cities | Tyre Rescue',
     description:
-      'Mobile tyre fitting across all of Scotland — from Glasgow to Shetland. We come to your exact location. Fitting from £20. Emergency callout from £49.',
+      `Mobile tyre fitting across all of Scotland — from Glasgow to Shetland. We come to your exact location. Fitting visit from ${gbp(P.mobileJobFrom)} + tyre. Emergency callout from ${gbp(P.emergencyJobFrom)} + tyre.`,
     url: `${SITE_URL}/mobile-tyre-fitting`,
     type: 'website',
     images: [{ url: `${SITE_URL}/images/home/slide-1.webp`, width: 1200, height: 630, alt: 'Mobile tyre fitting Scotland — Tyre Rescue' }],
@@ -42,7 +43,7 @@ export const metadata: Metadata = {
   twitter: {
     card: 'summary_large_image',
     title: 'Mobile Tyre Fitting Scotland | Tyre Rescue',
-    description: 'We come to your exact location across all of Scotland. Fitting from £20. Emergency callout from £49. Call 0333 015 2519.',
+    description: `We come to your exact location across all of Scotland. Fitting visit from ${gbp(P.mobileJobFrom)} + tyre. Emergency callout from ${gbp(P.emergencyJobFrom)} + tyre. Call 0333 015 2519.`,
     images: [`${SITE_URL}/images/home/slide-1.webp`],
   },
 };
@@ -91,7 +92,7 @@ const faqs = [
   },
   {
     question: 'How much does mobile tyre fitting cost in Scotland?',
-    answer: 'Fitting fee starts from £20 per tyre. Tyre prices vary by size and brand — budget tyres from around £40, premium from £80+. Emergency callout fee is from £49. Puncture repair from £25. We give you a full itemized quote before any work begins.',
+    answer: `Your price is the tyre plus the job. At your address the job starts at ${gbp(P.mobileJobFrom)} for one tyre: fitting is ${gbp(P.fittingPerTyre)} per tyre and travel starts at ${gbp(P.travelFrom)} and rises with distance. An emergency callout starts at ${gbp(P.emergencyJobFrom)} plus the tyre, and a puncture repair visit at ${gbp(P.mobileRepairFrom)}. Tyre prices vary by size and brand. You see the tyre price and the total before any work begins.`,
   },
   {
     question: 'How quickly can a mobile tyre fitter reach me in Scotland?',
@@ -174,7 +175,8 @@ export default function MobileTyreFittingPage() {
             <h1 style={s.h1}>Mobile Tyre Fitting Scotland</h1>
             <p style={s.lead}>
               We come to you — home, work, car park, or roadside. Covering all of Scotland from
-              Glasgow to Shetland. Fitting from £20. Emergency callout from £49.
+              Glasgow to Shetland. A fitting visit starts at {gbp(P.mobileJobFrom)} plus the tyre,
+              an emergency callout at {gbp(P.emergencyJobFrom)} plus the tyre.
               Available 24 hours a day, 7 days a week.
             </p>
             <div style={s.ctaRow}>
@@ -186,7 +188,7 @@ export default function MobileTyreFittingPage() {
               <span style={s.trustItem}>★★★★★ 4.8 / 5 on Google</span>
               <span style={s.trustItem}>34 Scottish cities covered</span>
               <span style={s.trustItem}>G to ZE postcodes</span>
-              <span style={s.trustItem}>Fitting from £20</span>
+              <span style={s.trustItem}>Fitting visit from {gbp(P.mobileJobFrom)} + tyre</span>
             </div>
           </div>
         </header>
@@ -195,13 +197,13 @@ export default function MobileTyreFittingPage() {
           <div style={s.wrap}>
             <h2 style={s.h2}>Prices for Mobile Tyre Fitting in Scotland</h2>
             <p style={{ color: '#A1A1AA', fontSize: '16px', maxWidth: '700px', marginBottom: '0' }}>
-              All prices shown are guide prices. Your final quote is confirmed before any work begins — no surprises.
+              These are starting prices, for an address close to us on a weekday. Travel rises with distance, and your total is confirmed before any work begins.
             </p>
             <div style={s.pricingRow}>
               {[
-                { label: 'Mobile tyre fitting', amount: 'from £20', note: 'Per tyre fitting fee. Tyre price separate.' },
-                { label: 'Emergency callout', amount: 'from £49', note: 'Confirmed before dispatch. Tyre price separate.' },
-                { label: 'Puncture repair', amount: 'from £25', note: 'Where the tyre is legally repairable.' },
+                { label: 'Mobile tyre fitting', amount: `from ${gbp(P.mobileJobFrom)}`, note: `One tyre fitted at your address: fitting ${gbp(P.fittingPerTyre)} per tyre, travel from ${gbp(P.travelFrom)}. Tyre price separate.` },
+                { label: 'Emergency callout', amount: `from ${gbp(P.emergencyJobFrom)}`, note: `Includes the ${gbp(P.emergencyPriorityFee)} priority fee, fitting and travel. Tyre price separate.` },
+                { label: 'Puncture repair', amount: `from ${gbp(P.mobileRepairFrom)}`, note: `Repair ${gbp(P.repairPerTyre)} plus travel from ${gbp(P.travelFrom)}, where the tyre is legally repairable.` },
               ].map((item) => (
                 <div key={item.label} style={s.pricingCard}>
                   <p style={s.pricingLabel}>{item.label}</p>

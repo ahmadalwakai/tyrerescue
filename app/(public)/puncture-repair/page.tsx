@@ -5,6 +5,7 @@ import { Nav } from '@/components/ui/Nav';
 import { Footer } from '@/components/ui/Footer';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { SEO_RESPONSE_TIME_LABEL } from '@/lib/seo/response-time';
+import { PUBLIC_PRICES as P, gbp } from '@/lib/pricing';
 import {
   getLocalBusinessSchema,
   getBreadcrumbSchema,
@@ -16,7 +17,7 @@ const SITE_URL = 'https://www.tyrerescue.uk';
 export const metadata: Metadata = {
   title: 'Puncture Repair Scotland | Mobile Roadside Repair | Tyre Rescue',
   description:
-    'Mobile puncture repair across all of Scotland. We come to you — roadside, home, or car park. Repair from £25 where safe and legal. Can\'t be repaired? We\'ll fit a replacement. Call 0333 015 2519.',
+    `Mobile puncture repair across all of Scotland. We come to you — roadside, home, or car park. Repair visit from ${gbp(P.mobileRepairFrom)} where safe and legal. Can't be repaired? We'll fit a replacement. Call 0333 015 2519.`,
   keywords: [
     'puncture repair scotland',
     'mobile puncture repair',
@@ -31,7 +32,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: 'Puncture Repair Scotland | Mobile | Tyre Rescue',
     description:
-      'Mobile puncture repair across Scotland. We come to you. Repair from £25. Available 24/7. Call 0333 015 2519.',
+      `Mobile puncture repair across Scotland. We come to you. Repair visit from ${gbp(P.mobileRepairFrom)}. Available 24/7. Call 0333 015 2519.`,
     url: `${SITE_URL}/puncture-repair`,
     type: 'website',
     images: [{ url: `${SITE_URL}/images/home/slide-1.webp`, width: 1200, height: 630, alt: 'Puncture repair Scotland — Tyre Rescue' }],
@@ -41,7 +42,7 @@ export const metadata: Metadata = {
 const faqs = [
   {
     question: 'How much does puncture repair cost in Scotland?',
-    answer: 'Our mobile puncture repair starts from £25 where the tyre is legally repairable. This includes the repair itself and rebalancing. If the tyre cannot be legally repaired (damage outside the repairable zone, or sidewall damage), we will advise a replacement tyre — quoted separately before any work.',
+    answer: 'A mobile puncture repair visit starts from ' + gbp(P.mobileRepairFrom) + ' where the tyre is legally repairable: the repair is ' + gbp(P.repairPerTyre) + ' and travel to you starts at ' + gbp(P.travelFrom) + ' and rises with distance. This includes the repair itself and rebalancing. If the tyre cannot be legally repaired (damage outside the repairable zone, or sidewall damage), we will advise a replacement tyre — quoted separately before any work.',
   },
   {
     question: 'Can all punctures be repaired?',
@@ -131,7 +132,7 @@ export default function PunctureRepairPage() {
             <h1 style={s.h1}>Puncture Repair Scotland</h1>
             <p style={s.lead}>
               We come to your exact location — roadside, driveway, or car park — and repair your
-              puncture on the spot. Repair from £25 where safe and legal. If it cannot be repaired,
+              puncture on the spot. A repair visit starts at {gbp(P.mobileRepairFrom)} where safe and legal. If it cannot be repaired,
               we fit a replacement tyre straight away. Available 24/7 across all of Scotland.
             </p>
             <div style={s.ctaRow}>
@@ -169,9 +170,11 @@ export default function PunctureRepairPage() {
               <div style={s.infoCard}>
                 <p style={s.infoTitle}>Pricing</p>
                 <p style={s.infoText}>
-                  Repair: from £25. Replacement tyre: from £40 (budget) + £20 fitting. Emergency
-                  callout: from £49 (included in repair price). Full quote confirmed before work
-                  begins.
+                  Repair: {gbp(P.repairPerTyre)}, plus travel from {gbp(P.travelFrom)}. As an emergency
+                  callout: {gbp(P.emergencyRepairPerTyre)} for the repair, a {gbp(P.emergencyPriorityFee)} priority
+                  fee and travel from {gbp(P.emergencyTravelFrom)}. A replacement tyre is priced by size
+                  and brand, with fitting at {gbp(P.fittingPerTyre)} per tyre. Full quote confirmed before
+                  work begins.
                 </p>
               </div>
             </div>

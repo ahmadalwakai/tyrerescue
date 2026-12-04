@@ -39,7 +39,7 @@ export const cityContent: Record<string, CityContent> = {
     uniqueIntro:
       `We cover Edinburgh seven days a week, dispatching from our Glasgow base along the M8 corridor. From Leith and Portobello in the east to Corstorphine and Balerno in the west, our fitters navigate the city daily. Whether you are on Princes Street, stuck on the A720 City Bypass, or at home in Morningside, we aim to reach you ${SEO_RESPONSE_TIME_LABEL} after your call.`,
     uniqueBody:
-      'Edinburgh drivers face unique challenges — the Old Town cobbles, the congested A8 approach, and the notorious A720 ring road all put extra strain on tyres. Our fitters carry a full range of sizes for hatchbacks, estate cars, SUVs and vans, including run-flat replacements for BMW and Mercedes drivers common in the EH postcode area. Prices to Edinburgh include the full callout with no hidden M8 surcharge. We also serve Musselburgh, Dalkeith, Loanhead and Penicuik from the same dispatch.',
+      'Edinburgh drivers face unique challenges — the Old Town cobbles, the congested A8 approach, and the notorious A720 ring road all put extra strain on tyres. Our fitters carry a full range of sizes for hatchbacks, estate cars, SUVs and vans, including run-flat replacements for BMW and Mercedes drivers common in the EH postcode area. Prices to Edinburgh include travel, which is priced by distance and shown in your total before you pay. We also serve Musselburgh, Dalkeith, Loanhead and Penicuik from the same dispatch.',
     neighborCities: ['glasgow', 'livingston', 'dunfermline', 'kirkcaldy', 'falkirk'],
   },
   dundee: {
@@ -147,7 +147,7 @@ export const cityContent: Record<string, CityContent> = {
     uniqueIntro:
       `Kirkcaldy is covered by our Fife service zone, with fitters dispatched via the M8 and A92 coastal route. Our typical response time in Kirkcaldy is ${SEO_RESPONSE_TIME_LABEL}. We cover the town centre, Dysart, Burntisland, Kinghorn, and the KY1–KY2 postcode range. Emergency callouts take priority and are accepted 24 hours a day.`,
     uniqueBody:
-      'The A92 Fife Coastal Route is the main artery through Kirkcaldy, and tyre damage from the road\'s surface transitions and roadworks is a common callout. The Mercat Shopping Centre, Gallatown retail areas and the Ravenscraig Hospital approach are all within our regular service footprint. We also cover Glenrothes and Leslie to the north on request. All prices quoted for Kirkcaldy include the full callout — no Forth Bridge toll surcharges.',
+      'The A92 Fife Coastal Route is the main artery through Kirkcaldy, and tyre damage from the road\'s surface transitions and roadworks is a common callout. The Mercat Shopping Centre, Gallatown retail areas and the Ravenscraig Hospital approach are all within our regular service footprint. We also cover Glenrothes and Leslie to the north on request. All prices quoted for Kirkcaldy include travel, which is priced by distance; there is no bridge toll charge.',
     neighborCities: ['edinburgh', 'dundee', 'dunfermline', 'perth'],
   },
   perth: {

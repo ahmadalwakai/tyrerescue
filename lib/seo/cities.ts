@@ -26,7 +26,7 @@ export const cityData: Record<string, CityPriceData> = {
   edinburgh: {
     name: 'Edinburgh',
     description:
-      "We cover Edinburgh seven days a week from early morning through to late evening. From Leith Walk to Corstorphine, Morningside to Portobello, our mobile fitters navigate the city daily. Prices include the full callout \u2014 no hidden extras for crossing the M8 corridor.",
+      "We cover Edinburgh seven days a week from early morning through to late evening. From Leith Walk to Corstorphine, Morningside to Portobello, our mobile fitters navigate the city daily. Travel is priced by distance and is in the total you see before you pay.",
     depotDistance: 46,
     coordinates: { lat: 55.9533, lng: -3.1883 },
     postcodeHint: 'EH1',
@@ -66,7 +66,7 @@ export const cityData: Record<string, CityPriceData> = {
   inverness: {
     name: 'Inverness',
     description:
-      'Tyre Rescue covers the full Inverness IV1–IV12 postcode area including the city, Nairn, the Black Isle and the Beauly corridor. Highland tyre callouts are booked in advance — our fitters carry a full range of sizes suited to SUVs, 4x4s and campervans common in the Highlands. No hidden distance surcharge for IV postcodes.',
+      'Tyre Rescue covers the full Inverness IV1–IV12 postcode area including the city, Nairn, the Black Isle and the Beauly corridor. Highland tyre callouts are booked in advance — our fitters carry a full range of sizes suited to SUVs, 4x4s and campervans common in the Highlands. Travel is priced by distance and is in the total you see before you pay.',
     depotDistance: 170,
     coordinates: { lat: 57.4778, lng: -4.2247 },
     postcodeHint: 'IV1',
@@ -74,7 +74,7 @@ export const cityData: Record<string, CityPriceData> = {
   elgin: {
     name: 'Elgin',
     description:
-      'Elgin and the Moray IV30–IV36 postcode band including Lossiemouth, Fochabers and Forres. The A96 Aberdeen–Inverness corridor is one of Scotland\'s busiest trunk roads, and our Moray callouts are booked in advance with no hidden distance fees. We carry stock for campervan, SUV and commercial tyre sizes common in rural Moray.',
+      'Elgin and the Moray IV30–IV36 postcode band including Lossiemouth, Fochabers and Forres. The A96 Aberdeen–Inverness corridor is one of Scotland\'s busiest trunk roads, and our Moray callouts are booked in advance, with travel priced by distance and shown in your total before you pay. We carry stock for campervan, SUV and commercial tyre sizes common in rural Moray.',
     depotDistance: 160,
     coordinates: { lat: 57.6528, lng: -3.3140 },
     postcodeHint: 'IV30',
@@ -106,7 +106,7 @@ export const cityData: Record<string, CityPriceData> = {
   'east-lothian': {
     name: 'East Lothian',
     description:
-      `East Lothian covering EH21 (Musselburgh) and EH31–EH42 — Prestonpans, Tranent, Haddington, Gullane, North Berwick and Dunbar. We reach most of East Lothian in ${SEO_RESPONSE_TIME_LABEL}. Run-flat tyres for premium golf-tourism vehicles carried as standard. No hidden distance surcharges across the EH postcode area.`,
+      `East Lothian covering EH21 (Musselburgh) and EH31–EH42 — Prestonpans, Tranent, Haddington, Gullane, North Berwick and Dunbar. We reach most of East Lothian in ${SEO_RESPONSE_TIME_LABEL}. Run-flat tyres for premium golf-tourism vehicles carried as standard. Travel is priced by distance and is in the total you see before you pay.`,
     depotDistance: 50,
     coordinates: { lat: 55.9570, lng: -2.7791 },
     postcodeHint: 'EH41',
@@ -122,7 +122,7 @@ export const cityData: Record<string, CityPriceData> = {
   oban: {
     name: 'Oban',
     description:
-      'Oban and the full PA postcode area — covering Dunoon (PA23), Rothesay/Bute (PA20), Lochgilphead (PA31), Inveraray (PA32), Campbeltown (PA28), and island communities on Mull (PA64–PA75) and Islay (PA42–PA49). The A83 and A85 are our primary routes through Argyll. Island callouts require advance booking of minimum 48 hours. No hidden distance surcharges across mainland PA postcodes.',
+      'Oban and the full PA postcode area — covering Dunoon (PA23), Rothesay/Bute (PA20), Lochgilphead (PA31), Inveraray (PA32), Campbeltown (PA28), and island communities on Mull (PA64–PA75) and Islay (PA42–PA49). The A83 and A85 are our primary routes through Argyll. Island callouts require advance booking of minimum 48 hours. Travel is priced by distance and is in the total you see before you pay.',
     depotDistance: 95,
     coordinates: { lat: 56.4154, lng: -5.4714 },
     postcodeHint: 'PA34',
@@ -162,7 +162,7 @@ export const cityData: Record<string, CityPriceData> = {
   galashiels: {
     name: 'Galashiels',
     description:
-      'Galashiels and the Scottish Borders TD postcode area — covering Melrose, Selkirk, Hawick, Jedburgh, Kelso, Peebles and the Berwickshire coast. The A7 and A68 are our main trunk routes through the Borders. Rural Borders roads are exposed and can be harsh on tyres, especially in winter on the Carter Bar approach and the Teviotdale hill roads. No hidden distance surcharges across the TD postcode area.',
+      'Galashiels and the Scottish Borders TD postcode area — covering Melrose, Selkirk, Hawick, Jedburgh, Kelso, Peebles and the Berwickshire coast. The A7 and A68 are our main trunk routes through the Borders. Rural Borders roads are exposed and can be harsh on tyres, especially in winter on the Carter Bar approach and the Teviotdale hill roads. Travel is priced by distance and is in the total you see before you pay.',
     depotDistance: 73,
     coordinates: { lat: 55.6185, lng: -2.8097 },
     postcodeHint: 'TD1',
@@ -170,7 +170,7 @@ export const cityData: Record<string, CityPriceData> = {
   dundee: {
     name: 'Dundee',
     description:
-      'Dundee and the full DD postcode area — covering the city centre, Broughty Ferry, Monifieth, Lochee, Barnhill, Carnoustie and the Angus coast. The Kingsway dual carriageway and Riverside Drive are our main approach routes. We carry a full range of tyres for commuter cars, SUVs and commercial vehicles. No hidden surcharges for any DD postcode.',
+      'Dundee and the full DD postcode area — covering the city centre, Broughty Ferry, Monifieth, Lochee, Barnhill, Carnoustie and the Angus coast. The Kingsway dual carriageway and Riverside Drive are our main approach routes. We carry a full range of tyres for commuter cars, SUVs and commercial vehicles. Travel is priced by distance and is in the total you see before you pay.',
     depotDistance: 59,
     coordinates: { lat: 56.4620, lng: -2.9707 },
     postcodeHint: 'DD1',

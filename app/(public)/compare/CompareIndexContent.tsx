@@ -9,6 +9,7 @@ import {
   Link as ChakraLink,
 } from '@chakra-ui/react';
 import Link from 'next/link';
+import { PUBLIC_PRICES as P, gbp } from '@/lib/pricing';
 import { Nav } from '@/components/ui/Nav';
 import { Footer } from '@/components/ui/Footer';
 import { colorTokens } from '@/lib/design-tokens';
@@ -180,7 +181,7 @@ export function CompareIndexContent() {
                 { stat: `${SEO_RESPONSE_TIME_MINUTES} min`, label: 'Response Target' },
                 { stat: '24/7', label: 'Emergency Service' },
                 { stat: '4.8★', label: 'Google Rating' },
-                { stat: 'Callout £49 + tyre', label: 'Starting Price' },
+                { stat: `From ${gbp(P.mobileJobFrom)} + tyre`, label: 'Starting Price' },
               ].map((item) => (
                 <Box key={item.label}>
                   <Text fontSize={{ base: '22px', md: '28px' }} fontWeight="700" color={colors.accent} style={{ fontFamily: 'var(--font-display)' }}>

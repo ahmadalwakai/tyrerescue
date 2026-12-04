@@ -6,7 +6,7 @@ import { getLocalBusinessSchema, getServiceSchema, getBreadcrumbSchema, getFAQSc
 import { priceCitySlugs, getCityPriceData } from '@/lib/seo/cities';
 import { CityQuoteWidget } from './CityQuoteWidget';
 import { SEO_RESPONSE_TIME_LABEL } from '@/lib/seo/response-time';
-import { SERVICE_PRICING } from '@/lib/pricing';
+import { PUBLIC_PRICES as P, SERVICE_PRICING, gbp } from '@/lib/pricing';
 import { colorTokens as colors } from '@/lib/design-tokens';
 
 export const revalidate = 604800;
@@ -26,7 +26,7 @@ export async function generateMetadata({
   if (!city) return {};
 
   const title = `Mobile Tyre Fitting ${city.name} Prices | Tyre Rescue`;
-  const description = `Mobile tyre fitting prices in ${city.name}. Fitting from £${SERVICE_PRICING.fitting.from} per tyre plus tyre cost; emergency callout from £${SERVICE_PRICING.emergency.from}. Get an exact quote before booking.`;
+  const description = `Mobile tyre fitting prices in ${city.name}. A fitting visit from ${gbp(SERVICE_PRICING.fitting.from)} plus tyre cost; emergency callout from ${gbp(SERVICE_PRICING.emergency.from)} plus tyre. Get an exact quote before booking.`;
 
   return {
     title: { absolute: title },
@@ -80,7 +80,7 @@ export default async function CityPricePage({
   const faqs = [
     {
       question: `How much does mobile tyre fitting cost in ${city.name}?`,
-      answer: `Mobile tyre fitting in ${city.name} starts from £${SERVICE_PRICING.fitting.from} per tyre for fitting, plus the tyre price. Budget, mid-range and premium tyre prices depend on size, brand and current stock. Emergency callouts start from £${SERVICE_PRICING.emergency.from}, with the tyre and any additional work charged separately. Request an exact quote before booking.`,
+      answer: `Mobile tyre fitting in ${city.name} starts from ${gbp(SERVICE_PRICING.fitting.from)} for one tyre fitted at your address, plus the tyre price: fitting is ${gbp(P.fittingPerTyre)} per tyre and travel starts at ${gbp(P.travelFrom)} and rises with the distance our fitter travels. Budget, mid-range and premium tyre prices depend on size, brand and current stock. Emergency callouts start from ${gbp(SERVICE_PRICING.emergency.from)}, with the tyre and any additional work charged separately. Request an exact quote before booking.`,
     },
     {
       question: `How quickly can a mobile tyre fitter reach me in ${city.name}?`,
@@ -88,7 +88,7 @@ export default async function CityPricePage({
     },
     {
       question: `Do you offer 24-hour emergency tyre fitting in ${city.name}?`,
-      answer: `Yes — we provide 24/7 emergency mobile tyre fitting in ${city.name}. Call 0333 015 2519 at any time, day or night, and we'll dispatch a fitter to your location. Emergency callouts start from £${SERVICE_PRICING.emergency.from}. The tyre and any additional work are charged separately.`,
+      answer: `Yes — we provide 24/7 emergency mobile tyre fitting in ${city.name}. Call 0333 015 2519 at any time, day or night, and we'll dispatch a fitter to your location. Emergency callouts start from ${gbp(SERVICE_PRICING.emergency.from)}, and travel rises with distance. The tyre and any additional work are charged separately.`,
     },
     {
       question: `What tyre brands do you carry in ${city.name}?`,
@@ -96,7 +96,7 @@ export default async function CityPricePage({
     },
     {
       question: `Is mobile tyre fitting in ${city.name} more expensive than a garage?`,
-      answer: `Compare the total quote for the same tyre size and brand. Our mobile fitting fee starts from £${SERVICE_PRICING.fitting.from} per tyre, with the tyre charged separately. Mobile fitting brings the service to your location, so you can also consider travel time and any recovery costs when comparing options.`,
+      answer: `Compare the total quote for the same tyre size and brand. Our fitting is ${gbp(P.fittingPerTyre)} per tyre and travel to you starts at ${gbp(P.travelFrom)}, with the tyre charged separately. Mobile fitting brings the service to your location, so you can also consider travel time and any recovery costs when comparing options.`,
     },
   ];
 
@@ -138,10 +138,10 @@ export default async function CityPricePage({
             </thead>
             <tbody>
               {[
-                { service: 'Fitting fee (per tyre)', price: `From £${SERVICE_PRICING.fitting.from}`, notes: SERVICE_PRICING.fitting.disclaimer },
+                { service: 'Fitting visit (one tyre)', price: `From ${gbp(SERVICE_PRICING.fitting.from)}`, notes: SERVICE_PRICING.fitting.disclaimer },
                 { service: 'Budget, mid-range and premium tyres', price: 'Quote by size and brand', notes: 'Current stock and tyre price confirmed before booking; fitting charged separately' },
-                { service: 'Emergency callout fee', price: `From £${SERVICE_PRICING.emergency.from}`, notes: SERVICE_PRICING.emergency.disclaimer },
-                { service: 'Puncture repair', price: `From £${SERVICE_PRICING.punctureRepair.from}`, notes: SERVICE_PRICING.punctureRepair.disclaimer },
+                { service: 'Emergency callout (one tyre)', price: `From ${gbp(SERVICE_PRICING.emergency.from)}`, notes: SERVICE_PRICING.emergency.disclaimer },
+                { service: 'Puncture repair visit', price: `From ${gbp(SERVICE_PRICING.punctureRepair.from)}`, notes: SERVICE_PRICING.punctureRepair.disclaimer },
               ].map((row, i) => (
                 <tr key={i} style={{ borderBottom: `1px solid ${colors.border}`, background: i % 2 === 0 ? colors.surface : colors.bg }}>
                   <td style={{ padding: '10px 12px', fontWeight: 500 }}>{row.service}</td>

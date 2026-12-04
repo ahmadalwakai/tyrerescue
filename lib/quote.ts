@@ -3,65 +3,61 @@
  * tyre size + quantity. Used by the instant-quote page before the user
  * commits to the full booking flow.
  *
- * Single source of truth for service "from" prices is `SERVICE_PRICING` in
- * `lib/pricing.ts`. Real invoice totals come from the pricing engine plus
- * the live tyre catalogue — this module is intentionally an estimator.
+ * The job part (fitting, travel and, for an emergency, the priority fee) is
+ * priced by the pricing engine itself with its default rules, so the estimate
+ * cannot state a fee the booking flow does not charge. The tyre part is a
+ * range per wheel size taken from the catalogue. Real totals still come from
+ * the booking flow, which knows the address, the day and the tyre chosen.
  *
  * No I/O, no env access. Easy to unit test.
  */
 
-import { SERVICE_PRICING } from '@/lib/pricing';
-import type { QuoteRequest, QuoteResult, TyreSize } from '@/types/vehicle';
+import { calculatePricing, parsePricingRules } from '@/lib/pricing-engine';
+import type { QuoteRequest, QuoteResult, QuoteServiceKey, TyreSize } from '@/types/vehicle';
 
-/** Indicative budget/premium retail bands per tyre, by rim diameter. */
+/** Lowest and highest tyre price for one wheel size. */
 interface TyreBand {
-  budget: number;
-  premium: number;
-}
-
-const TYRE_BANDS_BY_RIM: Record<number, TyreBand> = {
-  13: { budget: 38, premium: 70 },
-  14: { budget: 40, premium: 78 },
-  15: { budget: 45, premium: 90 },
-  16: { budget: 55, premium: 110 },
-  17: { budget: 70, premium: 140 },
-  18: { budget: 90, premium: 175 },
-  19: { budget: 115, premium: 220 },
-  20: { budget: 140, premium: 270 },
-  21: { budget: 170, premium: 320 },
-  22: { budget: 200, premium: 380 },
-};
-
-/** Linear extrapolation for unusual rim sizes. */
-function bandFor(rim: number): TyreBand {
-  if (TYRE_BANDS_BY_RIM[rim]) return TYRE_BANDS_BY_RIM[rim];
-  if (rim < 13) return TYRE_BANDS_BY_RIM[13];
-  if (rim > 22) return TYRE_BANDS_BY_RIM[22];
-  // step between adjacent known bands
-  const lower = Math.floor(rim);
-  const upper = Math.ceil(rim);
-  const a = TYRE_BANDS_BY_RIM[lower] ?? TYRE_BANDS_BY_RIM[16];
-  const b = TYRE_BANDS_BY_RIM[upper] ?? TYRE_BANDS_BY_RIM[16];
-  return {
-    budget: Math.round((a.budget + b.budget) / 2),
-    premium: Math.round((a.premium + b.premium) / 2),
-  };
-}
-
-function isLargeRim(rim: number): boolean {
-  return rim >= 17;
-}
-
-function isLowProfile(aspect: number): boolean {
-  return aspect <= 40;
+  low: number;
+  high: number;
 }
 
 /**
- * Heuristic: ultra-low-profile fitments (<= 40 series) are usually
- * run-flats on premium German marques. We can't tell for sure without
- * vehicle-trim data, so we surface this as a +25% premium NOTE rather
- * than baking it into the floor price.
+ * Lowest and highest price per tyre, by rim diameter, among the tyres on sale
+ * in the catalogue on 2026-12-04. A snapshot: it does not follow the
+ * catalogue, so refresh it when prices move.
  */
+const TYRE_BANDS_BY_RIM: Record<number, TyreBand> = {
+  12: { low: 80, high: 80 },
+  13: { low: 60, high: 75 },
+  14: { low: 65, high: 90 },
+  15: { low: 70, high: 105 },
+  16: { low: 65, high: 115 },
+  17: { low: 75, high: 160 },
+  18: { low: 90, high: 210 },
+  19: { low: 90, high: 190 },
+  20: { low: 135, high: 280 },
+  21: { low: 150, high: 190 },
+  22: { low: 160, high: 290 },
+  23: { low: 190, high: 375 },
+};
+
+const SMALLEST_RIM = 12;
+const LARGEST_RIM = 23;
+
+function bandFor(rim: number): TyreBand {
+  if (TYRE_BANDS_BY_RIM[rim]) return TYRE_BANDS_BY_RIM[rim];
+  if (rim < SMALLEST_RIM) return TYRE_BANDS_BY_RIM[SMALLEST_RIM];
+  if (rim > LARGEST_RIM) return TYRE_BANDS_BY_RIM[LARGEST_RIM];
+  // Half sizes: midway between the two neighbouring bands.
+  const a = TYRE_BANDS_BY_RIM[Math.floor(rim)] ?? TYRE_BANDS_BY_RIM[16];
+  const b = TYRE_BANDS_BY_RIM[Math.ceil(rim)] ?? TYRE_BANDS_BY_RIM[16];
+  return {
+    low: Math.round((a.low + b.low) / 2),
+    high: Math.round((a.high + b.high) / 2),
+  };
+}
+
+/** Ultra-low-profile fitments (<= 40 series on 18"+) are usually run-flats. */
 function looksRunFlat(tyre: TyreSize): boolean {
   const aspect = Number(tyre.aspect);
   const rim = Number(tyre.rim);
@@ -75,16 +71,52 @@ function clampQuantity(q: number): number {
   return Math.floor(q);
 }
 
-/** Night hours in local time: 22:00 – 05:59 inclusive. */
-export function isNightTime(date: Date = new Date()): boolean {
-  const h = date.getHours();
-  return h >= 22 || h < 6;
+const RULES = parsePricingRules([]);
+
+/** Any weekday: the estimate leaves out weekend and bank holiday charges. */
+const WEEKDAY = new Date('2026-12-09T11:00:00Z');
+
+/** The upper figure assumes this much travel. */
+export const ESTIMATE_FAR_MILES = 20;
+
+/** Stand-in tyre price, taken off again: only the job part is wanted. */
+const STAND_IN_TYRE = 100;
+
+/**
+ * What the booking flow charges for everything except the tyre: a visit to
+ * the customer's address on a dry weekday with clear roads.
+ */
+export function estimateJobPart(
+  service: QuoteServiceKey,
+  quantity: number,
+  distanceMiles: number,
+): number {
+  const isRepair = service === 'punctureRepair';
+  const priced = calculatePricing(
+    {
+      tyreSelections: isRepair
+        ? []
+        : [{ tyreId: 'estimate', quantity, unitPrice: STAND_IN_TYRE, service: 'fit' }],
+      ...(isRepair ? { serviceType: 'repair' as const, tyreQuantity: quantity } : {}),
+      distanceMiles,
+      bookingType: service === 'emergency' ? 'emergency' : 'scheduled',
+      fittingLocation: 'mobile',
+      bookingDate: WEEKDAY,
+      isBankHoliday: false,
+    },
+    RULES,
+  );
+  const tyres = isRepair ? 0 : STAND_IN_TYRE * quantity;
+  return Math.round((priced.total - tyres) * 100) / 100;
 }
 
-/** +15% night surcharge applied to emergency callouts only. */
-const NIGHT_SURCHARGE_MULTIPLIER = 1.15;
+function labourPerTyre(service: QuoteServiceKey): number {
+  if (service === 'emergency') return RULES.emergency_fit_labour_per_tyre;
+  if (service === 'punctureRepair') return RULES.mobile_repair_labour_per_tyre;
+  return RULES.mobile_fit_labour_per_tyre;
+}
 
-export function calculateQuote(request: QuoteRequest, now: Date = new Date()): QuoteResult {
+export function calculateQuote(request: QuoteRequest): QuoteResult {
   const { service, tyreSize } = request;
   const quantity = clampQuantity(request.quantity);
 
@@ -93,8 +125,8 @@ export function calculateQuote(request: QuoteRequest, now: Date = new Date()): Q
   const safeRim = Number.isFinite(rim) ? rim : 16;
   const band = bandFor(safeRim);
 
-  const sizePremium = isLargeRim(safeRim) ? 1.2 : 1; // larger sizes +20%
-  const fittingFee = SERVICE_PRICING[service].from;
+  const jobFrom = estimateJobPart(service, quantity, 0);
+  const jobTo = estimateJobPart(service, quantity, ESTIMATE_FAR_MILES);
 
   const breakdown: QuoteResult['breakdown'] = [];
   const notes: string[] = [];
@@ -103,65 +135,48 @@ export function calculateQuote(request: QuoteRequest, now: Date = new Date()): Q
   let to: number;
 
   if (service === 'punctureRepair') {
-    // Repair pricing is flat per tyre — the SERVICE_PRICING band already
-    // covers the realistic spread.
-    from = SERVICE_PRICING.punctureRepair.from * quantity;
-    to = SERVICE_PRICING.punctureRepair.typicalMax * quantity;
-    breakdown.push({ label: `Repair × ${quantity}`, amount: from });
+    from = jobFrom;
+    to = jobTo;
+    breakdown.push({ label: `Repair and travel × ${quantity}, from`, amount: jobFrom });
   } else {
-    const tyreFrom = Math.round(band.budget * sizePremium);
-    const tyreTo = Math.round(band.premium * sizePremium);
+    const tyresFrom = band.low * quantity;
+    const tyresTo = band.high * quantity;
 
-    const tyresFrom = tyreFrom * quantity;
-    const tyresTo = tyreTo * quantity;
-    const fittingTotal = fittingFee * quantity;
-
-    from = tyresFrom + fittingTotal;
-    to = tyresTo + fittingTotal;
+    from = tyresFrom + jobFrom;
+    to = tyresTo + jobTo;
 
     breakdown.push({
-      label: `${service === 'emergency' ? 'Callout' : 'Fitting'} fee × ${quantity}`,
-      amount: fittingTotal,
+      label: `${service === 'emergency' ? 'Emergency callout, fitting' : 'Fitting'} and travel × ${quantity}, from`,
+      amount: jobFrom,
     });
-    breakdown.push({ label: `Budget tyres × ${quantity}`, amount: tyresFrom });
-    breakdown.push({ label: `Premium tyres × ${quantity}`, amount: tyresTo });
+    breakdown.push({ label: `Lowest-priced tyres × ${quantity}`, amount: tyresFrom });
+    breakdown.push({ label: `Highest-priced tyres × ${quantity}`, amount: tyresTo });
 
-    if (isLargeRim(safeRim)) {
-      notes.push(`Large diameter (${safeRim}") fitments carry a ~20% price premium.`);
-    }
-    if (looksRunFlat(tyreSize) || isLowProfile(aspect)) {
-      notes.push('Low-profile / run-flat sizes are typically ~25% more than equivalent standard tyres.');
+    if (looksRunFlat(tyreSize) || aspect <= 40) {
+      notes.push('Low-profile / run-flat tyres sit at the upper end of the range.');
     }
     if (service === 'emergency') {
-      notes.push('Emergency callout is dispatched as soon as a fitter is available.');
+      notes.push(
+        `Includes the £${RULES.emergency_priority_fee} emergency priority fee. A fitter is dispatched as soon as one is available.`,
+      );
     }
   }
 
-  let surcharge: QuoteResult['surcharge'];
-  if (service === 'emergency' && isNightTime(now)) {
-    const baseFrom = from;
-    from = Math.round(from * NIGHT_SURCHARGE_MULTIPLIER);
-    to = Math.round(to * NIGHT_SURCHARGE_MULTIPLIER);
-    const amount = from - baseFrom;
-    surcharge = {
-      label: 'Night surcharge (22:00–06:00)',
-      multiplier: NIGHT_SURCHARGE_MULTIPLIER,
-      amount,
-    };
-    breakdown.push({ label: 'Night surcharge (+15%)', amount });
-    notes.push('A +15% night surcharge applies to emergency callouts between 22:00 and 06:00.');
-  }
+  notes.push(
+    `Travel is priced by distance: the lower figure is for an address close to us, the higher one for about ${ESTIMATE_FAR_MILES} miles away.`,
+  );
+  notes.push('Weekends, bank holidays, bad weather and slow traffic can add to a visit.');
 
   return {
     service,
     quantity,
     tyreSize,
-    from,
-    to,
-    fittingFee,
+    from: Math.round(from),
+    to: Math.round(to),
+    fittingFee: labourPerTyre(service),
+    jobFrom,
     currency: 'GBP',
     breakdown,
     notes,
-    ...(surcharge ? { surcharge } : {}),
   };
 }

@@ -1,4 +1,4 @@
-import { SERVICE_PRICING } from '@/lib/pricing';
+import { PUBLIC_PRICES as P, gbp } from '@/lib/pricing';
 import { SEO_RESPONSE_TIME_LABEL } from '@/lib/seo/response-time';
 
 export type FaqItem = {
@@ -24,11 +24,11 @@ export const EMERGENCY_PAGE_FAQS = [
   },
   {
     question: 'How much does emergency tyre fitting cost?',
-    answer: `Emergency callout starts from £${SERVICE_PRICING.emergency.from}, tyre fitting starts from £${SERVICE_PRICING.fitting.from}, and the tyre price varies by size and brand. You get a confirmed price before work begins.`,
+    answer: `An emergency callout starts from ${gbp(P.emergencyJobFrom)} plus the tyre: a ${gbp(P.emergencyPriorityFee)} priority fee, fitting at ${gbp(P.emergencyFittingPerTyre)} per tyre and travel from ${gbp(P.emergencyTravelFrom)}, which rises with distance. The tyre price varies by size and brand. You get a confirmed price before work begins.`,
   },
   {
     question: 'Can you repair a puncture instead of replacing the tyre?',
-    answer: `Yes, where it is safe and legal to repair. Mobile puncture repair starts from £${SERVICE_PRICING.punctureRepair.from}. If the tyre cannot be repaired, we explain the replacement options before fitting.`,
+    answer: `Yes, where it is safe and legal to repair. As an emergency callout a puncture repair starts from ${gbp(P.emergencyRepairFrom)}; booked ahead it starts from ${gbp(P.mobileRepairFrom)}. If the tyre cannot be repaired, we explain the replacement options before fitting.`,
   },
   {
     question: 'Can you help on a motorway?',

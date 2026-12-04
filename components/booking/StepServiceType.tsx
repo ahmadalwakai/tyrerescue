@@ -6,6 +6,7 @@ import { WizardState, BookingType } from './types';
 import { colorTokens as c } from '@/lib/design-tokens';
 import { trackCallClick } from '@/lib/analytics/gtag';
 import { API } from '@/lib/api-endpoints';
+import { PUBLIC_PRICES, gbp } from '@/lib/pricing';
 
 const stepStyles = `
   .service-heading { font-size: 34px; }
@@ -280,7 +281,7 @@ export function StepServiceType({
                         color={c.muted}
                         whiteSpace="nowrap"
                       >
-                        +£30 emergency surcharge
+                        +{gbp(PUBLIC_PRICES.emergencyPriorityFee)} priority fee
                       </Text>
                     </>
                   ) : (

@@ -6,6 +6,7 @@ import { Footer } from '@/components/ui/Footer';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { getBreadcrumbSchema, getFAQSchema, getLocalBusinessSchema } from '@/lib/seo/schemas';
 import { SEO_RESPONSE_TIME_LABEL } from '@/lib/seo/response-time';
+import { PUBLIC_PRICES as P, gbp } from '@/lib/pricing';
 
 const SITE_URL = 'https://www.tyrerescue.uk';
 
@@ -139,7 +140,7 @@ const coverageFaqs = [
   },
   {
     question: 'Is there an extra charge for remote or Highland locations?',
-    answer: 'For most locations within 30 miles of a major town, there is no surcharge — our standard pricing applies. For very remote locations that require extended travel, a travel supplement may apply. We always confirm the total price before dispatching a fitter.',
+    answer: `There is no separate charge for remote areas, but travel is priced by distance, so a job further from our nearest fitter costs more. Travel starts at ${gbp(P.travelFrom)}, which covers the first ${P.travelBaseMiles} miles, and rises with each mile after that (${gbp(P.travelAt10Miles)} at 10 miles, ${gbp(P.travelAt20Miles)} at 20 miles). It is already in the total you see online, and we always confirm the total price before dispatching a fitter.`,
   },
   {
     question: 'Do you cover the Scottish islands?',

@@ -111,7 +111,7 @@ export function getLocalBusinessSchema(baseUrl: string = DEFAULT_BASE_URL) {
           '@type': 'Service',
           name: 'Emergency Mobile Tyre Fitting',
           description:
-            '24/7 emergency tyre replacement at your location across all of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness and beyond. Callout fee from £49 + tyre price.',
+            `24/7 emergency tyre replacement at your location across all of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness and beyond. ${SERVICE_PRICING.emergency.label}.`,
         },
         priceCurrency: 'GBP',
         priceSpecification: {
@@ -119,8 +119,7 @@ export function getLocalBusinessSchema(baseUrl: string = DEFAULT_BASE_URL) {
           priceCurrency: 'GBP',
           minPrice: SERVICE_PRICING.emergency.from,
           maxPrice: SERVICE_PRICING.emergency.typicalMax,
-          description:
-            'Includes £49 emergency callout fee. Tyre price varies by size and brand.',
+          description: SERVICE_PRICING.emergency.disclaimer,
         },
         availability: 'https://schema.org/InStock',
       },
@@ -130,7 +129,7 @@ export function getLocalBusinessSchema(baseUrl: string = DEFAULT_BASE_URL) {
           '@type': 'Service',
           name: 'Mobile Tyre Fitting',
           description:
-            'Scheduled tyre fitting at home, work, or roadside. Fitting fee from £20 per tyre + tyre price.',
+            `Scheduled tyre fitting at home, work, or roadside. ${SERVICE_PRICING.fitting.label}.`,
         },
         priceCurrency: 'GBP',
         priceSpecification: {
@@ -138,8 +137,7 @@ export function getLocalBusinessSchema(baseUrl: string = DEFAULT_BASE_URL) {
           priceCurrency: 'GBP',
           minPrice: SERVICE_PRICING.fitting.from,
           maxPrice: SERVICE_PRICING.fitting.typicalMax,
-          description:
-            'Includes £20 per-tyre fitting fee. Tyre price varies by size and brand.',
+          description: SERVICE_PRICING.fitting.disclaimer,
         },
       },
       {
@@ -147,7 +145,7 @@ export function getLocalBusinessSchema(baseUrl: string = DEFAULT_BASE_URL) {
         itemOffered: {
           '@type': 'Service',
           name: 'Puncture Repair',
-          description: 'On-the-spot puncture repair where possible. Complete service price.',
+          description: `On-the-spot puncture repair where possible. ${SERVICE_PRICING.punctureRepair.label}.`,
         },
         priceCurrency: 'GBP',
         priceSpecification: {

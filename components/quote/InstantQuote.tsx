@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Box, Button, Flex, Spinner, Stack, Text } from '@chakra-ui/react';
 import { colorTokens } from '@/lib/design-tokens';
+import { gbp } from '@/lib/pricing';
 import type { QuoteResult, QuoteServiceKey, TyreSize } from '@/types/vehicle';
 
 const c = colorTokens;
@@ -204,31 +205,13 @@ export function InstantQuote({
               {loading && <Spinner size="xs" color={c.muted} />}
             </Flex>
             <Text fontSize="12px" color={c.muted} mt={1}>
-              {quantity} × {tyreSize.width}/{tyreSize.aspect}R{tyreSize.rim} · includes fitting fee of £
-              {quote.fittingFee} per tyre
+              {quantity} × {tyreSize.width}/{tyreSize.aspect}R{tyreSize.rim} · includes{' '}
+              {quote.service === 'punctureRepair' ? 'the repair' : 'fitting'} and travel, from{' '}
+              {gbp(quote.jobFrom)}
             </Text>
             <Text fontSize="12px" color={c.muted} mt={2} fontWeight="600">
               Estimate only. Final price is confirmed during booking.
             </Text>
-            {quote.surcharge && (
-              <Flex
-                mt={2}
-                align="center"
-                gap={2}
-                px={2}
-                py={1}
-                bg="rgba(239,68,68,0.12)"
-                borderRadius="6px"
-                fontSize="12px"
-                color="#EF4444"
-                fontWeight="700"
-              >
-                <Box as="span" aria-hidden>•</Box>
-                <Text>
-                  {quote.surcharge.label} · +£{quote.surcharge.amount} (+{Math.round((quote.surcharge.multiplier - 1) * 100)}%)
-                </Text>
-              </Flex>
-            )}
             {quote.notes.length > 0 && (
               <Box as="ul" mt={2} pl={4} color={c.muted} fontSize="12px">
                 {quote.notes.map((n, i) => (

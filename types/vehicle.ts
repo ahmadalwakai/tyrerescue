@@ -185,21 +185,15 @@ export interface QuoteResult {
   service: QuoteServiceKey;
   quantity: number;
   tyreSize: TyreSize;
-  /** Lower bound of the all-in quote in GBP (incl. fitting + budget tyres). */
+  /** Lower bound in GBP: the lowest-priced tyres and the job at an address close to us. */
   from: number;
-  /** Upper bound of the all-in quote in GBP (incl. fitting + premium tyres). */
+  /** Upper bound in GBP: the highest-priced tyres and the job about 20 miles away. */
   to: number;
-  /** Per-tyre fitting / callout fee component, before quantity. */
+  /** Fitting or repair labour per tyre. */
   fittingFee: number;
+  /** Everything except the tyres (labour, travel, any priority fee) at an address close to us. */
+  jobFrom: number;
   currency: 'GBP';
   breakdown: QuoteBreakdownLine[];
   notes: string[];
-  /** Time-of-day / demand surcharge applied to the totals, if any. */
-  surcharge?: {
-    label: string;
-    /** Multiplier applied on top of the base totals (e.g. 1.15 = +15%). */
-    multiplier: number;
-    /** Cash uplift on the lower bound (`from`) in GBP. */
-    amount: number;
-  };
 }

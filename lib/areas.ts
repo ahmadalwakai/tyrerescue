@@ -1,4 +1,5 @@
 import { SEO_RESPONSE_TIME_LABEL, SEO_RESPONSE_TIME_MINUTES } from '@/lib/seo/response-time';
+import { SERVICE_PRICING, gbp } from '@/lib/pricing';
 
 export interface Area {
   slug: string;
@@ -26,9 +27,9 @@ export const services: ServiceSEO[] = [
     name: 'Mobile Tyre Fitting',
     h1Template: 'Mobile Tyre Fitting in {location}',
     metaTitleTemplate: 'Mobile Tyre Fitting {location} | 24/7 | Tyre Rescue',
-    metaDescTemplate: 'Mobile tyre fitting in {location} by real, employed fitters — not a broker. Our certified fitters come to your exact location 24/7. From £20. Call 0333 015 2519.',
+    metaDescTemplate: `Mobile tyre fitting in {location} by real, employed fitters — not a broker. Our certified fitters come to your exact location 24/7. From ${gbp(SERVICE_PRICING.fitting.from)} + tyre. Call 0333 015 2519.`,
     heroText: 'Professional mobile tyre fitting at your location in {location}. We come to you.',
-    priceFrom: 'Fitting from £20 + tyre price',
+    priceFrom: SERVICE_PRICING.fitting.label,
   },
   {
     slug: 'emergency-tyre-fitting',
@@ -37,7 +38,7 @@ export const services: ServiceSEO[] = [
     metaTitleTemplate: `Emergency Tyre Fitting {location} | ${SEO_RESPONSE_TIME_MINUTES} Min Response | Tyre Rescue`,
     metaDescTemplate: `Emergency tyre fitting in {location} — real fitters, not a broker. Flat tyre? We respond in ${SEO_RESPONSE_TIME_LABEL}, 24/7. Own workshop, direct-employed fitters. Call 0333 015 2519.`,
     heroText: 'Emergency tyre fitting in {location}. Rapid response, any time of day or night.',
-    priceFrom: 'Callout from £49 + tyre price',
+    priceFrom: SERVICE_PRICING.emergency.label,
   },
   {
     slug: 'tyre-repair',
@@ -46,7 +47,7 @@ export const services: ServiceSEO[] = [
     metaTitleTemplate: 'Tyre Repair {location} | Mobile Service | Tyre Rescue',
     metaDescTemplate: 'Professional tyre repair in {location}. We repair punctures and damage at your location. No garage visit needed. Call 0333 015 2519.',
     heroText: 'Expert tyre repair at your location in {location}. Fast, professional, affordable.',
-    priceFrom: 'Repair from £25',
+    priceFrom: SERVICE_PRICING.punctureRepair.label,
   },
   {
     slug: 'puncture-repair',
@@ -55,7 +56,7 @@ export const services: ServiceSEO[] = [
     metaTitleTemplate: 'Puncture Repair {location} | Mobile Tyre Fitter | Tyre Rescue',
     metaDescTemplate: 'Mobile puncture repair in {location}. Nail in your tyre? Slow puncture? Our fitters come to you and repair on the spot. Call 0333 015 2519.',
     heroText: 'Fast puncture repair at your location in {location}. We fix it while you wait.',
-    priceFrom: 'Repair from £25',
+    priceFrom: SERVICE_PRICING.punctureRepair.label,
   },
   {
     slug: 'tyre-fitting',
@@ -64,7 +65,7 @@ export const services: ServiceSEO[] = [
     metaTitleTemplate: 'Tyre Fitting {location} | New Tyres Fitted | Tyre Rescue',
     metaDescTemplate: 'New tyre fitting in {location}. Budget, mid-range and premium tyres fitted at your home or workplace. Call 0333 015 2519 to book.',
     heroText: 'New tyres fitted at your location in {location}. All major brands available.',
-    priceFrom: 'Fitting from £20 + tyre price',
+    priceFrom: SERVICE_PRICING.fitting.label,
   },
 ];
 

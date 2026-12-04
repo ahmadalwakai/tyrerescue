@@ -1,4 +1,5 @@
 import { SEO_RESPONSE_TIME_LABEL } from '@/lib/seo/response-time';
+import { PUBLIC_PRICES as P, gbp } from '@/lib/pricing';
 
 /**
  * Single source of truth for all FAQ content across the site.
@@ -437,7 +438,7 @@ export const faqItems: FAQItem[] = [
     id: '24-hour-tyre-fitting-scotland',
     question: 'Is your tyre fitting service available 24 hours a day?',
     answer:
-      `Yes. Tyre Rescue operates 24 hours a day, 7 days a week, 365 days a year including bank holidays and Christmas Day. Our dispatch team answers the phone immediately — no answering service or voicemail. Emergency callout fee starts from £49 (same rate day and night — no night premium). For a 2am flat tyre in Glasgow, our response target is ${SEO_RESPONSE_TIME_LABEL}. Call 0333 015 2519 any time.`,
+      `Yes. Tyre Rescue operates 24 hours a day, 7 days a week, 365 days a year including bank holidays and Christmas Day. Our dispatch team answers the phone immediately — no answering service or voicemail. An emergency callout starts from ${gbp(P.emergencyJobFrom)} plus the tyre (same rate day and night — no night premium). For a 2am flat tyre in Glasgow, our response target is ${SEO_RESPONSE_TIME_LABEL}. Call 0333 015 2519 any time.`,
     category: 'emergency',
     isHomepageVisible: false,
   },

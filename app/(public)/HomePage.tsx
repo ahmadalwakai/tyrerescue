@@ -25,6 +25,8 @@ import {
   SERVICE_PRICING,
   PRICING_DISCLAIMER,
   PRICING_DISCLAIMER_HREF,
+  PUBLIC_PRICES,
+  gbp,
 } from '@/lib/pricing';
 import { homepageFAQItems } from '@/lib/content/faq';
 import { TrustpilotReviewCollector } from '@/components/ui/TrustpilotReviewCollector';
@@ -1598,18 +1600,18 @@ export function HomePage() {
 
             <AIOptimizedSection
               question="How Much Does Mobile Tyre Fitting Cost?"
-              directAnswer="Mobile tyre fitting in Glasgow typically costs £60–£170 per tyre, which includes a £20 fitting fee plus the tyre price. Budget tyres start from £40, mid-range from £60, and premium brands from £100. Emergency callouts add a £49 surcharge. There are no hidden charges — your fitter confirms the full price before starting work."
+              directAnswer={`Mobile tyre fitting in Glasgow costs the price of the tyre plus the job. The job, fitting and travel to you, starts at ${gbp(PUBLIC_PRICES.mobileJobFrom)} for one tyre: fitting is ${gbp(PUBLIC_PRICES.fittingPerTyre)} per tyre and travel starts at ${gbp(PUBLIC_PRICES.travelFrom)} and rises with distance. Fitting at our Glasgow shop is ${gbp(PUBLIC_PRICES.fittingPerTyre)} per tyre with no travel charge. An emergency callout starts at ${gbp(PUBLIC_PRICES.emergencyJobFrom)} plus the tyre. You see the tyre price and the total online before you enter your details or pay.`}
               entityType="pricing"
               detailedAnswer={
                 <Flex direction="column" gap="30px">
                   <Box overflowX="auto">
                     <Text as="h3" fontSize={{ base: '20px', md: '24px' }} fontWeight="700" color={colors.textPrimary} mb="16px" style={{ fontFamily: 'var(--font-body)' }}>
-                      Pricing Breakdown by Tyre Type
+                      What the Job Costs, Before the Tyre
                     </Text>
                     <Box as="table" width="100%" css={{ borderCollapse: 'collapse' }}>
                       <Box as="thead">
                         <Box as="tr">
-                          {['Tyre Type', 'Tyre Price', 'Fitting Fee', 'Total'].map((h) => (
+                          {['Where', 'Fitting', 'Travel', 'One tyre, from'].map((h) => (
                             <Box key={h} as="th" bg={colors.surface} color={colors.textPrimary} fontWeight="600" fontSize="13px" textTransform="uppercase" letterSpacing="0.05em" p="12px" borderBottom="1px solid" borderColor={colors.border} textAlign="left">
                               {h}
                             </Box>
@@ -1618,9 +1620,9 @@ export function HomePage() {
                       </Box>
                       <Box as="tbody">
                         {[
-                          ['Budget', '£40–£60', '£20', '£60–£80'],
-                          ['Mid-range', '£60–£100', '£20', '£80–£120'],
-                          ['Premium', '£100–£150', '£20', '£120–£170'],
+                          ['At our Glasgow shop', `${gbp(PUBLIC_PRICES.fittingPerTyre)} per tyre`, 'None', gbp(PUBLIC_PRICES.fittingPerTyre)],
+                          ['At your address, booked ahead', `${gbp(PUBLIC_PRICES.fittingPerTyre)} per tyre`, `From ${gbp(PUBLIC_PRICES.travelFrom)}`, gbp(PUBLIC_PRICES.mobileJobFrom)],
+                          ['Emergency callout', `${gbp(PUBLIC_PRICES.emergencyFittingPerTyre)} per tyre`, `From ${gbp(PUBLIC_PRICES.emergencyTravelFrom)}`, `${gbp(PUBLIC_PRICES.emergencyJobFrom)}, with the ${gbp(PUBLIC_PRICES.emergencyPriorityFee)} priority fee`],
                         ].map((row) => (
                           <Box as="tr" key={row[0]}>
                             {row.map((cell, ci) => (
@@ -1641,7 +1643,9 @@ export function HomePage() {
                       {[
                         'Tyre size — larger wheels (17"+) cost more',
                         'Brand — Michelin/Continental cost more than budget alternatives',
-                        'Emergency vs scheduled — emergency callouts add a £49 surcharge',
+                        `Distance — travel to you starts at ${gbp(PUBLIC_PRICES.travelFrom)} and rises with each mile; fitting at our shop has no travel charge`,
+                        `Emergency vs scheduled — an emergency callout adds a ${gbp(PUBLIC_PRICES.emergencyPriorityFee)} priority fee, and fitting and travel cost more`,
+                        'Day, weather and traffic — weekends, bank holidays, rain or snow and slow traffic add to a visit',
                         'Number of tyres — fitting 4 tyres is cheaper per-unit than fitting 1',
                         'Run-flat tyres — typically 20–30% more than standard tyres',
                       ].map((item) => (
