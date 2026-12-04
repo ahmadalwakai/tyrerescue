@@ -28,21 +28,30 @@ enum SampleData {
                 try insert(library: library)
             }
             let receipts = try library.allReceipts()
-            switch mode {
-            case "detail":
-                if let saved = receipts.first(where: { $0.merchant == "TRADE POINT" }) {
-                    router.open(saved.id)
-                }
-            case "review":
-                if let waiting = receipts.first(where: \.needsReview) {
-                    router.open(waiting.id)
-                    router.pendingReviewID = waiting.id
-                }
-            default:
-                router.tab = .transactions
+            // Moves only once the first screen is up, as a tap would. A switch
+            // made during launch left iPad showing the Home screen.
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(2))
+                show(mode, receipts: receipts, router: router)
             }
         } catch {
             assertionFailure("Sample data: \(error)")
+        }
+    }
+
+    private static func show(_ mode: String, receipts: [Receipt], router: AppRouter) {
+        switch mode {
+        case "detail":
+            if let saved = receipts.first(where: { $0.merchant == "TRADE POINT" }) {
+                router.open(saved.id)
+            }
+        case "review":
+            if let waiting = receipts.first(where: \.needsReview) {
+                router.open(waiting.id)
+                router.pendingReviewID = waiting.id
+            }
+        default:
+            router.tab = .transactions
         }
     }
 

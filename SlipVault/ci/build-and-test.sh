@@ -63,7 +63,8 @@ for pair in "iphone:$iphone" "ipad:$ipad"; do
   # Made-up transactions: the list, one transaction and the review form.
   for mode in list detail review; do
     xcrun simctl launch --terminate-running-process "$udid" uk.tyrerescue.slipvault -uiPreview signedIn -sampleData "$mode"
-    sleep 5
+    # The app waits two seconds before it moves, as a person would tap.
+    sleep 7
     xcrun simctl io "$udid" screenshot "$out/artifacts/$name-sample-$mode.png"
   done
   for screen in signedOut register forgot verify; do
