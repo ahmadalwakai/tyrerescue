@@ -2,68 +2,40 @@ import { Metadata } from 'next';
 import Link from 'next/link';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { getFAQSchema, getBreadcrumbSchema } from '@/lib/seo/schemas';
+import { parsePricingRules, type PricingRules } from '@/lib/pricing-engine';
+import { buildPricingFaqs } from '@/lib/pricing-faq';
+
+// The answers are written from the live pricing rules. Re-read them hourly.
+export const revalidate = 3600;
 
 export const metadata: Metadata = {
   title: 'Tyre Fitting Pricing FAQ — TyreRescue',
   description:
-    'Common questions about our mobile tyre fitting prices. How we calculate costs, what affects pricing, and why our prices are transparent.',
+    'Common questions about our mobile tyre fitting prices: what fitting, travel, weekends, weather and emergency callouts cost, and how your quote is made up.',
   alternates: { canonical: 'https://www.tyrerescue.uk/pricing-faq' },
 };
 
-const faqs = [
-  {
-    question: 'Why does the tyre fitting price change?',
-    answer:
-      'Our prices reflect real-time factors: the tyre you choose, distance from our nearest depot, time of day, and current demand. This means you always pay a fair rate based on the actual cost of reaching you — not a padded flat fee designed around worst-case scenarios.',
-  },
-  {
-    question: 'Does weather affect the price?',
-    answer:
-      'Yes. Heavy rain, snow and ice make roadside fitting slower and riskier for our engineers. A small weather adjustment of 5–25% may apply during adverse conditions. Clear-weather bookings carry no surcharge at all.',
-  },
-  {
-    question: 'Is emergency tyre fitting more expensive?',
-    answer:
-      'Emergency callouts carry a 50% surcharge on the base fitting fee because they require a fitter to drop their current schedule and prioritise your job. If your situation allows, booking a standard or evening slot will always be cheaper.',
-  },
-  {
-    question: 'How is the price calculated?',
-    answer:
-      'We start with the tyre cost and a £15-per-tyre fitting fee. Then we add distance (free under 10 km, £1 per km after) and any time-slot or weather adjustments. The quote screen shows every line item before you confirm.',
-  },
-  {
-    question: 'Is there a minimum callout charge?',
-    answer:
-      'There is no separate callout fee for jobs within 10 km of our depot. Beyond that, a distance charge of £1 per additional kilometre applies. This is shown clearly in your quote before you book.',
-  },
-  {
-    question: 'Do you charge more at weekends?',
-    answer:
-      'Weekend bookings carry a 15% surcharge on the fitting fee. Evening slots (after 6 pm) are 20% extra. Standard weekday daytime slots have no surcharge. You can see the exact difference when you select a time slot in the booking flow.',
-  },
-  {
-    question: 'Can I get a quote before booking?',
-    answer:
-      'Absolutely. Our online booking wizard gives you a full price breakdown — tyre cost, fitting, distance and surcharges — before you enter any payment details. The quote is valid for 30 minutes so you can compare with other options.',
-  },
-  {
-    question: 'Are your prices competitive with garages?',
-    answer:
-      'In most cases, yes. We carry budget, mid-range and premium tyres at trade prices. Because we come to you, there is no need to pay for recovery or lose half a day at a garage. Our transparent breakdown lets you compare like-for-like with any quote.',
-  },
-  {
-    question: 'Do prices include VAT?',
-    answer:
-      'Prices are shown in GBP and VAT is not added separately. You can download an invoice after payment.',
-  },
-  {
-    question: 'What if the price changes after I book?',
-    answer:
-      'Once you confirm and pay, your price is locked. We will never ask for more on arrival. If we discover an issue that needs additional work (e.g. a corroded valve), we will explain the cost and get your approval before proceeding.',
-  },
-];
+/**
+ * The same rules the quote endpoint reads. If the database cannot be reached
+ * (a preview build, an outage) the engine's own defaults are used, which is
+ * also what a quote falls back to for any rule the table does not hold.
+ */
+async function loadPricingRules(): Promise<PricingRules> {
+  try {
+    const [{ db }, { pricingRules }] = await Promise.all([
+      import('@/lib/db'),
+      import('@/lib/db/schema'),
+    ]);
+    const rows = await db.select().from(pricingRules);
+    return parsePricingRules(rows.map((r) => ({ key: r.key, value: r.value })));
+  } catch {
+    return parsePricingRules([]);
+  }
+}
 
-export default function PricingFAQPage() {
+export default async function PricingFAQPage() {
+  const faqs = buildPricingFaqs(await loadPricingRules());
+
   return (
     <>
       <JsonLd data={getFAQSchema(faqs)} />

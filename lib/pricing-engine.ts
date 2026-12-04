@@ -243,6 +243,9 @@ function getBundleDiscountRate(mode: PricingMode, qty: number, rules: PricingRul
   return rules.multi_tyre_discount_2;
 }
 
+/** Emergency travel is charged this much above the scheduled travel fee. */
+export const EMERGENCY_TRAVEL_MULTIPLIER = 1.15;
+
 function resolveDemandMultiplier(
   mode: PricingMode,
   surgeMultiplier: number | undefined,
@@ -491,7 +494,7 @@ export function calculatePricing(
     if (scheduledTravel === null) {
       return zeroInvalidBreakdown(input, mode, pricingContext, FITTING_LOCATION_MANUAL_QUOTE_ERROR);
     }
-    const multiplier = mode === 'emergency_mobile' ? 1.15 : 1.0;
+    const multiplier = mode === 'emergency_mobile' ? EMERGENCY_TRAVEL_MULTIPLIER : 1.0;
     travelFee = new Decimal(scheduledTravel).times(multiplier).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
     lineItems.push({
       label: `Travel (${Math.round(input.distanceMiles)} mi.)`,

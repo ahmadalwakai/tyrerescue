@@ -23,7 +23,7 @@ export interface WeatherSurchargeResult {
   manualQuoteRequired: boolean;
 }
 
-const MOBILE_SURCHARGES: Record<WeatherSurchargeCode, number> = {
+export const MOBILE_SURCHARGES: Record<WeatherSurchargeCode, number> = {
   NONE: 0,
   UNKNOWN: 0,
   LIGHT_RAIN: 5,
@@ -32,7 +32,7 @@ const MOBILE_SURCHARGES: Record<WeatherSurchargeCode, number> = {
   SEVERE_WEATHER: 0,
 };
 
-const EMERGENCY_SURCHARGES: Record<WeatherSurchargeCode, number> = {
+export const EMERGENCY_SURCHARGES: Record<WeatherSurchargeCode, number> = {
   NONE: 0,
   UNKNOWN: 0,
   LIGHT_RAIN: 10,
