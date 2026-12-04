@@ -29,6 +29,9 @@ export const PUBLIC_PRICES = {
   emergencyPriorityFee: 47,
   /** Smallest job, meaning everything except the tyre, for one tyre fitted. */
   mobileJobFrom: 47,
+  /** The same for two and for four tyres (the multi-tyre discount is in). */
+  twoTyreMobileJobFrom: 58.2,
+  fourTyreMobileJobFrom: 87.36,
   emergencyJobFrom: 96.6,
   /** Smallest puncture repair visit. */
   mobileRepairFrom: 49,

@@ -8,6 +8,7 @@ import { EMERGENCY_PRICE_ITEMS } from '../ads/emergencyCampaign';
 import { EMERGENCY_PAGE_FAQS } from '../../components/marketing/emergency-faq-data';
 import { getLocalBusinessSchema } from '../seo/schemas';
 import { competitors } from '../data/competitors';
+import { articles } from '../blog/articles';
 
 const read = (p: string) => readFileSync(resolve(__dirname, '../../', p), 'utf8');
 
@@ -214,5 +215,70 @@ describe('comparison pages state our own price as a quote charges it', () => {
     expect(answers).toContain('A visit to your address usually costs more than a garage');
     expect(answers).toContain('fitting at our Glasgow shop is £18 per tyre with no travel charge');
     expect(answers).toContain('an emergency callout from £96.60 plus the tyre price');
+  });
+});
+
+describe('blog articles state our own price as a quote charges it', () => {
+  const source = read('lib/blog/articles.ts');
+  const text = articles.map((a) => `${a.description}\n${a.content}`).join('\n');
+  const article = (slug: string) => articles.find((a) => a.slug === slug)!.content;
+  const tyres = (quantity: number) =>
+    quote({ tyreSelections: [{ tyreId: 't1', quantity, unitPrice: TYRE, service: 'fit' }] });
+  const jobPart = (quantity: number) => Math.round((tyres(quantity).total - quantity * TYRE) * 100) / 100;
+
+  it('the two-tyre and four-tyre job figures are what a quote charges', () => {
+    expect(jobPart(2)).toBe(P.twoTyreMobileJobFrom);
+    expect(jobPart(4)).toBe(P.fourTyreMobileJobFrom);
+  });
+
+  it('every placeholder is filled in', () => {
+    expect(text).not.toContain('${');
+    expect(text).not.toMatch(/£(NaN|undefined)|undefined|\[object/);
+  });
+
+  it('the old callout, fitting and repair figures are gone', () => {
+    expect(text).not.toMatch(/£49 (emergency )?callout|callout (fee )?from £49|\(from £49\)|Tyre Rescue's £49|(flat|standard) £49/);
+    expect(text).not.toMatch(/[Ff]itting (starts |fee )?from £20|\(£20 per tyre\)|charges £20 per tyre|\| £20 per tyre \||\| £20 \|/);
+    expect(text).not.toMatch(/repair (it |the tyre )?from £25|costs from £25|repairs from £25|repair visits? from £25/);
+  });
+
+  it('no article says travel is free or that distance costs nothing', () => {
+    expect(text).not.toMatch(/no (distance|hidden M8|Aberdeen|DD postcode) surcharge/i);
+    expect(text).not.toMatch(/No surcharge for|No (extra|additional) charge (for|applies)|[Nn]o callout fees?\b|no M8 surcharge|distance fee/);
+    expect(text).not.toMatch(/same price or cheaper than a visit to a tyre centre|Fitting fees are comparable/);
+  });
+
+  it('the city guides carry the price table from lib/pricing', () => {
+    expect(source.match(/^\$\{PRICE_ROWS\}\r?$/gm)).toHaveLength(9);
+    const edinburgh = articles.filter((a) => a.content.includes(`| Fitting (per tyre) | ${gbp(P.fittingPerTyre)} |`));
+    expect(edinburgh).toHaveLength(9);
+    for (const a of edinburgh) {
+      expect(a.content, a.slug).toContain(`| Travel to you | From ${gbp(P.travelFrom)}, rising with distance |`);
+      expect(a.content, a.slug).toContain(`| Smallest fitting visit (one tyre) | ${gbp(P.mobileJobFrom)} plus the tyre |`);
+      expect(a.content, a.slug).toContain(`| Emergency callout (one tyre) | From ${gbp(P.emergencyJobFrom)} plus the tyre |`);
+      expect(a.content, a.slug).toContain(`| Puncture repair visit | From ${gbp(P.mobileRepairFrom)} |`);
+    }
+  });
+
+  it('the worked examples add up', () => {
+    const garage = article('mobile-tyre-fitting-vs-garage');
+    expect(garage).toContain(`- **Total: from ${gbp(140 + P.twoTyreMobileJobFrom)}**`);
+    expect(garage).toContain(`about ${gbp(Math.round((140 + P.twoTyreMobileJobFrom - 164) * 100) / 100)} here`);
+    expect(article('tyre-prices-scotland-guide-2026')).toContain(`**Total: from ${gbp(230 + P.twoTyreMobileJobFrom)}**`);
+    expect(text).toContain(`approximately £${Math.round(480 + P.fourTyreMobileJobFrom)}`);
+  });
+
+  it('says what a visit and an emergency callout cost', () => {
+    expect(article('emergency-tyre-fitting-glasgow-complete-guide')).toContain(
+      `starts from **${gbp(P.emergencyJobFrom)}** plus the price of the tyre`,
+    );
+    expect(article('mobile-tyre-fitting-cost-vs-garage-scotland')).toContain(
+      'the invoice for a visit to your address is usually higher than a tyre centre',
+    );
+    expect(text).toContain(`A fitting visit starts from ${gbp(P.mobileJobFrom)} plus the tyre`);
+  });
+
+  it('no figure of ours is typed next to our name in the source', () => {
+    expect(source).not.toMatch(/Tyre Rescue (charges|costs)[^\n]{0,40}£\d/);
   });
 });

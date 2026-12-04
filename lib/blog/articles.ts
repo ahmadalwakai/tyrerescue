@@ -1,4 +1,42 @@
 import { SEO_RESPONSE_TIME_LABEL, SEO_RESPONSE_TIME_MINUTES } from '@/lib/seo/response-time';
+import { PUBLIC_PRICES as P, gbp } from '@/lib/pricing';
+
+/**
+ * Tyre Rescue's own prices in the articles come from lib/pricing.ts, the
+ * figures a quote charges. Never type one into an article: write ${FIT},
+ * ${VISIT} and so on. Market figures (what garages, alignment or a fine cost)
+ * are not ours and stay as written.
+ */
+const money = (amount: number) => gbp(Math.round(amount * 100) / 100);
+const FIT = gbp(P.fittingPerTyre);
+const EMERGENCY_FIT = gbp(P.emergencyFittingPerTyre);
+const TRAVEL = gbp(P.travelFrom);
+const EMERGENCY_TRAVEL = gbp(P.emergencyTravelFrom);
+const PRIORITY = gbp(P.emergencyPriorityFee);
+const VISIT = gbp(P.mobileJobFrom);
+const EMERGENCY = gbp(P.emergencyJobFrom);
+const REPAIR = gbp(P.repairPerTyre);
+const EMERGENCY_REPAIR = gbp(P.emergencyRepairPerTyre);
+const REPAIR_VISIT = gbp(P.mobileRepairFrom);
+const EMERGENCY_REPAIR_VISIT = gbp(P.emergencyRepairFrom);
+const TWO_TYRE_JOB = gbp(P.twoTyreMobileJobFrom);
+const FOUR_TYRE_JOB = gbp(P.fourTyreMobileJobFrom);
+
+/** The rows of the price table in the city guides (the header stays in the article). */
+const PRICE_ROWS = [
+  `| Fitting (per tyre) | ${FIT} |`,
+  `| Travel to you | From ${TRAVEL}, rising with distance |`,
+  `| Smallest fitting visit (one tyre) | ${VISIT} plus the tyre |`,
+  `| Emergency callout (one tyre) | From ${EMERGENCY} plus the tyre |`,
+  `| Puncture repair visit | From ${REPAIR_VISIT} |`,
+  '| Tyre | Priced by size and brand, shown online before you pay |',
+].join('\n');
+
+const TRAVEL_NOTE =
+  'The rates are the same across Scotland. What changes with your location is travel: it is priced by the distance our fitter drives and is part of the total you see before you pay.';
+
+const NO_AREA_SURCHARGE =
+  'There is no area surcharge and the rates are the same everywhere. Travel is priced by the distance our fitter drives, so the total depends on where the nearest fitter is; you see it before you pay.';
 
 export interface BlogArticle {
   slug: string;
@@ -31,7 +69,7 @@ export const articles: BlogArticle[] = [
       'Flat tyre in Glasgow? Call 0333 015 2519. This guide covers emergency tyre fitting costs, response times, what happens when we arrive, and how to stay safe while you wait.',
     category: 'emergency',
     publishDate: '2026-03-20',
-    lastModified: '2026-03-20',
+    lastModified: '2026-12-04',
     readingTime: 7,
     keywords: [
       'emergency tyre fitting glasgow',
@@ -52,15 +90,16 @@ Emergency tyre fitting is a mobile service where a certified fitter drives to yo
 
 ## How Much Does Emergency Tyre Fitting Cost in Glasgow?
 
-Emergency tyre fitting in Glasgow costs **£49 callout fee** plus the price of the tyre:
+Emergency tyre fitting in Glasgow starts from **${EMERGENCY}** plus the price of the tyre:
 
-| Tyre Type | Price Range | Total (with callout) |
-|-----------|------------|---------------------|
-| Budget | £40–£60 | £89–£109 |
-| Mid-range | £60–£100 | £109–£149 |
-| Premium | £100–£150 | £149–£199 |
+| What you pay for | Price |
+|-----------|------------|
+| Emergency priority fee | ${PRIORITY} |
+| Fitting (per tyre) | ${EMERGENCY_FIT} |
+| Travel to you | From ${EMERGENCY_TRAVEL}, rising with distance |
+| Tyre | Priced by size and brand |
 
-These prices cover a single tyre replacement including professional fitting, safety check, and old tyre disposal. There are no hidden charges — your fitter confirms the full price before starting work.
+Fitting covers the professional fitting, a safety check and disposal of the old tyre. There are no hidden charges — you see the full price before you pay.
 
 ## How Fast Is the Response Time?
 
@@ -76,7 +115,7 @@ Response times may vary during peak hours (8–9am, 5–7pm) and severe weather.
 
 ## What Happens When the Fitter Arrives?
 
-1. **Assessment** — The fitter inspects the damaged tyre to confirm whether it needs replacement or can be repaired (puncture repairs from £25)
+1. **Assessment** — The fitter inspects the damaged tyre to confirm whether it needs replacement or can be repaired (a repair costs ${EMERGENCY_REPAIR} in place of the tyre and its fitting)
 2. **Quote** — You receive the exact price before any work begins
 3. **Fitting** — Professional tyre change using a hydraulic jack and torque wrench, typically 15–20 minutes per tyre
 4. **Safety check** — Tyre pressure set to manufacturer spec, wheel bolts torqued correctly, visual check on remaining tyres
@@ -111,7 +150,7 @@ Call immediately if:
 | Response time | ${SEO_RESPONSE_TIME_MINUTES} min average | 1–3 hours |
 | Tyre carried | Yes, fitted on-site | Usually towed to garage |
 | 24/7 availability | Yes | Yes |
-| Cost | £49 callout + tyre | Annual membership + potential extras |
+| Cost | From ${EMERGENCY} + tyre | Annual membership + potential extras |
 | Tyre choice | Full range available | No choice (whatever garage has) |
 
 ## Frequently Asked Questions
@@ -126,7 +165,7 @@ Yes. Our fitters are trained for roadside work and carry full safety equipment i
 We stock over 200 common sizes on our vans. For unusual sizes, we can source and fit same-day in most cases. We'll always tell you before dispatching if there's a stock issue.
 
 ### Is there a charge if the puncture is repairable?
-If we can repair the puncture instead of replacing the tyre, you pay £25 for the repair — no callout fee on top. We always try the cheaper option first.`,
+If we can repair the puncture instead of replacing the tyre, you pay ${EMERGENCY_REPAIR} for the repair in place of a new tyre and its fitting. The priority fee and travel still apply, so an emergency repair visit starts from ${EMERGENCY_REPAIR_VISIT}. We always try the cheaper option first.`,
   },
   {
     slug: 'what-to-do-flat-tyre-motorway',
@@ -135,7 +174,7 @@ If we can repair the puncture instead of replacing the tyre, you pay £25 for th
       'Flat tyre on the M8 or M74? Call 0333 015 2519. Step-by-step safety guide for motorway tyre blowouts in Scotland, plus how to get emergency tyre fitting fast.',
     category: 'safety',
     publishDate: '2026-03-20',
-    lastModified: '2026-03-20',
+    lastModified: '2026-12-04',
     readingTime: 5,
     keywords: [
       'flat tyre motorway',
@@ -227,7 +266,7 @@ On a quiet residential street? A tyre change is straightforward if you have a ja
 ## Frequently Asked Questions
 
 ### How much does motorway emergency tyre fitting cost?
-£49 callout plus the tyre cost (£40–£150 depending on size and brand). No extra charge for motorway callouts.
+From ${EMERGENCY} plus the tyre cost, which depends on size and brand. A motorway callout is priced like any other: by the distance our fitter drives.
 
 ### Can you come to a Smart Motorway section?
 Yes, but you must be in an emergency refuge area. If you're stuck in a live lane, call 999 first, then call us once you're safe.
@@ -242,7 +281,7 @@ Our average response on Glasgow motorways is ${SEO_RESPONSE_TIME_LABEL}. We'll g
       'Comparing mobile tyre fitting to garage visits. Cost, convenience, speed, and quality compared for Glasgow drivers. Call 0333 015 2519 for mobile fitting.',
     category: 'fitting',
     publishDate: '2026-03-20',
-    lastModified: '2026-03-20',
+    lastModified: '2026-12-04',
     readingTime: 6,
     keywords: [
       'mobile tyre fitting vs garage',
@@ -268,7 +307,7 @@ Mobile tyre fitting is better if you value convenience and time. A garage is bet
 | **Scheduling** | Same-day, often within hours | May need to book days ahead |
 | **24/7 availability** | Yes (emergency) | Typically Mon-Sat daytime |
 | **Travel required** | None — fitter comes to you | You drive there and back |
-| **Fitting cost** | From £20 per tyre | From £10-15 per tyre |
+| **Fitting cost** | ${FIT} per tyre, plus travel from ${TRAVEL} | From £10-15 per tyre |
 | **Tyre choice** | Range on van + can source | Full showroom range |
 | **Equipment** | Professional portable gear | Fixed workshop equipment |
 | **Wheel alignment** | Not usually available | Available |
@@ -300,7 +339,7 @@ After fitting new tyres, alignment is recommended — especially if you hit a po
 Bent alloys, tyre balancing with precision machines, or TPMS sensor programming — these sometimes need workshop equipment.
 
 ### 3. Budget Fitting Cost
-Garage labour rates for fitting-only (you supply the tyre) can be £10-15 per tyre. Mobile is typically £20. The difference is the convenience premium.
+Garage labour rates for fitting-only (you supply the tyre) can be £10-15 per tyre. Our fitting is ${FIT} per tyre, and a visit adds travel from ${TRAVEL}. The difference is the convenience premium.
 
 ### 4. Browsing Tyres in Person
 Some drivers prefer to see the tyre before buying. Garages have showroom displays. With mobile fitting, you choose online or by phone.
@@ -324,9 +363,9 @@ At Tyre Rescue, all fitters are fully insured and trained. The job comes with th
 
 ### Mobile Fitting (Tyre Rescue)
 - 2x mid-range tyres: £140
-- Fitting (£20 x 2): £40
+- Fitting for two tyres and travel: from ${TWO_TYRE_JOB}
 - Old tyre disposal: Free
-- **Total: £180**
+- **Total: from ${money(140 + P.twoTyreMobileJobFrom)}**
 - Time away from your day: **0 minutes** (fitter works while you continue your routine)
 
 ### Garage Visit (Typical Glasgow)
@@ -336,7 +375,7 @@ At Tyre Rescue, all fitters are fully insured and trained. The job comes with th
 - **Total: £164**
 - Time away from your day: **90-120 minutes** (drive there, wait, drive back)
 
-The £16 difference buys you back 2 hours of your day. For most people, that's a clear win for mobile.
+The difference, about ${money(140 + P.twoTyreMobileJobFrom - 164)} here and more the further we travel, buys you back 2 hours of your day. For many people, that is worth paying.
 
 ## Frequently Asked Questions
 
@@ -485,7 +524,7 @@ Look on the tyre sidewall — you'll see markings like **205/55R16 91V**. This t
       'How to tell if your tyres need replacing. 7 clear warning signs every Glasgow driver should know. Expert advice from certified mobile tyre fitters.',
     category: 'safety',
     publishDate: '2026-03-20',
-    lastModified: '2026-03-20',
+    lastModified: '2026-12-04',
     readingTime: 5,
     keywords: [
       'signs need new tyres',
@@ -569,7 +608,7 @@ First check that all four tyres are at the correct pressure. If the pull persist
 
 If you've spotted any of these signs, don't wait. Driving on damaged or worn tyres in Scotland's wet conditions is dangerous and potentially illegal.
 
-**For Glasgow and Edinburgh:** Call Tyre Rescue on 0333 015 2519. We'll come to your location, assess all four tyres, and replace whatever's needed. Mobile fitting from £20 per tyre + the tyre price (varies by size and brand), available 24/7.
+**For Glasgow and Edinburgh:** Call Tyre Rescue on 0333 015 2519. We'll come to your location, assess all four tyres, and replace whatever's needed. A fitting visit starts from ${VISIT} + the tyre price (varies by size and brand), available 24/7.
 
 ## Frequently Asked Questions
 
@@ -589,7 +628,7 @@ We don't recommend part-worn tyres. You don't know their history — they may ha
       'Looking for the best mobile tyre fitting in Scotland? We compare services, pricing, response times and coverage areas to help you choose the right provider in Glasgow, Edinburgh & beyond.',
     category: 'fitting',
     publishDate: '2025-06-20',
-    lastModified: '2026-09-01',
+    lastModified: '2026-12-04',
     readingTime: 14,
     keywords: [
       'best mobile tyre fitting scotland',
@@ -642,7 +681,7 @@ Trustpilot, Google Reviews, and word of mouth are your best guides. Look for rec
 - **Coverage:** All of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Dundee, Stirling, Perth, Falkirk, Paisley, Highlands, Islands and every postcode from G to ZE
 - **Hours:** 24/7, 365 days a year
 - **Response Time:** ${SEO_RESPONSE_TIME_LABEL} average (Central Belt), ${SEO_RESPONSE_TIME_LABEL} (Aberdeen/Inverness)
-- **Starting Price:** Callout from £49 + tyre price (emergency)
+- **Starting Price:** Fitting visit from ${VISIT} + tyre price; emergency callout from ${EMERGENCY} + tyre price
 - **Google:** 4.8/5 stars (97 reviews)
 - **Key Features:** Live GPS tracking of your fitter, instant online booking, budget to premium tyre range
 - **Best For:** Emergency callouts, out-of-hours fitting, anyone who values convenience
@@ -742,7 +781,7 @@ Black Circles is an online tyre marketplace — you buy the tyre at a competitiv
 | Avg Response | ${SEO_RESPONSE_TIME_MINUTES} min | N/A | 24–72 hrs | Next day+ | Appointment |
 | GPS Tracking | ✅ | ❌ | ❌ | ❌ | ❌ |
 | Google | 4.8★ | 3.7★ | 4.5★ | 4.5★ | Varies |
-| From Price | £49 callout | £45 | £70 all-in | £25 fit only | In-branch |
+| From Price | ${VISIT} + tyre | £45 | £70 all-in | £25 fit only | In-branch |
 
 ## When to Use Mobile Tyre Fitting vs a Garage
 
@@ -772,7 +811,7 @@ With Tyre Rescue, booking takes under 2 minutes:
 ## Frequently Asked Questions
 
 ### How much does mobile tyre fitting cost in Scotland?
-Prices typically start at a £49 emergency callout fee plus the tyre price. The total cost depends on the tyre brand and size you choose. Budget tyres for standard cars start from around £55, so a typical emergency replacement is from around £104 (£49 callout + £55 tyre).
+A fitting visit starts from ${VISIT} plus the tyre price, and an emergency callout from ${EMERGENCY} plus the tyre price. Travel is part of both and rises with distance. The total depends on the tyre brand and size you choose, and you see it before you pay.
 
 ### How quickly can a mobile tyre fitter get to me?
 Tyre Rescue averages ${SEO_RESPONSE_TIME_MINUTES}-minute response times in Glasgow and Edinburgh. Most appointment-based services require at least a few hours' notice or next-day booking.
@@ -799,7 +838,7 @@ For mobile tyre fitting in Scotland, the choice depends on your priorities. If y
       'How much does tyre fitting cost in Scotland? Full breakdown of mobile tyre fitting prices, garage costs, emergency callout fees & ways to save. Updated for 2026.',
     category: 'fitting',
     publishDate: '2025-06-20',
-    lastModified: '2026-08-01',
+    lastModified: '2026-12-04',
     readingTime: 10,
     keywords: [
       'tyre fitting cost scotland',
@@ -828,7 +867,7 @@ Larger tyres cost more. A 205/55 R16 (common on family cars) will cost significa
 ### 3. Fitting Type
 - **Garage fitting:** Usually £10–£20 per tyre fitting fee (on top of tyre cost)
 - **Mobile fitting:** Often included in the total price, or £15–£25 per tyre
-- **Emergency mobile callout:** Callout fee from £49, plus the tyre price
+- **Emergency mobile callout with Tyre Rescue:** from ${EMERGENCY}, plus the tyre price
 
 ### 4. Vehicle Type
 Standard passenger cars are cheapest to fit. SUVs, 4x4s, and vans cost more due to heavier wheels and larger tyres. Run-flat tyres can also add £5–£10 per tyre.
@@ -893,7 +932,7 @@ Emergency callouts (outside standard hours, or immediate response) typically cos
 - **Emergency callout fee:** £49–£79
 - **Tyre cost:** Same as standard pricing
 - **Fitting:** Usually included in the callout fee
-- **No surge pricing with Tyre Rescue** — our emergency callout fee is a flat £49 (tyre price extra)
+- **No surge pricing with Tyre Rescue** — our emergency callout starts from ${EMERGENCY} plus the tyre, the same day and night
 
 ### What Counts as an Emergency?
 - Flat tyre where you can't drive
@@ -955,7 +994,7 @@ For a standard car with mid-range tyres, expect to pay £280–£460 including f
 The tyre cost is the same. Mobile fitting adds a small premium (typically £10–£25 per tyre) for the convenience of coming to your location. However, when you factor in travel time and fuel, mobile fitting often works out cheaper.
 
 ### Do tyre fitters charge a callout fee?
-Some do, some don't. Tyre Rescue includes the callout in the quoted price — no hidden fees. Always ask before booking whether there's a separate callout charge.
+Some do, some don't. Tyre Rescue charges for travel, from ${TRAVEL}, and it is in the price you see before you pay — no hidden fees. Always ask before booking whether there's a separate callout charge.
 
 ### Can I bring my own tyres for mobile fitting?
 Yes, most mobile fitters (including Tyre Rescue) will fit customer-supplied tyres. The fitting-only charge is typically £20–£30 per tyre.
@@ -974,7 +1013,7 @@ For an instant, transparent quote on mobile tyre fitting in Scotland, visit **ty
       'Need a tyre fitter in Edinburgh? Complete guide to mobile tyre fitting in Edinburgh — costs, response times, areas covered, and how to get a fitter to you fast. Call 0333 015 2519.',
     category: 'fitting',
     publishDate: '2026-07-10',
-    lastModified: '2026-08-15',
+    lastModified: '2026-12-04',
     readingTime: 7,
     keywords: [
       'mobile tyre fitting edinburgh',
@@ -993,7 +1032,7 @@ For an instant, transparent quote on mobile tyre fitting in Scotland, visit **ty
 
 Edinburgh is Scotland's capital and our second-busiest service city. Whether you have a flat tyre on Princes Street, a slow puncture in Leith, or a blowout on the A720 City Bypass, Tyre Rescue dispatches a mobile fitter to your exact location — 24 hours a day, 7 days a week.
 
-**Quick answer:** Call 0333 015 2519. A fitter reaches most Edinburgh locations within ${SEO_RESPONSE_TIME_LABEL}. Fitting starts from £20 per tyre (plus tyre cost) and there's no hidden M8 surcharge.
+**Quick answer:** Call 0333 015 2519. A fitter reaches most Edinburgh locations within ${SEO_RESPONSE_TIME_LABEL}. A fitting visit starts from ${VISIT} plus the tyre, and travel is priced by distance.
 
 ## Response Times Across Edinburgh
 
@@ -1029,16 +1068,11 @@ We also cover Musselburgh (EH21), Dalkeith (EH22), Loanhead (EH20), and Penicuik
 
 ## How Much Does Mobile Tyre Fitting Cost in Edinburgh?
 
-Our Edinburgh pricing is identical to Glasgow — no extra charge for crossing the M8.
+${TRAVEL_NOTE}
 
 | Service | Price |
 |---------|-------|
-| Scheduled tyre fitting (fitting fee) | £20 per tyre |
-| Emergency callout fee | £49 |
-| Puncture repair | £25 |
-| Budget tyre (e.g. 205/55 R16) | From £45 |
-| Mid-range tyre | From £65 |
-| Premium tyre | From £90 |
+${PRICE_ROWS}
 
 All prices include professional fitting, wheel torqueing to manufacturer spec, and old tyre disposal.
 
@@ -1075,7 +1109,7 @@ Edinburgh's road surfaces create specific tyre problems:
 ## Frequently Asked Questions
 
 ### Do you charge extra for Edinburgh compared to Glasgow?
-No. Our Edinburgh prices are identical — no M8 surcharge or distance fee.
+${NO_AREA_SURCHARGE}
 
 ### Can you reach the Edinburgh Old Town?
 Yes. Our fitters are experienced with the Old Town's restricted access zones and can advise on where best to meet us if your street is a controlled zone.
@@ -1094,10 +1128,10 @@ Visit our [Edinburgh mobile tyre fitting](/mobile-tyre-fitting/edinburgh) page f
     slug: 'puncture-repair-glasgow-when-replace',
     title: 'Puncture Repair in Glasgow: When Can It Be Fixed & When Do You Need a New Tyre?',
     description:
-      'Got a puncture in Glasgow? Find out whether your tyre can be repaired or needs replacing. Expert mobile puncture repair from £25. Call 0333 015 2519 — 24/7.',
+      `Got a puncture in Glasgow? Find out whether your tyre can be repaired or needs replacing. Expert mobile puncture repair visits from ${REPAIR_VISIT}. Call 0333 015 2519 — 24/7.`,
     category: 'emergency',
     publishDate: '2026-07-15',
-    lastModified: '2026-08-15',
+    lastModified: '2026-12-04',
     readingTime: 6,
     keywords: [
       'puncture repair glasgow',
@@ -1114,7 +1148,7 @@ Visit our [Edinburgh mobile tyre fitting](/mobile-tyre-fitting/edinburgh) page f
     featured: false,
     content: `## Can Your Puncture Be Repaired?
 
-Not every flat tyre needs a new tyre. A proper puncture repair costs £25 — significantly less than a new tyre at £45–£150. But not every puncture is repairable. Here's how to know.
+Not every flat tyre needs a new tyre. A proper puncture repair costs ${REPAIR} — significantly less than a new tyre. A repair visit to your address starts from ${REPAIR_VISIT}, travel included. But not every puncture is repairable. Here's how to know.
 
 **Quick answer:** If the puncture is in the central tread area and caused by an object under 6mm in diameter, it can usually be repaired. Sidewall punctures, large cuts, and run-flat damage require a new tyre.
 
@@ -1172,8 +1206,8 @@ Glasgow's road network creates specific puncture hazards:
 
 | Type | Tyre Rescue | Typical Garage |
 |------|------------|----------------|
-| Standard puncture repair | £25 | £20–£35 |
-| Emergency roadside repair | £49 callout + £25 repair | N/A |
+| Standard puncture repair | ${REPAIR}, or from ${REPAIR_VISIT} as a visit to you | £20–£35 |
+| Emergency roadside repair | From ${EMERGENCY_REPAIR_VISIT} | N/A |
 | Repair kit (temporary, petrol station) | £5–£15 | N/A |
 
 If the puncture is not repairable, we'll tell you before doing any work and quote for a replacement tyre. You're never committed to a new tyre until you've agreed the price.
@@ -1207,7 +1241,7 @@ A TPMS warning can mean a slow puncture, low pressure, or a faulty sensor. Our f
       `Mobile tyre fitting in Hamilton, Motherwell, East Kilbride and all ML postcodes. Emergency and scheduled service — ${SEO_RESPONSE_TIME_MINUTES} min average response. Call 0333 015 2519.`,
     category: 'fitting',
     publishDate: '2026-08-01',
-    lastModified: '2026-08-15',
+    lastModified: '2026-12-04',
     readingTime: 6,
     keywords: [
       'mobile tyre fitting hamilton',
@@ -1226,7 +1260,7 @@ A TPMS warning can mean a slow puncture, low pressure, or a faulty sensor. Our f
 
 Lanarkshire is one of our busiest service areas outside Glasgow. With easy M74 and M8 access from our Parkhead depot, we cover Hamilton, Motherwell, East Kilbride, Wishaw, Bellshill, and all surrounding ML and G74 postcodes.
 
-**Quick answer:** Call 0333 015 2519. Most Lanarkshire locations are reached within ${SEO_RESPONSE_TIME_LABEL}. Prices are the same as Glasgow — no distance surcharge.
+**Quick answer:** Call 0333 015 2519. Most Lanarkshire locations are reached within ${SEO_RESPONSE_TIME_LABEL}. The rates are the same as Glasgow; travel is priced by distance.
 
 ## Areas Covered in Lanarkshire
 
@@ -1261,16 +1295,11 @@ East Kilbride is served via the M77 and A725. We cover the town centre, Hairmyre
 
 ## Tyre Fitting Prices in Lanarkshire
 
-No distance surcharge applies across Lanarkshire. Our prices are:
+${TRAVEL_NOTE} Our prices are:
 
 | Service | Price |
 |---------|-------|
-| Fitting fee (per tyre) | £20 |
-| Emergency callout | £49 |
-| Puncture repair | £25 |
-| Budget tyre (205/55 R16) | From £45 |
-| Mid-range tyre | From £65 |
-| Premium tyre | From £90 |
+${PRICE_ROWS}
 
 ## Common Lanarkshire Tyre Hazards
 
@@ -1303,7 +1332,7 @@ Yes. We carry van tyres for Transit, Sprinter, Vivaro, Transporter, and other co
       `Mobile tyre fitting in Livingston, Bathgate, Broxburn and all EH54 postcodes. ${SEO_RESPONSE_TIME_MINUTES} min average response. Emergency and scheduled. Call 0333 015 2519.`,
     category: 'fitting',
     publishDate: '2026-08-05',
-    lastModified: '2026-08-15',
+    lastModified: '2026-12-04',
     readingTime: 5,
     keywords: [
       'mobile tyre fitting livingston',
@@ -1322,7 +1351,7 @@ Yes. We carry van tyres for Transit, Sprinter, Vivaro, Transporter, and other co
 
 Livingston sits midway along the M8 between Glasgow and Edinburgh, making it one of the easiest Tyre Rescue dispatch points in central Scotland. Our typical response target in Livingston is ${SEO_RESPONSE_TIME_LABEL}. Our Glasgow and Edinburgh operations also cover West Lothian.
 
-**Quick answer:** Call 0333 015 2519. We cover all of Livingston and West Lothian with no distance surcharge.
+**Quick answer:** Call 0333 015 2519. We cover all of Livingston and West Lothian with travel priced by distance.
 
 ## Areas Covered in West Lothian
 
@@ -1359,14 +1388,9 @@ Livingston's road network generates frequent tyre call-outs:
 
 | Service | Price |
 |---------|-------|
-| Fitting fee (per tyre) | £20 |
-| Emergency callout | £49 |
-| Puncture repair | £25 |
-| Budget tyre | From £45 |
-| Mid-range tyre | From £65 |
-| Premium tyre | From £90 |
+${PRICE_ROWS}
 
-No additional charge for West Lothian — same pricing as Glasgow.
+${TRAVEL_NOTE}
 
 ## How to Book
 
@@ -1392,7 +1416,7 @@ We dispatch whichever fitter is closer and available. During busy periods, West 
       'Need a tyre fitter in Aberdeen? Complete guide to mobile tyre fitting in Aberdeen — costs, response times, AB postcode coverage and how to get a fitter to you fast. Call 0333 015 2519.',
     category: 'fitting',
     publishDate: '2026-09-01',
-    lastModified: '2026-09-01',
+    lastModified: '2026-12-04',
     readingTime: 7,
     keywords: [
       'mobile tyre fitting aberdeen',
@@ -1413,7 +1437,7 @@ We dispatch whichever fitter is closer and available. During busy periods, West 
 
 Aberdeen is Scotland's third-largest city and one of our major service hubs in the north-east. Whether you have a flat tyre on the A90, a slow puncture in Westhill, or a blowout on the A96 out of the city, Tyre Rescue dispatches a mobile fitter to your exact location — 24 hours a day, 7 days a week.
 
-**Quick answer:** Call 0333 015 2519. A fitter reaches most Aberdeen city centre locations within ${SEO_RESPONSE_TIME_LABEL}. Fitting starts from £20 per tyre (plus tyre cost) with no Aberdeen surcharge.
+**Quick answer:** Call 0333 015 2519. A fitter reaches most Aberdeen city centre locations within ${SEO_RESPONSE_TIME_LABEL}. A fitting visit starts from ${VISIT} plus the tyre, and travel is priced by distance.
 
 ## Response Times Across Aberdeen
 
@@ -1451,16 +1475,11 @@ We also cover the Aberdeenshire towns of Westhill (AB32), Portlethen (AB12), and
 
 ## How Much Does Mobile Tyre Fitting Cost in Aberdeen?
 
-Our Aberdeen pricing is the same as Glasgow — no surcharge for the AB postcode.
+${TRAVEL_NOTE}
 
 | Service | Price |
 |---------|-------|
-| Scheduled tyre fitting (fitting fee) | £20 per tyre |
-| Emergency callout fee | £49 |
-| Puncture repair | £25 |
-| Budget tyre (e.g. 205/55 R16) | From £45 |
-| Mid-range tyre | From £65 |
-| Premium tyre | From £90 |
+${PRICE_ROWS}
 
 All prices include professional fitting, tyre pressure set to manufacturer spec, wheel torque to correct specification, and old tyre disposal.
 
@@ -1521,7 +1540,7 @@ Ready to book? Visit our [Aberdeen mobile tyre fitting](/mobile-tyre-fitting/abe
       'Mobile tyre fitting in Inverness, the Scottish Highlands and beyond. Response times, IV postcode coverage, Highland-specific advice and how to book. Call 0333 015 2519.',
     category: 'fitting',
     publishDate: '2026-09-01',
-    lastModified: '2026-09-01',
+    lastModified: '2026-12-04',
     readingTime: 8,
     keywords: [
       'mobile tyre fitting inverness',
@@ -1542,7 +1561,7 @@ Ready to book? Visit our [Aberdeen mobile tyre fitting](/mobile-tyre-fitting/abe
 
 Inverness is the capital of the Highlands and our northernmost major service hub. From the city itself to the Great Glen, the Black Isle, and the shores of Loch Ness, Tyre Rescue covers the Highlands with professional mobile tyre fitting — available 24 hours a day.
 
-**Quick answer:** Call 0333 015 2519. Inverness city centre locations typically reached within ${SEO_RESPONSE_TIME_LABEL}. For remote Highland locations, advance booking is recommended. No extra charge for IV postcodes.
+**Quick answer:** Call 0333 015 2519. Inverness city centre locations typically reached within ${SEO_RESPONSE_TIME_LABEL}. For remote Highland locations, advance booking is recommended. Travel is priced by distance.
 
 ## Response Times Across Inverness and the Highlands
 
@@ -1589,14 +1608,9 @@ Bonar Bridge, Golspie, Brora, Helmsdale, Wick and Thurso — advance booking req
 
 | Service | Price |
 |---------|-------|
-| Scheduled tyre fitting (fitting fee) | £20 per tyre |
-| Emergency callout fee | £49 |
-| Puncture repair | £25 |
-| Budget tyre (e.g. 205/55 R16) | From £45 |
-| Mid-range tyre | From £65 |
-| Premium tyre | From £90 |
+${PRICE_ROWS}
 
-No additional charge applies for Inverness or Highland postcodes. For extremely remote locations (more than 30 miles from Inverness), a travel surcharge may apply — we'll always confirm the total price before sending a fitter.
+${TRAVEL_NOTE} For remote Highland locations the travel part can be large — we'll always confirm the total price before sending a fitter.
 
 ## Highland-Specific Tyre Hazards
 
@@ -1660,7 +1674,7 @@ Visit our [Inverness mobile tyre fitting](/mobile-tyre-fitting/inverness) page f
       'Mobile tyre fitting in Dundee and Angus. Fast response across all DD postcodes — emergency and scheduled. Call 0333 015 2519 for Dundee tyre fitting 24/7.',
     category: 'fitting',
     publishDate: '2026-09-01',
-    lastModified: '2026-09-01',
+    lastModified: '2026-12-04',
     readingTime: 6,
     keywords: [
       'mobile tyre fitting dundee',
@@ -1680,7 +1694,7 @@ Visit our [Inverness mobile tyre fitting](/mobile-tyre-fitting/inverness) page f
 
 Dundee is Scotland's fourth-largest city and a key centre for our east Scotland operations. From the Waterfront and city centre to Broughty Ferry, Monifieth, and the Angus commuter belt, Tyre Rescue dispatches a mobile fitter to your exact location — 24 hours a day, 7 days a week.
 
-**Quick answer:** Call 0333 015 2519. Most Dundee city locations reached within ${SEO_RESPONSE_TIME_LABEL}. Fitting from £20 per tyre plus tyre cost, no DD postcode surcharge.
+**Quick answer:** Call 0333 015 2519. Most Dundee city locations reached within ${SEO_RESPONSE_TIME_LABEL}. A fitting visit starts from ${VISIT} plus the tyre, with travel priced by distance.
 
 ## Response Times Across Dundee and Angus
 
@@ -1710,14 +1724,9 @@ Dundee is Scotland's fourth-largest city and a key centre for our east Scotland 
 
 | Service | Price |
 |---------|-------|
-| Fitting fee (per tyre) | £20 |
-| Emergency callout | £49 |
-| Puncture repair | £25 |
-| Budget tyre | From £45 |
-| Mid-range tyre | From £65 |
-| Premium tyre | From £90 |
+${PRICE_ROWS}
 
-No surcharge for Dundee or Angus postcodes.
+${TRAVEL_NOTE}
 
 ## Common Dundee Tyre Hazards
 
@@ -1765,7 +1774,7 @@ Visit our [Dundee mobile tyre fitting](/mobile-tyre-fitting/dundee) page for loc
       'Mobile tyre fitting across Ayrshire — Ayr, Kilmarnock, Irvine, Troon and all KA postcodes. Emergency and scheduled service, 24/7. Call 0333 015 2519.',
     category: 'fitting',
     publishDate: '2026-09-01',
-    lastModified: '2026-09-01',
+    lastModified: '2026-12-04',
     readingTime: 6,
     keywords: [
       'mobile tyre fitting ayr',
@@ -1786,7 +1795,7 @@ Visit our [Dundee mobile tyre fitting](/mobile-tyre-fitting/dundee) page for loc
 
 Ayrshire is one of our busiest service areas south of Glasgow. With quick M77 access from our Parkhead depot, we cover Kilmarnock, Ayr, Irvine, Troon, Prestwick and all KA postcodes — typically within ${SEO_RESPONSE_TIME_LABEL}.
 
-**Quick answer:** Call 0333 015 2519. Most Ayrshire locations are reached within ${SEO_RESPONSE_TIME_LABEL}. Prices are the same as Glasgow — no distance surcharge.
+**Quick answer:** Call 0333 015 2519. Most Ayrshire locations are reached within ${SEO_RESPONSE_TIME_LABEL}. The rates are the same as Glasgow; travel is priced by distance.
 
 ## Response Times Across Ayrshire
 
@@ -1819,14 +1828,9 @@ Troon, Barassie, Largs, Fairlie, West Kilbride.
 
 | Service | Price |
 |---------|-------|
-| Fitting fee (per tyre) | £20 |
-| Emergency callout | £49 |
-| Puncture repair | £25 |
-| Budget tyre | From £45 |
-| Mid-range tyre | From £65 |
-| Premium tyre | From £90 |
+${PRICE_ROWS}
 
-No surcharge for any Ayrshire postcode.
+${TRAVEL_NOTE}
 
 ## Common Ayrshire Tyre Hazards
 
@@ -1875,7 +1879,7 @@ Largs (KA30) and the entire North Ayrshire Clyde coast from Fairlie to Saltcoats
       'Mobile tyre fitting in Perth, Pitlochry, Crieff and across Perthshire. Emergency and scheduled service for PH postcodes. Call 0333 015 2519, 24/7.',
     category: 'fitting',
     publishDate: '2026-09-01',
-    lastModified: '2026-09-01',
+    lastModified: '2026-12-04',
     readingTime: 6,
     keywords: [
       'mobile tyre fitting perth',
@@ -1935,14 +1939,9 @@ Killin, Lix Toll, Lochearnhead — we're among the only mobile tyre services cov
 
 | Service | Price |
 |---------|-------|
-| Fitting fee (per tyre) | £20 |
-| Emergency callout | £49 |
-| Puncture repair | £25 |
-| Budget tyre | From £45 |
-| Mid-range tyre | From £65 |
-| Premium tyre | From £90 |
+${PRICE_ROWS}
 
-No surcharge for Perth or central Perthshire postcodes. A travel supplement may apply for the most remote Highland Perthshire locations — always confirmed before dispatch.
+${TRAVEL_NOTE} For the most remote Highland Perthshire locations the travel part can be large — always confirmed before dispatch.
 
 ## Perthshire-Specific Tyre Hazards
 
@@ -1989,7 +1988,7 @@ The A93 Glenshee road is in our coverage area. In winter, please be aware that r
       `Mobile tyre fitting in Stirling, Falkirk, Alloa and across Central Scotland. Fast emergency response — ${SEO_RESPONSE_TIME_LABEL}. Call 0333 015 2519, available 24/7.`,
     category: 'fitting',
     publishDate: '2026-09-01',
-    lastModified: '2026-09-01',
+    lastModified: '2026-12-04',
     readingTime: 5,
     keywords: [
       'mobile tyre fitting stirling',
@@ -2009,7 +2008,7 @@ The A93 Glenshee road is in our coverage area. In winter, please be aware that r
 
 Stirling and Falkirk sit at the heart of Scotland's motorway network — the M9, M80, M876 and A9 all meet near Stirling, making it one of our fastest dispatch points in Central Scotland. Whether you're on the M80 near Bonnybridge, driving through Stirling's historic centre, or stuck on the Kincardine Bridge road, we reach you quickly.
 
-**Quick answer:** Call 0333 015 2519. Our typical response target in Falkirk, Stirling city centre and Alloa is ${SEO_RESPONSE_TIME_LABEL}. No surcharge for FK or Central Scotland postcodes.
+**Quick answer:** Call 0333 015 2519. Our typical response target in Falkirk, Stirling city centre and Alloa is ${SEO_RESPONSE_TIME_LABEL}. Travel is priced by distance.
 
 ## Response Times Across Central Scotland
 
@@ -2045,12 +2044,7 @@ Callander, Aberfoyle, Strathyre, Lochearnhead, Killin. These locations are in a 
 
 | Service | Price |
 |---------|-------|
-| Fitting fee (per tyre) | £20 |
-| Emergency callout | £49 |
-| Puncture repair | £25 |
-| Budget tyre | From £45 |
-| Mid-range tyre | From £65 |
-| Premium tyre | From £90 |
+${PRICE_ROWS}
 
 ## Central Scotland Motorway Coverage
 
@@ -2092,7 +2086,7 @@ Dunblane (FK15) and its surrounding areas are covered, with a typical response t
     description: `Emergency tyre fitting available 24 hours a day across all of Scotland. Average ${SEO_RESPONSE_TIME_MINUTES}-minute response in Glasgow and Edinburgh. Call 0333 015 2519 anytime — day or night.`,
     category: 'emergency',
     publishDate: '2025-08-01',
-    lastModified: '2025-08-01',
+    lastModified: '2026-12-04',
     readingTime: 7,
     featured: true,
     relatedSlugs: ['emergency-tyre-fitting-glasgow-complete-guide', 'what-to-do-flat-tyre-motorway', 'mobile-tyre-fitting-aberdeen-guide'],
@@ -2109,7 +2103,7 @@ Many companies advertise "24-hour service" but rely on a callback system, an ans
 
 - **Live call answering** — a real person picks up, not a machine
 - **Immediate dispatch** — your fitter is sent while you're still on the phone
-- **Same pricing** — no emergency or out-of-hours surcharge (unlike some competitors who charge 50–100% more after 10pm)
+- **Same pricing day and night** — no out-of-hours surcharge (unlike some competitors who charge 50–100% more after 10pm)
 - **Fully stocked vans** — our vans carry a comprehensive range of tyre sizes so we rarely need to order in
 
 ## Response Times Across Scotland
@@ -2144,9 +2138,9 @@ Our typical response is ${SEO_RESPONSE_TIME_LABEL}. We confirm your exact ETA ba
 
 Pricing is the same day or night:
 
-- **Standard callout fee:** £49 (covers the visit; tyre cost is additional)
-- **Tyre cost:** from £55 (budget) to £200+ (premium) depending on size and brand
-- **Puncture repair:** from £35 (if the tyre can be repaired — many punctures can be)
+- **Emergency callout:** from ${EMERGENCY} plus the tyre (a ${PRIORITY} priority fee, fitting at ${EMERGENCY_FIT} per tyre and travel from ${EMERGENCY_TRAVEL}, which rises with distance)
+- **Tyre cost:** depends on size and brand
+- **Puncture repair:** ${EMERGENCY_REPAIR} in place of the tyre and its fitting, if the tyre can be repaired — many punctures can be
 - **TPMS sensor reset:** included when fitting
 - **Wheel balancing:** included in the fitting price
 
@@ -2191,7 +2185,7 @@ For very remote locations, we'll always tell you honestly whether we can reach y
 ## Frequently Asked Questions
 
 ### Is there an extra charge for night-time callouts?
-No. We charge the same price whether you call at noon or 3am. The £49 callout fee and tyre prices are fixed regardless of time of day or day of week.
+No. We charge the same emergency rates whether you call at noon or 3am, and at weekends. A bank holiday costs more, and travel depends on distance and live traffic.
 
 ### How do I pay?
 By card (Visa, Mastercard, AmEx) or contactless / Apple Pay / Google Pay at the van. We do not accept cash. A receipt is emailed automatically.
@@ -2217,7 +2211,7 @@ Covering all of Scotland — from Glasgow to Shetland.`,
     description: 'Complete guide to winter tyres in Scotland. When to switch, best brands for Scottish conditions, cost comparison, and mobile winter tyre fitting across all of Scotland.',
     category: 'maintenance',
     publishDate: '2025-08-10',
-    lastModified: '2025-08-10',
+    lastModified: '2026-12-04',
     readingTime: 9,
     featured: true,
     relatedSlugs: ['tyre-maintenance-checklist-scotland', 'mobile-tyre-fitting-inverness-highlands', 'mobile-tyre-fitting-aberdeen-guide'],
@@ -2293,7 +2287,7 @@ These brands consistently rank top in independent Scottish and UK winter tyre te
 
 ## How Much Do Winter Tyres Cost in Scotland?
 
-Typical prices per tyre (supply and mobile fitting included):
+Typical market prices per tyre, fitted, in Scotland. Ask for a quote for your size: our total is the tyre price plus fitting and travel.
 
 | Size | Budget | Mid-range | Premium |
 |---|---|---|---|
@@ -2351,7 +2345,7 @@ We cover all of Scotland — [Glasgow](/mobile-tyre-fitting/glasgow), [Edinburgh
     description: `Mobile tyre fitting in Paisley, Renfrew, Johnstone, Linwood and all Renfrewshire PA postcodes. Same-day fitting, 24/7 emergency callout. Typical response target: ${SEO_RESPONSE_TIME_LABEL}. Call 0333 015 2519.`,
     category: 'fitting',
     publishDate: '2025-08-15',
-    lastModified: '2025-08-15',
+    lastModified: '2026-12-04',
     readingTime: 5,
     featured: false,
     relatedSlugs: ['emergency-tyre-fitting-glasgow-complete-guide', 'mobile-tyre-fitting-vs-garage', 'puncture-repair-glasgow-when-replace'],
@@ -2417,9 +2411,9 @@ Paisley's road network — the M8, M77, A737 and A726 — means high tyre punctu
 ## What We Fit
 
 All standard car tyre sizes for hatchbacks, saloons, SUVs, MPVs and light vans. We stock:
-- Budget tyres from £55 (supply + mobile fit)
-- Mid-range tyres from £75
-- Premium (Michelin, Continental, Bridgestone) from £100
+- Budget tyres
+- Mid-range tyres
+- Premium tyres (Michelin, Continental, Bridgestone)
 - All-season tyres available year-round
 - Winter tyres (October–April)
 
@@ -2437,7 +2431,7 @@ Yes. We operate 24/7 including overnight. Airport callouts are common from 10pm 
 Yes — for motorway and fast A-road breakdowns, call us immediately, move to the hard shoulder if safe, and switch on hazards. Give us your road number and direction (northbound/southbound).
 
 ### Is there a surcharge for Renfrewshire vs Glasgow?
-No. Paisley and Renfrewshire are within our standard callout area. The £49 callout fee is the same as for Glasgow.
+${NO_AREA_SURCHARGE}
 
 ## Book Mobile Tyre Fitting in Paisley
 
@@ -2562,7 +2556,7 @@ Yes — check tyre pressures monthly (including the spare), inspect for cracks o
     description: `Mobile tyre fitting in East Kilbride, Nerston, Hairmyres and all G74/G75 postcodes. Glasgow-based operations — typical response target ${SEO_RESPONSE_TIME_LABEL}. 24/7 emergency callout. Call 0333 015 2519.`,
     category: 'fitting',
     publishDate: '2025-08-25',
-    lastModified: '2025-08-25',
+    lastModified: '2026-12-04',
     readingTime: 5,
     featured: false,
     relatedSlugs: ['emergency-tyre-fitting-glasgow-complete-guide', 'mobile-tyre-fitting-hamilton-lanarkshire', 'mobile-tyre-fitting-paisley-renfrewshire'],
@@ -2618,7 +2612,7 @@ For [Hamilton and Lanarkshire](/blog/mobile-tyre-fitting-hamilton-lanarkshire) c
 ## Frequently Asked Questions
 
 ### Is there a callout surcharge for East Kilbride compared to Glasgow?
-No. East Kilbride is within our standard Glasgow callout area. The £49 callout fee applies the same as for central Glasgow.
+${NO_AREA_SURCHARGE}
 
 ### Do you cover Hairmyres Hospital car park?
 Yes. Hospital car parks are a frequent callout. Let us know the car park section or meeting point when you call.
@@ -2642,7 +2636,7 @@ Or [book online](/book) for same-day or next-day scheduled fitting.
     description: `Mobile tyre fitting in Greenock, Port Glasgow, Gourock, Inverkip and all Inverclyde PA15–PA19 postcodes. Fast dispatch, 24/7 emergency callout. Typical response target: ${SEO_RESPONSE_TIME_LABEL}. Call 0333 015 2519.`,
     category: 'fitting',
     publishDate: '2025-08-28',
-    lastModified: '2025-08-28',
+    lastModified: '2026-12-04',
     readingTime: 5,
     featured: false,
     relatedSlugs: ['mobile-tyre-fitting-paisley-renfrewshire', 'emergency-tyre-fitting-glasgow-complete-guide', 'what-to-do-flat-tyre-motorway'],
@@ -2704,7 +2698,7 @@ Yes — the development and marina area are accessible and a regular callout loc
 Yes. Kilmacolm (PA13) is approximately ${SEO_RESPONSE_TIME_LABEL}. The A761 approach can add time in morning traffic.
 
 ### Is there a surcharge for Inverclyde vs Glasgow?
-No surcharge. The standard £49 callout fee applies throughout Inverclyde.
+${NO_AREA_SURCHARGE}
 
 ## Book Mobile Tyre Fitting in Greenock
 
@@ -2719,7 +2713,7 @@ Or [book online](/book) for same-day or next-day scheduled fitting.
     description: `Mobile tyre fitting in Kirkcaldy, Glenrothes, Dunfermline, St Andrews and all Fife KY postcodes. Fast dispatch — typically ${SEO_RESPONSE_TIME_LABEL}. 24/7 emergency callout. Call 0333 015 2519.`,
     category: 'fitting',
     publishDate: '2025-09-01',
-    lastModified: '2025-09-01',
+    lastModified: '2026-12-04',
     readingTime: 5,
     featured: false,
     relatedSlugs: ['mobile-tyre-fitting-edinburgh-guide', 'mobile-tyre-fitting-dundee-guide', 'what-to-do-flat-tyre-motorway'],
@@ -2789,7 +2783,7 @@ Yes — Anstruther (KY10), Pittenweem, St Monans, Crail and Elie are all covered
 Yes — we cover all St Andrews hotels, B&Bs and the Old Course Hotel car park area. Golf visitors with hire car tyre problems are a regular callout.
 
 ### Is there a surcharge for Fife?
-No. Fife is within our standard coverage. The £49 callout fee applies throughout the KY postcode area.
+${NO_AREA_SURCHARGE}
 
 ### Do you cover Kinross (KY13)?
 Yes. Kinross is at the junction of the M90 and sits between Glasgow and Perth. Response time is approximately ${SEO_RESPONSE_TIME_LABEL}.
@@ -2807,7 +2801,7 @@ Or [book online](/book) for same-day or next-day scheduled fitting.
     description: 'Mobile tyre fitting in Dumfries, Stranraer, Castle Douglas, Newton Stewart and all DG postcodes across Dumfries & Galloway. Advance booking recommended. Call 0333 015 2519.',
     category: 'fitting',
     publishDate: '2025-09-01',
-    lastModified: '2025-09-01',
+    lastModified: '2026-12-04',
     readingTime: 5,
     featured: false,
     relatedSlugs: ['mobile-tyre-fitting-ayr-ayrshire', '24-hour-emergency-tyre-fitting-scotland', 'tyre-maintenance-checklist-scotland'],
@@ -2874,7 +2868,7 @@ We can, but with a ${SEO_RESPONSE_TIME_MINUTES}-minute response time. If you hav
 Yes. The A75 from Dumfries to Stranraer passes through Castle Douglas, Newton Stewart and Glenluce. This road — Scotland's main ferry route to Northern Ireland — is covered. Callouts on the A75 are common, particularly near Castle Douglas and Newton Stewart.
 
 ### Is there a surcharge for Dumfries & Galloway?
-For standard callouts to Dumfries and Annan, the £49 callout fee applies. For more remote locations — Stranraer, Kirkcudbright, Whithorn — there may be an additional distance charge. We always confirm the full price before dispatching.
+${NO_AREA_SURCHARGE} For remote locations — Stranraer, Kirkcudbright, Whithorn — the travel part can be large. We always confirm the full price before dispatching.
 
 ## Book Mobile Tyre Fitting in Dumfries & Galloway
 
@@ -2889,7 +2883,7 @@ Or [book online](/book) for same-day or next-day scheduled fitting.
     description: 'Mobile tyre fitting in Fort William, Spean Bridge, Glencoe, Ballachulish and Lochaber. Fast response for Ben Nevis visitors, NC500 travellers and Highland residents. Call 0333 015 2519.',
     category: 'fitting',
     publishDate: '2025-09-01',
-    lastModified: '2025-09-01',
+    lastModified: '2026-12-04',
     readingTime: 5,
     featured: false,
     relatedSlugs: ['mobile-tyre-fitting-inverness-highlands', 'mobile-tyre-fitting-perth-perthshire', '24-hour-emergency-tyre-fitting-scotland'],
@@ -2954,7 +2948,7 @@ Yes. The Glen Nevis car parks and Ben Nevis visitor area are accessible for our 
 These very remote peninsulas are covered, with a typical response of ${SEO_RESPONSE_TIME_LABEL}. Advance booking is strongly recommended. We'll always confirm availability and your exact ETA.
 
 ### Is there a surcharge for Fort William?
-Yes — for the Fort William area and beyond, there is a distance supplement of approximately £20–40 on top of the standard £49 callout fee. We confirm all costs before dispatching.
+There is no separate area surcharge, but travel is priced by the distance our fitter drives, and for the Fort William area and beyond that part of the price is large. We confirm all costs before dispatching.
 
 ## Book Mobile Tyre Fitting in Fort William
 
@@ -2969,7 +2963,7 @@ Or [book in advance](/book) for scheduled Highland fitting.
     description: `Mobile tyre fitting in Haddington, North Berwick, Dunbar, Musselburgh and all East Lothian EH postcodes. Fast ${SEO_RESPONSE_TIME_MINUTES}-minute response from Edinburgh. 24/7 emergency callout. Call 0333 015 2519.`,
     category: 'fitting',
     publishDate: '2025-09-01',
-    lastModified: '2025-09-01',
+    lastModified: '2026-12-04',
     readingTime: 4,
     featured: false,
     relatedSlugs: ['mobile-tyre-fitting-edinburgh-guide', 'mobile-tyre-fitting-kirkcaldy-fife', 'what-to-do-flat-tyre-motorway'],
@@ -3034,7 +3028,7 @@ Yes. Dunbar (EH42) is typically ${SEO_RESPONSE_TIME_LABEL}. The A1 dual carriage
 Yes — Gifford (EH41) and Humbie (EH36) are in our coverage area. Response is ${SEO_RESPONSE_TIME_LABEL}. Advance booking is recommended for very rural East Lothian locations.
 
 ### Is there a surcharge for East Lothian compared to Edinburgh?
-No. East Lothian is within our standard Edinburgh service area. The £49 callout fee applies throughout.
+${NO_AREA_SURCHARGE}
 
 ## Book Mobile Tyre Fitting in East Lothian
 
@@ -3049,7 +3043,7 @@ Or [book online](/book) for same-day or next-day scheduled fitting.
     description: `Mobile tyre fitting in Elgin, Forres, Keith, Buckie and all Moray IV30-IV36 postcodes. Advance booking recommended. Emergency response ${SEO_RESPONSE_TIME_LABEL} from Aberdeen. Call 0333 015 2519.`,
     category: 'fitting',
     publishDate: '2025-09-01',
-    lastModified: '2025-09-01',
+    lastModified: '2026-12-04',
     readingTime: 5,
     featured: false,
     relatedSlugs: ['mobile-tyre-fitting-aberdeen-guide', 'mobile-tyre-fitting-inverness-highlands', '24-hour-emergency-tyre-fitting-scotland'],
@@ -3109,7 +3103,7 @@ Yes — we cover the Dufftown (AB55), Rothes (AB38) and Craigellachie areas. For
 Yes. Burghead (IV30) and Findhorn (IV36) are in our coverage. Findhorn Bay and the Findhorn Village area are covered — response approximately ${SEO_RESPONSE_TIME_LABEL}.
 
 ### Is there a surcharge for Moray?
-For Elgin and Forres, the standard £49 callout fee applies. For more remote Moray locations — Dufftown, Tomintoul — there may be a small distance supplement. We always confirm before dispatching.
+${NO_AREA_SURCHARGE} For more remote Moray locations — Dufftown, Tomintoul — the travel part is larger. We always confirm before dispatching.
 
 ### Do you cover Keith and the AB55 area?
 Yes. Keith sits between Aberdeen and Elgin and is accessible from both directions. Response time is approximately ${SEO_RESPONSE_TIME_LABEL}.
@@ -3128,7 +3122,7 @@ Or [book in advance](/book) for scheduled Moray fitting.
       'Mobile tyre fitting in Motherwell, Wishaw, Coatbridge, Airdrie and across North Lanarkshire. ML1–ML6 postcodes covered. Emergency callout or advance booking available.',
     category: 'fitting',
     publishDate: '2025-09-01',
-    lastModified: '2025-09-01',
+    lastModified: '2026-12-04',
     readingTime: 6,
     featured: false,
     keywords: [
@@ -3188,9 +3182,9 @@ We work on cars, SUVs, vans, and 4x4s. If you're not sure we stock your tyre siz
 
 ## Emergency Callout in Motherwell
 
-If you have a flat or blowout right now, call **0333 015 2519** — available 24 hours a day. We'll confirm the callout fee upfront (from £49) before dispatch.
+If you have a flat or blowout right now, call **0333 015 2519** — available 24 hours a day. We'll confirm the price upfront (an emergency callout starts from ${EMERGENCY} plus the tyre) before dispatch.
 
-For a slow puncture or minor damage, we can often repair the tyre from £25, saving you the cost of a full replacement.
+For a slow puncture or minor damage, we can often repair the tyre for ${REPAIR} plus travel, saving you the cost of a full replacement.
 
 ## Common Locations We're Called To
 
@@ -3214,7 +3208,7 @@ For a scheduled appointment, [book online](/book) or call **0333 015 2519**. We'
       'Mobile tyre fitting in Dunfermline, Inverkeithing, Rosyth, Cowdenbeath and across West Fife. KY11 and KY12 postcodes covered. Same-day and emergency fitting available.',
     category: 'fitting',
     publishDate: '2025-09-01',
-    lastModified: '2025-09-01',
+    lastModified: '2026-12-04',
     readingTime: 6,
     featured: false,
     keywords: [
@@ -3280,9 +3274,9 @@ Times depend on traffic through the Forth crossing and on the M90.
 
 ## Emergency Tyre Fitting Dunfermline
 
-For immediate help, call **0333 015 2519** — available 24 hours a day. We'll confirm a callout fee from £49 before sending our fitter.
+For immediate help, call **0333 015 2519** — available 24 hours a day. We'll confirm the price, from ${EMERGENCY} plus the tyre, before sending our fitter.
 
-Slow puncture that hasn't fully deflated? We can often repair it from £25 if the damage is in the legal repair zone.
+Slow puncture that hasn't fully deflated? We can often repair it for ${REPAIR} plus travel if the damage is in the legal repair zone.
 
 ## Book in Advance
 
@@ -3297,7 +3291,7 @@ Planning ahead is always better than an emergency. [Book online](/book) for a sc
       'Mobile tyre fitting in Irvine, Kilwinning, Saltcoats, Ardrossan, Largs and across North Ayrshire. KA11–KA30 postcodes covered. Emergency callout or scheduled fitting.',
     category: 'fitting',
     publishDate: '2025-09-01',
-    lastModified: '2025-09-01',
+    lastModified: '2026-12-04',
     readingTime: 6,
     featured: false,
     keywords: [
@@ -3355,9 +3349,9 @@ Traffic on the A737 and A78 affects response times.
 
 ## Emergency Callout in North Ayrshire
 
-For immediate help with a flat or blowout, call **0333 015 2519** — 24 hours a day. We confirm the callout fee (from £49) before dispatch and arrive with your tyre on board.
+For immediate help with a flat or blowout, call **0333 015 2519** — 24 hours a day. We confirm the price (from ${EMERGENCY} plus the tyre) before dispatch and arrive with your tyre on board.
 
-Can't identify the exact fault? We'll check the tyre on arrival and advise whether a repair (from £25) or replacement is the right option.
+Can't identify the exact fault? We'll check the tyre on arrival and advise whether a repair (${REPAIR} plus travel) or replacement is the right option.
 
 ## Book a Scheduled Fitting
 
@@ -3634,7 +3628,7 @@ Planning a trip through Argyll? Get your tyres checked before you set out. [Book
       'Mobile tyre fitting in Cumbernauld, Kilsyth, Falkirk, Bonnybridge and the M80 corridor. G67–G68 and FK postcode areas. Fast response for commuter towns east of Glasgow.',
     category: 'fitting',
     publishDate: '2025-10-01',
-    lastModified: '2025-10-01',
+    lastModified: '2026-12-04',
     readingTime: 5,
     featured: false,
     keywords: [
@@ -3688,9 +3682,9 @@ Cumbernauld's proximity to Glasgow makes it one of our faster response areas out
 
 ## Emergency Callout in Cumbernauld
 
-Flat tyre right now? Call **0333 015 2519** — 24 hours a day. We'll confirm the callout fee (from £49) and dispatch a fitter with your tyre size if we can confirm it from your registration.
+Flat tyre right now? Call **0333 015 2519** — 24 hours a day. We'll confirm the price (from ${EMERGENCY} plus the tyre) and dispatch a fitter with your tyre size if we can confirm it from your registration.
 
-For a slow puncture that hasn't fully deflated, we may be able to repair it from £25 rather than replace the whole tyre.
+For a slow puncture that hasn't fully deflated, we may be able to repair it for ${REPAIR} plus travel rather than replace the whole tyre.
 
 ## Schedule a Tyre Fitting
 
@@ -3798,7 +3792,7 @@ We always confirm the callout fee before dispatch. For very remote locations, a 
       'Mobile tyre fitting in Arbroath, Forfar, Montrose, Brechin and across Angus. DD11 and DD8 postcodes covered. Same-day fitting between Dundee and Aberdeen.',
     category: 'fitting',
     publishDate: '2025-10-01',
-    lastModified: '2025-10-01',
+    lastModified: '2026-12-04',
     readingTime: 6,
     featured: false,
     keywords: [
@@ -3864,7 +3858,7 @@ Traffic on the A90 and A92 affects all times.
 
 Flat tyre in Angus right now? Call **0333 015 2519** — available 24 hours a day. We dispatch from both Dundee and Aberdeen to cover Angus, ensuring the nearest fitter reaches you.
 
-Can the tyre be repaired? We check on arrival. A repair costs from £25 and is only done where the tyre meets legal safety standards.
+Can the tyre be repaired? We check on arrival. A repair costs ${REPAIR} plus travel and is only done where the tyre meets legal safety standards.
 
 ## Book in Advance
 
@@ -4595,7 +4589,7 @@ Call **0333 015 2519** for immediate emergency fitting anywhere in Kilmarnock an
       'Which budget tyres perform best on Scotland\'s wet roads? We compare Nexen, Hankook, Falken, Toyo and more — honest recommendations for drivers who want safety without overspending.',
     category: 'maintenance',
     publishDate: '2026-01-01',
-    lastModified: '2026-01-01',
+    lastModified: '2026-12-04',
     readingTime: 7,
     featured: false,
     keywords: [
@@ -4684,9 +4678,8 @@ This is why we recommend:
 ## Tyre Prices at Tyre Rescue
 
 When you call **0333 015 2519** or [book online](/book), we will quote options across all three price tiers:
-- **Budget**: from approximately £40–£60 per tyre fitted
-- **Mid-range**: from approximately £65–£90 per tyre fitted
-- **Premium**: from approximately £90–£150+ per tyre fitted
+- **Budget**, **mid-range** and **premium** options for your size, each with its price per tyre
+- Fitting is ${FIT} per tyre, and a visit to your address starts from ${VISIT} plus the tyre
 
 We do not push you toward premium if budget fits your needs and usage. We give you the options and you decide.
 
@@ -5931,7 +5924,7 @@ When you call **0333 015 2519** or [book online](/book), have your tyre size rea
       'Everything you need to know about MOT tyre checks in Scotland — what inspectors check, what causes a fail, how to prepare, and how to get tyres fitted before your MOT.',
     category: 'safety',
     publishDate: '2025-10-15',
-    lastModified: '2025-10-15',
+    lastModified: '2026-12-04',
     readingTime: 7,
     featured: false,
     keywords: [
@@ -6015,7 +6008,7 @@ Tyre Rescue can fit new tyres at your home, workplace, or even at the MOT centre
 
 - **Call 0333 015 2519** with your tyre size
 - **Same-day or emergency fitting** available if your MOT is imminent
-- **Budget options from approximately £55–£70 fitted** for common sizes
+- **Budget options for common sizes**: a fitting visit starts from ${VISIT} plus the tyre
 
 It is often quicker and cheaper to have tyres fitted at home before the MOT than to deal with a fail and re-test fee (typically £30–£60) plus rushed fitting on the day.
 
@@ -6448,7 +6441,7 @@ Need new tyres fitted without going to a garage? Tyre Rescue brings the tyre to 
       'Everything about run-flat tyres for Scottish drivers — can they be repaired, what distance can you drive, what\'s the cost of replacement, and which mobile tyre fitters carry run-flats?',
     category: 'safety',
     publishDate: '2025-10-01',
-    lastModified: '2025-10-01',
+    lastModified: '2026-12-04',
     readingTime: 7,
     featured: false,
     keywords: [
@@ -6515,7 +6508,7 @@ Run-flat tyres cost more than equivalent conventional tyres — typically 30–6
 - **Mid-range (Hankook, Nexen, Falken)**: from approximately £110–£140
 - **Premium (Bridgestone, Continental, Michelin)**: from approximately £150–£220
 
-These prices are for the tyre only. Add our fitting fee from £20 and our emergency callout from £49 if it is an emergency.
+These prices are for the tyre only. Add fitting and travel: from ${VISIT} for a visit booked ahead, or from ${EMERGENCY} for an emergency callout.
 
 ## TPMS and Run-Flat Tyres
 
@@ -10306,7 +10299,7 @@ Call **0333 015 2519** or [book online](/book) for mobile Jaguar tyre fitting at
       'How much do tyres cost in Scotland in 2026? Complete price guide — budget, mid-range, and premium brands. Mobile fitting costs, emergency callout fees, puncture repair prices. Updated September 2026.',
     category: 'maintenance',
     publishDate: '2026-09-01',
-    lastModified: '2026-09-01',
+    lastModified: '2026-12-04',
     readingTime: 8,
     featured: false,
     keywords: [
@@ -10344,25 +10337,25 @@ Wondering how much you should pay for new tyres in Scotland? Tyre costs vary eno
 
 ## Fitting Fees in Scotland
 
-**Mobile tyre fitting fee**: from £20 per tyre
-- This covers the fitting, balancing, and TPMS reset
-- No garage overheads means our fitting fees are competitive with fixed garages
-- Both tyres on an axle are fitted for the price of two individual fees
+**Mobile tyre fitting**: ${FIT} per tyre, plus travel from ${TRAVEL}
+- The fitting charge covers fitting, balancing, and TPMS reset
+- Travel is priced by distance, and the smallest visit is ${VISIT} before the tyre
+- Fitting at our Glasgow shop is ${FIT} per tyre with no travel charge
 
-**Emergency callout**: from £49
+**Emergency callout**: from ${EMERGENCY} plus the tyre
 - Confirmed before dispatch — you know the full cost before we arrive
-- Applies on top of the per-tyre fitting fee
+- Made up of a ${PRIORITY} priority fee, fitting at ${EMERGENCY_FIT} per tyre and travel from ${EMERGENCY_TRAVEL}
 - Same rate day and night — no night-time premium with Tyre Rescue
 
-**Puncture repair**: from £25
+**Puncture repair**: ${REPAIR}, or from ${REPAIR_VISIT} as a visit to your address
 - Only where the tyre is legally repairable (no damage within 25mm of the shoulder, hole diameter below 6mm)
 - Includes pressure check and rebalance after repair
 
 ## Why Mobile Tyre Fitting Costs More Than a Garage — And Why It's Worth It
 
-A fixed garage typically charges a fitting fee of £8–£15 per tyre. Our mobile fitting fee starts from £20. The difference buys you:
+A fixed garage typically charges a fitting fee of £8–£15 per tyre. Our fitting is ${FIT} per tyre, and a visit adds travel from ${TRAVEL}. The difference buys you:
 
-- **Your time** — no drive to a garage, no wait, no drive back. If an hour of your time is worth £20+, mobile fitting already pays for itself.
+- **Your time** — no drive to a garage, no wait, no drive back.
 - **Vehicle downtime** — for a flat tyre, mobile fitting gets you back on the road without a tow truck (£150–£300 for roadside recovery in Scotland).
 - **Convenience** — fitting happens at your home, office, or roadside. No disruption to your day.
 - **Emergency premium** — we dispatch to your location within ${SEO_RESPONSE_TIME_LABEL} depending on where in Scotland you are.
@@ -10424,12 +10417,12 @@ Premium tyres (£80–£300+ per tyre) offer the best wet braking, tread life, a
 
 When budgeting for tyre replacement in Scotland, the total cost is:
 
-**Tyre price + fitting fee [+ emergency callout if applicable]**
+**Tyre price + fitting + travel [+ emergency priority fee if applicable]**
 
 Example: Replacing both rear tyres on a Qashqai (225/55R18):
 - 2 × mid-range tyres (e.g., Goodyear): 2 × £115 = £230
-- 2 × mobile fitting fee: 2 × £20 = £40
-- **Total: £270** — fitted at your home, including balancing and TPMS reset
+- Fitting for two tyres and travel: from ${TWO_TYRE_JOB}
+- **Total: from ${money(230 + P.twoTyreMobileJobFrom)}** — fitted at your home, including balancing and TPMS reset
 
 Compare this to a fixed garage:
 - Same tyres: £230
@@ -10458,7 +10451,7 @@ Call **0333 015 2519** or [book online](/book) to get your tyre price and fittin
       'Mobile tyre fitting across all of Glasgow — home, office, car park, or roadside. Response times by area, prices, and coverage from G1 to G78. Emergency callout 24/7. Call 0333 015 2519.',
     category: 'fitting',
     publishDate: '2026-09-01',
-    lastModified: '2026-09-01',
+    lastModified: '2026-12-04',
     readingTime: 8,
     featured: true,
     keywords: [
@@ -10552,13 +10545,10 @@ All prices are subject to confirmation before dispatch. Guide prices for Glasgow
 
 | Service | Price |
 |---|---|
-| Mobile tyre fitting (per tyre) | from £20 |
-| Emergency callout fee | from £49 |
-| Puncture repair | from £25 |
-| Budget tyres (175/65R14, 185/65R15) | from £35 |
-| Mid-range tyres (205/55R16) | from £65 |
-| Premium tyres (205/55R16, Michelin) | from £95 |
-| Van tyres (215/65R16C) | from £80 |
+| Mobile tyre fitting (per tyre) | ${FIT}, plus travel from ${TRAVEL} |
+| Emergency callout | from ${EMERGENCY} plus the tyre |
+| Puncture repair visit | from ${REPAIR_VISIT} |
+| Tyres | priced by size and brand, shown online before you pay |
 
 We give you the full total — tyre, fitting, and callout — before we dispatch. No hidden fees.
 
@@ -11012,10 +11002,10 @@ Call **0333 015 2519** for Kia EV9 tyre fitting across Scotland. We source 255/4
     slug: 'mobile-tyre-fitting-cost-vs-garage-scotland',
     title: 'Is Mobile Tyre Fitting More Expensive Than a Garage in Scotland?',
     description:
-      'Many Scottish drivers assume mobile tyre fitting costs more than going to Kwik Fit or ATS. This guide compares the real total cost — including hidden costs of garage visits — and shows when mobile fitting is actually cheaper.',
+      'Many Scottish drivers assume mobile tyre fitting costs more than going to Kwik Fit or ATS. This guide compares the real total cost — including the hidden costs of garage visits — and shows what a mobile visit costs and what it saves.',
     category: 'fitting',
     publishDate: '2026-09-02',
-    lastModified: '2026-09-02',
+    lastModified: '2026-12-04',
     readingTime: 5,
     featured: false,
     keywords: [
@@ -11035,7 +11025,7 @@ Call **0333 015 2519** for Kia EV9 tyre fitting across Scotland. We source 255/4
     ],
     content: `# Is Mobile Tyre Fitting More Expensive Than a Garage in Scotland?
 
-The short answer: **for most Scottish drivers, mobile tyre fitting from Tyre Rescue is the same price or cheaper than a visit to a tyre centre once you account for all costs.**
+The short answer: **the invoice for a visit to your address is usually higher than a tyre centre's, because travel is charged. What you save is the time and the trip.**
 
 Here is a complete comparison.
 
@@ -11044,24 +11034,18 @@ Here is a complete comparison.
 ## What Mobile Tyre Fitting Costs at Tyre Rescue
 
 Our standard pricing:
-- **Fitting and balancing**: £20 per tyre (no callout fee)
-- **Tyres**: priced at market rate, similar to or better than Kwik Fit and ATS for equivalent brands
+- **Fitting and balancing**: ${FIT} per tyre
+- **Travel to you**: from ${TRAVEL}, rising with distance (the smallest visit is ${VISIT} before the tyre)
+- **Tyres**: priced by size and brand, shown before you pay
 - **TPMS reset**: included
 
-For a typical mid-range job — two budget tyres (205/55R16) fitted and balanced at home:
-
-| Item | Tyre Rescue |
-|---|---|
-| 2x Hankook Kinergy budget tyres | ~£90 |
-| 2x fitting and balancing | £40 |
-| TPMS reset | Included |
-| **Total** | **~£130** |
+For a typical job — two tyres fitted and balanced at home — the job part starts from ${TWO_TYRE_JOB} (fitting for two tyres with the two-tyre discount, plus travel), on top of the price of the tyres you choose.
 
 ---
 
 ## What a Garage Actually Costs — The Full Picture
 
-Kwik Fit, ATS, or a local tyre centre will quote similar tyre prices. Fitting fees are comparable. But the total cost of a garage visit includes more than the invoice:
+Kwik Fit, ATS, or a local tyre centre will quote similar tyre prices. Their fitting fee is usually lower and they charge no travel. But the total cost of a garage visit includes more than the invoice:
 
 ### Time Cost
 
@@ -11093,7 +11077,7 @@ No transport cost to the garage. No waiting room.
 
 ---
 
-## When Is Mobile Fitting Specifically Cheaper?
+## When Does Mobile Fitting Make Most Sense?
 
 **1. Emergency situations**: if a tyre fails at night or on a Sunday, traditional garages are closed. Tyre Rescue operates across Scotland when garages are closed — avoiding the premium pricing of roadside assistance companies (some of which charge £150–£250+ for emergency call-out tyre fitting).
 
@@ -11109,6 +11093,8 @@ No transport cost to the garage. No waiting room.
 
 Some scenarios where a traditional garage may be cheaper or more appropriate:
 
+**The invoice alone**: if you can drive there and your time is free, a garage bill for the same tyre is usually lower. Fitting at our own Glasgow shop is ${FIT} per tyre with no travel charge.
+
 **Very unusual or rare tyre sizes**: if you drive a vehicle with an uncommon size, a large tyre centre may have it in stock when we need to special-order it.
 
 **Wheel damage requiring specialist equipment**: bent rims needing rolling or alloy repair requires fixed equipment not available in a mobile unit.
@@ -11119,7 +11105,7 @@ Some scenarios where a traditional garage may be cheaper or more appropriate:
 
 ## Transparent Pricing: What You Won't Find With Tyre Rescue
 
-- No callout fees (we do not charge a separate fee to come to your location)
+- No surprises: travel is charged, from ${TRAVEL}, and it is in the total you see before you pay
 - No upsell pressure — we tell you what you need, not what generates the most commission
 - No admin fees or disposal fees added at checkout
 - TPMS reset included, not an add-on
@@ -12093,7 +12079,7 @@ Call **0333 015 2519** for mobile tyre fitting across Scotland. We stock a wide 
       'Delivery and courier drivers in Scotland cover 30,000–60,000 miles per year, wearing through tyres rapidly. This guide covers cost-effective tyre choices, when to replace, and how mobile fitting saves delivery driver time.',
     category: 'fitting',
     publishDate: '2026-09-02',
-    lastModified: '2026-09-02',
+    lastModified: '2026-12-04',
     readingTime: 6,
     featured: false,
     keywords: [
@@ -12129,7 +12115,7 @@ At two tyres per axle, a delivery driver can realistically need 5–7 tyre chang
 
 **The cost calculation is not obvious**: a budget tyre appears cheap at £35. Over 50,000 miles at 20,000 miles per tyre = 2.5 tyres = £87.50. A premium tyre at £90 over 50,000 miles at 35,000 miles per tyre = 1.43 tyres = £128.57.
 
-So premium costs more total, but significantly less per change — and importantly, **fewer changes means fewer fitting fees** (£20 per tyre) and fewer days managing the tyre replacement process.
+So premium costs more total, but significantly less per change — and importantly, **fewer changes means fewer fitting fees** (${FIT} per tyre, plus travel each visit) and fewer days managing the tyre replacement process.
 
 ---
 
@@ -15313,7 +15299,7 @@ Call **0333 015 2519** for mobile tyre fitting across Scotland — we handle TPM
       'Do you have to replace all four tyres at the same time? When replacing one or two is fine, when all four are needed, and the rules for AWD, PHEV, and EV vehicles in Scotland.',
     category: 'maintenance',
     publishDate: '2026-09-02',
-    lastModified: '2026-09-02',
+    lastModified: '2026-12-04',
     readingTime: 6,
     featured: false,
     keywords: [
@@ -15414,7 +15400,7 @@ EVs with instant torque delivery wear rear tyres faster than fronts. It is commo
 
 ## Cost Consideration
 
-Tyre Rescue charges £20 per tyre for fitting and balancing. Tyre prices depend on brand and size.
+Tyre Rescue charges ${FIT} per tyre for fitting and balancing, plus travel from ${TRAVEL} for a visit to your address. Tyre prices depend on brand and size.
 
 If you are replacing two tyres, you save on the pair you do not replace — but if those tyres are in poor condition, they will need replacing again soon and you will pay the fitting fee again. Sometimes replacing four is better value over 12 months.
 
@@ -15802,7 +15788,7 @@ Call **0333 015 2519** or [book online](/book) — cover all of Scotland 24 hour
       'Is your tyre puncture repair legal? BSAU159 defines the only legal repair standard in the UK. Plug-only repairs are illegal. What a compliant repair looks like and what to do if you have an illegal repair.',
     category: 'safety',
     publishDate: '2026-09-02',
-    lastModified: '2026-09-02',
+    lastModified: '2026-12-04',
     readingTime: 7,
     featured: false,
     keywords: [
@@ -15908,7 +15894,7 @@ Every puncture repair carried out by Tyre Rescue follows BSAU159:
 - Vulcanised bond
 - Tyre remounted and balanced
 
-**Cost**: £25 per tyre for a BSAU159-compliant puncture repair at your location across Scotland.
+**Cost**: ${REPAIR} per tyre for a BSAU159-compliant puncture repair, plus travel to your location (a repair visit starts from ${REPAIR_VISIT}).
 
 Call **0333 015 2519** or [book online](/book).
 
@@ -16364,7 +16350,7 @@ Check your tyres before departure, carry a working spare or understand your infl
       'Can you claim compensation for tyre damage caused by a pothole in Scotland? Step-by-step guide to claiming from local councils, what evidence you need, and how much you can recover.',
     category: 'safety',
     publishDate: '2026-09-02',
-    lastModified: '2026-09-02',
+    lastModified: '2026-12-04',
     readingTime: 8,
     featured: false,
     keywords: [
@@ -16483,7 +16469,7 @@ You can claim the documented repair cost:
 
 Most pothole claims are in the £100–£500 range for tyre and wheel damage.
 
-**Claim filing tip**: include a receipt for any call-out or emergency fee paid (e.g., Tyre Rescue's £49 emergency callout) — this is a legitimate additional cost caused by the pothole.
+**Claim filing tip**: include a receipt for any call-out or emergency fee paid (e.g., Tyre Rescue's emergency callout charge) — this is a legitimate additional cost caused by the pothole.
 
 ## If Your Claim is Rejected
 
@@ -17080,7 +17066,7 @@ Call **0333 015 2519** or [book online](/book) for BYD tyre fitting across Scotl
       'Tyre slowly losing pressure? A slow puncture can be caused by a nail, valve leak, corroded wheel, or bead seal failure. Scotland guide to diagnosing and fixing a slow puncture.',
     category: 'emergency',
     publishDate: '2026-09-01',
-    lastModified: '2026-09-01',
+    lastModified: '2026-12-04',
     readingTime: 7,
     featured: false,
     keywords: [
@@ -17127,7 +17113,7 @@ A loss of more than 3–4 psi per day is a slow puncture requiring attention. A 
 
 **Can it be repaired?**: yes, if the penetration is in the central three-quarters of the tread and not through the sidewall. A British Standard BSAU159-compliant repair involves removing the object, inserting a mushroom plug-patch from the inside, and vulcanising the repair. This is a permanent fix that should last the life of the tyre.
 
-**Cost**: puncture repairs cost approximately £20–£25 per tyre at Tyre Rescue.
+**Cost**: a puncture repair is ${REPAIR} per tyre at Tyre Rescue, plus travel for a visit to you.
 
 **Scotland note**: nails and screws from construction sites and agricultural vehicles are a very common cause of slow punctures on Scottish roads — particularly on roads near building developments, farms, and industrial areas.
 
@@ -17219,7 +17205,7 @@ Call **0333 015 2519** or [book online](/book).
       'Best winter tyres for Scotland in 2026-27. Top-rated winter tyres by size, price comparison, when to fit them, and where to get them fitted across Glasgow, Edinburgh, and Scotland.',
     category: 'safety',
     publishDate: '2026-09-01',
-    lastModified: '2026-09-01',
+    lastModified: '2026-12-04',
     readingTime: 10,
     featured: true,
     keywords: [
@@ -17352,13 +17338,13 @@ This gives you several weeks before the first serious cold snaps typically arriv
 ## Pricing for Winter Tyre Fitting in Scotland 2026
 
 At Tyre Rescue, winter tyre fitting is priced at:
-- **Mobile tyre fitting**: £20 per tyre (fitted and balanced at your home or work)
-- **Set of four**: approximately £80 fitting labour
+- **Mobile tyre fitting**: ${FIT} per tyre (fitted and balanced at your home or work), plus travel from ${TRAVEL}
+- **Set of four**: fitting and travel from ${FOUR_TYRE_JOB}
 
 **Example total cost — Ford Kuga 225/55R17 winter tyres**:
 - Continental WinterContact TS870 × 4: approx £480
-- Fitting × 4: £80
-- **Total fitted at your door**: approximately £560
+- Fitting × 4 and travel: from ${FOUR_TYRE_JOB}
+- **Total fitted at your door**: approximately £${Math.round(480 + P.fourTyreMobileJobFrom)}
 
 For detailed pricing on your specific vehicle, call **0333 015 2519** or [book online](/book).
 
