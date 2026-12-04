@@ -11,6 +11,9 @@ export type { PricingBreakdown };
 export type BookingType = 'emergency' | 'scheduled';
 export type ServiceType = 'repair' | 'fit' | 'both' | 'assess';
 export type FittingLocation = 'shop' | 'mobile';
+
+/** Where shop fittings happen, as printed on the home page. */
+export const SHOP_ADDRESS_SHORT = '10 Gateside St, Glasgow G31 1PD';
 export type ConditionAssessment = 'repair' | 'replacement' | 'not_sure';
 
 export interface TyreSize {

@@ -128,7 +128,7 @@ export function StepServiceType({
               textTransform="uppercase"
               mb={3}
             >
-              Start your booking
+              Book tyre fitting online
             </Text>
             <Text
               as={headingLevel === 1 ? 'h1' : 'h2'}
@@ -146,7 +146,7 @@ export function StepServiceType({
               mt={3}
               lineHeight={1.6}
             >
-              Emergency callout is driver-led. Scheduled fitting lets you pick today or a later appointment.
+              Tell us where you are and what tyre you need. You see your total price before you enter your details or pay.
             </Text>
           </Box>
           <Box
@@ -157,7 +157,7 @@ export function StepServiceType({
             py={3}
             minW={{ base: '100%', md: '220px' }}
           >
-            <Text fontSize="12px" color={c.muted}>Step 1 of 8</Text>
+            <Text fontSize="12px" color={c.muted}>Step 1</Text>
             <Text fontSize="15px" fontWeight="700" color={c.text}>Service type</Text>
           </Box>
         </Flex>

@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Box, VStack, HStack, Text, Button, Spinner } from '@chakra-ui/react';
-import { SLOT_TAKEN_NOTICE, WizardState, WizardStep } from './types';
+import { FittingLocation, SHOP_ADDRESS_SHORT, SLOT_TAKEN_NOTICE, WizardState, WizardStep } from './types';
 import { formatPrice, PricingBreakdown } from '@/lib/pricing-engine';
 import { colorTokens as c, outlineButtonProps } from '@/lib/design-tokens';
 import { pickEmergencyTyre } from '@/lib/budget-inventory';
@@ -605,6 +605,25 @@ export function StepPricing({
     });
   }, [isRepairIntent, updateState]);
 
+  // A scheduled job can be fitted at the shop, which has no travel fee. The
+  // customer changes the fitting place here and the recovery effect prices it
+  // again, instead of walking back two steps or leaving.
+  const canChangeFittingLocation =
+    state.bookingType === 'scheduled' && state.fittingLocation !== null;
+  const handleChangeFittingLocation = useCallback((next: FittingLocation) => {
+    lastFetchKeyRef.current = '';
+    recoveryCountRef.current = 0;
+    setRepairQuoteError(null);
+    setLoadingTimedOut(false);
+    updateState({
+      fittingLocation: next,
+      quoteId: null,
+      breakdown: null,
+      quoteExpiresAt: null,
+      ...(isRepairIntent ? { selectedTyres: [], fulfillmentOption: null } : {}),
+    });
+  }, [isRepairIntent, updateState]);
+
   const breakdown = state.breakdown as PricingBreakdown | null;
   const quoteDisplayText = `Total: ${formatPrice(breakdown?.total ?? 0)}`;
 
@@ -771,7 +790,11 @@ export function StepPricing({
           {state.conditionAssessment === 'repair' && (
             <Text>Puncture repair service</Text>
           )}
-          <Text>{state.address}</Text>
+          {state.fittingLocation === 'shop' ? (
+            <Text>Fitting at our shop: {SHOP_ADDRESS_SHORT}</Text>
+          ) : (
+            <Text>{state.address}</Text>
+          )}
           {state.scheduledDate && state.scheduledTime && (
             <Text>
               {new Date(state.scheduledDate).toLocaleDateString('en-GB', {
@@ -798,6 +821,45 @@ export function StepPricing({
           </Text>
         </HStack>
       </Box>
+
+      {canChangeFittingLocation && !isExpired && (
+        <Box p={4} bg={c.surface} borderRadius="md" borderWidth="1px" borderColor={c.border}>
+          {state.fittingLocation === 'mobile' ? (
+            <>
+              <Text fontWeight="600" fontSize="sm" color={c.text}>
+                Happy to come to us instead?
+              </Text>
+              <Text fontSize="sm" color={c.muted} mt={1}>
+                Fitting at our shop ({SHOP_ADDRESS_SHORT}) has no travel fee. Same day and time.
+              </Text>
+              <Button
+                {...outlineButtonProps}
+                size="sm"
+                mt={3}
+                minH="44px"
+                onClick={() => handleChangeFittingLocation('shop')}
+              >
+                See the price at the shop
+              </Button>
+            </>
+          ) : (
+            <>
+              <Text fontSize="sm" color={c.muted}>
+                This price is for fitting at our shop. Prefer us to come to your address?
+              </Text>
+              <Button
+                {...outlineButtonProps}
+                size="sm"
+                mt={3}
+                minH="44px"
+                onClick={() => handleChangeFittingLocation('mobile')}
+              >
+                See the price at my address
+              </Button>
+            </>
+          )}
+        </Box>
+      )}
 
       {/* Navigation */}
       <HStack gap={4} pt={4}>
