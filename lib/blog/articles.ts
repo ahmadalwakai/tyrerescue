@@ -927,12 +927,13 @@ When you can't drive to a garage, mobile fitting isn't just more convenient — 
 
 ## Emergency Tyre Fitting Costs
 
-Emergency callouts (outside standard hours, or immediate response) typically cost more:
+Emergency callouts (outside standard hours, or immediate response) cost more than a visit booked ahead. With Tyre Rescue:
 
-- **Emergency callout fee:** £49–£79
+- **Emergency priority fee:** ${PRIORITY}
+- **Fitting:** ${EMERGENCY_FIT} per tyre
+- **Travel:** from ${EMERGENCY_TRAVEL}, rising with distance
 - **Tyre cost:** Same as standard pricing
-- **Fitting:** Usually included in the callout fee
-- **No surge pricing with Tyre Rescue** — our emergency callout starts from ${EMERGENCY} plus the tyre, the same day and night
+- **No surge pricing** — an emergency callout starts from ${EMERGENCY} plus the tyre, the same day and night
 
 ### What Counts as an Emergency?
 - Flat tyre where you can't drive
@@ -965,7 +966,8 @@ Not all flat tyres need replacing. A puncture repair is much cheaper:
 | Service | Garage | Mobile |
 |---------|--------|--------|
 | Standard puncture repair | £20–£30 | £25–£40 |
-| Emergency puncture repair | N/A | £49–£65 |
+
+With Tyre Rescue the repair itself is ${REPAIR}. A repair visit to your address starts from ${REPAIR_VISIT}, travel included, and an emergency repair visit from ${EMERGENCY_REPAIR_VISIT}.
 
 Puncture repairs are only safe when the damage is in the central tread area. Sidewall punctures, large cuts, or multiple punctures in the same area require a new tyre.
 

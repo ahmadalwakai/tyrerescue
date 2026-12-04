@@ -278,6 +278,14 @@ describe('blog articles state our own price as a quote charges it', () => {
     expect(text).toContain(`A fitting visit starts from ${gbp(P.mobileJobFrom)} plus the tyre`);
   });
 
+  it('the cost guide gives our emergency figures, not a market range below them', () => {
+    const guide = article('tyre-fitting-costs-scotland-pricing-guide');
+    expect(guide).not.toMatch(/Emergency callout fee:\*\* £|Usually included in the callout fee|Emergency puncture repair \|/);
+    expect(guide).toContain(`- **Emergency priority fee:** ${gbp(P.emergencyPriorityFee)}`);
+    expect(guide).toContain(`an emergency callout starts from ${gbp(P.emergencyJobFrom)} plus the tyre`);
+    expect(guide).toContain(`an emergency repair visit from ${gbp(P.emergencyRepairFrom)}`);
+  });
+
   it('no figure of ours is typed next to our name in the source', () => {
     expect(source).not.toMatch(/Tyre Rescue (charges|costs)[^\n]{0,40}£\d/);
   });
