@@ -29,6 +29,8 @@ export interface EmailResult {
   success: boolean;
   messageId?: string;
   error?: string;
+  /** The provider may have accepted the message, so no other provider may send it. */
+  mayHaveSent?: boolean;
 }
 
 export type EmailProviderName = 'zeptomail' | 'resend';
@@ -39,8 +41,6 @@ export interface EmailProviderResult extends EmailResult {
   retryAfterMs?: number;
   /** Whether another immediate attempt may help without risking a duplicate. */
   retriable?: boolean;
-  /** The provider may have accepted the message, so no other provider may send it. */
-  mayHaveSent?: boolean;
 }
 
 export interface EmailSender {

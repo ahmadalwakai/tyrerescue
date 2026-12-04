@@ -1,13 +1,13 @@
 import type {
   AdminNotificationMetadata,
   CreateNotificationInput,
-  NotificationType,
 } from './types';
 import {
   buildAdminAlertEmailTemplate,
   type AdminAlertTemplateField,
 } from './admin-email-templates';
 import { getOutboundUrl } from '@/lib/config/site';
+import { sendWithFallback } from '@/lib/email/sender';
 
 type EmailEventCategory =
   | 'Emergency Call Out'
@@ -41,64 +41,6 @@ const meaningfulBookingUpdateKinds = new Set([
   'refund',
   'admin_update',
 ]);
-
-/**
- * Send email via ZeptoMail API
- */
-async function sendViaZeptoMail(options: {
-  to: string;
-  from: string;
-  subject: string;
-  html: string;
-  text: string;
-  headers?: Record<string, string>;
-}): Promise<{ success: boolean; error?: string }> {
-  const apiKey = process.env.ZEPTOMAIL_API_KEY;
-  if (!apiKey) {
-    return { success: false, error: 'ZEPTOMAIL_API_KEY is not configured' };
-  }
-
-  const apiUrl = process.env.ZEPTOMAIL_API_URL || 'https://api.zeptomail.eu/v1.1/email';
-
-  const body = {
-    from: {
-      address: options.from,
-      name: 'Tyre Rescue',
-    },
-    to: [{ email_address: { address: options.to } }],
-    subject: options.subject,
-    htmlbody: options.html,
-    textbody: options.text,
-  };
-
-  try {
-    const response = await fetch(apiUrl, {
-      method: 'POST',
-      headers: {
-        Accept: 'application/json',
-        'Content-Type': 'application/json',
-        Authorization: `Zoho-enczapikey ${apiKey}`,
-      },
-      body: JSON.stringify(body),
-    });
-
-    if (response.ok) {
-      return { success: true };
-    }
-
-    let errorMessage = `ZeptoMail error ${response.status}`;
-    try {
-      const json = (await response.json()) as Record<string, unknown>;
-      if (typeof json.message === 'string') errorMessage = json.message;
-    } catch {
-      // Can't parse error body
-    }
-    return { success: false, error: errorMessage };
-  } catch (err) {
-    const message = err instanceof Error ? err.message : 'Unknown ZeptoMail error';
-    return { success: false, error: message };
-  }
-}
 
 function getBaseAppUrl(): string {
   // getOutboundUrl() always returns the canonical production URL, ensuring
@@ -375,20 +317,18 @@ export async function sendAdminEmailAlert(input: SendAdminEmailAlertInput): Prom
     const toEmail = process.env.ADMIN_ALERT_TO_EMAIL || DEFAULT_TO_EMAIL;
     const fromEmail = process.env.ZEPTOMAIL_FROM_EMAIL || 'support@tyrerescue.uk';
 
-    const result = await sendViaZeptoMail({
-      from: fromEmail,
+    // The shared sender, so alerts get the same key handling, timeout and
+    // retry as every other email.
+    const result = await sendWithFallback({
       to: toEmail,
       subject,
       html: template.html,
       text: template.text,
-      headers: {
-        'X-Admin-Notification-Id': input.notificationId,
-        'X-Admin-Notification-Type': input.type as NotificationType,
-      },
+      sender: { name: 'Tyre Rescue', address: fromEmail },
     });
 
     if (!result.success) {
-      console.error('[AdminEmailAlert] ZeptoMail error:', result.error, {
+      console.error('[AdminEmailAlert] Email not sent:', result.error, {
         notificationId: input.notificationId,
         eventType: input.type,
       });

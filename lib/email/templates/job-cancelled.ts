@@ -1,4 +1,5 @@
 import { baseEmailTemplate } from './base';
+import { escapeHtml } from '@/lib/html-escape';
 
 export interface JobCancelledData {
   driverName: string;
@@ -12,17 +13,17 @@ export function jobCancelled(data: JobCancelledData): { subject: string; html: s
 
   const content = `
     <h1>Job Cancelled</h1>
-    <p>Hi ${driverName},</p>
+    <p>Hi ${escapeHtml(driverName)},</p>
     <p>A job that was assigned to you has been cancelled by the admin.</p>
 
     <div class="info-box">
       <div class="info-row">
         <span class="label">Booking Reference</span>
-        <span class="value">${refNumber}</span>
+        <span class="value">${escapeHtml(refNumber)}</span>
       </div>
       <div class="info-row">
         <span class="label">Customer Address</span>
-        <span class="value">${customerAddress}</span>
+        <span class="value">${escapeHtml(customerAddress)}</span>
       </div>
     </div>
 
@@ -30,7 +31,7 @@ export function jobCancelled(data: JobCancelledData): { subject: string; html: s
     <div class="info-box">
       <div class="info-row">
         <span class="label">Reason</span>
-        <span class="value">${reason}</span>
+        <span class="value">${escapeHtml(reason)}</span>
       </div>
     </div>
     ` : ''}

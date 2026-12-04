@@ -1,4 +1,5 @@
 import { baseEmailTemplate } from './base';
+import { escapeHtml } from '@/lib/html-escape';
 import { getMessageBrand, getMessageSender, type BrandedEmail } from '@/lib/config/message-brand';
 
 export interface RefundIssuedData {
@@ -23,7 +24,7 @@ export function refundIssued(data: RefundIssuedData): BrandedEmail {
 
   const content = `
     <h1>Refund Processed</h1>
-    <p>Hi ${customerName},</p>
+    <p>Hi ${escapeHtml(customerName)},</p>
     <p>We have processed a refund for your booking. Please find the details below.</p>
     
     <div class="info-box">
@@ -36,11 +37,11 @@ export function refundIssued(data: RefundIssuedData): BrandedEmail {
     <div class="info-box">
       <div class="info-row">
         <span class="label">Booking Reference</span>
-        <span class="value">${refNumber}</span>
+        <span class="value">${escapeHtml(refNumber)}</span>
       </div>
       <div class="info-row">
         <span class="label">Refund To</span>
-        <span class="value">Card ending in ${last4}</span>
+        <span class="value">Card ending in ${escapeHtml(last4)}</span>
       </div>
     </div>
 

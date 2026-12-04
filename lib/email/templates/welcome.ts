@@ -1,4 +1,5 @@
 import { baseEmailTemplate } from './base';
+import { escapeHtml } from '@/lib/html-escape';
 
 export interface WelcomeEmailData {
   name: string;
@@ -10,7 +11,7 @@ export function welcome(data: WelcomeEmailData): { subject: string; html: string
 
   const content = `
     <h1>Welcome to Tyre Rescue</h1>
-    <p>Hi ${name},</p>
+    <p>Hi ${escapeHtml(name)},</p>
     <p>Thank you for creating an account with Tyre Rescue. We provide 24-hour mobile tyre fitting services across Glasgow, Edinburgh, and surrounding areas.</p>
     
     <p>Please verify your email address to complete your registration:</p>

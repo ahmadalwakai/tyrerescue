@@ -1,4 +1,5 @@
 import { baseEmailTemplate } from './base';
+import { escapeHtml } from '@/lib/html-escape';
 
 export interface AdminLowStockData {
   brand: string;
@@ -17,9 +18,9 @@ export function adminLowStock(data: AdminLowStockData): { subject: string; html:
     
     <div class="info-box">
       <div style="text-align: center;">
-        <div style="font-size: 12px; color: #666666; text-transform: uppercase; letter-spacing: 1px;">${brand}</div>
-        <div style="font-size: 24px; font-weight: bold;">${pattern}</div>
-        <div style="font-size: 18px; color: #666666;">${size}</div>
+        <div style="font-size: 12px; color: #666666; text-transform: uppercase; letter-spacing: 1px;">${escapeHtml(brand)}</div>
+        <div style="font-size: 24px; font-weight: bold;">${escapeHtml(pattern)}</div>
+        <div style="font-size: 18px; color: #666666;">${escapeHtml(size)}</div>
       </div>
     </div>
 

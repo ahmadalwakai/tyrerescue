@@ -41,12 +41,15 @@ export async function sendAccountPasswordReset(user: { id: string; email: string
 
 export async function deliverPasswordReset(user: { id: string; email: string; name: string }, token: string, tokenHash: string) {
   let sent = false;
+  // After a timeout the email may still arrive, and its link has to work.
+  let keepToken = false;
   try {
-    const email = resetPassword({ name: escapeAccountEmailText(user.name || 'Customer'), resetUrl: `${getOutboundUrl()}/reset-password/${token}` });
+    const email = resetPassword({ name: user.name || 'Customer', resetUrl: `${getOutboundUrl()}/reset-password/${token}` });
     const result = await createNotificationAndSend({ to: user.email, ...email, type: 'reset-password', userId: user.id });
     sent = result.success;
+    keepToken = sent || result.mayHaveSent === true;
   } finally {
-    if (!sent) await db.execute(sql`DELETE FROM password_reset_tokens WHERE token_hash = ${tokenHash} AND user_id = ${user.id}::uuid`);
+    if (!keepToken) await db.execute(sql`DELETE FROM password_reset_tokens WHERE token_hash = ${tokenHash} AND user_id = ${user.id}::uuid`);
   }
   return sent;
 }

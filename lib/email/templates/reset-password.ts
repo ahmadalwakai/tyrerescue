@@ -1,4 +1,5 @@
 import { baseEmailTemplate } from './base';
+import { escapeHtml } from '@/lib/html-escape';
 
 export interface ResetPasswordData {
   name: string;
@@ -10,7 +11,7 @@ export function resetPassword(data: ResetPasswordData): { subject: string; html:
 
   const content = `
     <h1>Reset Your Password</h1>
-    <p>Hi ${name},</p>
+    <p>Hi ${escapeHtml(name)},</p>
     <p>We received a request to reset your password. Click the button below to create a new password:</p>
 
     <div style="text-align: center; margin: 32px 0;">

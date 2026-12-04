@@ -1,4 +1,5 @@
 import { baseEmailTemplate } from './base';
+import { escapeHtml } from '@/lib/html-escape';
 
 export interface DriverWelcomeData {
   name: string;
@@ -12,18 +13,18 @@ export function driverWelcome(data: DriverWelcomeData): { subject: string; html:
 
   const content = `
     <h1>Welcome to Tyre Rescue</h1>
-    <p>Hi ${name},</p>
+    <p>Hi ${escapeHtml(name)},</p>
     <p>Your driver account has been created. You can now access the driver portal to manage your jobs and availability.</p>
     
     <h2>Your Login Credentials</h2>
     <div class="info-box">
       <div class="info-row">
         <span class="label">Email</span>
-        <span class="value">${email}</span>
+        <span class="value">${escapeHtml(email)}</span>
       </div>
       <div class="info-row">
         <span class="label">Password</span>
-        <span class="value" style="font-family: monospace;">${password}</span>
+        <span class="value" style="font-family: monospace;">${escapeHtml(password)}</span>
       </div>
     </div>
 

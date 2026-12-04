@@ -1,4 +1,5 @@
 import { baseEmailTemplate } from './base';
+import { escapeHtml } from '@/lib/html-escape';
 import { getMessageBrand, getMessageSender, type BrandedEmail } from '@/lib/config/message-brand';
 
 export interface BookingConfirmedData {
@@ -22,7 +23,7 @@ function tyreDetailRows(input: { tyreSummary: string; quantity: number; tyreLine
   if (lines.length === 0) {
     return `
       <div class="info-row">
-        <span class="label">${input.tyreSummary}</span>
+        <span class="label">${escapeHtml(input.tyreSummary)}</span>
         <span class="value">x${input.quantity}</span>
       </div>
     `;
@@ -32,7 +33,7 @@ function tyreDetailRows(input: { tyreSummary: string; quantity: number; tyreLine
       ${lines.map((line, index) => `
       <div class="info-row">
         <span class="label">${index === 0 ? 'Tyres' : ''}</span>
-        <span class="value">${line}</span>
+        <span class="value">${escapeHtml(line)}</span>
       </div>
       `).join('')}
       <div class="info-row">
@@ -72,13 +73,13 @@ export function bookingConfirmed(data: BookingConfirmedData): BrandedEmail {
 
   const content = `
     <h1>Booking Confirmed</h1>
-    <p>Hi ${customerName},</p>
+    <p>Hi ${escapeHtml(customerName)},</p>
     <p>Thank you for your booking. Your ${bookingType === 'emergency' ? 'emergency callout' : 'scheduled appointment'} has been confirmed.</p>
     
     <div class="info-box">
       <div style="text-align: center; margin-bottom: 16px;">
         <div style="font-size: 12px; color: #666666; text-transform: uppercase; letter-spacing: 1px;">Reference Number</div>
-        <div style="font-size: 32px; font-weight: bold; letter-spacing: 2px;">${refNumber}</div>
+        <div style="font-size: 32px; font-weight: bold; letter-spacing: 2px;">${escapeHtml(refNumber)}</div>
       </div>
     </div>
 
@@ -86,7 +87,7 @@ export function bookingConfirmed(data: BookingConfirmedData): BrandedEmail {
     <div class="info-box">
       <div class="info-row">
         <span class="label">Service Type</span>
-        <span class="value">${serviceType}</span>
+        <span class="value">${escapeHtml(serviceType)}</span>
       </div>
       ${bookingType === 'scheduled' && scheduledDateStr ? `
       <div class="info-row">
@@ -105,7 +106,7 @@ export function bookingConfirmed(data: BookingConfirmedData): BrandedEmail {
 
     <h2>Service Location</h2>
     <div class="info-box">
-      <p style="margin: 0;">${address}</p>
+      <p style="margin: 0;">${escapeHtml(address)}</p>
     </div>
 
     <h2>Tyre Details</h2>

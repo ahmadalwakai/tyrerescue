@@ -1,4 +1,5 @@
 import { baseEmailTemplate } from './base';
+import { escapeHtml } from '@/lib/html-escape';
 
 export interface StaleBooking {
   refNumber: string;
@@ -23,15 +24,15 @@ export function adminStaleAssignment(data: AdminStaleAssignmentData): { subject:
       (b) => `
       <tr>
         <td style="padding: 10px; border-bottom: 1px solid #e5e5e5;">
-          <a href="${adminUrl}/admin/bookings/${b.refNumber}" style="color: #F97316; font-weight: bold;">${b.refNumber}</a>
+          <a href="${adminUrl}/admin/bookings/${escapeHtml(b.refNumber)}" style="color: #F97316; font-weight: bold;">${escapeHtml(b.refNumber)}</a>
         </td>
-        <td style="padding: 10px; border-bottom: 1px solid #e5e5e5;">${b.customerName}</td>
-        <td style="padding: 10px; border-bottom: 1px solid #e5e5e5;">${b.driverName}</td>
+        <td style="padding: 10px; border-bottom: 1px solid #e5e5e5;">${escapeHtml(b.customerName)}</td>
+        <td style="padding: 10px; border-bottom: 1px solid #e5e5e5;">${escapeHtml(b.driverName)}</td>
         <td style="padding: 10px; border-bottom: 1px solid #e5e5e5;">
           <span style="color: ${b.driverOnline ? '#22c55e' : '#ef4444'}; font-weight: bold;">${b.driverOnline ? 'Online' : 'OFFLINE'}</span>
         </td>
         <td style="padding: 10px; border-bottom: 1px solid #e5e5e5;">${b.assignedMinutesAgo} min</td>
-        <td style="padding: 10px; border-bottom: 1px solid #e5e5e5; font-size: 13px;">${b.address}</td>
+        <td style="padding: 10px; border-bottom: 1px solid #e5e5e5; font-size: 13px;">${escapeHtml(b.address)}</td>
       </tr>`
     )
     .join('');

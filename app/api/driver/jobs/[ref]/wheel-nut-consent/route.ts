@@ -218,7 +218,7 @@ function consentEmailHtml(input: {
     ? `<div class="info-row"><span class="label">Vehicle</span><span class="value">${vehicleReg}</span></div>`
     : '';
   return baseEmailTemplate({
-    preheader: `Wheel nut consent for booking ${refNumber}`,
+    preheader: `Wheel nut consent for booking ${input.refNumber}`,
     content: `
       <h1>Wheel nut consent recorded</h1>
       <p>Hi ${customerName},</p>

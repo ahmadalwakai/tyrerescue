@@ -13,6 +13,7 @@ export interface BaseEmailProps {
 }
 
 import { getOutboundUrl } from '@/lib/config/site';
+import { escapeHtml } from '@/lib/html-escape';
 import { TYRE_RESCUE_MESSAGE_BRAND, type MessageBrand } from '@/lib/config/message-brand';
 
 export function baseEmailTemplate({ preheader, content, isMarketing = false, siteUrl, brand = TYRE_RESCUE_MESSAGE_BRAND }: BaseEmailProps): string {
@@ -38,7 +39,7 @@ export function baseEmailTemplate({ preheader, content, isMarketing = false, sit
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>${brand.name}</title>
-  ${preheader ? `<span style="display:none;font-size:1px;color:#ffffff;line-height:1px;max-height:0px;max-width:0px;opacity:0;overflow:hidden;">${preheader}</span>` : ''}
+  ${preheader ? `<span style="display:none;font-size:1px;color:#ffffff;line-height:1px;max-height:0px;max-width:0px;opacity:0;overflow:hidden;">${escapeHtml(preheader)}</span>` : ''}
   <style>
     body {
       margin: 0;

@@ -4,6 +4,7 @@ import { contactMessages } from '@/lib/db/schema';
 import { eq } from 'drizzle-orm';
 import { sendEmail } from '@/lib/email/resend';
 import { baseEmailTemplate } from '@/lib/email/templates/base';
+import { escapeHtml } from '@/lib/html-escape';
 import { askGroqJSON } from '@/lib/groq';
 import { createAdminNotification } from '@/lib/notifications';
 import { z } from 'zod';
@@ -138,15 +139,15 @@ Complaint = unhappy customer, refund request, damaged vehicle.`,
     const adminHtml = baseEmailTemplate({
       preheader: `New contact message from ${name}`,
       content: `
-        <h2 style="margin-top:0;">${priorityLabel}New Contact Message</h2>
+        <h2 style="margin-top:0;">${escapeHtml(priorityLabel)}New Contact Message</h2>
         <table style="width:100%;border-collapse:collapse;">
-          <tr><td style="padding:8px 0;color:#666;">Name</td><td style="padding:8px 0;font-weight:600;">${name}</td></tr>
-          <tr><td style="padding:8px 0;color:#666;">Email</td><td style="padding:8px 0;font-weight:600;">${email}</td></tr>
-          ${phone ? `<tr><td style="padding:8px 0;color:#666;">Phone</td><td style="padding:8px 0;font-weight:600;">${phone}</td></tr>` : ''}
-          <tr><td style="padding:8px 0;color:#666;">AI Priority</td><td style="padding:8px 0;font-weight:600;">${aiPriority}</td></tr>
-          <tr><td style="padding:8px 0;color:#666;">AI Category</td><td style="padding:8px 0;font-weight:600;">${aiCategory}</td></tr>
+          <tr><td style="padding:8px 0;color:#666;">Name</td><td style="padding:8px 0;font-weight:600;">${escapeHtml(name)}</td></tr>
+          <tr><td style="padding:8px 0;color:#666;">Email</td><td style="padding:8px 0;font-weight:600;">${escapeHtml(email)}</td></tr>
+          ${phone ? `<tr><td style="padding:8px 0;color:#666;">Phone</td><td style="padding:8px 0;font-weight:600;">${escapeHtml(phone)}</td></tr>` : ''}
+          <tr><td style="padding:8px 0;color:#666;">AI Priority</td><td style="padding:8px 0;font-weight:600;">${escapeHtml(aiPriority)}</td></tr>
+          <tr><td style="padding:8px 0;color:#666;">AI Category</td><td style="padding:8px 0;font-weight:600;">${escapeHtml(aiCategory)}</td></tr>
           <tr><td style="padding:8px 0;color:#666;" colspan="2">Message</td></tr>
-          <tr><td style="padding:8px 0;" colspan="2">${message.replace(/\n/g, '<br>')}</td></tr>
+          <tr><td style="padding:8px 0;" colspan="2">${escapeHtml(message).replace(/\n/g, '<br>')}</td></tr>
         </table>
       `,
     });
@@ -162,7 +163,7 @@ Complaint = unhappy customer, refund request, damaged vehicle.`,
   const replyHtml = baseEmailTemplate({
     preheader: 'Thank you for contacting Tyre Rescue',
     content: `
-      <h2 style="margin-top:0;">Thank you, ${name}</h2>
+      <h2 style="margin-top:0;">Thank you, ${escapeHtml(name)}</h2>
       <p>We have received your message and will get back to you as soon as possible.</p>
       <p>If your enquiry is urgent, please call us directly at <strong>0333 015 2519</strong>.</p>
     `,

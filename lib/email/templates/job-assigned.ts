@@ -1,4 +1,5 @@
 import { baseEmailTemplate } from './base';
+import { escapeHtml } from '@/lib/html-escape';
 
 export interface JobAssignedData {
   driverName: string;
@@ -25,7 +26,7 @@ function tyreDetailRows(input: { tyreSizeDisplay: string; quantity: number; tyre
       ${detailLines.map((line, index) => `
       <div class="info-row">
         <span class="label">${index === 0 ? 'Tyres' : ''}</span>
-        <span class="value">${line}</span>
+        <span class="value">${escapeHtml(line)}</span>
       </div>
       `).join('')}
       <div class="info-row">
@@ -56,19 +57,19 @@ export function jobAssigned(data: JobAssignedData): { subject: string; html: str
 
   const content = `
     <h1>New Job Assigned</h1>
-    <p>Hi ${driverName},</p>
+    <p>Hi ${escapeHtml(driverName)},</p>
     <p>You have been assigned a new job. Please review the details below and proceed to the customer location.</p>
     
     <div class="info-box">
       <div style="text-align: center;">
         <div style="font-size: 12px; color: #666666; text-transform: uppercase; letter-spacing: 1px;">Booking Reference</div>
-        <div style="font-size: 28px; font-weight: bold; letter-spacing: 2px;">${refNumber}</div>
+        <div style="font-size: 28px; font-weight: bold; letter-spacing: 2px;">${escapeHtml(refNumber)}</div>
       </div>
     </div>
 
     <h2>Customer Location</h2>
     <div class="info-box">
-      <p style="margin: 0 0 12px 0;">${customerAddress}</p>
+      <p style="margin: 0 0 12px 0;">${escapeHtml(customerAddress)}</p>
       <a href="${mapUrl}" style="color: #1a1a1a; font-weight: 600;">Open in Google Maps</a>
     </div>
 
@@ -76,7 +77,7 @@ export function jobAssigned(data: JobAssignedData): { subject: string; html: str
     <div class="info-box">
       <div class="info-row">
         <span class="label">Service Type</span>
-        <span class="value">${serviceType}</span>
+        <span class="value">${escapeHtml(serviceType)}</span>
       </div>
       ${tyreDetailRows({ tyreSizeDisplay, quantity, tyreLines, totalTyreQuantity })}
     </div>
@@ -84,7 +85,7 @@ export function jobAssigned(data: JobAssignedData): { subject: string; html: str
     <h2>Customer Contact</h2>
     <div class="info-box">
       <p style="margin: 0;">
-        <a href="tel:${customerPhone}" style="font-size: 20px; font-weight: bold; color: #1a1a1a;">${customerPhone}</a>
+        <a href="tel:${escapeHtml(customerPhone)}" style="font-size: 20px; font-weight: bold; color: #1a1a1a;">${escapeHtml(customerPhone)}</a>
       </p>
     </div>
 
@@ -92,7 +93,7 @@ export function jobAssigned(data: JobAssignedData): { subject: string; html: str
     <h2>Tyre Photo</h2>
     <div class="info-box">
       <p style="margin: 0;">
-        <a href="${tyrePhotoUrl}" style="color: #1a1a1a; font-weight: 600;">View Customer's Tyre Photo</a>
+        <a href="${escapeHtml(tyrePhotoUrl)}" style="color: #1a1a1a; font-weight: 600;">View Customer's Tyre Photo</a>
       </p>
     </div>
     ` : ''}

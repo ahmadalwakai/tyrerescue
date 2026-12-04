@@ -1,4 +1,5 @@
 import { baseEmailTemplate } from './base';
+import { escapeHtml } from '@/lib/html-escape';
 import { getMessageBrand, getMessageSender, type BrandedEmail } from '@/lib/config/message-brand';
 
 export interface LineItem {
@@ -52,7 +53,7 @@ export function paymentReceipt(data: BookingReceiptData): BrandedEmail {
     .map(
       (item) => `
       <tr>
-        <td style="padding: 12px; border-bottom: 1px solid #e5e5e5;">${item.description}</td>
+        <td style="padding: 12px; border-bottom: 1px solid #e5e5e5;">${escapeHtml(item.description)}</td>
         <td style="padding: 12px; border-bottom: 1px solid #e5e5e5; text-align: center;">${item.quantity}</td>
         <td style="padding: 12px; border-bottom: 1px solid #e5e5e5; text-align: right;">${formatPrice(item.unitPrice)}</td>
         <td style="padding: 12px; border-bottom: 1px solid #e5e5e5; text-align: right;">${formatPrice(item.total)}</td>
@@ -63,13 +64,13 @@ export function paymentReceipt(data: BookingReceiptData): BrandedEmail {
 
   const content = `
     <h1>Payment Receipt</h1>
-    <p>Hi ${customerName},</p>
+    <p>Hi ${escapeHtml(customerName)},</p>
     <p>Thank you for your payment. Please find your receipt below.</p>
     
     <div class="info-box">
       <div class="info-row">
         <span class="label">Invoice Number</span>
-        <span class="value">${refNumber}</span>
+        <span class="value">${escapeHtml(refNumber)}</span>
       </div>
       <div class="info-row">
         <span class="label">Date</span>

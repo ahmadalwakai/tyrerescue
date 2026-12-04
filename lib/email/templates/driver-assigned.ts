@@ -1,4 +1,5 @@
 import { baseEmailTemplate } from './base';
+import { escapeHtml } from '@/lib/html-escape';
 import { getMessageBrand, getMessageSender, type BrandedEmail } from '@/lib/config/message-brand';
 
 export interface DriverAssignedData {
@@ -31,7 +32,7 @@ export function driverAssigned(data: DriverAssignedData): BrandedEmail {
   } = data;
 
   const arrivalLine = scheduledFor
-    ? `A driver has been assigned to your booking and will attend at your booked time: <strong>${scheduledFor}</strong>.`
+    ? `A driver has been assigned to your booking and will attend at your booked time: <strong>${escapeHtml(scheduledFor)}</strong>.`
     : 'Great news! A driver has been assigned to your booking and will be with you shortly.';
   const trackingLine = scheduledFor
     ? 'On the day you can follow your driver in real time using the link above. Please ensure you are at the service location when the driver arrives.'
@@ -46,13 +47,13 @@ export function driverAssigned(data: DriverAssignedData): BrandedEmail {
 
   const content = `
     <h1>Your Driver Has Been Assigned</h1>
-    <p>Hi ${customerName},</p>
+    <p>Hi ${escapeHtml(customerName)},</p>
     <p>${arrivalLine}</p>
     
     <div class="info-box">
       <div style="text-align: center;">
         <div style="font-size: 12px; color: #666666; text-transform: uppercase; letter-spacing: 1px;">Reference</div>
-        <div style="font-size: 20px; font-weight: bold; margin-bottom: 16px;">${refNumber}</div>
+        <div style="font-size: 20px; font-weight: bold; margin-bottom: 16px;">${escapeHtml(refNumber)}</div>
         ${etaSection}
       </div>
     </div>
@@ -61,11 +62,11 @@ export function driverAssigned(data: DriverAssignedData): BrandedEmail {
     <div class="info-box">
       <div class="info-row">
         <span class="label">Name</span>
-        <span class="value">${driverName}</span>
+        <span class="value">${escapeHtml(driverName)}</span>
       </div>
       <div class="info-row">
         <span class="label">Direct Phone</span>
-        <span class="value"><a href="tel:${driverPhone}" style="color: #1a1a1a; font-weight: 600;">${driverPhone}</a></span>
+        <span class="value"><a href="tel:${escapeHtml(driverPhone)}" style="color: #1a1a1a; font-weight: 600;">${escapeHtml(driverPhone)}</a></span>
       </div>
     </div>
 

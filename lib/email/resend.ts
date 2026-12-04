@@ -25,6 +25,8 @@ export type EmailResult = CanonicalEmailResult;
  * Send an email via the provider orchestrator (ZeptoMail).
  * On success: updates notifications table status to sent, records sent_at
  * On failure: increments attempts counter, records last_error, keeps status as failed
+ * No real address (a phone booking's placeholder): recorded as skipped, since
+ * nothing could have been sent and a retry cannot help.
  */
 export async function sendEmail(options: EmailOptions): Promise<EmailResult> {
   const result = await sendWithFallback(options);
@@ -51,7 +53,7 @@ export async function sendEmail(options: EmailOptions): Promise<EmailResult> {
       await db
         .update(notifications)
         .set({
-          status: 'failed',
+          status: result.recipientBlocked ? 'skipped' : 'failed',
           lastError: result.error ?? 'Unknown error',
           attempts: (existing?.attempts ?? 0) + 1,
         })
@@ -63,6 +65,7 @@ export async function sendEmail(options: EmailOptions): Promise<EmailResult> {
     success: result.success,
     messageId: result.messageId,
     error: result.error,
+    mayHaveSent: result.mayHaveSent,
   };
 }
 

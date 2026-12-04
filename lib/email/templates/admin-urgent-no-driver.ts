@@ -1,4 +1,5 @@
 import { baseEmailTemplate } from './base';
+import { escapeHtml } from '@/lib/html-escape';
 
 export interface AdminUrgentNoDriverData {
   refNumber: string;
@@ -21,7 +22,7 @@ export function adminUrgentNoDriver(data: AdminUrgentNoDriverData): { subject: s
     <div class="info-box" style="border: 2px solid #dc2626;">
       <div style="text-align: center;">
         <div style="font-size: 12px; color: #666666; text-transform: uppercase; letter-spacing: 1px;">Booking Reference</div>
-        <div style="font-size: 32px; font-weight: bold; letter-spacing: 2px;">${refNumber}</div>
+        <div style="font-size: 32px; font-weight: bold; letter-spacing: 2px;">${escapeHtml(refNumber)}</div>
       </div>
     </div>
 
@@ -29,13 +30,13 @@ export function adminUrgentNoDriver(data: AdminUrgentNoDriverData): { subject: s
     <div class="info-box" style="text-align: center;">
       <p style="margin: 0; font-size: 14px; color: #666666;">Call the customer immediately</p>
       <p style="margin: 8px 0 0 0;">
-        <a href="tel:${customerPhone}" style="font-size: 28px; font-weight: bold; color: #1a1a1a;">${customerPhone}</a>
+        <a href="tel:${escapeHtml(customerPhone)}" style="font-size: 28px; font-weight: bold; color: #1a1a1a;">${escapeHtml(customerPhone)}</a>
       </p>
     </div>
 
     <h2>Customer Location</h2>
     <div class="info-box">
-      <p style="margin: 0;">${address}</p>
+      <p style="margin: 0;">${escapeHtml(address)}</p>
     </div>
 
     <div style="text-align: center; margin: 32px 0;">

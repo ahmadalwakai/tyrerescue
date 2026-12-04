@@ -1,4 +1,5 @@
 import { baseEmailTemplate } from './base';
+import { escapeHtml } from '@/lib/html-escape';
 import { getMessageBrand, getMessageSender, type BrandedEmail } from '@/lib/config/message-brand';
 
 export interface BookingCancelledData {
@@ -33,17 +34,17 @@ export function bookingCancelled(data: BookingCancelledData): BrandedEmail {
 
   const content = `
     <h1>Booking Cancelled</h1>
-    <p>Hi ${customerName},</p>
+    <p>Hi ${escapeHtml(customerName)},</p>
     <p>We're writing to confirm that your booking has been cancelled.</p>
 
     <div class="info-box">
       <div class="info-row">
         <span class="label">Booking Reference</span>
-        <span class="value">${refNumber}</span>
+        <span class="value">${escapeHtml(refNumber)}</span>
       </div>
       <div class="info-row">
         <span class="label">Service</span>
-        <span class="value">${SERVICE_LABELS[serviceType] || serviceType}</span>
+        <span class="value">${escapeHtml(SERVICE_LABELS[serviceType] || serviceType)}</span>
       </div>
       ${scheduledInfo}
     </div>
@@ -52,7 +53,7 @@ export function bookingCancelled(data: BookingCancelledData): BrandedEmail {
     <div class="info-box">
       <div class="info-row">
         <span class="label">Reason</span>
-        <span class="value">${reason}</span>
+        <span class="value">${escapeHtml(reason)}</span>
       </div>
     </div>
     ` : ''}

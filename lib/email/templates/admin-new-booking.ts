@@ -1,4 +1,5 @@
 import { baseEmailTemplate } from './base';
+import { escapeHtml } from '@/lib/html-escape';
 
 export interface AdminBookingData {
   refNumber: string;
@@ -34,7 +35,7 @@ function tyreDetailRows(input: { tyreSizeDisplay: string; quantity: number; tyre
       ${detailLines.map((line, index) => `
       <div class="info-row">
         <span class="label">${index === 0 ? 'Tyres' : ''}</span>
-        <span class="value">${line}</span>
+        <span class="value">${escapeHtml(line)}</span>
       </div>
       `).join('')}
       <div class="info-row">
@@ -88,7 +89,7 @@ export function adminNewBooking(
     <div class="info-box" ${isEmergency ? 'style="border: 2px solid #dc2626;"' : ''}>
       <div style="text-align: center;">
         <div style="font-size: 12px; color: #666666; text-transform: uppercase; letter-spacing: 1px;">Reference</div>
-        <div style="font-size: 28px; font-weight: bold;">${refNumber}</div>
+        <div style="font-size: 28px; font-weight: bold;">${escapeHtml(refNumber)}</div>
         <div style="font-size: 24px; font-weight: bold; color: #1a1a1a; margin-top: 8px;">${formatPrice(total)}</div>
       </div>
     </div>
@@ -97,21 +98,21 @@ export function adminNewBooking(
     <div class="info-box">
       <div class="info-row">
         <span class="label">Name</span>
-        <span class="value">${customerName}</span>
+        <span class="value">${escapeHtml(customerName)}</span>
       </div>
       <div class="info-row">
         <span class="label">Phone</span>
-        <span class="value"><a href="tel:${customerPhone}" style="color: #1a1a1a; font-weight: 600;">${customerPhone}</a></span>
+        <span class="value"><a href="tel:${escapeHtml(customerPhone)}" style="color: #1a1a1a; font-weight: 600;">${escapeHtml(customerPhone)}</a></span>
       </div>
       <div class="info-row">
         <span class="label">Email</span>
-        <span class="value">${customerEmail}</span>
+        <span class="value">${escapeHtml(customerEmail)}</span>
       </div>
     </div>
 
     <h2>Location</h2>
     <div class="info-box">
-      <p style="margin: 0 0 8px 0;">${address}</p>
+      <p style="margin: 0 0 8px 0;">${escapeHtml(address)}</p>
       <a href="${mapUrl}" style="color: #1a1a1a; font-weight: 600;">View on Map</a>
     </div>
 
@@ -129,7 +130,7 @@ export function adminNewBooking(
       ` : ''}
       <div class="info-row">
         <span class="label">Service</span>
-        <span class="value">${serviceType}</span>
+        <span class="value">${escapeHtml(serviceType)}</span>
       </div>
       ${tyreDetailRows({ tyreSizeDisplay, quantity, tyreLines, totalTyreQuantity })}
     </div>

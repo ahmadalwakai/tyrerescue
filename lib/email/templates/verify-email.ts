@@ -1,4 +1,5 @@
 import { baseEmailTemplate } from './base';
+import { escapeHtml } from '@/lib/html-escape';
 
 export interface VerifyEmailData {
   name: string;
@@ -10,7 +11,7 @@ export function verifyEmail(data: VerifyEmailData): { subject: string; html: str
 
   const content = `
     <h1>Verify Your Email Address</h1>
-    <p>Hi ${name},</p>
+    <p>Hi ${escapeHtml(name)},</p>
     <p>Please verify your email address by clicking the button below:</p>
 
     <div style="text-align: center; margin: 32px 0;">

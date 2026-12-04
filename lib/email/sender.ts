@@ -32,6 +32,8 @@ export function _resetProviders() {
 export interface FallbackEmailResult extends EmailProviderResult {
   attemptedProviders: EmailProviderName[];
   fallbackUsed: boolean;
+  /** No provider was asked: the address is a placeholder or not an address. */
+  recipientBlocked?: boolean;
 }
 
 // Retry policy for transient failures, with a bounded wait for provider throttling.
@@ -88,6 +90,7 @@ export async function sendWithFallback(
         error: `Recipient email blocked: ${check.reason}`,
         attemptedProviders: [],
         fallbackUsed: false,
+        recipientBlocked: true,
       };
     }
   }
