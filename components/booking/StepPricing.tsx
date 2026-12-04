@@ -440,9 +440,11 @@ export function StepPricing({
       const now = Date.now();
       const remaining = Math.max(0, Math.floor((expiresAt - now) / 1000));
 
-      if (remaining === 0) {
-        setIsExpired(true);
-      }
+      // Set both ways: a renewed quote arrives with a later expiry, and the
+      // old timer has usually marked the screen expired again while the
+      // request was in flight. Setting only `true` left the new quote
+      // shown as expired with Continue disabled.
+      setIsExpired(remaining === 0);
 
       setTimeRemaining(remaining);
     };

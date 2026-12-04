@@ -148,3 +148,13 @@ describe('quote split shown to the customer', () => {
     expect(summariseQuoteForCustomer({ lineItems: [line('tyre', 90, { quantity: 1, unitPrice: 90 }), line('discount', -10)], total: 80, vatAmount: 0 }, mobile)).toBeNull();
   });
 });
+
+describe('quote expiry', () => {
+  it('clears the expired state when a renewed quote arrives', () => {
+    const pricing = read('components/booking/StepPricing.tsx');
+    const effect = pricing.slice(pricing.indexOf('// Calculate time remaining'), pricing.indexOf('// Format time as MM:SS'));
+    expect(effect).toContain('setIsExpired(remaining === 0);');
+    expect(effect).not.toContain('setIsExpired(true)');
+    expect(effect).toContain('[state.quoteExpiresAt]');
+  });
+});
