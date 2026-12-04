@@ -7,6 +7,7 @@ import { services } from '../areas';
 import { EMERGENCY_PRICE_ITEMS } from '../ads/emergencyCampaign';
 import { EMERGENCY_PAGE_FAQS } from '../../components/marketing/emergency-faq-data';
 import { getLocalBusinessSchema } from '../seo/schemas';
+import { competitors } from '../data/competitors';
 
 const read = (p: string) => readFileSync(resolve(__dirname, '../../', p), 'utf8');
 
@@ -174,5 +175,44 @@ describe('pages take their prices from lib/pricing, not from a typed figure', ()
     const copy = read('lib/seo/cities.ts') + read('lib/data/cityContent.ts') + read('app/(public)/service-areas/page.tsx');
     expect(copy).not.toMatch(/no hidden (distance )?(surcharge|fee|extras)/i);
     expect(copy).not.toContain('there is no surcharge');
+  });
+});
+
+describe('comparison pages state our own price as a quote charges it', () => {
+  const source = read('lib/data/competitors.ts');
+  const priceRows = competitors.flatMap((c) =>
+    c.features
+      .filter((f) => ['Starting Price', 'Cost', 'Cost Model'].includes(f.feature))
+      .map((f) => ({ slug: c.slug, ...f })),
+  );
+  const answers = competitors.flatMap((c) => c.faq.map((f) => f.answer)).join('\n');
+
+  it('every comparison has a price row, and it carries a figure from lib/pricing', () => {
+    expect(priceRows).toHaveLength(competitors.length);
+    for (const row of priceRows) {
+      const stated = [gbp(P.mobileJobFrom), gbp(P.emergencyJobFrom)].some((figure) => row.tyreRescue.includes(figure));
+      expect(stated, row.slug).toBe(true);
+    }
+  });
+
+  it('no Tyre Rescue cell or answer holds a typed figure of ours', () => {
+    expect(source).not.toMatch(/tyreRescue: '[^']*£\d/);
+    expect(source).not.toMatch(/£49 (emergency |mobile )?callout|callout fee|from £49 \+ tyre|fitting fee from £20|from £25/);
+    expect(answers).not.toMatch(/prices are comparable|very competitive|more cost-effective|no hidden mobile surcharges/);
+  });
+
+  it('does not claim a win on starting price', () => {
+    for (const row of priceRows) expect(row.winner, row.slug).not.toBe('tyrerescue');
+    const winner = Object.fromEntries(priceRows.map((row) => [row.slug, row.winner]));
+    expect(winner['tyre-rescue-vs-national-tyres']).toBe('tie');
+    expect(winner['tyre-rescue-vs-halfords']).toBe('competitor');
+    expect(winner['tyre-rescue-vs-tyres-on-the-drive']).toBe('competitor');
+    expect(winner['tyre-rescue-vs-black-circles']).toBe('competitor');
+  });
+
+  it('says a visit costs more than a garage and names the shop price', () => {
+    expect(answers).toContain('A visit to your address usually costs more than a garage');
+    expect(answers).toContain('fitting at our Glasgow shop is £18 per tyre with no travel charge');
+    expect(answers).toContain('an emergency callout from £96.60 plus the tyre price');
   });
 });

@@ -1,4 +1,17 @@
 import { SEO_RESPONSE_TIME_LABEL } from '@/lib/seo/response-time';
+import { PUBLIC_PRICES as P, SERVICE_PRICING, gbp } from '@/lib/pricing';
+
+/**
+ * Tyre Rescue's own prices in these comparisons come from lib/pricing.ts, the
+ * figures a quote charges. Never type one here: a comparison that states our
+ * price wrongly is a claim against a named competitor.
+ */
+const FIT = gbp(P.fittingPerTyre);
+const TRAVEL = gbp(P.travelFrom);
+const VISIT = `${gbp(P.mobileJobFrom)} plus the tyre price`;
+const EMERGENCY = `${gbp(P.emergencyJobFrom)} plus the tyre price`;
+const SHOP = `fitting at our Glasgow shop is ${FIT} per tyre with no travel charge`;
+const TR_STARTING_PRICE = `${SERVICE_PRICING.fitting.label}; ${FIT} per tyre at our Glasgow shop`;
 
 /**
  * Competitor comparison data for "Tyre Rescue vs X" pages.
@@ -42,7 +55,7 @@ export const competitors: CompetitorComparison[] = [
       { feature: 'Mobile Service', tyreRescue: 'Yes — we come to you anywhere in Scotland', competitor: 'Limited — mainly garage-based with select mobile options', winner: 'tyrerescue' },
       { feature: '24/7 Emergency Callout', tyreRescue: 'Yes — 24 hours, 7 days a week', competitor: 'No — standard business hours only', winner: 'tyrerescue' },
       { feature: 'Average Response Time', tyreRescue: SEO_RESPONSE_TIME_LABEL, competitor: 'Appointment-based, next available slot', winner: 'tyrerescue' },
-      { feature: 'Starting Price', tyreRescue: 'Callout from £49 + tyre price', competitor: 'From £45 (garage visit, tyre extra)', winner: 'tie' },
+      { feature: 'Starting Price', tyreRescue: TR_STARTING_PRICE, competitor: 'From £45 (garage visit, tyre extra)', winner: 'tie' },
       { feature: 'Coverage Area', tyreRescue: 'All of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Highlands and Islands', competitor: 'Nationwide chain with local branches', winner: 'tyrerescue' },
       { feature: 'Tyre Brands', tyreRescue: 'Budget to premium — Michelin, Continental, Bridgestone', competitor: 'Wide range — budget to premium', winner: 'tie' },
       { feature: 'Puncture Repair', tyreRescue: 'Mobile puncture repair — we come to you', competitor: 'In-store puncture repair', winner: 'tyrerescue' },
@@ -53,7 +66,7 @@ export const competitors: CompetitorComparison[] = [
     faq: [
       {
         question: 'Is Tyre Rescue cheaper than Kwik Fit?',
-        answer: 'Tyre Rescue mobile tyre fitting starts with a £49 emergency callout fee plus the tyre price (varies by size and brand). That is comparable to Kwik Fit garage prices once you add the tyre. The big saving is your time and fuel — our fitters come to your home, office, or roadside.',
+        answer: `A visit to your address usually costs more than a garage, because a fitter and a van come to you: it starts from ${VISIT} (fitting ${FIT} per tyre, travel from ${TRAVEL}, rising with distance), and an emergency callout from ${EMERGENCY}. What you save is the trip and the wait — our fitters come to your home, office, or roadside. If price matters most, ${SHOP}.`,
       },
       {
         question: 'Does Kwik Fit offer 24/7 mobile tyre fitting?',
@@ -70,7 +83,7 @@ export const competitors: CompetitorComparison[] = [
       'tyre rescue vs kwik fit', 'kwik fit alternative glasgow', 'mobile tyre fitting vs kwik fit',
       'kwik fit mobile tyres', 'kwik fit reviews glasgow', 'better than kwik fit',
     ],
-    lastModified: '2025-06-20',
+    lastModified: '2026-12-04',
   },
   {
     slug: 'tyre-rescue-vs-national-tyres',
@@ -86,7 +99,7 @@ export const competitors: CompetitorComparison[] = [
       { feature: 'Mobile Service', tyreRescue: 'Yes — fully mobile, we come to any location', competitor: 'Yes — mobile fitting available in some areas', winner: 'tyrerescue' },
       { feature: '24/7 Emergency Callout', tyreRescue: 'Yes — round the clock, every day', competitor: 'No — limited mobile hours', winner: 'tyrerescue' },
       { feature: 'Average Response Time', tyreRescue: SEO_RESPONSE_TIME_LABEL, competitor: 'Pre-booked appointments, typically next day', winner: 'tyrerescue' },
-      { feature: 'Starting Price', tyreRescue: 'Callout from £49 + tyre price', competitor: 'From £50 (mobile fitting surcharge, tyre extra)', winner: 'tyrerescue' },
+      { feature: 'Starting Price', tyreRescue: TR_STARTING_PRICE, competitor: 'From £50 (mobile fitting surcharge, tyre extra)', winner: 'tie' },
       { feature: 'Coverage Area', tyreRescue: 'All of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Dundee, Highlands and more', competitor: 'Select UK areas with mobile service', winner: 'tyrerescue' },
       { feature: 'Tyre Brands', tyreRescue: 'Budget to premium — competitive pricing', competitor: 'Wide range of brands available', winner: 'tie' },
       { feature: 'Puncture Repair', tyreRescue: 'Yes — mobile puncture repair included', competitor: 'Garage-based repairs, some locations offer mobile', winner: 'tyrerescue' },
@@ -101,7 +114,7 @@ export const competitors: CompetitorComparison[] = [
       },
       {
         question: 'Is Tyre Rescue better value than National Tyres?',
-        answer: 'Tyre Rescue starts with a £49 callout fee plus the tyre price, with no hidden mobile surcharges. National Tyres may add a mobile fitting fee on top of tyre prices. Factor in the time and fuel saved not driving to a garage, and Tyre Rescue often works out more cost-effective.',
+        answer: `A Tyre Rescue visit starts from ${VISIT}: fitting is ${FIT} per tyre and travel starts at ${TRAVEL} and rises with distance. National Tyres may add a mobile fitting fee on top of tyre prices. Compare the total for the same tyre and address; with us you see it online before you pay.`,
       },
       {
         question: 'Can I get an emergency tyre change from National Tyres?',
@@ -114,7 +127,7 @@ export const competitors: CompetitorComparison[] = [
       'tyre rescue vs national tyres', 'national tyres glasgow', 'national tyres mobile fitting',
       'national tyres alternative', 'mobile tyre fitting vs national tyres',
     ],
-    lastModified: '2025-06-20',
+    lastModified: '2026-12-04',
   },
   {
     slug: 'tyre-rescue-vs-ats-euromaster',
@@ -130,7 +143,7 @@ export const competitors: CompetitorComparison[] = [
       { feature: 'Mobile Service', tyreRescue: 'Yes — fully mobile across Scotland', competitor: 'Limited mobile service, mainly fleet-focused', winner: 'tyrerescue' },
       { feature: '24/7 Emergency Callout', tyreRescue: 'Yes — 24/7 in Glasgow, Edinburgh and beyond', competitor: 'Roadside assistance via fleet contract', winner: 'tyrerescue' },
       { feature: 'Average Response Time', tyreRescue: SEO_RESPONSE_TIME_LABEL, competitor: 'Varies — appointment-based for consumers', winner: 'tyrerescue' },
-      { feature: 'Starting Price', tyreRescue: 'Callout from £49 + tyre price', competitor: 'From £45 (in-centre, tyre extra)', winner: 'tie' },
+      { feature: 'Starting Price', tyreRescue: TR_STARTING_PRICE, competitor: 'From £45 (in-centre, tyre extra)', winner: 'tie' },
       { feature: 'Coverage Area', tyreRescue: 'All of Scotland — deep local knowledge from Glasgow to Shetland', competitor: 'Nationwide chain, limited Scottish centres', winner: 'tyrerescue' },
       { feature: 'Tyre Brands', tyreRescue: 'Budget to premium selection', competitor: 'Wide brand range, strong fleet partnerships', winner: 'tie' },
       { feature: 'Puncture Repair', tyreRescue: 'Mobile puncture repair — at your location', competitor: 'In-centre repair', winner: 'tyrerescue' },
@@ -145,7 +158,7 @@ export const competitors: CompetitorComparison[] = [
       },
       {
         question: 'How does ATS Euromaster pricing compare to Tyre Rescue?',
-        answer: 'ATS Euromaster in-centre fitting starts around £45 plus the tyre. Tyre Rescue starts at a £49 mobile callout fee plus the tyre price — meaning you save on travel time and fuel. For emergency situations, only Tyre Rescue offers round-the-clock mobile service.',
+        answer: `ATS Euromaster in-centre fitting starts around £45 plus the tyre. A Tyre Rescue visit to your address starts from ${VISIT}, with travel rising with distance, and an emergency callout from ${EMERGENCY} — you save the trip to a centre. For emergency situations, only Tyre Rescue offers round-the-clock mobile service.`,
       },
       {
         question: 'Does ATS Euromaster have centres in Scotland?',
@@ -158,7 +171,7 @@ export const competitors: CompetitorComparison[] = [
       'tyre rescue vs ats euromaster', 'ats euromaster glasgow', 'ats euromaster mobile',
       'ats alternative scotland', 'euromaster tyre fitting',
     ],
-    lastModified: '2025-06-20',
+    lastModified: '2026-12-04',
   },
   {
     slug: 'tyre-rescue-vs-halfords',
@@ -174,7 +187,7 @@ export const competitors: CompetitorComparison[] = [
       { feature: 'Mobile Service', tyreRescue: 'Yes — fully mobile tyre fitting', competitor: 'Halfords Mobile Expert (limited areas)', winner: 'tyrerescue' },
       { feature: '24/7 Emergency Callout', tyreRescue: 'Yes — always available', competitor: 'No — garage hours only', winner: 'tyrerescue' },
       { feature: 'Average Response Time', tyreRescue: SEO_RESPONSE_TIME_LABEL, competitor: 'Pre-booked only', winner: 'tyrerescue' },
-      { feature: 'Starting Price', tyreRescue: 'Callout from £49 + tyre price', competitor: 'From £40 (in-store tyre only)', winner: 'tie' },
+      { feature: 'Starting Price', tyreRescue: TR_STARTING_PRICE, competitor: 'From £40 (in-store tyre only)', winner: 'competitor' },
       { feature: 'Coverage Area', tyreRescue: 'All of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Highlands and more', competitor: 'Nationwide garage network', winner: 'tyrerescue' },
       { feature: 'Tyre Brands', tyreRescue: 'Full range — budget to premium', competitor: 'Wide retail range', winner: 'tie' },
       { feature: 'Puncture Repair', tyreRescue: 'Mobile puncture repair', competitor: 'In-store puncture repair', winner: 'tyrerescue' },
@@ -193,7 +206,7 @@ export const competitors: CompetitorComparison[] = [
       },
       {
         question: 'Which is more affordable — Halfords or Tyre Rescue?',
-        answer: 'Halfords in-store fitting may start slightly cheaper for the tyre alone, but once you add your travel time and fuel costs, Tyre Rescue\'s mobile service (£49 callout fee + tyre price) is very competitive — and far more convenient.',
+        answer: `Halfords in-store fitting is likely to cost less: a Tyre Rescue visit to your address starts from ${VISIT}, and travel rises with distance. What you get for it is a fitter coming to you, with no trip to a store. If price matters most, ${SHOP}.`,
       },
     ],
     summary:
@@ -202,7 +215,7 @@ export const competitors: CompetitorComparison[] = [
       'tyre rescue vs halfords', 'halfords tyre fitting glasgow', 'halfords mobile expert',
       'halfords alternative', 'mobile tyre fitting vs halfords',
     ],
-    lastModified: '2025-06-20',
+    lastModified: '2026-12-04',
   },
   {
     slug: 'tyre-rescue-vs-arnold-clark-tyres',
@@ -218,7 +231,7 @@ export const competitors: CompetitorComparison[] = [
       { feature: 'Mobile Service', tyreRescue: 'Yes — fully mobile, we come to your location', competitor: 'Garage-based only — you must bring your vehicle in', winner: 'tyrerescue' },
       { feature: '24/7 Emergency Callout', tyreRescue: 'Yes — 24 hours, 7 days a week', competitor: 'No — standard business hours only', winner: 'tyrerescue' },
       { feature: 'Average Response Time', tyreRescue: SEO_RESPONSE_TIME_LABEL, competitor: 'Appointment-based — earliest available slot', winner: 'tyrerescue' },
-      { feature: 'Starting Price', tyreRescue: 'Callout from £49 + tyre price', competitor: 'From £45 (garage visit, tyre extra)', winner: 'tie' },
+      { feature: 'Starting Price', tyreRescue: TR_STARTING_PRICE, competitor: 'From £45 (garage visit, tyre extra)', winner: 'tie' },
       { feature: 'Coverage Area', tyreRescue: 'All of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Highlands and Islands', competitor: 'Multiple Scottish branches — must be near a centre', winner: 'tyrerescue' },
       { feature: 'Tyre Brands', tyreRescue: 'Budget to premium — Michelin, Continental, Bridgestone', competitor: 'Wide range including manufacturer-approved fitments', winner: 'tie' },
       { feature: 'Puncture Repair', tyreRescue: 'Mobile puncture repair — at your location', competitor: 'In-garage puncture repair only', winner: 'tyrerescue' },
@@ -229,7 +242,7 @@ export const competitors: CompetitorComparison[] = [
     faq: [
       {
         question: 'Is Arnold Clark cheaper than Tyre Rescue for tyre fitting?',
-        answer: 'Arnold Clark\'s garage-based tyre prices are broadly competitive with Tyre Rescue\'s supply prices. The key difference is the callout fee: Tyre Rescue charges £49 for mobile fitting, but you save the time and fuel cost of driving to a centre. For emergency situations or when you cannot drive the vehicle, Tyre Rescue is the only option.',
+        answer: `Arnold Clark's garage-based tyre prices are broadly competitive with Tyre Rescue's supply prices. The key difference is the visit: fitting at your address starts from ${VISIT} (fitting ${FIT} per tyre, travel from ${TRAVEL}, rising with distance), but you save the time and fuel cost of driving to a centre. For emergency situations or when you cannot drive the vehicle, Tyre Rescue is the only option.`,
       },
       {
         question: 'Does Arnold Clark offer 24-hour tyre fitting?',
@@ -251,7 +264,7 @@ export const competitors: CompetitorComparison[] = [
       'arnold clark tyre fitting edinburgh', 'arnold clark mobile tyres', 'arnold clark tyre prices',
       'better than arnold clark tyres', 'mobile tyre fitting vs arnold clark',
     ],
-    lastModified: '2025-08-01',
+    lastModified: '2026-12-04',
   },
   {
     slug: 'tyre-rescue-vs-protyre',
@@ -267,7 +280,7 @@ export const competitors: CompetitorComparison[] = [
       { feature: 'Mobile Service', tyreRescue: 'Yes — fully mobile across all of Scotland', competitor: 'Limited mobile options — primarily garage-based', winner: 'tyrerescue' },
       { feature: '24/7 Emergency Callout', tyreRescue: 'Yes — around the clock, every day', competitor: 'No — standard operating hours only', winner: 'tyrerescue' },
       { feature: 'Average Response Time', tyreRescue: SEO_RESPONSE_TIME_LABEL, competitor: 'Pre-booked appointments required', winner: 'tyrerescue' },
-      { feature: 'Starting Price', tyreRescue: 'Callout from £49 + tyre price', competitor: 'From £45 in-centre (tyre extra)', winner: 'tie' },
+      { feature: 'Starting Price', tyreRescue: TR_STARTING_PRICE, competitor: 'From £45 in-centre (tyre extra)', winner: 'tie' },
       { feature: 'Coverage Area', tyreRescue: 'All of Scotland — Glasgow to Shetland', competitor: 'Selected UK locations with some Scottish branches', winner: 'tyrerescue' },
       { feature: 'Tyre Brands', tyreRescue: 'Budget to premium — competitive pricing', competitor: 'Wide range, strong brand partnerships', winner: 'tie' },
       { feature: 'Puncture Repair', tyreRescue: 'Mobile puncture repair at your location', competitor: 'In-centre repair — must attend a branch', winner: 'tyrerescue' },
@@ -286,7 +299,7 @@ export const competitors: CompetitorComparison[] = [
       },
       {
         question: 'How do Protyre prices compare to Tyre Rescue?',
-        answer: 'Protyre in-centre fitting is broadly competitive on tyre prices. Tyre Rescue adds a £49 mobile callout fee, but you save the time and fuel cost of visiting a centre. For emergency situations where you cannot drive the car, only Tyre Rescue provides an immediate mobile solution.',
+        answer: `Protyre in-centre fitting is broadly competitive on tyre prices. A Tyre Rescue visit to your address starts from ${VISIT}, with travel rising with distance, but you save the time and fuel cost of visiting a centre. For emergency situations where you cannot drive the car, only Tyre Rescue provides an immediate mobile solution.`,
       },
     ],
     summary:
@@ -295,7 +308,7 @@ export const competitors: CompetitorComparison[] = [
       'tyre rescue vs protyre', 'protyre scotland', 'protyre glasgow', 'protyre edinburgh',
       'protyre mobile tyres', 'protyre alternative', 'mobile tyre fitting vs protyre',
     ],
-    lastModified: '2025-08-01',
+    lastModified: '2026-12-04',
   },
   {
     slug: 'tyre-rescue-vs-tyres-on-the-drive',
@@ -311,13 +324,13 @@ export const competitors: CompetitorComparison[] = [
       { feature: 'Mobile Service', tyreRescue: 'Yes — we come to your exact location across all of Scotland', competitor: 'Yes — mobile fitting at your home or work', winner: 'tie' },
       { feature: '24/7 Emergency Callout', tyreRescue: 'Yes — genuine 24/7 emergency response, 365 days a year', competitor: 'Daytime and evening hours only', winner: 'tyrerescue' },
       { feature: 'Average Response Time', tyreRescue: SEO_RESPONSE_TIME_LABEL, competitor: 'Next available slot — often same day but not emergency', winner: 'tyrerescue' },
-      { feature: 'Starting Price', tyreRescue: 'Fitting from £20 per tyre; emergency callout from £49', competitor: 'Fitting included in tyre price — typically from £50+', winner: 'tie' },
+      { feature: 'Starting Price', tyreRescue: `${SERVICE_PRICING.fitting.label}; emergency callout from ${EMERGENCY}`, competitor: 'Fitting included in tyre price — typically from £50+', winner: 'competitor' },
       { feature: 'Coverage Area', tyreRescue: 'All of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Highlands and Islands', competitor: 'Central Belt and major Scottish cities — remote Highlands limited', winner: 'tyrerescue' },
       { feature: 'Highlands and Islands', tyreRescue: 'Yes — Skye, Lewis, Shetland, NC500 and remote Highland roads covered', competitor: 'Central Scotland and city areas only', winner: 'tyrerescue' },
       { feature: 'Tyre Brands', tyreRescue: 'Budget to premium — Michelin, Continental, Bridgestone, Goodyear', competitor: 'Wide brand range including premium manufacturers', winner: 'tie' },
       { feature: 'Roadside Callout', tyreRescue: 'Yes — motorway, layby, and remote road callouts', competitor: 'Home and work primarily — roadside limited', winner: 'tyrerescue' },
       { feature: 'Online Booking', tyreRescue: 'Yes — instant online booking with live pricing', competitor: 'Yes — online booking with price confirmation', winner: 'tie' },
-      { feature: 'Puncture Repair', tyreRescue: 'Mobile puncture repair where legally repairable — from £25', competitor: 'Tyre replacement focused — puncture repair limited', winner: 'tyrerescue' },
+      { feature: 'Puncture Repair', tyreRescue: `Mobile puncture repair where legally repairable — a visit from ${gbp(P.mobileRepairFrom)}`, competitor: 'Tyre replacement focused — puncture repair limited', winner: 'tyrerescue' },
     ],
     faq: [
       {
@@ -330,7 +343,7 @@ export const competitors: CompetitorComparison[] = [
       },
       {
         question: 'Which is better value — Tyre Rescue or Tyres on the Drive?',
-        answer: 'Both services price tyres similarly — the tyre cost is the main factor. Tyre Rescue adds a fitting fee from £20 and an emergency callout from £49. For a non-emergency home fitting, prices are comparable. The key difference is emergency availability and coverage across all of Scotland.',
+        answer: `With Tyres on the Drive, fitting is included in the tyre price. With Tyre Rescue the tyre and the job are priced separately: a visit starts from ${VISIT} and an emergency callout from ${EMERGENCY}. Compare the totals for the same tyre and address. The key difference is emergency availability and coverage across all of Scotland.`,
       },
     ],
     summary: 'Tyres on the Drive is a capable mobile fitting service for planned home and work appointments in Central Scotland. Tyre Rescue has the advantage for emergency callouts, 24/7 availability, roadside response, and coverage across all of Scotland including the Highlands and Islands.',
@@ -338,7 +351,7 @@ export const competitors: CompetitorComparison[] = [
       'tyre rescue vs tyres on the drive', 'tyres on the drive scotland', 'tyres on the drive alternative',
       'mobile tyre fitting scotland comparison', 'best mobile tyre fitter scotland',
     ],
-    lastModified: '2025-09-01',
+    lastModified: '2026-12-04',
   },
   {
     slug: 'tyre-rescue-vs-black-circles',
@@ -354,7 +367,7 @@ export const competitors: CompetitorComparison[] = [
       { feature: 'Service Type', tyreRescue: 'Mobile — we come to your location', competitor: 'Garage booking platform — you drive to a partner garage', winner: 'tyrerescue' },
       { feature: '24/7 Emergency Callout', tyreRescue: 'Yes — emergency response any time of day or night', competitor: 'No — garages operate during business hours only', winner: 'tyrerescue' },
       { feature: 'Location Flexibility', tyreRescue: 'Any location — home, work, car park, or roadside', competitor: 'You must drive to a partner garage', winner: 'tyrerescue' },
-      { feature: 'Starting Price', tyreRescue: 'Fitting from £20 + tyre price; emergency from £49', competitor: 'Tyre price + fitting fee varies by garage (from £10–£25)', winner: 'competitor' },
+      { feature: 'Starting Price', tyreRescue: `${SERVICE_PRICING.fitting.label}; emergency from ${EMERGENCY}`, competitor: 'Tyre price + fitting fee varies by garage (from £10–£25)', winner: 'competitor' },
       { feature: 'Tyre Range', tyreRescue: 'Budget, mid-range, and premium — selected range on each van', competitor: 'Extensive catalogue from many manufacturers and brands', winner: 'competitor' },
       { feature: 'Coverage Area', tyreRescue: 'All of Scotland — Glasgow to Shetland, including islands', competitor: 'Depends on local garage partner locations', winner: 'tyrerescue' },
       { feature: 'Roadside Emergency', tyreRescue: 'Yes — motorway hard shoulder, remote Highland roads', competitor: 'No — not an emergency service', winner: 'tyrerescue' },
@@ -373,7 +386,7 @@ export const competitors: CompetitorComparison[] = [
       },
       {
         question: 'Are Black Circles cheaper than Tyre Rescue?',
-        answer: 'Black Circles can offer lower per-tyre fitting fees (from around £10–£20) because the garage does not travel to you. Tyre Rescue adds a fitting fee from £20 and an emergency callout from £49 because our fitters come to your location. For a non-emergency home or work fitting where convenience matters, total prices are comparable.',
+        answer: `Black Circles can offer lower per-tyre fitting fees (from around £10–£20) because the garage does not travel to you. A Tyre Rescue visit starts from ${VISIT} (fitting ${FIT} per tyre, travel from ${TRAVEL}, rising with distance) because our fitters come to your location, and an emergency callout from ${EMERGENCY}. If price matters most, ${SHOP}.`,
       },
     ],
     summary: 'Black Circles is an excellent option for planned, non-urgent tyre replacements where you can drive to a local garage and want access to a wide tyre catalogue. Tyre Rescue is the right choice when you need a mobile fitter who comes to your location — especially for emergencies, roadside callouts, or locations in rural Scotland where garage access is limited.',
@@ -381,7 +394,7 @@ export const competitors: CompetitorComparison[] = [
       'tyre rescue vs black circles', 'black circles scotland', 'black circles alternative',
       'mobile tyre fitting vs garage scotland', 'black circles mobile tyres',
     ],
-    lastModified: '2025-09-01',
+    lastModified: '2026-12-04',
   },
   {
     slug: 'tyre-rescue-vs-rac-breakdown',
@@ -390,13 +403,13 @@ export const competitors: CompetitorComparison[] = [
     title: 'Tyre Rescue vs RAC Breakdown: Which Is Better for Flat Tyres in Scotland?',
     metaTitle: 'Tyre Rescue vs RAC for Flat Tyres Scotland | Which Is Better?',
     metaDescription:
-      'RAC membership vs Tyre Rescue for flat tyres in Scotland. Cost comparison, what RAC actually does at a flat tyre, and why mobile tyre fitting is often faster and cheaper.',
+      'RAC membership vs Tyre Rescue for flat tyres in Scotland. Cost comparison, what RAC actually does at a flat tyre, and why mobile tyre fitting is often faster.',
     description:
       'Many Scottish drivers have RAC breakdown cover but still end up calling a mobile tyre fitter. This comparison explains what RAC does when you have a flat tyre in Scotland, how it compares to Tyre Rescue, and when each service is the better choice.',
     features: [
       { feature: 'Service Type', tyreRescue: 'Mobile tyre fitting — replacement tyre supplied and fitted at your location', competitor: 'Breakdown assistance — will attempt temporary fix or tow to a garage; does not supply replacement tyres', winner: 'tyrerescue' },
       { feature: 'Tyre Supply', tyreRescue: 'Yes — we bring the tyre to you', competitor: 'No — RAC patrol does not carry tyres; arranges onward transport to a tyre garage if needed', winner: 'tyrerescue' },
-      { feature: 'Cost', tyreRescue: 'Pay per callout: from £49 + tyre price', competitor: 'Annual membership from £50–£160/year; tyre supply still costs extra', winner: 'tie' },
+      { feature: 'Cost', tyreRescue: `Pay per callout: emergency from ${EMERGENCY}`, competitor: 'Annual membership from £50–£160/year; tyre supply still costs extra', winner: 'tie' },
       { feature: '24/7 Response', tyreRescue: 'Yes — 24 hours, 7 days', competitor: 'Yes — RAC covers 24/7 breakdowns', winner: 'tie' },
       { feature: 'Remote Scotland Coverage', tyreRescue: 'Yes — Highlands, NC500, Islands', competitor: 'Coverage varies; remote areas may involve long waits or tow to nearest town', winner: 'tyrerescue' },
       { feature: 'Flat Tyre Resolution', tyreRescue: 'Complete — new tyre fitted, back on road at your location', competitor: 'Partial — may inflate, apply sealant, or arrange tow; tyre still needs to be sourced elsewhere', winner: 'tyrerescue' },
@@ -414,7 +427,7 @@ export const competitors: CompetitorComparison[] = [
       },
       {
         question: 'Is Tyre Rescue cheaper than RAC breakdown cover?',
-        answer: 'RAC basic cover is approximately £50–£80 per year. Tyre Rescue charges per callout (from £49 + tyre price). If you have fewer than one flat tyre per year — which most drivers do — Tyre Rescue on a pay-per-use basis may be cheaper overall for tyre emergencies. However, RAC also covers non-tyre breakdowns that Tyre Rescue does not.',
+        answer: `RAC basic cover is approximately £50–£80 per year. Tyre Rescue charges per callout: an emergency callout starts from ${EMERGENCY}, and a visit booked ahead from ${VISIT}. Which costs less depends on how often you need help, and with either you still pay for a new tyre. RAC also covers non-tyre breakdowns that Tyre Rescue does not.`,
       },
     ],
     summary: 'The RAC is a breakdown service — it does not supply replacement tyres. When you have a flat tyre in Scotland, calling Tyre Rescue means a mobile fitter arrives with a replacement tyre and fits it at your location. Calling the RAC means a patrol who can attempt inflation or sealant, but will likely arrange a tow if the tyre needs replacing. For flat tyres, Tyre Rescue is the more complete solution. For non-tyre breakdowns, RAC membership has value that Tyre Rescue does not replace.',
@@ -422,7 +435,7 @@ export const competitors: CompetitorComparison[] = [
       'tyre rescue vs rac', 'rac flat tyre scotland', 'rac vs mobile tyre fitter', 'does rac fix flat tyres',
       'rac breakdown flat tyre scotland', 'mobile tyre fitting vs breakdown cover',
     ],
-    lastModified: '2025-09-01',
+    lastModified: '2026-12-04',
   },
   {
     slug: 'tyre-rescue-vs-aa-breakdown',
@@ -439,7 +452,7 @@ export const competitors: CompetitorComparison[] = [
       { feature: 'Tyre Supply', tyreRescue: 'Yes — we carry tyres on every van', competitor: 'No — AA patrols do not carry replacement tyres', winner: 'tyrerescue' },
       { feature: 'Flat Tyre Resolution', tyreRescue: 'Complete — new tyre fitted, you drive away from same location', competitor: 'Partial — may inflate, apply sealant, fit spare; tyre replacement requires a garage', winner: 'tyrerescue' },
       { feature: '24/7 Service', tyreRescue: 'Yes — 24 hours, 7 days', competitor: 'Yes — AA covers 24/7', winner: 'tie' },
-      { feature: 'Cost Model', tyreRescue: 'Pay per callout — from £49 + tyre', competitor: 'Annual membership from £49–£165/year; tyre cost still extra', winner: 'tie' },
+      { feature: 'Cost Model', tyreRescue: `Pay per callout — emergency from ${EMERGENCY}`, competitor: 'Annual membership from £49–£165/year; tyre cost still extra', winner: 'tie' },
       { feature: 'Scotland Coverage', tyreRescue: 'All of Scotland including Highlands, NC500, Islands', competitor: 'UK-wide but very remote areas may have longer response times', winner: 'tyrerescue' },
       { feature: 'Run-Flat Tyres', tyreRescue: 'Yes — run-flat replacement supplied and fitted', competitor: 'Patrol can advise but cannot supply run-flat replacement tyres', winner: 'tyrerescue' },
       { feature: 'TPMS Reset', tyreRescue: 'Yes — included with tyre change', competitor: 'Not typically offered by patrol', winner: 'tyrerescue' },
@@ -463,7 +476,7 @@ export const competitors: CompetitorComparison[] = [
       'tyre rescue vs aa', 'aa flat tyre scotland', 'does aa fix flat tyres', 'aa breakdown flat tyre',
       'mobile tyre fitting vs aa membership scotland', 'aa tyre service scotland',
     ],
-    lastModified: '2025-09-01',
+    lastModified: '2026-12-04',
   },
 ];
 
