@@ -80,7 +80,7 @@ export const faqItems: FAQItem[] = [
     id: 'tpms-reset',
     question: 'Do you reset tyre pressure monitoring systems (TPMS)?',
     answer:
-      'Yes. If your vehicle has a tyre pressure monitoring system, we offer a TPMS reset as part of the fitting. This is available as an add-on during booking so the warning light is cleared before we leave.',
+      'Yes. If your vehicle has a tyre pressure monitoring system, we reset it as part of the fitting, at no extra charge, so the warning light is cleared before we leave.',
     category: 'services',
     isHomepageVisible: false,
   },

@@ -286,6 +286,44 @@ describe('blog articles state our own price as a quote charges it', () => {
     expect(guide).toContain(`an emergency repair visit from ${gbp(P.emergencyRepairFrom)}`);
   });
 
+  it('the cost guide prices a visit with our figures, not a market range for mobile fitting', () => {
+    const guide = article('tyre-fitting-costs-scotland-pricing-guide');
+    expect(guide).not.toMatch(/\(mobile\) \||\| Garage \| Mobile \||£25–£40|\*\*£95\*\*|or £15–£25 per tyre|often works out cheaper/);
+    const oneTyre = gbp(75 + P.mobileJobFrom);
+    expect(guide).toContain(`| **Total** | **£130–£205** | **From ${oneTyre}** |`);
+    expect(guide).toContain(
+      `from ${gbp(P.mobileJobFrom)} for one tyre, from ${gbp(P.twoTyreMobileJobFrom)} for two and from ${gbp(P.fourTyreMobileJobFrom)} for four`,
+    );
+    expect(guide).toContain(`| Standard puncture repair | £20–£30 | From ${gbp(P.mobileRepairFrom)} |`);
+    // the worked example holds: dearer than the garage's invoice, cheaper than its total
+    expect(75 + P.mobileJobFrom).toBeGreaterThan(85);
+    expect(75 + P.mobileJobFrom).toBeLessThan(130);
+  });
+
+  it('every article has its own slug, and related articles exist', () => {
+    const slugs = articles.map((a) => a.slug);
+    const repeated = slugs.filter((slug, index) => slugs.indexOf(slug) !== index);
+    expect(repeated).toEqual([]);
+    const known = new Set(slugs);
+    const broken = articles.flatMap((a) => a.relatedSlugs.filter((s) => !known.has(s)).map((s) => `${a.slug} -> ${s}`));
+    expect(broken).toEqual([]);
+  });
+
+  it('a TPMS reset is not charged for, as the pages say', () => {
+    // The engine can add a TPMS line, but only for a selection flagged requiresTpms.
+    // Nothing in the booking flows sets the flag, so "TPMS reset included" is what
+    // is charged. If an add-on is ever built, this fails: change the copy with it.
+    expect(line(quote({}), 'TPMS')).toBeUndefined();
+    for (const file of [
+      'components/booking/StepPricing.tsx',
+      'components/booking/StepTyreSelection.tsx',
+      'tyre-rescue/src/booking-screen.tsx',
+    ]) {
+      expect(read(file), file).not.toMatch(/requiresTpms\s*[:=]\s*true/);
+    }
+    expect(read('lib/content/faq.ts')).not.toMatch(/add-on during booking/);
+  });
+
   it('no figure of ours is typed next to our name in the source', () => {
     expect(source).not.toMatch(/Tyre Rescue (charges|costs)[^\n]{0,40}£\d/);
   });

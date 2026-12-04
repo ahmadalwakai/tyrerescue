@@ -866,40 +866,37 @@ Larger tyres cost more. A 205/55 R16 (common on family cars) will cost significa
 
 ### 3. Fitting Type
 - **Garage fitting:** Usually £10–£20 per tyre fitting fee (on top of tyre cost)
-- **Mobile fitting:** Often included in the total price, or £15–£25 per tyre
+- **Mobile fitting with Tyre Rescue:** ${FIT} per tyre plus travel from ${TRAVEL}, so a visit starts from ${VISIT} plus the tyre price
 - **Emergency mobile callout with Tyre Rescue:** from ${EMERGENCY}, plus the tyre price
 
 ### 4. Vehicle Type
 Standard passenger cars are cheapest to fit. SUVs, 4x4s, and vans cost more due to heavier wheels and larger tyres. Run-flat tyres can also add £5–£10 per tyre.
 
-## Average Tyre Fitting Prices in Scotland (2025)
+## Average Garage Tyre Fitting Prices in Scotland (2025)
 
 ### Standard Car (e.g. Ford Fiesta, VW Golf)
 
 | Service | Budget Tyre | Mid-Range | Premium |
 |---------|-----------|-----------|---------|
 | Single tyre (garage) | £55–£75 | £75–£110 | £110–£180 |
-| Single tyre (mobile) | £65–£85 | £85–£120 | £120–£190 |
 | Set of 4 (garage) | £200–£280 | £280–£420 | £420–£700 |
-| Set of 4 (mobile) | £240–£320 | £320–£460 | £460–£740 |
 
 ### SUV / 4x4 (e.g. Nissan Qashqai, Range Rover Sport)
 
 | Service | Budget Tyre | Mid-Range | Premium |
 |---------|-----------|-----------|---------|
 | Single tyre (garage) | £75–£100 | £100–£150 | £150–£250 |
-| Single tyre (mobile) | £85–£110 | £110–£160 | £160–£260 |
 | Set of 4 (garage) | £280–£380 | £380–£580 | £580–£980 |
-| Set of 4 (mobile) | £320–£420 | £420–£620 | £620–£1020 |
 
 ### Van (e.g. Ford Transit, VW Transporter)
 
 | Service | Budget Tyre | Mid-Range | Premium |
 |---------|-----------|-----------|---------|
 | Single tyre (garage) | £65–£90 | £90–£130 | £130–£200 |
-| Single tyre (mobile) | £75–£100 | £100–£140 | £140–£210 |
 
-*All prices include fitting. VAT is not added separately. Prices are estimates for Scotland.*
+Garage prices include fitting and are estimates for Scotland.
+
+For a visit to your address with Tyre Rescue, take the price of the tyre and add fitting and travel: from ${VISIT} for one tyre, from ${TWO_TYRE_JOB} for two and from ${FOUR_TYRE_JOB} for four. Travel rises with distance, and you see the total before you pay.
 
 ## Mobile Tyre Fitting vs Garage: Cost Comparison
 
@@ -913,17 +910,17 @@ At first glance, garage fitting appears cheaper. But factor in the hidden costs:
 
 ### The True Cost Comparison
 
-For a single tyre replacement with a mid-range tyre on a standard car:
+For a single tyre replacement with a £75 mid-range tyre on a standard car:
 
-| | Garage | Mobile |
+| | Garage | Tyre Rescue at your address |
 |---|--------|--------|
-| Tyre + fitting | £85 | £95 |
+| Tyre + fitting | £85 | From ${money(75 + P.mobileJobFrom)} (the tyre, plus fitting and travel from ${VISIT}) |
 | Fuel to/from | £8 | £0 |
 | Time (2.5 hrs × £15/hr) | £37.50 | £0 |
 | Recovery (if flat) | £75 | £0 |
-| **Total** | **£130–£205** | **£95** |
+| **Total** | **£130–£205** | **From ${money(75 + P.mobileJobFrom)}** |
 
-When you can't drive to a garage, mobile fitting isn't just more convenient — it's often cheaper.
+On the invoice alone the garage is cheaper. Count the trip and your time and the two come out close, and when you can't drive to a garage, the visit costs less.
 
 ## Emergency Tyre Fitting Costs
 
@@ -945,7 +942,7 @@ Emergency callouts (outside standard hours, or immediate response) cost more tha
 ## Ways to Save on Tyre Fitting
 
 ### 1. Buy 2 or 4 Tyres Together
-Most providers (including Tyre Rescue) offer better per-tyre pricing for multiple tyres. Fitting 2 or 4 at once also reduces callout fees per tyre.
+Most providers offer better per-tyre pricing for multiple tyres. With Tyre Rescue the fitting labour is discounted for two or more tyres, and one visit means one travel charge.
 
 ### 2. Choose Mid-Range Over Budget
 Counter-intuitive, but mid-range tyres often last 50–80% longer than budget tyres. The cost per mile is often lower.
@@ -963,9 +960,9 @@ Online booking often comes with transparent, locked-in pricing. No surprise char
 
 Not all flat tyres need replacing. A puncture repair is much cheaper:
 
-| Service | Garage | Mobile |
+| Service | Garage | Tyre Rescue at your address |
 |---------|--------|--------|
-| Standard puncture repair | £20–£30 | £25–£40 |
+| Standard puncture repair | £20–£30 | From ${REPAIR_VISIT} |
 
 With Tyre Rescue the repair itself is ${REPAIR}. A repair visit to your address starts from ${REPAIR_VISIT}, travel included, and an emergency repair visit from ${EMERGENCY_REPAIR_VISIT}.
 
@@ -990,10 +987,10 @@ Central Belt coverage is good. Some national chains have limited presence, makin
 ## Frequently Asked Questions
 
 ### How much does it cost to fit 4 tyres on a car?
-For a standard car with mid-range tyres, expect to pay £280–£460 including fitting at a garage, or £320–£460 with mobile fitting. Premium tyres will cost more.
+For a standard car with mid-range tyres, expect to pay £280–£420 including fitting at a garage. With Tyre Rescue at your address, add fitting and travel, from ${FOUR_TYRE_JOB}, to the price of the four tyres. Premium tyres will cost more.
 
 ### Is mobile tyre fitting more expensive?
-The tyre cost is the same. Mobile fitting adds a small premium (typically £10–£25 per tyre) for the convenience of coming to your location. However, when you factor in travel time and fuel, mobile fitting often works out cheaper.
+On the invoice, usually yes. The tyre cost is the same, but a visit adds travel to the fitting: with Tyre Rescue, fitting is ${FIT} per tyre and travel starts from ${TRAVEL}. When you factor in your own travel time and fuel the gap narrows, and if the car cannot be driven it closes.
 
 ### Do tyre fitters charge a callout fee?
 Some do, some don't. Tyre Rescue charges for travel, from ${TRAVEL}, and it is in the price you see before you pay — no hidden fees. Always ask before booking whether there's a separate callout charge.
@@ -4180,7 +4177,7 @@ Tyre Rescue can attend to caravan breakdowns across Scotland including remote Hi
     relatedSlugs: [
       '4x4-suv-tyres-scotland-highlands',
       'electric-vehicle-tyres-scotland',
-      'mobile-tyre-fitting-glasgow',
+      'mobile-tyre-fitting-glasgow-guide',
     ],
     content: `# Land Rover & Range Rover Tyre Fitting Scotland: All Models
 
@@ -4404,8 +4401,8 @@ Tyre Rescue covers all of Scotland — from Edinburgh and Glasgow where Tesla ow
       'tyre rescue falkirk',
     ],
     relatedSlugs: [
-      'mobile-tyre-fitting-stirling-central-scotland',
-      'mobile-tyre-fitting-glasgow',
+      'mobile-tyre-fitting-stirling-falkirk',
+      'mobile-tyre-fitting-glasgow-guide',
       '24-hour-emergency-tyre-fitting-scotland',
     ],
     content: `# Mobile Tyre Fitting in Falkirk & Central Scotland
@@ -4443,7 +4440,7 @@ For M9 or M80 callouts: move to the hard shoulder at the first safe opportunity,
 
 **Call 0333 015 2519** for immediate tyre fitting in Falkirk and Central Scotland, or [book online](/book).
 
-[Mobile tyre fitting Scotland](/mobile-tyre-fitting) | [Emergency tyre fitting near me](/emergency-tyre-fitting-near-me) | [Stirling coverage](/blog/mobile-tyre-fitting-stirling-central-scotland)`,
+[Mobile tyre fitting Scotland](/mobile-tyre-fitting) | [Emergency tyre fitting near me](/emergency-tyre-fitting-near-me) | [Stirling coverage](/blog/mobile-tyre-fitting-stirling-falkirk)`,
   },
   {
     slug: 'mobile-tyre-fitting-hamilton-south-lanarkshire',
@@ -4467,7 +4464,7 @@ For M9 or M80 callouts: move to the hard shoulder at the first safe opportunity,
     ],
     relatedSlugs: [
       'mobile-tyre-fitting-motherwell-north-lanarkshire',
-      'mobile-tyre-fitting-glasgow',
+      'mobile-tyre-fitting-glasgow-guide',
       '24-hour-emergency-tyre-fitting-scotland',
     ],
     content: `# Mobile Tyre Fitting in Hamilton & South Lanarkshire
@@ -4525,7 +4522,7 @@ The M74 between Glasgow and Hamilton (Junction 5) is among the busiest sections 
     ],
     relatedSlugs: [
       'mobile-tyre-fitting-irvine-north-ayrshire',
-      'mobile-tyre-fitting-glasgow',
+      'mobile-tyre-fitting-glasgow-guide',
       '24-hour-emergency-tyre-fitting-scotland',
     ],
     content: `# Mobile Tyre Fitting in Kilmarnock & Ayrshire
@@ -6553,7 +6550,7 @@ Need run-flat tyre replacement in Scotland? Call **0333 015 2519** and confirm y
     relatedSlugs: [
       'tpms-warning-light-scotland-guide',
       'electric-vehicle-tyres-scotland',
-      'mobile-tyre-fitting-glasgow',
+      'mobile-tyre-fitting-glasgow-guide',
     ],
     content: `# Ford Tyre Fitting Scotland: Every Model Covered
 
@@ -10468,7 +10465,7 @@ Call **0333 015 2519** or [book online](/book) to get your tyre price and fittin
     ],
     relatedSlugs: [
       'mobile-tyre-fitting-edinburgh-guide',
-      'emergency-tyre-fitting-guide',
+      'emergency-tyre-fitting-glasgow-complete-guide',
       'mobile-tyre-fitting-vs-garage',
     ],
     content: `# Mobile Tyre Fitting Glasgow: Your Complete Guide
@@ -10895,7 +10892,7 @@ Tyre Rescue carries MG4, ZS EV, and MG5 tyre sizes as standard van stock. Call *
     ],
     relatedSlugs: [
       'kia-tyre-fitting-scotland',
-      'ev-tyre-fitting-scotland',
+      'electric-vehicle-tyres-scotland',
       'ev-range-anxiety-tyres-scotland',
     ],
     content: `# Kia EV9 Tyre Fitting Scotland: 255/45R21 and 285/40R21 Size Guide
@@ -10998,7 +10995,7 @@ In Highland Scotland, the EV9 performs well as a large EV in winter conditions. 
 
 Call **0333 015 2519** for Kia EV9 tyre fitting across Scotland. We source 255/45R21 and 285/40R21 with delivery to your location.
 
-[Kia tyre fitting guide Scotland](/blog/kia-tyre-fitting-scotland) | [EV tyre fitting Scotland](/blog/ev-tyre-fitting-scotland) | [EV range and tyres Scotland](/blog/ev-range-anxiety-tyres-scotland)`,
+[Kia tyre fitting guide Scotland](/blog/kia-tyre-fitting-scotland) | [EV tyre fitting Scotland](/blog/electric-vehicle-tyres-scotland) | [EV range and tyres Scotland](/blog/ev-range-anxiety-tyres-scotland)`,
   },
   {
     slug: 'mobile-tyre-fitting-cost-vs-garage-scotland',
@@ -11140,7 +11137,7 @@ Call **0333 015 2519** or [book online](/book) for a quote. Give us your registr
     ],
     relatedSlugs: [
       'mobile-tyre-fitting-process-scotland',
-      'emergency-tyre-fitting-scotland',
+      '24-hour-emergency-tyre-fitting-scotland',
       'mobile-tyre-fitting-vs-garage',
     ],
     content: `# Same Day Tyre Fitting in Scotland: How to Get Tyres Fitted Today
@@ -11861,7 +11858,7 @@ Call **0333 015 2519** for mobile tyre fitting for new drivers, first cars, and 
       'electric vehicle tyre efficiency scotland',
     ],
     relatedSlugs: [
-      'ev-tyre-fitting-scotland',
+      'electric-vehicle-tyres-scotland',
       'fuel-efficient-tyres-scotland',
       'tyre-pressure-guide-scotland',
     ],
@@ -11967,7 +11964,7 @@ We fit EV tyres with TPMS reset as standard, and we always use correct EV jack p
 
 Call **0333 015 2519** or [book online](/book).
 
-[EV tyre fitting Scotland](/blog/ev-tyre-fitting-scotland) | [Fuel efficient tyres Scotland](/blog/fuel-efficient-tyres-scotland) | [Tyre pressure guide Scotland](/blog/tyre-pressure-guide-scotland)`,
+[EV tyre fitting Scotland](/blog/electric-vehicle-tyres-scotland) | [Fuel efficient tyres Scotland](/blog/fuel-efficient-tyres-scotland) | [Tyre pressure guide Scotland](/blog/tyre-pressure-guide-scotland)`,
   },
   {
     slug: 'mixing-tyre-brands-scotland',
@@ -13236,7 +13233,7 @@ Call **0333 015 2519** for mobile tyre replacement across Scotland — we come t
       'smart ev tyre replacement scotland',
     ],
     relatedSlugs: [
-      'ev-tyre-fitting-scotland',
+      'electric-vehicle-tyres-scotland',
       'mg-motor-tyre-fitting-scotland',
       'byd-tyre-fitting-scotland',
     ],
@@ -13326,7 +13323,7 @@ If a sensor needs replacing (battery failure after 5–7 years, or damage from a
 
 Call **0333 015 2519** for Smart #1 and Smart #3 tyre fitting across Scotland. We stock 235/45R19 in compatible brands and can source 245/45R19 for Brabus models.
 
-[EV tyre guide Scotland](/blog/ev-tyre-fitting-scotland) | [MG EV tyre fitting Scotland](/blog/mg-motor-tyre-fitting-scotland) | [BYD tyre fitting Scotland](/blog/byd-tyre-fitting-scotland)`,
+[EV tyre guide Scotland](/blog/electric-vehicle-tyres-scotland) | [MG EV tyre fitting Scotland](/blog/mg-motor-tyre-fitting-scotland) | [BYD tyre fitting Scotland](/blog/byd-tyre-fitting-scotland)`,
   },
   {
     slug: 'tyre-sidewall-markings-explained-scotland',
@@ -14602,7 +14599,7 @@ Tyre Rescue focuses on what actually makes a difference to tyre safety and longe
 [Tyre pressure guide Scotland](/blog/tyre-pressure-guide-scotland) | [Winter tyre storage Scotland](/blog/winter-tyre-storage-scotland) | [Budget tyres Scotland](/blog/budget-tyres-scotland-guide)`,
   },
   {
-    slug: 'run-flat-tyres-scotland-guide',
+    slug: 'run-flat-tyre-repair-and-cost-scotland',
     title: 'Run-Flat Tyres Scotland: Can They Be Repaired and What Do They Cost?',
     description:
       'Everything Scottish drivers need to know about run-flat tyres — how far you can drive after deflation, whether they can be repaired, what they cost to replace, and which cars use them.',
@@ -18488,8 +18485,8 @@ Call **0333 015 2519** or [book online](/book).
     ],
     relatedSlugs: [
       'van-tyre-fitting-scotland',
-      'mobile-tyre-fitting-glasgow',
-      '24-hour-tyre-fitting',
+      'mobile-tyre-fitting-glasgow-guide',
+      '24-hour-emergency-tyre-fitting-scotland',
     ],
     content: `# Fleet Tyre Management Scotland: Mobile Fitting for Business Fleets
 
