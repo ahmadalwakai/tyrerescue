@@ -7,7 +7,10 @@ const state = vi.hoisted(() => ({
   reset: vi.fn(),
   send: vi.fn(),
   rejection: vi.fn(),
+  bot: vi.fn(),
 }));
+
+vi.mock('botid/server', () => ({ checkBotId: state.bot }));
 
 vi.mock('@/lib/db', () => ({
   db: {
@@ -48,6 +51,8 @@ vi.mock('@/app/api/mobile/customer/_lib', () => ({
 import { POST as webRegister } from '@/app/api/auth/register/route';
 import { POST as mobileForgot } from '@/app/api/mobile/customer/auth/forgot-password/route';
 import { POST as mobileRegister } from '@/app/api/mobile/customer/auth/register/route';
+import { BOT_CHECK_MESSAGE, failsBotCheck } from '@/lib/security/bot-check';
+import { BOT_CHECK_LEVEL, BOT_PROTECTED_ROUTES, type BotProtectedPath } from '@/lib/security/bot-protected-routes';
 import { looksMachineMadeName, MACHINE_NAME_MESSAGE } from '@/lib/security/signup-abuse';
 
 const request = (body: unknown) =>
@@ -64,6 +69,7 @@ const web = (body: unknown) => webRegister(request(body) as Parameters<typeof we
 beforeEach(() => {
   vi.clearAllMocks();
   state.user = null;
+  state.bot.mockResolvedValue({ isBot: false, isHuman: true, isVerifiedBot: false, bypassed: false });
 });
 
 describe('machine-made names', () => {
@@ -109,6 +115,53 @@ describe('website registration', () => {
   });
 });
 
+describe('browser check on website registration', () => {
+  it('refuses a request the check calls automated, before touching the database', async () => {
+    state.bot.mockResolvedValue({ isBot: true, isHuman: false, isVerifiedBot: false, bypassed: false });
+
+    const response = await web(signup());
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: BOT_CHECK_MESSAGE });
+    expect(state.rejection).toHaveBeenCalledWith(expect.objectContaining({ reason: 'bot_check', status: 403 }));
+    expect(state.select).not.toHaveBeenCalled();
+    expect(state.insert).not.toHaveBeenCalled();
+    expect(state.send).not.toHaveBeenCalled();
+  });
+
+  it('asks for the free level only', async () => {
+    await web(signup());
+
+    expect(state.bot).toHaveBeenCalledTimes(1);
+    expect(state.bot).toHaveBeenCalledWith({ advancedOptions: { checkLevel: 'basic' } });
+  });
+
+  it('lets a person through when the check itself cannot run', async () => {
+    state.bot.mockRejectedValue(new Error('verification service unreachable'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const response = await web(signup());
+
+    expect(response.status).toBe(200);
+    expect(state.insert).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  it('never runs for a route the browser was not told to protect', async () => {
+    state.bot.mockResolvedValue({ isBot: true, isHuman: false, isVerifiedBot: false, bypassed: false });
+
+    expect(await failsBotCheck('/api/auth/forgot-password' as BotProtectedPath)).toBe(false);
+    expect(state.bot).not.toHaveBeenCalled();
+  });
+
+  it('protects only forms that our web pages alone send', () => {
+    // The driver app posts to /api/auth/forgot-password and the customer app
+    // to /api/mobile/*; neither can pass a browser check.
+    expect(BOT_PROTECTED_ROUTES).toEqual([{ path: '/api/auth/register', method: 'POST' }]);
+    expect(BOT_CHECK_LEVEL).toBe('basic');
+  });
+});
+
 describe('app registration', () => {
   it('refuses a machine-made name', async () => {
     const response = await mobileRegister(request(signup({ name: 'qLmXbTrVwaZk' })));
@@ -116,6 +169,15 @@ describe('app registration', () => {
     expect(response.status).toBe(400);
     expect(state.insert).not.toHaveBeenCalled();
     expect(state.send).not.toHaveBeenCalled();
+  });
+
+  it('is not put through the browser check, which an app cannot pass', async () => {
+    state.bot.mockResolvedValue({ isBot: true, isHuman: false, isVerifiedBot: false, bypassed: false });
+
+    const response = await mobileRegister(request(signup()));
+
+    expect(state.bot).not.toHaveBeenCalled();
+    expect(response.status).not.toBe(403);
   });
 });
 

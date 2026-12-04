@@ -10,6 +10,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { createNotificationAndSend } from '@/lib/email/resend';
 import { welcome, verifyEmail } from '@/lib/email/templates';
 import { checkRateLimit, getClientIp, RATE_LIMITS, logSecurityRejection, rateLimitedResponse } from '@/lib/security';
+import { BOT_CHECK_MESSAGE, failsBotCheck } from '@/lib/security/bot-check';
 import { isHoneypotFilled } from '@/lib/security/honeypot';
 import { looksMachineMadeName, MACHINE_NAME_MESSAGE } from '@/lib/security/signup-abuse';
 
@@ -44,6 +45,13 @@ export async function POST(request: NextRequest) {
         success: true,
         message: 'Account created successfully. Please check your email to verify your account.',
       });
+    }
+
+    // Invisible browser check. This form is only ever sent from our own web
+    // page, so a request without that page's proof is not a person.
+    if (await failsBotCheck('/api/auth/register')) {
+      logSecurityRejection({ req: request, reason: 'bot_check', route: '/api/auth/register', status: 403, routeKey: 'register' });
+      return NextResponse.json({ error: BOT_CHECK_MESSAGE }, { status: 403 });
     }
 
     // Validate input

@@ -47,6 +47,7 @@
     "@vercel/blob": "^2.3.1",
     "barcode-detector": "^3.1.1",
     "bcryptjs": "^3.0.3",
+    "botid": "^1.5.14",
     "cheerio": "^1.2.0",
     "date-fns": "^4.1.0",
     "decimal.js": "^10.6.0",

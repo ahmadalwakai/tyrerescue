@@ -68,7 +68,8 @@ export default function RegisterPage() {
       // Redirect to login with success message
       router.push('/login?registered=true');
     } catch (err) {
-      setError('An unexpected error occurred');
+      // Also reached when the browser check cannot load (offline, or blocked).
+      setError('Something went wrong sending the form. Please refresh the page and try again.');
       setIsLoading(false);
     }
   }
