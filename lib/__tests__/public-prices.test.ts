@@ -9,6 +9,7 @@ import { EMERGENCY_PAGE_FAQS } from '../../components/marketing/emergency-faq-da
 import { getLocalBusinessSchema } from '../seo/schemas';
 import { competitors } from '../data/competitors';
 import { articles } from '../blog/articles';
+import nextConfig from '../../next.config';
 
 const read = (p: string) => readFileSync(resolve(__dirname, '../../', p), 'utf8');
 
@@ -307,6 +308,21 @@ describe('blog articles state our own price as a quote charges it', () => {
     const known = new Set(slugs);
     const broken = articles.flatMap((a) => a.relatedSlugs.filter((s) => !known.has(s)).map((s) => `${a.slug} -> ${s}`));
     expect(broken).toEqual([]);
+  });
+
+  it('the two addresses old links used redirect to an article that exists', async () => {
+    const redirects = (await nextConfig.redirects!()).filter((r) => r.source.startsWith('/blog/'));
+    expect(redirects.map((r) => r.source)).toEqual([
+      '/blog/ev-tyre-fitting-scotland',
+      '/blog/mobile-tyre-fitting-stirling-central-scotland',
+    ]);
+    const known = new Set(articles.map((a) => `/blog/${a.slug}`));
+    for (const r of redirects) {
+      expect(r.permanent, r.source).toBe(true);
+      expect(known.has(r.destination), r.destination).toBe(true);
+      // a redirect is checked before the page, so it must never sit on a real article
+      expect(known.has(r.source), r.source).toBe(false);
+    }
   });
 
   it('a TPMS reset is not charged for, as the pages say', () => {

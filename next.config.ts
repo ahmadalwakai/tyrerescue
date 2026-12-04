@@ -107,6 +107,18 @@ const nextConfig: NextConfig = {
         destination: '/mobile-tyre-fitting-:city-price',
         permanent: true,
       },
+      // Blog articles linked to these two addresses until December 2026, but no
+      // article ever lived there. They go to the article on the same subject.
+      {
+        source: '/blog/ev-tyre-fitting-scotland',
+        destination: '/blog/electric-vehicle-tyres-scotland',
+        permanent: true,
+      },
+      {
+        source: '/blog/mobile-tyre-fitting-stirling-central-scotland',
+        destination: '/blog/mobile-tyre-fitting-stirling-falkirk',
+        permanent: true,
+      },
     ];
   },
   async rewrites() {
