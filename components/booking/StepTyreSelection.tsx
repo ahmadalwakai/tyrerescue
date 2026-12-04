@@ -17,7 +17,9 @@ import {
   addToCart,
   updateCartQuantity,
   cartItemCount,
+  cartTotal,
 } from './types';
+import { formatPrice } from '@/lib/pricing-engine';
 import { CartSummary } from './CartSummary';
 import { colorTokens as c, outlineButtonProps } from '@/lib/design-tokens';
 import { trackCallClick } from '@/lib/analytics/gtag';
@@ -245,6 +247,9 @@ export function StepTyreSelection({
           Size: {state.tyreSize.width}/{state.tyreSize.aspect}/R{state.tyreSize.rim}
           {' '} &mdash; Select up to 4 tyres
         </Text>
+        <Text color={c.muted} fontSize="sm" mt={1}>
+          Prices are per tyre. Fitting is added in your quote, before you pay.
+        </Text>
       </Box>
 
       {error && (
@@ -313,6 +318,14 @@ export function StepTyreSelection({
                         <Text fontFamily="var(--font-display)" fontSize="md" color={c.text} mt={1}>
                           {tyre.sizeDisplay}
                         </Text>
+                        {tyre.priceNew !== null && (
+                          <Text fontWeight="700" fontSize="lg" color={c.text} mt={1}>
+                            {formatPrice(tyre.priceNew)}{' '}
+                            <Text as="span" fontSize="xs" fontWeight="400" color={c.muted}>
+                              per tyre
+                            </Text>
+                          </Text>
+                        )}
                         <HStack gap={2} mt={2} flexWrap="wrap">
                           <Badge colorPalette={seasonColor} size="sm">{tyre.season}</Badge>
                           <Badge colorPalette={tierColor} size="sm">{tyre.tier}</Badge>
@@ -474,7 +487,10 @@ export function StepTyreSelection({
           <HStack justify="space-between">
             <Box>
               <Text fontSize="sm" color={c.muted}>
-                {totalItems} tyre{totalItems !== 1 ? 's' : ''}
+                {totalItems} tyre{totalItems !== 1 ? 's' : ''} &middot; {formatPrice(cartTotal(cart))}
+              </Text>
+              <Text fontSize="xs" color={c.muted}>
+                before fitting
               </Text>
             </Box>
             <Button

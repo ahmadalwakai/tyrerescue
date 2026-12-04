@@ -6,7 +6,9 @@ import {
   removeFromCart,
   updateCartQuantity,
   cartItemCount,
+  cartTotal,
 } from './types';
+import { formatPrice } from '@/lib/pricing-engine';
 import { colorTokens as c } from '@/lib/design-tokens';
 import { anim } from '@/lib/animations';
 
@@ -164,6 +166,16 @@ export function CartSummary({ cart, onChange, compact = false }: CartSummaryProp
           </Box>
         ))}
       </VStack>
+
+      <Box p={4} bg={c.surface} borderTopWidth="1px" borderColor={c.border}>
+        <HStack justify="space-between">
+          <Text fontSize="sm" color={c.muted}>Tyres</Text>
+          <Text fontWeight="600" color={c.text}>{formatPrice(cartTotal(cart))}</Text>
+        </HStack>
+        <Text fontSize="xs" color={c.muted} mt={1}>
+          Fitting is added in your quote.
+        </Text>
+      </Box>
     </Box>
   );
 }

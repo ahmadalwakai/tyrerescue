@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Box, VStack, HStack, Text, Button, Spinner } from '@chakra-ui/react';
 import { FittingLocation, SHOP_ADDRESS_SHORT, SLOT_TAKEN_NOTICE, WizardState, WizardStep } from './types';
 import { formatPrice, PricingBreakdown } from '@/lib/pricing-engine';
+import { summariseQuoteForCustomer } from '@/lib/quote-customer-summary';
 import { colorTokens as c, outlineButtonProps } from '@/lib/design-tokens';
 import { pickEmergencyTyre } from '@/lib/budget-inventory';
 import { trackBookingStepError, trackCallClick } from '@/lib/analytics/gtag';
@@ -626,6 +627,12 @@ export function StepPricing({
 
   const breakdown = state.breakdown as PricingBreakdown | null;
   const quoteDisplayText = `Total: ${formatPrice(breakdown?.total ?? 0)}`;
+  const quoteSummary = breakdown
+    ? summariseQuoteForCustomer(breakdown, {
+        bookingType: state.bookingType,
+        fittingLocation: state.fittingLocation,
+      })
+    : null;
 
   if (!breakdown) {
     // Error state (API error or response validation failure)
@@ -815,6 +822,23 @@ export function StepPricing({
 
       {/* Quote Price */}
       <Box borderWidth="1px" borderColor={c.border} borderRadius="lg" overflow="hidden" style={anim.fadeUp('0.5s', '0.1s')}>
+        {quoteSummary && (
+          <VStack align="stretch" gap={2} p={4} bg={c.surface}>
+            {quoteSummary.rows.map((row) => (
+              <HStack key={row.key} justify="space-between" align="start" gap={3}>
+                <Box>
+                  <Text fontSize="sm" color={c.text}>{row.label}</Text>
+                  {row.detail && (
+                    <Text fontSize="xs" color={c.muted}>{row.detail}</Text>
+                  )}
+                </Box>
+                <Text fontSize="sm" fontWeight="600" color={c.text} whiteSpace="nowrap">
+                  {formatPrice(row.amount)}
+                </Text>
+              </HStack>
+            ))}
+          </VStack>
+        )}
         <HStack p={5} bg={c.accent}>
           <Text fontWeight="700" fontSize="lg" color={c.bg}>
             {quoteDisplayText}
