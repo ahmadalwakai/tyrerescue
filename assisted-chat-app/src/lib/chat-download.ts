@@ -1,5 +1,5 @@
 import { Linking, Platform } from 'react-native';
-import { getAdminToken } from './api';
+import { getAdminToken, getApiBaseUrl } from './api';
 import { resolveChatAudioUri } from './chat-attachments';
 
 interface SaveChatAttachmentInput {
@@ -31,9 +31,23 @@ function safeFileName(fileName: string | null | undefined, mimeType: string): st
   return cleaned || fallback;
 }
 
-function authHeaders(): Record<string, string> {
+function originOf(url: string): string | null {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+}
+
+// Attachment URLs come from customers and drivers. Only send the admin token to
+// our own API origin, never to a third-party host named in a message.
+export function chatAttachmentAuthHeaders(url: string): Record<string, string> {
   const token = getAdminToken();
-  return token ? { Authorization: `Bearer ${token}` } : {};
+  if (!token) return {};
+  const target = originOf(url);
+  const api = originOf(getApiBaseUrl());
+  if (!target || !api || target !== api) return {};
+  return { Authorization: `Bearer ${token}` };
 }
 
 async function saveOnWeb(url: string, filename: string): Promise<void> {
@@ -50,7 +64,7 @@ async function saveOnWeb(url: string, filename: string): Promise<void> {
     throw new Error('Saving attachments is unavailable in this browser.');
   }
 
-  const response = await fetch(url, { headers: authHeaders() });
+  const response = await fetch(url, { headers: chatAttachmentAuthHeaders(url) });
   if (!response.ok) throw new Error(`Attachment download failed (${response.status}).`);
   const blob = await response.blob();
   const objectUrl = window.URL.createObjectURL(blob);
@@ -72,7 +86,7 @@ async function saveOnNative(url: string, filename: string, mimeType: string): Pr
 
   const destination = new File(Paths.document, filename);
   const file = await File.downloadFileAsync(url, destination, {
-    headers: authHeaders(),
+    headers: chatAttachmentAuthHeaders(url),
     idempotent: true,
   });
 

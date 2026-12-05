@@ -17,7 +17,7 @@ export function PayrollEarningsEditor({ companyId, run, busy, save }: { companyI
   const [rate, setRate] = useState(''); const [amount, setAmount] = useState(''); const [description, setDescription] = useState('');
   const loadEmployees = useCallback(async () => {
     setLoading(true); setError(null);
-    try { const items = await call('GET', `/api/admin/tax/companies/${companyId}/employees`, undefined, parsePayrollEmployees); if (isCurrent()) setEmployees({ scope, items }); }
+    try { const items = await call('GET', `/api/admin/tax/companies/${encodeURIComponent(companyId)}/employees`, undefined, parsePayrollEmployees); if (isCurrent()) setEmployees({ scope, items }); }
     catch (cause) { if (isCurrent()) setError(taxRequestMessage(cause)); }
     finally { if (isCurrent()) setLoading(false); }
   }, [scope, call, companyId, isCurrent]);

@@ -30,7 +30,7 @@ export function EmployeeTaxSetupPanel({ companyId, employeeId, onSaved }: { comp
   const [plans, setPlans] = useState<string[]>([]); const [postgraduate, setPostgraduate] = useState(false);
   const [loansConfirmed, setLoansConfirmed] = useState(false); const [pensionConfirmed, setPensionConfirmed] = useState(false); const [zeroConfirmed, setZeroConfirmed] = useState(false);
   const [directorConfirmed, setDirectorConfirmed] = useState(false);
-  const path = `/api/admin/tax/companies/${companyId}/payroll/employees/${employeeId}/tax-setup`;
+  const path = `/api/admin/tax/companies/${encodeURIComponent(companyId)}/payroll/employees/${encodeURIComponent(employeeId)}/tax-setup`;
   const apply = useCallback((setup: Setup) => {
     setLoaded({ scope, setup });
     setFields({ ...Object.fromEntries(['taxCode', 'niCategory', 'taxCodeEffectiveDate', ...opening.map(([key]) => key), 'p45TotalPayPrevEmployment', 'p45TotalTaxPrevEmployment'].map((key) => [key,

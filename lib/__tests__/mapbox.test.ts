@@ -93,6 +93,32 @@ describe('getDirections', () => {
     expect(mockFetch).toHaveBeenCalledTimes(1);
     expect(String(mockFetch.mock.calls[0][0])).toContain('pk_live_valid_public_token_1234567890');
   });
+
+  it('prices and times routes with live traffic', async () => {
+    vi.stubEnv('NEXT_PUBLIC_MAPBOX_TOKEN', 'pk_live_valid_public_token_1234567890');
+    mockFetch.mockClear();
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ routes: [{ distance: 12900, duration: 1380, geometry: { coordinates: [] } }] }),
+    });
+    const result = await getDirections({ lat: 55.8547, lng: -4.2206 }, { lat: 55.7786, lng: -4.3057 });
+    expect(result?.distance).toBe(12900);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(String(mockFetch.mock.calls[0][0])).toContain('/directions/v5/mapbox/driving-traffic/');
+  });
+
+  it('falls back to the plain driving profile when the traffic request fails', async () => {
+    vi.stubEnv('NEXT_PUBLIC_MAPBOX_TOKEN', 'pk_live_valid_public_token_1234567890');
+    mockFetch.mockClear();
+    mockFetch.mockResolvedValueOnce({ ok: false, statusText: 'Unprocessable' });
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ routes: [{ distance: 15500, duration: 1800, geometry: { coordinates: [] } }] }),
+    });
+    const result = await getDirections({ lat: 55.8547, lng: -4.2206 }, { lat: 55.7786, lng: -4.3057 });
+    expect(result?.distance).toBe(15500);
+    expect(String(mockFetch.mock.calls[1][0])).toContain('/directions/v5/mapbox/driving/');
+  });
 });
 
 describe('resolveDistance', () => {
@@ -109,7 +135,9 @@ describe('resolveDistance', () => {
     });
   }
 
+  // A failed route means both profiles failed: driving-traffic, then driving.
   function mockMapboxFail() {
+    mockFetch.mockResolvedValueOnce({ ok: false, statusText: 'Error' });
     mockFetch.mockResolvedValueOnce({ ok: false, statusText: 'Error' });
   }
 

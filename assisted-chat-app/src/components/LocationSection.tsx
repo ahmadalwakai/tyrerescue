@@ -15,7 +15,15 @@ import {
 } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { copyToClipboard } from '@/lib/clipboard';
-import { extractPostcode, getMapboxToken, searchMapboxAddress, type MapboxFeature } from '@/lib/mapbox';
+import {
+  AddressSearchError,
+  approximatePostcodeAddress,
+  classifyAddressFeature,
+  extractPostcode,
+  getMapboxToken,
+  searchMapboxAddress,
+  type MapboxFeature,
+} from '@/lib/mapbox';
 import { isValidUkPhone } from '@/lib/money';
 import type { AssistedChatDraft, AssistedChatLocationMethod } from '@/types/assisted-chat';
 import type { LocationShareMessage, LocationShareMethod, LocationShareProgress } from '@/hooks/useAssistedChatLocationShare';
@@ -26,6 +34,10 @@ import { CopyAddressButton } from './CopyAddressButton';
 
 const GARAGE_LOCATION = { lat: 55.8547, lng: -4.2206 } as const;
 const ROUTE_MAP_MESSAGE_SOURCE = 'tyrerescue-location-route-map';
+/** How long the web route map HTML must stay unchanged before the iframe is created. */
+const WEB_ROUTE_MAP_SETTLE_MS = 250;
+/** Garage-to-customer route refresh (live traffic). */
+const ROUTE_REFRESH_MS = 60_000;
 /** Address search starts at this many characters (shorter queries are too vague). */
 const MIN_ADDRESS_QUERY_LENGTH = 3;
 
@@ -435,7 +447,14 @@ export function LocationSection({
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [searching, setSearching] = useState(false);
   const [searchFailed, setSearchFailed] = useState(false);
+  const [searchErrorText, setSearchErrorText] = useState<string | null>(null);
+  /** A chosen postcode: the next search looks for street addresses inside it. */
+  const [postcodeScope, setPostcodeScope] = useState<{ postcode: string; feature: MapboxFeature } | null>(null);
   const searchSequenceRef = useRef(0);
+  const blurTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Once a booking or payment link exists, editing the address here would wipe
+  // the booking reference from the draft and allow a duplicate booking.
+  const bookingSaved = Boolean(draft.dispatchedBookingId || draft.dispatchedRefNumber || draft.paymentLink);
   const [routeInfo, setRouteInfo] = useState<RouteInfo>({
     encodedPolyline: null,
     drivingKm: null,
@@ -451,9 +470,10 @@ export function LocationSection({
   const routeFetchInFlightRef = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const search = useCallback(async (query: string) => {
+  const search = useCallback(async (query: string, scope: { postcode: string; feature: MapboxFeature } | null) => {
     const sequence = ++searchSequenceRef.current;
     setSearchFailed(false);
+    setSearchErrorText(null);
     if (query.trim().length < MIN_ADDRESS_QUERY_LENGTH) {
       setSuggestions([]);
       setSearching(false);
@@ -461,14 +481,17 @@ export function LocationSection({
     }
     setSearching(true);
     try {
-      const results = await searchMapboxAddress(query);
+      const results = scope
+        ? await searchMapboxAddress(`${query.trim()}, ${scope.postcode}`, { addressesOnly: true, proximity: scope.feature.center })
+        : await searchMapboxAddress(query);
       // A slower response for earlier text must not replace newer results.
       if (sequence !== searchSequenceRef.current) return;
       setSuggestions(results);
-    } catch {
+    } catch (error) {
       if (sequence !== searchSequenceRef.current) return;
       setSuggestions([]);
       setSearchFailed(true);
+      setSearchErrorText(error instanceof AddressSearchError ? error.message : null);
     } finally {
       if (sequence === searchSequenceRef.current) setSearching(false);
     }
@@ -477,10 +500,23 @@ export function LocationSection({
   // Never run a pending debounced search after the section is gone.
   useEffect(() => () => {
     if (timer.current) clearTimeout(timer.current);
+    if (blurTimer.current) clearTimeout(blurTimer.current);
     searchSequenceRef.current += 1;
   }, []);
 
+  const handleAddressFocus = () => {
+    if (blurTimer.current) clearTimeout(blurTimer.current);
+    setShowSuggestions(true);
+  };
+
+  // Delay so a tap on a suggestion still lands before the list closes.
+  const handleAddressBlur = () => {
+    if (blurTimer.current) clearTimeout(blurTimer.current);
+    blurTimer.current = setTimeout(() => setShowSuggestions(false), 200);
+  };
+
   const setMethod = (method: AssistedChatLocationMethod) => {
+    if (bookingSaved) return;
     update({
       location: {
         ...draft.location,
@@ -506,6 +542,7 @@ export function LocationSection({
   );
 
   const handleAddressChange = (value: string) => {
+    if (bookingSaved) return;
     setAddressInput(value);
     update({
       location: {
@@ -526,24 +563,29 @@ export function LocationSection({
     });
     setShowSuggestions(true);
     if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => search(value), 250);
+    timer.current = setTimeout(() => search(value, postcodeScope), 250);
   };
 
-  const selectAddress = (feature: MapboxFeature) => {
-    const [lng, lat] = feature.center;
-    const postcode = extractPostcode(feature);
-    setAddressInput(feature.place_name);
+  const resetSearchState = () => {
     searchSequenceRef.current += 1;
     if (timer.current) clearTimeout(timer.current);
     setSearching(false);
     setSearchFailed(false);
+    setSearchErrorText(null);
     setSuggestions([]);
+  };
+
+  const confirmLocation = (address: string, feature: MapboxFeature, postcode: string | null) => {
+    const [lng, lat] = feature.center;
+    setAddressInput(address);
+    setPostcodeScope(null);
+    resetSearchState();
     setShowSuggestions(false);
     update({
       location: {
         ...draft.location,
         method: 'address',
-        address: feature.place_name,
+        address,
         lat,
         lng,
         postcode,
@@ -558,6 +600,39 @@ export function LocationSection({
       dispatchedRefNumber: null,
       dispatchedBookingId: null,
     });
+  };
+
+  const selectAddress = (feature: MapboxFeature) => {
+    if (bookingSaved) return;
+    const kind = classifyAddressFeature(feature);
+    if (kind === 'postcode') {
+      // A postcode alone is the centre of up to ~100 homes. Ask for the house
+      // number and street inside it before confirming the fitting location.
+      const postcode = extractPostcode(feature);
+      if (!postcode) return;
+      resetSearchState();
+      setPostcodeScope({ postcode, feature });
+      setAddressInput('');
+      setShowSuggestions(true);
+      return;
+    }
+    if (kind !== 'address') return;
+    confirmLocation(feature.place_name, feature, extractPostcode(feature));
+  };
+
+  const applyPostcodeCentre = () => {
+    if (!postcodeScope || bookingSaved) return;
+    confirmLocation(
+      approximatePostcodeAddress(postcodeScope.postcode, postcodeScope.feature),
+      postcodeScope.feature,
+      postcodeScope.postcode,
+    );
+  };
+
+  const clearPostcodeScope = () => {
+    setPostcodeScope(null);
+    resetSearchState();
+    setAddressInput('');
   };
 
   const openMaps = async () => {
@@ -608,11 +683,14 @@ export function LocationSection({
     const showLoading = options.showLoading !== false;
     if (showLoading) setRouteLoading(true);
     try {
-      const response = await fetch(
-        `https://api.mapbox.com/directions/v5/mapbox/driving/` +
-          `${GARAGE_LOCATION.lng},${GARAGE_LOCATION.lat};${draft.location.lng},${draft.location.lat}` +
-          `?geometries=polyline&overview=simplified&access_token=${encodeURIComponent(mapToken)}`,
-      );
+      const routeUrl = (profile: 'driving-traffic' | 'driving') =>
+        `https://api.mapbox.com/directions/v5/mapbox/${profile}/` +
+        `${GARAGE_LOCATION.lng},${GARAGE_LOCATION.lat};${draft.location.lng},${draft.location.lat}` +
+        `?geometries=polyline&overview=simplified&access_token=${encodeURIComponent(mapToken)}`;
+      // Live traffic for "now": the plain driving profile ignores traffic and
+      // time of day, and often picks a longer route than a driver would take.
+      let response = await fetch(routeUrl('driving-traffic'));
+      if (!response.ok) response = await fetch(routeUrl('driving'));
       if (!response.ok) {
         setRouteInfo({ encodedPolyline: null, drivingKm: null, drivingMinutes: null });
         return;
@@ -646,9 +724,11 @@ export function LocationSection({
     void fetchGarageRoute();
     if (!hasCoords || !mapToken) return;
 
+    // Traffic changes over minutes, and every request is billed: refresh once a
+    // minute. A new customer position refetches straight away (effect deps).
     const interval = setInterval(() => {
       void fetchGarageRoute({ showLoading: false });
-    }, 3000);
+    }, ROUTE_REFRESH_MS);
 
     return () => clearInterval(interval);
   }, [fetchGarageRoute, hasCoords, mapToken]);
@@ -702,6 +782,21 @@ export function LocationSection({
     () => (mapToken && routeMapState ? buildRouteMapHtml(mapToken, routeMapState) : null),
     [mapToken, routeMapState],
   );
+  // Web: the map HTML changes two or three times in the first frames after
+  // mount (address text, then the route). Re-navigating a sandboxed srcdoc
+  // iframe while its first load is still running left the frame with no
+  // layout, so the map stayed blank. Wait until the HTML has settled, and
+  // give each version its own iframe element instead of reloading one.
+  const [webRouteMapFrame, setWebRouteMapFrame] = useState<{ html: string; version: number } | null>(null);
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !routeMapHtml) return undefined;
+    const timer = setTimeout(() => {
+      setWebRouteMapFrame((current) =>
+        current?.html === routeMapHtml ? current : { html: routeMapHtml, version: (current?.version ?? 0) + 1 });
+    }, WEB_ROUTE_MAP_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [routeMapHtml]);
+  const webRouteMapReady = Boolean(routeMapHtml && webRouteMapFrame?.html === routeMapHtml);
 
   const [pollClock, setPollClock] = useState(() => Date.now());
   useEffect(() => {
@@ -766,12 +861,14 @@ export function LocationSection({
               setMethod(method);
             }}
             accessibilityRole="button"
+            disabled={bookingSaved}
             accessibilityLabel={method === 'address' ? 'Type address' : 'Ask customer to share location'}
-            accessibilityState={{ selected: draft.location.method === method }}
+            accessibilityState={{ selected: draft.location.method === method, disabled: bookingSaved }}
             style={({ pressed }) => [
               styles.modeButton,
               draft.location.method === method && styles.modeButtonActive,
               pressed && styles.modeButtonPressed,
+              bookingSaved && draft.location.method !== method && styles.modeButtonLocked,
             ]}
           >
             <View style={[styles.modeIcon, draft.location.method === method && styles.modeIconActive]}>
@@ -788,9 +885,18 @@ export function LocationSection({
         ))}
       </View>
 
+      {bookingSaved ? (
+        <View style={styles.lockedNotice} accessibilityLiveRegion="polite">
+          <AppIcon name="lock" size={14} color={colors.warning} />
+          <Text style={styles.lockedNoticeText}>This booking is saved. Change the address from Bookings so the saved booking and its price stay in step.</Text>
+        </View>
+      ) : null}
+
       {draft.location.method === 'address' ? (
         <View style={styles.addressSurface}>
-          <Text style={styles.addressLabel}>Start typing address or postcode</Text>
+          <Text style={styles.addressLabel}>
+            {postcodeScope ? `House number and street in ${postcodeScope.postcode}` : 'Start typing address or postcode'}
+          </Text>
           <View style={styles.searchShell}>
             <View style={styles.searchIconBox}>
               <AppIcon name="search" size={20} color={colors.info} />
@@ -798,26 +904,25 @@ export function LocationSection({
             <TextInput
               value={addressInput}
               onChangeText={handleAddressChange}
-              onFocus={() => setShowSuggestions(true)}
-              placeholder="Eg. 123 High Street, Glasgow or G1 2AB"
+              onFocus={handleAddressFocus}
+              onBlur={handleAddressBlur}
+              editable={!bookingSaved}
+              placeholder={postcodeScope ? 'Eg. 45 Main Street' : 'Eg. 123 High Street, Glasgow or G1 2AB'}
               placeholderTextColor={colors.subtle}
               autoCorrect={false}
               autoComplete="street-address"
               returnKeyType="search"
               onSubmitEditing={() => setShowSuggestions(true)}
-              accessibilityLabel="Customer address or postcode"
+              accessibilityLabel={postcodeScope ? `House number and street in ${postcodeScope.postcode}` : 'Customer address or postcode'}
               accessibilityHint="Type at least 3 characters, then choose a matching address from the list."
-              style={styles.input}
+              style={[styles.input, bookingSaved && styles.inputLocked]}
             />
-            {addressInput ? (
+            {addressInput && !bookingSaved ? (
               <Pressable
                 onPress={() => {
                   setAddressInput('');
-                  searchSequenceRef.current += 1;
-                  if (timer.current) clearTimeout(timer.current);
-                  setSearching(false);
-                  setSearchFailed(false);
-                  setSuggestions([]);
+                  setPostcodeScope(null);
+                  resetSearchState();
                   update({
                     location: {
                       ...draft.location,
@@ -845,6 +950,31 @@ export function LocationSection({
               {searching ? <ActivityIndicator color={colors.text} /> : <AppIcon name="location-arrow" size={23} color={colors.accentText} />}
             </Pressable>
           </View>
+          {postcodeScope ? (
+            <View style={styles.postcodeScope} accessibilityLiveRegion="polite">
+              <Text style={styles.postcodeScopeText}>
+                Postcode {postcodeScope.postcode} found. A postcode covers many homes, so type the house number and street and pick the exact address.
+              </Text>
+              <View style={styles.postcodeScopeActions}>
+                <Pressable
+                  onPress={applyPostcodeCentre}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Use the centre of ${postcodeScope.postcode} as an approximate location`}
+                  style={({ pressed }) => [styles.postcodeScopeButton, pressed && styles.quickOptionPressed]}
+                >
+                  <Text style={styles.postcodeScopeButtonText}>Use postcode centre (approximate)</Text>
+                </Pressable>
+                <Pressable
+                  onPress={clearPostcodeScope}
+                  accessibilityRole="button"
+                  accessibilityLabel="Change postcode"
+                  style={({ pressed }) => [styles.postcodeScopeButton, pressed && styles.quickOptionPressed]}
+                >
+                  <Text style={styles.postcodeScopeButtonText}>Change postcode</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
           {showSuggestions && suggestions.length > 0 ? (
             <View style={styles.suggestionsBox}>
               <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 240 }}>
@@ -872,9 +1002,11 @@ export function LocationSection({
               ) : searchFailed ? (
                 <>
                   <AppIcon name="exclamation-circle" size={14} color={colors.danger} />
-                  <Text style={[styles.searchFeedbackText, styles.searchFeedbackError]}>Address search failed. Check the connection and try again.</Text>
+                  <Text style={[styles.searchFeedbackText, styles.searchFeedbackError]}>
+                    {searchErrorText ?? 'Address search failed. Check the connection and try again.'}
+                  </Text>
                   <Pressable
-                    onPress={() => { void search(addressInput); }}
+                    onPress={() => { void search(addressInput, postcodeScope); }}
                     accessibilityRole="button"
                     accessibilityLabel="Retry address search"
                     style={({ pressed }) => [styles.searchRetryButton, pressed && styles.quickOptionPressed]}
@@ -885,7 +1017,11 @@ export function LocationSection({
               ) : (
                 <>
                   <AppIcon name="info-circle" size={14} color={colors.warning} />
-                  <Text style={styles.searchFeedbackText}>No matching addresses. Try the postcode or ask the customer to share their location.</Text>
+                  <Text style={styles.searchFeedbackText}>
+                    {postcodeScope
+                      ? `No street address found in ${postcodeScope.postcode}. Check the house number and street, use the postcode centre, or ask the customer to share their location.`
+                      : 'No matching addresses. Try the postcode or ask the customer to share their location.'}
+                  </Text>
                 </>
               )}
             </View>
@@ -927,15 +1063,22 @@ export function LocationSection({
           <View style={[styles.mapWrap, mapExpanded && styles.mapWrapExpanded]}>
             {routeMapHtml ? (
               Platform.OS === 'web' ? (
-                // eslint-disable-next-line react-hooks/refs -- attaching a ref to an element is not reading it; createElement is needed because RN types have no <iframe>.
-                createElement('iframe', {
-                  ref: routeMapFrameRef,
-                  srcDoc: routeMapHtml,
-                  style: { width: '100%', height: '100%', border: 0, background: '#09090B' },
-                  sandbox: 'allow-scripts',
-                  referrerPolicy: 'strict-origin-when-cross-origin',
-                  title: 'Garage to customer route map',
-                })
+                !webRouteMapReady || !webRouteMapFrame ? (
+                  <View style={styles.mapFallback} testID="route-map-preparing">
+                    <ActivityIndicator color={colors.accent} />
+                  </View>
+                ) : (
+                  // eslint-disable-next-line react-hooks/refs -- attaching a ref to an element is not reading it; createElement is needed because RN types have no <iframe>.
+                  createElement('iframe', {
+                    key: `route-map-${webRouteMapFrame.version}`,
+                    ref: routeMapFrameRef,
+                    srcDoc: webRouteMapFrame.html,
+                    style: { width: '100%', height: '100%', border: 0, background: '#09090B' },
+                    sandbox: 'allow-scripts',
+                    referrerPolicy: 'strict-origin-when-cross-origin',
+                    title: 'Garage to customer route map',
+                  })
+                )
               ) : (
                 <WebView
                   ref={routeMapWebRef}
@@ -1499,6 +1642,41 @@ const styles = StyleSheet.create({
   },
   searchRetryText: { color: colors.text, fontSize: fontSize.sm, fontWeight: '800' },
   suggestionText: { color: colors.text, fontSize: fontSize.sm },
+  modeButtonLocked: { opacity: 0.45 },
+  inputLocked: { opacity: 0.6 },
+  lockedNotice: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    marginBottom: space.sm,
+    padding: space.sm,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.warningBorder,
+    backgroundColor: colors.warningBg,
+  },
+  lockedNoticeText: { flex: 1, minWidth: 0, color: colors.text, fontSize: fontSize.xs, lineHeight: 17 },
+  postcodeScope: {
+    marginTop: space.sm,
+    padding: space.sm,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.infoBorder,
+    backgroundColor: colors.infoBg,
+    gap: 8,
+  },
+  postcodeScopeText: { color: colors.text, fontSize: fontSize.xs, lineHeight: 17 },
+  postcodeScopeActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  postcodeScopeButton: {
+    minHeight: 44,
+    paddingHorizontal: 12,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  postcodeScopeButtonText: { color: colors.text, fontSize: fontSize.sm, fontWeight: '800' },
   confirmedText: { marginTop: 6, color: colors.success, fontSize: fontSize.xs, fontWeight: '700' },
   locationEmptyState: { display: 'none' },
   locationEmptyTitle: { color: colors.text, fontSize: fontSize.sm, fontWeight: '900' },

@@ -182,14 +182,23 @@ export async function getDirections(
     throw new Error('Missing Mapbox access token environment variable');
   }
 
-  const url = `${MAPBOX_BASE_URL}/directions/v5/mapbox/driving/${origin.lng},${origin.lat};${destination.lng},${destination.lat}?access_token=${token}&geometries=geojson&overview=full`;
+  const url = (profile: 'driving-traffic' | 'driving') =>
+    `${MAPBOX_BASE_URL}/directions/v5/mapbox/${profile}/${origin.lng},${origin.lat};${destination.lng},${destination.lat}?access_token=${token}&geometries=geojson&overview=full`;
 
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), MAPBOX_TIMEOUT_MS);
 
-    const response = await fetch(url, { signal: controller.signal });
-    clearTimeout(timeoutId);
+    // Live traffic for "now". The plain driving profile ignores traffic and
+    // time of day and often picks a longer route than a driver would take,
+    // which overstated quote distances and ETAs. It stays as the fallback.
+    let response: Response;
+    try {
+      response = await fetch(url('driving-traffic'), { signal: controller.signal });
+      if (!response.ok) response = await fetch(url('driving'), { signal: controller.signal });
+    } finally {
+      clearTimeout(timeoutId);
+    }
 
     if (!response.ok) {
       console.error('Directions request failed:', response.statusText);

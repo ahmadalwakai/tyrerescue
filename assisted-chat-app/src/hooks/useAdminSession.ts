@@ -316,6 +316,10 @@ async function finishLogout(revision: number): Promise<void> {
   }
   pendingLogout = null;
   publish(signedOut(operation.project, operation.notice));
+  // Customer data cached on this phone must not outlive the signed-out admin.
+  void import('@/lib/local-data-wipe')
+    .then((wipe) => wipe.wipeSignedOutLocalData())
+    .catch(() => logStartupCheckpoint('session.logout.local-wipe.unavailable'));
 }
 
 function finishRemoteDeviceSignOut(capturedRevision: number, apiBaseUrl: string, token: string): void {

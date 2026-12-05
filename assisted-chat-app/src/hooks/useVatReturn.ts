@@ -14,7 +14,7 @@ export function useVatReturn(companyId: string) {
     setError(null);
     try {
       const res = await api.get<{ periods: VatPeriodDto[] }>(
-        `/api/admin/tax/companies/${companyId}/vat/periods`,
+        `/api/admin/tax/companies/${encodeURIComponent(companyId)}/vat/periods`,
       );
       setPeriods(res.periods);
     } catch (err: unknown) {
@@ -30,7 +30,7 @@ export function useVatReturn(companyId: string) {
       setError(null);
       try {
         const res = await api.post<{ draft: VatReturnDto; returnId: string }>(
-          `/api/admin/tax/companies/${companyId}/vat/periods`,
+          `/api/admin/tax/companies/${encodeURIComponent(companyId)}/vat/periods`,
           { periodId },
         );
         setActiveReturn(res.draft as unknown as VatReturnDto);

@@ -199,8 +199,11 @@ describe('direct driver chat with real isolated PostgreSQL', () => {
     expect(reply.status).toBe(201);
     expect(createAdminNotification).toHaveBeenCalledWith(expect.objectContaining({ entityId: conversationId, metadata: expect.objectContaining({ conversationId, chatScope: 'direct_driver' }) }));
     login(admin, 'admin');
-    const photo = await sendRoute(request({ body: null, messageType: 'image', attachment: { url: 'https://media.isolated.invalid/image.jpg', mimeType: 'image/jpeg', fileSize: 100 } }), ctx);
+    const photo = await sendRoute(request({ body: null, messageType: 'image', attachment: { url: 'https://isolated.public.blob.vercel-storage.com/image.jpg', mimeType: 'image/jpeg', fileSize: 100 } }), ctx);
     expect(photo.status).toBe(201);
+    // Attachments must come from chat upload storage, never an arbitrary host.
+    const foreign = await sendRoute(request({ body: null, messageType: 'image', attachment: { url: 'https://media.isolated.invalid/image.jpg', mimeType: 'image/jpeg', fileSize: 100 } }), ctx);
+    expect(foreign.status).toBe(400);
     await vi.waitFor(() => expect(notifyDriverNewMessage).toHaveBeenCalledWith(driverId, conversationId, 'admin', 'Sent a photo'));
     vi.mocked(notifyDriverNewMessage).mockClear();
     expect((await sendRoute(request({ body: 'Private staff note', messageType: 'admin_note' }), ctx)).status).toBe(201);
