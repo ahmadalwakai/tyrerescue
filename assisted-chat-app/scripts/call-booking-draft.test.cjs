@@ -181,3 +181,38 @@ test('invalid or empty selected values cannot be applied; unselected invalid sug
   assert.throws(() => helper.buildCallBookingDraftPatch(draft(), review({ serviceType: 'free-repair' })), /service type/);
   assert.doesNotThrow(() => helper.buildCallBookingDraftPatch(draft(), review({ useTyreSize: false, tyreSize: 'wrong' })));
 });
+
+test('findTyreSizeCandidates reports negated and uncertain sizes with offsets into the raw text', () => {
+  const text = 'not 205/55R16, maybe 225/45 R17';
+  const found = plain(helper.findTyreSizeCandidates(text));
+  assert.equal(found.length, 2);
+  assert.deepEqual(found.map(({ size, negated, uncertain }) => ({ size, negated, uncertain })), [
+    { size: '205/55/R16', negated: true, uncertain: false },
+    { size: '225/45/R17', negated: false, uncertain: true },
+  ]);
+  for (const candidate of found) assert.equal(text.slice(candidate.index, candidate.end), candidate.raw);
+  assert.deepEqual(found.map((candidate) => candidate.raw), ['205/55R16', '225/45 R17']);
+});
+
+test('findTyreSizeCandidates skips invalid sizes and keeps no regex state between calls', () => {
+  assert.deepEqual(plain(helper.findTyreSizeCandidates('999/99 R99 and 123 45')), []);
+  const first = plain(helper.findTyreSizeCandidates('205/55R16'));
+  const second = plain(helper.findTyreSizeCandidates('205/55R16'));
+  assert.deepEqual(first, second);
+  assert.deepEqual(first, [{ raw: '205/55R16', size: '205/55/R16', index: 0, end: 9, negated: false, uncertain: false }]);
+  assert.equal(helper.normalizeDigits('٢٠٥/٥٥R١٦ ۰۷'), '205/55R16 07');
+  assert.equal(helper.appendUniqueNote('Existing note', 'Problem: puncture'), 'Existing note\nProblem: puncture');
+  assert.equal(helper.appendUniqueNote('Existing note\nProblem: puncture', 'Problem: puncture'), 'Existing note\nProblem: puncture');
+  assert.equal(helper.CALL_ISSUE_PATTERN.test('slow puncture'), true);
+  assert.equal(helper.CALL_NEGATED_ISSUE_PATTERN.test('no puncture'), true);
+});
+
+test('findTyreSizeCandidates reads sizes next to a quantity, ZR and compact sizes, and rescans after a rejected match', () => {
+  const sizes = (text) => plain(helper.findTyreSizeCandidates(text)).map((candidate) => [candidate.raw, candidate.size]);
+  assert.deepEqual(sizes('2x205/55R16'), [['205/55R16', '205/55/R16']]);
+  assert.deepEqual(sizes('205/55R16x4'), [['205/55R16', '205/55/R16']]);
+  assert.deepEqual(sizes('205/55ZR16 and 2055516'), [['205/55ZR16', '205/55/R16'], ['2055516', '205/55/R16']]);
+  assert.deepEqual(sizes('07700 900 123 205 55 16'), [['205 55 16', '205/55/R16']]);
+  // Digits inside a longer number are never a size.
+  assert.deepEqual(sizes('07700900123 and 12055516'), []);
+});

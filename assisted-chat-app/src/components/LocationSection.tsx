@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { copyToClipboard } from '@/lib/clipboard';
+import { buildConfirmedLocationPatch } from '@/lib/location-confirm';
 import {
   AddressSearchError,
   approximatePostcodeAddress,
@@ -61,6 +62,8 @@ interface Props {
   };
   showInlineActions?: boolean;
   displayMode?: 'full' | 'mapOnly';
+  /** Quick entry ran and no confirmed address yet: the address box is yellow. */
+  missing?: boolean;
 }
 
 interface RouteInfo {
@@ -434,6 +437,7 @@ export function LocationSection({
   locationShare,
   showInlineActions = true,
   displayMode = 'full',
+  missing = false,
 }: Props) {
   const { busy, message, setMessage, requestLink } = locationShare;
   const [addressInput, setAddressInput] = useState(draft.location.address);
@@ -576,30 +580,11 @@ export function LocationSection({
   };
 
   const confirmLocation = (address: string, feature: MapboxFeature, postcode: string | null) => {
-    const [lng, lat] = feature.center;
     setAddressInput(address);
     setPostcodeScope(null);
     resetSearchState();
     setShowSuggestions(false);
-    update({
-      location: {
-        ...draft.location,
-        method: 'address',
-        address,
-        lat,
-        lng,
-        postcode,
-        link: null,
-        whatsappLink: null,
-        status: 'received',
-      },
-      quote: null,
-      priceNeedsRefresh: Boolean(draft.quote || draft.priceNeedsRefresh),
-      paymentChoice: null,
-      paymentLink: null,
-      dispatchedRefNumber: null,
-      dispatchedBookingId: null,
-    });
+    update(buildConfirmedLocationPatch(draft, address, feature.center, postcode));
   };
 
   const selectAddress = (feature: MapboxFeature) => {
@@ -885,6 +870,13 @@ export function LocationSection({
         ))}
       </View>
 
+      {missing && !bookingSaved && draft.location.method === 'link' ? (
+        // 'Ask customer' chosen but no link sent yet: the address is still missing.
+        <View style={styles.missingNotice} testID="location-link-missing" accessibilityRole="alert">
+          <Text style={styles.missingText}>Missing – send the customer the location link, or type the address.</Text>
+        </View>
+      ) : null}
+
       {bookingSaved ? (
         <View style={styles.lockedNotice} accessibilityLiveRegion="polite">
           <AppIcon name="lock" size={14} color={colors.warning} />
@@ -894,10 +886,10 @@ export function LocationSection({
 
       {draft.location.method === 'address' ? (
         <View style={styles.addressSurface}>
-          <Text style={styles.addressLabel}>
+          <Text style={[styles.addressLabel, missing && !bookingSaved && styles.addressLabelMissing]}>
             {postcodeScope ? `House number and street in ${postcodeScope.postcode}` : 'Start typing address or postcode'}
           </Text>
-          <View style={styles.searchShell}>
+          <View style={[styles.searchShell, missing && !bookingSaved && styles.searchShellMissing]} testID="location-address-shell">
             <View style={styles.searchIconBox}>
               <AppIcon name="search" size={20} color={colors.info} />
             </View>
@@ -913,7 +905,7 @@ export function LocationSection({
               autoComplete="street-address"
               returnKeyType="search"
               onSubmitEditing={() => setShowSuggestions(true)}
-              accessibilityLabel={postcodeScope ? `House number and street in ${postcodeScope.postcode}` : 'Customer address or postcode'}
+              accessibilityLabel={`${postcodeScope ? `House number and street in ${postcodeScope.postcode}` : 'Customer address or postcode'}${missing ? ', missing' : ''}`}
               accessibilityHint="Type at least 3 characters, then choose a matching address from the list."
               style={[styles.input, bookingSaved && styles.inputLocked]}
             />
@@ -950,6 +942,9 @@ export function LocationSection({
               {searching ? <ActivityIndicator color={colors.text} /> : <AppIcon name="location-arrow" size={23} color={colors.accentText} />}
             </Pressable>
           </View>
+          {missing && !bookingSaved ? (
+            <Text style={styles.missingText} testID="location-missing">Missing – pick the customer’s address from the list.</Text>
+          ) : null}
           {postcodeScope ? (
             <View style={styles.postcodeScope} accessibilityLiveRegion="polite">
               <Text style={styles.postcodeScopeText}>
@@ -1553,6 +1548,10 @@ const styles = StyleSheet.create({
   copyLinkLabel: { color: colors.accent },
   addressSurface: { gap: 10, zIndex: 2 },
   addressLabel: { color: colors.muted, fontSize: fontSize.sm, fontWeight: '800' },
+  addressLabelMissing: { color: colors.warning },
+  searchShellMissing: { borderColor: colors.warningBorder, backgroundColor: colors.warningBg },
+  missingText: { color: colors.warning, fontSize: fontSize.xs, fontWeight: '700' },
+  missingNotice: { borderWidth: 1, borderColor: colors.warningBorder, backgroundColor: colors.warningBg, borderRadius: radius.md, paddingHorizontal: space.sm, paddingVertical: space.xs },
   searchShell: {
     minHeight: 58,
     borderColor: colors.borderStrong,

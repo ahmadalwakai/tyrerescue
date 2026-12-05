@@ -7,6 +7,7 @@ import {
   createBookingTyreLine,
   ensureBookingTyreLines,
   isAssistedChatServiceOnly,
+  isEmptyOptionalTyreLine,
   normalizeAssistedChatTyreSize,
   summarizeBookingTyreLines,
 } from '@/lib/assisted-chat-workflow';
@@ -26,6 +27,8 @@ import { colors, fontSize, radius, space } from './theme';
 interface Props {
   draft: AssistedChatDraft;
   update: (patch: Partial<AssistedChatDraft>) => void;
+  /** Quick entry ran and the tyre is still missing: an unreadable or empty size is yellow. */
+  missing?: boolean;
 }
 
 interface TyreLineCardProps {
@@ -34,6 +37,7 @@ interface TyreLineCardProps {
   required: boolean;
   serviceType: AssistedChatServiceType;
   stockSearchEnabled: boolean;
+  sizeMissing?: boolean;
   onChange: (patch: Partial<BookingTyreLine>) => void;
   onRemove?: () => void;
 }
@@ -220,7 +224,7 @@ async function enrichSuggestionsWithTyrePrices(
   }
 }
 
-function TyreLineCard({ line, index, required, serviceType, stockSearchEnabled, onChange, onRemove }: TyreLineCardProps) {
+function TyreLineCard({ line, index, required, serviceType, stockSearchEnabled, sizeMissing = false, onChange, onRemove }: TyreLineCardProps) {
   const isFit = serviceType === 'fit';
   const canSearchTyreSizes = isFit;
   const canCheckStockAvailability = isFit && stockSearchEnabled;
@@ -383,8 +387,11 @@ function TyreLineCard({ line, index, required, serviceType, stockSearchEnabled, 
           placeholderTextColor={colors.subtle}
           autoCapitalize="characters"
           autoCorrect={false}
-          style={styles.input}
+          accessibilityLabel={`Tyre ${index + 1} size${sizeMissing ? ', missing' : ''}`}
+          testID={`tyre-size-input-${index}`}
+          style={[styles.input, sizeMissing && styles.inputMissing]}
         />
+        {sizeMissing ? <Text style={styles.missingText}>Missing – type the size, e.g. 205/55R16.</Text> : null}
         {canSearchTyreSizes && showSugs && suggestions.length > 0 ? (
           <View style={styles.suggestionsBox}>
             <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 220 }}>
@@ -470,7 +477,7 @@ function TyreLineCard({ line, index, required, serviceType, stockSearchEnabled, 
   );
 }
 
-export function TyreSelectionSection({ draft, update }: Props) {
+export function TyreSelectionSection({ draft, update, missing = false }: Props) {
   const serviceType = draft.serviceType ?? 'fit';
   const isServiceOnly = isAssistedChatServiceOnly(serviceType);
   const tyreLines = ensureBookingTyreLines(draft.tyreLines);
@@ -829,6 +836,7 @@ export function TyreSelectionSection({ draft, update }: Props) {
                 required={index === 0}
                 serviceType={serviceType}
                 stockSearchEnabled={draft.tyreConfirmedFromSidewall}
+                sizeMissing={missing && !normalizeAssistedChatTyreSize(line.size) && !isEmptyOptionalTyreLine(line, index)}
                 onChange={(patch) => updateLine(index, patch)}
                 onRemove={index === 0 ? undefined : () => removeLine(index)}
               />
@@ -1125,6 +1133,16 @@ const styles = StyleSheet.create({
     backgroundColor: colors.warningBg,
     padding: space.md,
     gap: space.sm,
+  },
+  inputMissing: {
+    borderColor: colors.warningBorder,
+    backgroundColor: colors.warningBg,
+  },
+  missingText: {
+    marginTop: space.xxs,
+    fontSize: fontSize.xs,
+    fontWeight: '700',
+    color: colors.warning,
   },
   sidewallNoticeConfirmed: {
     borderColor: colors.successBorder,

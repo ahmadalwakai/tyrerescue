@@ -19,11 +19,14 @@ const QUESTION = /[?؟]\s*$|^(?:is|are|do|does|did|can|could|would|what|where|wh
 const ISSUE = /\b(?:puncture(?:d)?|flat\s+(?:tyre|tire)|(?:tyre|tire)\s+(?:is\s+)?flat|blowout|blown\s+(?:tyre|tire)|(?:tyre|tire)\s+(?:has\s+)?burst|losing\s+(?:air|pressure)|slow\s+leak|nail|screw|sidewall|locking\s+(?:wheel\s+)?nut)\b|(?:بنشر|مثقوب|انفجر|منفجر|مسمار|تسريب|تسرب|الإطار فارغ|الاطار فارغ|الكفر فارغ)/i;
 const NEGATED_ISSUE = /\b(?:no|not|never|without|isn't|isn’t|isnt|hasn't|hasn’t|doesn't|doesn’t|don't|don’t)\b.{0,30}\b(?:puncture|flat|blowout|leak|nail|screw|losing|burst)\b|(?:ليس|ليست|لا يوجد|ما فيه|بدون).{0,24}(?:بنشر|ثقب|مثقوب|مسمار|تسريب|تسرب|فارغ)/i;
 
+export const CALL_ISSUE_PATTERN = ISSUE;
+export const CALL_NEGATED_ISSUE_PATTERN = NEGATED_ISSUE;
+
 function clean(value: string): string {
   return value.replace(/\s+/g, ' ').replace(/^[\s,:;،؛-]+|[\s,.،;؛-]+$/g, '').trim();
 }
 
-function normalizeDigits(value: string): string {
+export function normalizeDigits(value: string): string {
   return value.replace(/[٠-٩۰-۹]/g, (digit) => String(digit.charCodeAt(0) - (digit <= '٩' ? 0x660 : 0x6f0)));
 }
 
@@ -33,10 +36,52 @@ function unique(values: string[]): string[] {
   return [...found.values()];
 }
 
-function appendUniqueNote(existing: string, note: string): string {
+export function appendUniqueNote(existing: string, note: string): string {
   const trimmed = existing.trim();
   if (`\n${trimmed}\n`.includes(`\n${note}\n`)) return trimmed;
   return trimmed ? `${trimmed}\n${note}` : note;
+}
+
+export interface TyreSizeCandidate {
+  /** The matched text exactly as written. */
+  raw: string;
+  /** Canonical size, such as '205/55/R16'. */
+  size: string;
+  /** Offsets into the text passed in (end is exclusive). */
+  index: number;
+  end: number;
+  /** The size was ruled out ("not 205/55R16"). */
+  negated: boolean;
+  /** The speaker was unsure ("maybe 205/55R16"). */
+  uncertain: boolean;
+}
+
+/** Tyre sizes in digit-normalised text, with the call-transcript negation and uncertainty prefix rules. */
+export function findTyreSizeCandidates(text: string): TyreSizeCandidate[] {
+  const candidates: TyreSizeCandidate[] = [];
+  // Created per call, so no lastIndex is shared between texts. Digit
+  // lookarounds instead of \b, so a quantity written next to the size
+  // ('2x205/55R16', '205/55R16x4') still matches. Also accepts 'ZR' and the
+  // compact 7-digit form ('2055516').
+  const pattern = /(?<![\d/.])\d{3}\s*(?:[/-]?\s*\d{2,3}\s*[/-]?\s*[Zz]?[Rr]\s*\d{2}|[/-]\s*\d{2,3}\s*[/-]\s*\d{2}|\s\d{2,3}\s+\d{2}|\d{4}|[Zz]?[Rr]\s*\d{2})[Cc]?(?!\d)/g;
+  for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
+    const index = match.index;
+    const compact = /^(\d{3})(\d{2})(\d{2})$/.exec(match[0]);
+    const size = normalizeAssistedChatTyreSize(
+      compact ? `${compact[1]}/${compact[2]}R${compact[3]}` : match[0].replace(/Z(?=\s*R)/i, ''),
+    );
+    if (!size) {
+      // Rejected: scan again from the next character, so a real size that
+      // overlaps a rejected match ('…900 123 205 55 16') is still found.
+      pattern.lastIndex = index + 1;
+      continue;
+    }
+    const prefix = text.slice(0, index).split(/[,;،؛]|\b(?:but|actually)\b|(?:ولكن|لكن)/i).at(-1)?.slice(-60) ?? '';
+    const negated = /(?:\b(?:not|isn't|isn’t|isnt|no)\s+(?:(?:the|a|size|tyre|tire)\s+)*|(?:ليس|ليست|مو|مش)\s*(?:(?:المقاس|مقاسه)\s*)?)$/i.test(prefix);
+    const uncertain = !negated && /\b(?:maybe|perhaps|possibly|unsure|not sure|might|could|think)\b|(?:ربما|يمكن|تقريبا|تقريباً|غير متأكد)/i.test(prefix);
+    candidates.push({ raw: match[0], size, index, end: index + match[0].length, negated, uncertain });
+  }
+  return candidates;
 }
 
 /** Suggestions only. No recording, external inference, or booking writes occur here. */
@@ -54,18 +99,12 @@ export function extractCallBookingReview(text: string): { review: CallBookingRev
   const tyreCandidates: Array<{ size: string; uncertain: boolean }> = [];
   let rejectedTyreSize = false;
   for (const statement of statements) {
-    const digits = normalizeDigits(statement);
-    const matches = digits.matchAll(/\b\d{3}\s*(?:[/-]?\s*\d{2,3}\s*[/-]?\s*[Rr]\s*\d{2}|[/-]\s*\d{2,3}\s*[/-]\s*\d{2}|\s\d{2,3}\s+\d{2}|[Rr]\s*\d{2})[Cc]?\b/g);
-    for (const match of matches) {
-      const size = normalizeAssistedChatTyreSize(match[0]);
-      if (!size) continue;
-      const prefix = digits.slice(0, match.index).split(/[,;،؛]|\b(?:but|actually)\b|(?:ولكن|لكن)/i).at(-1)?.slice(-60) ?? '';
-      if (/(?:\b(?:not|isn't|isn’t|isnt|no)\s+(?:(?:the|a|size|tyre|tire)\s+)*|(?:ليس|ليست|مو|مش)\s*(?:(?:المقاس|مقاسه)\s*)?)$/i.test(prefix)) {
+    for (const candidate of findTyreSizeCandidates(normalizeDigits(statement))) {
+      if (candidate.negated) {
         rejectedTyreSize = true;
         continue;
       }
-      const uncertain = /\b(?:maybe|perhaps|possibly|unsure|not sure|might|could|think)\b|(?:ربما|يمكن|تقريبا|تقريباً|غير متأكد)/i.test(prefix);
-      tyreCandidates.push({ size, uncertain });
+      tyreCandidates.push({ size: candidate.size, uncertain: candidate.uncertain });
     }
   }
   const tyreSizes = unique(tyreCandidates.map((candidate) => candidate.size));

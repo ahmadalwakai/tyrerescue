@@ -13,6 +13,11 @@ export interface OperatorStepProgressProps {
   steps: OperatorWorkflowStep[];
   activeStepId: OperatorWorkflowStepId;
   onStepPress: (stepId: OperatorWorkflowStepId) => void;
+  /**
+   * Required data still missing after a Quick entry run, e.g.
+   * { customer: 'Missing phone' }. Those steps are shown in yellow.
+   */
+  attention?: Partial<Record<OperatorWorkflowStepId, string>> | null;
 }
 
 interface StepTone {
@@ -63,6 +68,10 @@ function stepTone(status: OperatorWorkflowStepStatus, isActive: boolean): StepTo
   }
 }
 
+function attentionTone(isActive: boolean): StepTone {
+  return { border: isActive ? colors.warning : colors.warningBorder, surface: colors.warningBg, fg: colors.warning };
+}
+
 function nodeIcon(step: OperatorWorkflowStep): AppIconName {
   if (step.status === 'complete') return 'check';
   if (step.status === 'error') return 'exclamation';
@@ -79,12 +88,14 @@ export function OperatorStepProgress({
   steps,
   activeStepId,
   onStepPress,
+  attention = null,
 }: OperatorStepProgressProps) {
   const entranceStyle = useFadeSlideIn({ distance: 6, duration: 220 });
   const activeIndex = steps.findIndex((s) => s.id === activeStepId);
   const activeStep = activeIndex >= 0 ? steps[activeIndex] : null;
   const completedCount = steps.filter((s) => s.status === 'complete').length;
   const activeTone = activeStep ? stepTone(activeStep.status, true) : null;
+  const activeAttention = activeStep ? attention?.[activeStep.id] ?? null : null;
   const [railWidth, setRailWidth] = useState(0);
   // On phones only the active step is captioned (its full label, status and
   // hint are also in the summary row); every node keeps its icon and a
@@ -107,7 +118,13 @@ export function OperatorStepProgress({
             <Text style={styles.activeHint} numberOfLines={1}>{activeStep.hint}</Text>
           ) : null}
         </View>
-        {activeStep && activeTone && activeStep.status !== 'active' && activeStep.status !== 'not_started' ? (
+        {activeAttention ? (
+          <View style={[styles.statusPill, styles.attentionPill]} testID="operator-step-attention">
+            <Text style={[styles.statusPillText, { color: colors.warning }]} numberOfLines={1}>
+              {activeAttention}
+            </Text>
+          </View>
+        ) : activeStep && activeTone && activeStep.status !== 'active' && activeStep.status !== 'not_started' ? (
           <View style={[styles.statusPill, { borderColor: stepTone(activeStep.status, false).border }]}>
             <Text style={[styles.statusPillText, { color: stepTone(activeStep.status, false).fg }]} numberOfLines={1}>
               {STATUS_LABELS[activeStep.status]}
@@ -124,7 +141,8 @@ export function OperatorStepProgress({
       >
         {steps.map((step, index) => {
           const isActive = step.id === activeStepId;
-          const tone = stepTone(step.status, isActive);
+          const stepAttention = attention?.[step.id] ?? null;
+          const tone = stepAttention ? attentionTone(isActive) : stepTone(step.status, isActive);
           const previousDone = index > 0 && steps[index - 1].status === 'complete';
           const thisDone = step.status === 'complete';
           return (
@@ -133,7 +151,7 @@ export function OperatorStepProgress({
               onPress={() => onStepPress(step.id)}
               android_ripple={{ color: colors.ripple, borderless: true }}
               accessibilityRole="tab"
-              accessibilityLabel={`Step ${index + 1} of ${steps.length}. ${step.label}. ${STATUS_LABELS[step.status]}.${step.hint ? ` ${step.hint}.` : ''}`}
+              accessibilityLabel={`Step ${index + 1} of ${steps.length}. ${step.label}. ${stepAttention ?? STATUS_LABELS[step.status]}.${step.hint ? ` ${step.hint}.` : ''}`}
               accessibilityState={{ selected: isActive }}
               // react-native-web does not map accessibilityState.selected for tabs.
               aria-selected={isActive}
@@ -155,7 +173,7 @@ export function OperatorStepProgress({
                     { borderColor: tone.border, backgroundColor: tone.surface },
                   ]}
                 >
-                  <AppIcon name={nodeIcon(step)} size={isActive ? 15 : 13} color={tone.fg} />
+                  <AppIcon name={stepAttention ? 'exclamation' : nodeIcon(step)} size={isActive ? 15 : 13} color={tone.fg} />
                 </View>
                 <View
                   style={[
@@ -248,6 +266,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 2,
     flexShrink: 0,
+  },
+  attentionPill: {
+    borderColor: colors.warningBorder,
+    backgroundColor: colors.warningBg,
   },
   statusPillText: {
     fontSize: fontSize.xs,

@@ -9,10 +9,12 @@ import { useBonlineCallAttribution } from '@/hooks/useBonlineCallAttribution';
 import { useBonlineResource } from '@/hooks/useBonlineResource';
 import { useLatestRef } from '@/hooks/useLatestRef';
 import { canAutofillIncomingPhone, type IncomingPhoneCall } from '@/lib/incoming-phone-call';
-import { CallBookingReviewCard } from './CallBookingReviewCard';
+import { QuickEntryComposer } from './QuickEntryComposer';
+import type { QuickEntryBindings } from '@/hooks/useQuickEntry';
 import { BookingScheduleCard } from './BookingScheduleCard';
 import { buildBookingSchedulePatch, formatBookingSchedule, getBookingScheduleError } from '@/lib/booking-schedule';
-import { buildCallBookingDraftPatch, type CallBookingReview } from '@/lib/call-booking-draft';
+import { getQuickEntryBlockedReason } from '@/lib/quick-entry-draft';
+import { getDraftMissingFields, getQuickEntryStepAttention, type DraftMissingField } from '@/lib/quick-entry-fields';
 import {
   ActivityIndicator,
   Alert,
@@ -717,7 +719,16 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
   const [callDraftGeneration, setCallDraftGeneration] = useState(0);
   const callAssistApiRevision = getApiContextRevision();
   const callAssistSessionRevision = getAdminSessionRevision();
-  const callAssistKey = `${activeProjectId ?? 'tyrerescue'}:${callAssistApiRevision}:${callAssistSessionRevision}:${callDraftGeneration}`;
+  const callAssistKeyPrefix = `${activeProjectId ?? 'tyrerescue'}:${callAssistApiRevision}:${callAssistSessionRevision}`;
+  const callAssistKey = `${callAssistKeyPrefix}:${callDraftGeneration}`;
+  // Quick entry text carried into the draft that 'New draft' starts; only the
+  // composer mounted under that exact key reads it.
+  const [quickEntrySeed, setQuickEntrySeed] = useState<{ key: string; text: string } | null>(null);
+  // The draft (callAssistKey) in which Quick entry last wrote a patch. Missing
+  // booking fields turn yellow only there, so a fresh draft never starts yellow
+  // and New draft or an account switch clears it without a reset.
+  const [quickEntryAttentionKey, setQuickEntryAttentionKey] = useState<string | null>(null);
+  const callAssistKeyRef = useLatestRef(callAssistKey);
   const paymentActionScope = useLatestRef({ key: callAssistKey, draft });
   const paymentUiMounted = useRef(true);
   useEffect(() => {
@@ -1628,6 +1639,12 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
     if (await confirmClearDraft()) handleClear();
   }, [handleClear]);
 
+  const handleQuickEntryNewDraft = useCallback(async (text: string) => {
+    if (!(await confirmClearDraft())) return;
+    setQuickEntrySeed(text ? { key: `${callAssistKeyPrefix}:${callDraftGeneration + 1}`, text } : null);
+    handleClear();
+  }, [callAssistKeyPrefix, callDraftGeneration, handleClear]);
+
   const handleCreateVirtualLandlineDraft = useCallback(
     (prefill: VirtualLandlineDraftPrefill) => {
       const matched = prefill.matchedCustomer;
@@ -1892,25 +1909,46 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
     [draft.customer.email, quoteActions, update],
   );
 
-  const handleApplyCallReview = useCallback((review: CallBookingReview): string | null => {
-    if (!hydrated || !api.hasAdminToken || callAssistApiRevision !== getApiContextRevision()
-      || callAssistSessionRevision !== getAdminSessionRevision()) {
-      return 'The account changed. Open the call notes again before applying them.';
-    }
-    if (price.loading || dispatch.busy || quoteActions.busy) {
-      return 'Wait for the current booking action to finish before applying call details.';
-    }
-    try {
-      const patch = buildCallBookingDraftPatch(draft, review);
+  // Quick entry writes ONE local patch; pricing goes through price.priceDraft.
+  // Nothing here saves, sends, confirms, dispatches or creates a payment link.
+  const handleQuickEntryPatch = useCallback((patch: Partial<AssistedChatDraft>) => {
+    if (Object.keys(patch).length > 0) {
       update(patch);
+      if (patch.customer && patch.customer.phone !== phoneInputRef.current) {
+        phoneInputRef.current = patch.customer.phone;
+        setPhoneInput(patch.customer.phone);
+        setPhoneSynced(true);
+      }
       if (patch.note !== undefined) setNoteInput(patch.note);
       setDuplicateAck(false);
-      flashNotice({ kind: 'ok', text: 'Reviewed details added to the draft. Check the address and tyre before pricing.' });
-      return null;
-    } catch (error) {
-      return error instanceof Error ? error.message : 'Could not apply the reviewed call details.';
     }
-  }, [callAssistApiRevision, callAssistSessionRevision, dispatch.busy, draft, flashNotice, hydrated, price.loading, quoteActions.busy, update]);
+    setEditingStage(null);
+  }, [phoneInputRef, update]);
+
+  const quickEntryBusyReason = !hydrated
+    ? 'Loading the saved draft…'
+    : price.loading || dispatch.busy || quoteActions.busy || locationShare.busy || paymentLinkActions.busy || manualPaymentBusy
+    ? 'Wait for the current booking action to finish.'
+    : null;
+  const quickEntryBusyRef = useLatestRef(quickEntryBusyReason);
+  const quickEntryBindings = useMemo<QuickEntryBindings>(() => ({
+    getDraft: () => draftRef.current,
+    getBusyReason: () => quickEntryBusyRef.current,
+    getScope: () => `${callAssistKeyRef.current}|${getApiContextRevision()}|${getAdminSessionRevision()}|${api.hasAdminToken ? 1 : 0}`,
+    applyPatch: (patch) => {
+      setQuickEntryAttentionKey(callAssistKeyRef.current);
+      handleQuickEntryPatch(patch);
+    },
+    priceDraft: price.priceDraft,
+  }), [callAssistKeyRef, draftRef, handleQuickEntryPatch, price.priceDraft, quickEntryBusyRef]);
+  const quickEntryMissing = useMemo(
+    () => (quickEntryAttentionKey === callAssistKey ? getDraftMissingFields(draft) : null),
+    [callAssistKey, draft, quickEntryAttentionKey],
+  );
+  const quickEntryStepAttention = useMemo(
+    () => (quickEntryMissing ? getQuickEntryStepAttention(draft, quickEntryMissing) : null),
+    [draft, quickEntryMissing],
+  );
 
   const handleCopyCustomerDetails = useCallback(async () => {
     const ok = await copyToClipboard(buildCustomerDetails(draft));
@@ -2865,6 +2903,17 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
           />
 
           {!api.hasAdminToken ? <InlineNotice kind="warn">No admin token. Log in to enable API calls.</InlineNotice> : null}
+          <QuickEntryComposer
+            key={`quick-entry:${callAssistKey}`}
+            draft={draft}
+            bindings={quickEntryBindings}
+            lockedReason={!api.hasAdminToken ? 'Log in to use Quick entry.' : getQuickEntryBlockedReason(draft)}
+            busyReason={quickEntryBusyReason}
+            // Quick entry saves no quote, so the hook's last stage ('Saving quote') is never shown here.
+            priceStageLabel={price.loading && price.stageIdx >= 0 ? price.stageLabels[Math.min(price.stageIdx, 1)] : null}
+            initialText={quickEntrySeed?.key === callAssistKey ? quickEntrySeed.text : undefined}
+            onNewDraft={(text) => { void handleQuickEntryNewDraft(text); }}
+          />
           {/* Prefixed: the schedule card below is a sibling whose key has the same shape. */}
           <CustomerAudienceCard key={`customers:${customersScopeKey}:${customerManagementRevision}`} enabled={api.hasAdminToken} projectId={activeProjectId}
             workspaceLabel={workspaceLabel} workspaceScoped={Boolean(workspaceSourceApp)}
@@ -2917,18 +2966,24 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
               ? activeIncomingCaller.callId : undefined}
             visible={hydrated && api.hasAdminToken && !operatorModalActive && !urgentPopupOpen && !driverJourneys.visible}
           /> : null}
-          <BookingScheduleCard
-            key={callAssistKey}
-            draft={draft}
-            busy={!hydrated || price.loading || dispatch.busy || Boolean(quoteActions.busy) || Boolean(locationShare.busy)}
-            projectId={activeProjectId}
-            onChange={handleBookingTimingChange}
-          />
+          <View style={quickEntryMissing?.has('slot') ? styles.missingBlock : null} testID={quickEntryMissing?.has('slot') ? 'booking-time-missing' : undefined}>
+            <BookingScheduleCard
+              key={callAssistKey}
+              draft={draft}
+              busy={!hydrated || price.loading || dispatch.busy || Boolean(quoteActions.busy) || Boolean(locationShare.busy)}
+              projectId={activeProjectId}
+              onChange={handleBookingTimingChange}
+            />
+            {quickEntryMissing?.has('slot') ? (
+              <Text style={styles.missingFieldText} accessibilityRole="alert">Missing – pick an available booking time.</Text>
+            ) : null}
+          </View>
 
           <OperatorStepProgress
             steps={operatorSteps}
             activeStepId={activeOperatorStepId}
             onStepPress={handleSelectOperatorStep}
+            attention={quickEntryStepAttention}
           />
 
           <StageContainer stageKey={activeStage}>
@@ -2954,9 +3009,6 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
               handleEmailBlur,
               noteInput,
               setNoteInput,
-              callAssistKey,
-              activeProjectId,
-              handleApplyCallReview,
               locationShare,
               price,
               lockingNutCharge,
@@ -2985,6 +3037,7 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
               handleMarkPaid,
               manualPaymentBusy,
               handleCopyPaymentDetails,
+              quickEntryMissing,
               returningCustomerCard: activeIncomingCaller ? (
                 <IncomingCallerHistoryCard
                   key={activeIncomingCaller.callId}
@@ -3395,9 +3448,6 @@ interface RenderActiveStageArgs {
   handleEmailBlur: () => void;
   noteInput: string;
   setNoteInput: (value: string) => void;
-  callAssistKey: string;
-  activeProjectId?: string | null;
-  handleApplyCallReview: (review: CallBookingReview) => string | null;
   locationShare: ReturnType<typeof useAssistedChatLocationShare>;
   price: ReturnType<typeof useAssistedChatPrice>;
   lockingNutCharge: number;
@@ -3427,7 +3477,8 @@ interface RenderActiveStageArgs {
   handleMarkPaid: (kind: 'full' | 'deposit') => Promise<void>;
   manualPaymentBusy: 'full' | 'deposit' | null;
   handleCopyPaymentDetails: () => Promise<void>;
-
+  /** Set after a Quick entry run in this draft: required fields still missing (yellow). */
+  quickEntryMissing?: ReadonlySet<DraftMissingField> | null;
 }
 
 function ActiveStageContent(args: RenderActiveStageArgs) {
@@ -3445,9 +3496,6 @@ function ActiveStageContent(args: RenderActiveStageArgs) {
     handleEmailBlur,
     noteInput,
     setNoteInput,
-    callAssistKey,
-    activeProjectId,
-    handleApplyCallReview,
     locationShare,
     price,
     lockingNutCharge,
@@ -3477,6 +3525,7 @@ function ActiveStageContent(args: RenderActiveStageArgs) {
     handleMarkPaid,
     manualPaymentBusy,
     handleCopyPaymentDetails,
+    quickEntryMissing = null,
   } = args;
   const lockedQuoteReason = dispatch.busy ? 'The booking is being saved. Please wait.'
     : draft.dispatchedBookingId || draft.dispatchedRefNumber || draft.paymentLink ? 'This booking is saved. Manage price changes from Bookings.'
@@ -3504,8 +3553,11 @@ function ActiveStageContent(args: RenderActiveStageArgs) {
               onChangeText={(name) => update({ customer: { ...draft.customer, name } })}
               placeholder="Name"
               placeholderTextColor={colors.subtle}
-              style={styles.input}
+              accessibilityLabel={quickEntryMissing?.has('name') ? 'Customer name, missing' : 'Customer name'}
+              testID="customer-name-input"
+              style={[styles.input, quickEntryMissing?.has('name') && styles.inputMissing]}
             />
+            {quickEntryMissing?.has('name') ? <Text style={styles.missingFieldText}>Missing – add it here or in Quick entry.</Text> : null}
             <View style={styles.fieldGap} />
             <FieldLabel>Customer phone</FieldLabel>
             <TextInput
@@ -3516,8 +3568,11 @@ function ActiveStageContent(args: RenderActiveStageArgs) {
               placeholder="07... or 0141..."
               placeholderTextColor={colors.subtle}
               keyboardType="phone-pad"
-              style={styles.input}
+              accessibilityLabel={quickEntryMissing?.has('phone') ? 'Customer phone, missing' : 'Customer phone'}
+              testID="customer-phone-input"
+              style={[styles.input, quickEntryMissing?.has('phone') && styles.inputMissing]}
             />
+            {quickEntryMissing?.has('phone') ? <Text style={styles.missingFieldText}>Missing – add it here or in Quick entry.</Text> : null}
             {pendingIncomingCall ? (
               <View style={styles.stepStack}>
                 <StatusBanner kind="info" message={`Incoming call: ${pendingIncomingCall.phone}`} />
@@ -3583,12 +3638,6 @@ function ActiveStageContent(args: RenderActiveStageArgs) {
           </SectionCard>
         </Pressable>
         {returningCustomerCard}
-        <CallBookingReviewCard
-          key={callAssistKey}
-          draft={draft}
-          activeProjectId={activeProjectId}
-          onApply={handleApplyCallReview}
-        />
       </View>
     );
   }
@@ -3596,7 +3645,13 @@ function ActiveStageContent(args: RenderActiveStageArgs) {
   if (activeStage === 'LOCATION') {
     return (
       <View>
-        <DeferredLocationSection draft={draft} update={update} locationShare={locationShare} showInlineActions={false} />
+        <DeferredLocationSection
+          draft={draft}
+          update={update}
+          locationShare={locationShare}
+          showInlineActions={false}
+          missing={Boolean(quickEntryMissing?.has('location'))}
+        />
         {/* A confirmed address can match history too; filling never replaces this location. */}
         {returningCustomerCard}
       </View>
@@ -3606,9 +3661,14 @@ function ActiveStageContent(args: RenderActiveStageArgs) {
   if (activeStage === 'TYRE') {
     return (
       <View style={styles.stepStack}>
-        <TyreSelectionSection draft={draft} update={update} />
+        <TyreSelectionSection draft={draft} update={update} missing={Boolean(quickEntryMissing?.has('tyre'))} />
         {!isAssistedChatServiceOnly(draft.serviceType) ? (
-          <LockingWheelNutSection draft={draft} update={update} />
+          <View style={quickEntryMissing?.has('lockingNutCharge') ? styles.missingBlock : null} testID={quickEntryMissing?.has('lockingNutCharge') ? 'locking-nut-charge-missing' : undefined}>
+            <LockingWheelNutSection draft={draft} update={update} />
+            {quickEntryMissing?.has('lockingNutCharge') ? (
+              <Text style={styles.missingFieldText} accessibilityRole="alert">Missing – enter the nut removal charge.</Text>
+            ) : null}
+          </View>
         ) : null}
         <SectionCard title="Driver note">
           <FieldLabel>Admin note</FieldLabel>
@@ -5540,6 +5600,10 @@ const styles = StyleSheet.create({
   dispatchedStack: { gap: space.md },
   stepStack: { gap: 12 },
   input: baseInput,
+  inputMissing: { borderColor: colors.warningBorder, backgroundColor: colors.warningBg },
+  missingFieldText: { marginTop: space.xxs, fontSize: fontSize.xs, fontWeight: '700', color: colors.warning },
+  // A whole section still missing after Quick entry (nut removal charge, booking time).
+  missingBlock: { borderWidth: 1, borderColor: colors.warningBorder, backgroundColor: colors.warningBg, borderRadius: radius.lg, padding: space.xs },
   fieldGap: { height: 10 },
   emailSuggestionRow: {
     flexDirection: 'row',

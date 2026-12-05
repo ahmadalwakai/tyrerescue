@@ -502,3 +502,17 @@ export interface ReturningCustomerMatch {
   bookingCount: number;
   bookings: ReturningCustomerBooking[];
 }
+
+/** Options for pricing an explicit draft (Quick entry prices the freshly merged draft, not the render closure). */
+export interface PriceDraftOptions {
+  /** Returns false when the account, draft or composer changed while pricing; the result is then discarded. */
+  isCurrent?: () => boolean;
+}
+
+export type PriceDraftResult =
+  | { ok: true; quote: AssistedChatQuoteBreakdown; quickBookingId: string }
+  | {
+      ok: false;
+      code: 'busy' | 'invalid' | 'expired' | 'manual_quote' | 'conflict' | 'stale' | 'server';
+      error: string;
+    };

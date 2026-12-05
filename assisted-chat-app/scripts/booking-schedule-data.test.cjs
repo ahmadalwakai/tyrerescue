@@ -389,3 +389,94 @@ test('scheduled customer messages include UK appointment time', () => {
   assert.match(message, /Scheduled appointment: Thu, 2 Jul 2026, 10:00 \(UK time\)/);
   assert.equal(pricing.getAssistedChatPricingContext({ bookingType: 'emergency' }), 'emergency_mobile_fitting');
 });
+
+function priceDraftTarget(h) {
+  return {
+    ...h.state.draft,
+    serviceType: 'fit',
+    tyreConfirmedFromSidewall: true,
+    tyreLines: [workflow.createBookingTyreLine({ id: 'tyre-1', size: '205/55/R16', quantity: 2 })],
+    location: { ...h.state.draft.location, lat: 56.1, lng: -4.3 },
+  };
+}
+
+test('priceDraft prices the draft it is given, not the draft the hook closed over', async () => {
+  const h = hookHarness('Price', { draft: { quickBookingId: null } });
+  const target = priceDraftTarget(h);
+  const r = await h.read().priceDraft(target);
+  assert.equal(r.ok, true);
+  assert.equal(r.quickBookingId, 'quick');
+  assert.equal(h.state.requests.length, 1);
+  assert.equal(h.state.requests[0].method, 'POST');
+  assert.equal(h.state.requests[0].url, '/api/admin/quick-book');
+  assert.equal(h.state.requests[0].body.tyreSize, '205/55/R16');
+  assert.equal(h.state.requests[0].body.tyreCount, 2);
+  assert.equal(h.state.requests[0].body.locationLat, 56.1);
+  assert.equal(h.state.requests[0].body.locationLng, -4.3);
+  assert.equal(h.state.requests[0].body.serviceType, 'fit');
+  assert.equal(r.quote, h.state.draft.quote);
+  assert.equal(plain(r.quote.tyreLines)[0].size, '205/55/R16');
+  assert.equal(h.state.draft.quickBookingId, 'quick');
+  assert.equal(h.read().error, null);
+});
+
+test('priceDraft re-prices an existing quick booking with a PATCH', async () => {
+  const h = hookHarness('Price', { draft: { quickBookingId: 'quick' } });
+  const r = await h.read().priceDraft(priceDraftTarget(h));
+  assert.equal(r.ok, true);
+  assert.equal(h.state.requests.length, 1);
+  assert.equal(h.state.requests[0].method, 'PATCH');
+  assert.equal(h.state.requests[0].url, '/api/admin/quick-book/quick');
+  assert.equal(h.state.requests[0].body.tyreCount, 2);
+});
+
+test('priceDraft returns invalid without a request when the target has no coordinates', async () => {
+  const h = hookHarness('Price', { draft: { quickBookingId: null } });
+  const target = priceDraftTarget(h);
+  const r = await h.read().priceDraft({ ...target, location: { ...target.location, lat: null } });
+  assert.equal(r.ok, false);
+  assert.equal(r.code, 'invalid');
+  assert.match(r.error, /Select the customer address/);
+  assert.equal(h.state.requests.length, 0);
+  assert.equal(h.state.updates.length, 0);
+  assert.match(h.read().error, /Select the customer address/);
+});
+
+test('priceDraft returns invalid for an unconfirmed sidewall size', async () => {
+  const h = hookHarness('Price', { draft: { quickBookingId: null } });
+  const r = await h.read().priceDraft({ ...priceDraftTarget(h), tyreConfirmedFromSidewall: false });
+  assert.equal(r.code, 'invalid');
+  assert.match(r.error, /sidewall/);
+  assert.equal(h.state.requests.length, 0);
+});
+
+test('priceDraft discards the response when the caller is no longer current', async () => {
+  const h = hookHarness('Price', { draft: { quickBookingId: null } });
+  const before = h.state.draft;
+  const r = await h.read().priceDraft(priceDraftTarget(h), { isCurrent: () => false });
+  assert.equal(r.ok, false);
+  assert.equal(r.code, 'stale');
+  assert.equal(h.state.requests.length, 1);
+  assert.equal(h.state.updates.length, 0);
+  assert.equal(h.state.draft, before);
+  assert.equal(h.read().error, null);
+  assert.equal(h.read().loading, false);
+});
+
+test('priceDraft reports a server failure as a typed result and surfaces the error', async () => {
+  const h = hookHarness('Price', { draft: { quickBookingId: null }, legacy: true });
+  const r = await h.read().priceDraft(priceDraftTarget(h));
+  assert.equal(r.ok, false);
+  assert.equal(r.code, 'server');
+  assert.match(r.error, /server did not confirm/);
+  assert.match(h.read().error, /server did not confirm/);
+  assert.equal(h.state.draft.quote, null);
+});
+
+test('getPrice ignores a press event passed as its first argument', async () => {
+  const h = hookHarness('Price', { draft: { quickBookingId: null } });
+  await h.read().getPrice({ nativeEvent: {}, location: { lat: null } });
+  assert.equal(h.state.requests.length, 1);
+  assert.equal(h.state.requests[0].body.locationLat, 55.9);
+  assert.equal(h.read().error, null);
+});

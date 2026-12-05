@@ -16,6 +16,9 @@ import {
 import type {
   AssistedChatDraft,
   AssistedChatQuoteBreakdown,
+  BookingTyreLine,
+  PriceDraftOptions,
+  PriceDraftResult,
   QuickBookCreateResponse,
   QuickBookPatchResponse,
 } from '@/types/assisted-chat';
@@ -25,13 +28,14 @@ const PLACEHOLDER_PHONE = '0000000000';
 const LOCKING_NUT_REASON = 'Locking wheel nut removal';
 const QUOTE_STAGE_LABELS = ['Checking details', 'Calculating price', 'Saving quote'] as const;
 const QUOTE_STAGE_MS = 450;
+const STALE_PRICE_MESSAGE = 'The draft or account changed while pricing. Press Get price & ETA again.';
 
 export interface UseAssistedChatPriceArgs {
   draft: AssistedChatDraft;
   update: (patch: Partial<AssistedChatDraft>) => void;
 }
 
-export function useAssistedChatPrice({ draft, update }: UseAssistedChatPriceArgs) {
+export function useAssistedChatPrice({ draft: currentDraft, update }: UseAssistedChatPriceArgs) {
   const [loading, setLoading] = useState(false);
   const [stageIdx, setStageIdx] = useState(-1);
   const [error, setError] = useState<string | null>(null);
@@ -59,10 +63,11 @@ export function useAssistedChatPrice({ draft, update }: UseAssistedChatPriceArgs
       quickBookingId: string,
       breakdown: QuickBookCreateResponse['booking']['priceBreakdown'],
       distanceKm: string | null,
-    ) => {
+      fallbackLines: BookingTyreLine[],
+    ): AssistedChatQuoteBreakdown | null => {
       if (!breakdown) {
         setError('Pricing engine returned no breakdown.');
-        return;
+        return null;
       }
 
       const pricingDistanceMiles = breakdown.distanceMiles ?? breakdown.pricingDistanceMiles ?? null;
@@ -91,7 +96,7 @@ export function useAssistedChatPrice({ draft, update }: UseAssistedChatPriceArgs
         fittingPrice: breakdown.fittingPrice ?? null,
         tyrePrice: breakdown.tyrePrice ?? null,
         totalPrice: breakdown.totalPrice ?? null,
-        tyreLines: breakdown.tyreLines ?? buildBookingTyreLinePayload(draft.tyreLines),
+        tyreLines: breakdown.tyreLines ?? buildBookingTyreLinePayload(fallbackLines),
         adminAdjustmentAmount: breakdown.adminAdjustmentAmount ?? null,
         adminAdjustmentReason: breakdown.adminAdjustmentReason ?? null,
       };
@@ -110,30 +115,33 @@ export function useAssistedChatPrice({ draft, update }: UseAssistedChatPriceArgs
         dispatchedRefNumber: null,
         dispatchedBookingId: null,
       });
+      return quote;
     },
-    [draft.tyreLines, update],
+    [update],
   );
 
-  const getPrice = useCallback(async () => {
-    if (inflight.current) return;
+  const priceDraft = useCallback(async (
+    draft: AssistedChatDraft,
+    options: PriceDraftOptions = {},
+  ): Promise<PriceDraftResult> => {
+    if (inflight.current) return { ok: false, code: 'busy', error: 'A price is already being calculated.' };
+    const invalid = (m: string): PriceDraftResult => {
+      setError(m);
+      return { ok: false, code: 'invalid', error: m };
+    };
     setError(null);
     if (draft.bookingTimingNeedsReview) {
-      setError('Open Bookings to review this booking’s appointment before changing its price.');
-      return;
+      return invalid('Open Bookings to review this booking’s appointment before changing its price.');
     }
     const scheduleError = getBookingScheduleError(draft);
-    if (scheduleError) { setError(scheduleError); return; }
+    if (scheduleError) return invalid(scheduleError);
 
     const serviceType = draft.serviceType ?? 'fit';
     const isServiceOnly = isAssistedChatServiceOnly(serviceType);
     const tyreError = isServiceOnly ? null : validateBookingTyreLines(draft.tyreLines);
-    if (tyreError) {
-      setError(tyreError);
-      return;
-    }
+    if (tyreError) return invalid(tyreError);
     if (!isServiceOnly && !draft.tyreConfirmedFromSidewall) {
-      setError('Confirm the tyre size from the sidewall before pricing.');
-      return;
+      return invalid('Confirm the tyre size from the sidewall before pricing.');
     }
     const primaryTyre = primaryBookingTyreLine(draft);
     const tyreLines = isServiceOnly ? [] : buildBookingTyreLinePayload(draft.tyreLines);
@@ -142,17 +150,15 @@ export function useAssistedChatPrice({ draft, update }: UseAssistedChatPriceArgs
     if (!isServiceOnly && draft.lockingNut.answer === 'no') {
       const charge = draft.lockingNut.chargeGbp;
       if (charge == null || !Number.isFinite(charge) || charge < 0) {
-        setError('Enter a valid GBP amount for the locking wheel nut removal charge.');
-        return;
+        return invalid('Enter a valid GBP amount for the locking wheel nut removal charge.');
       }
     }
     if (draft.location.lat == null || draft.location.lng == null) {
-      setError(
+      return invalid(
         draft.location.method === 'link'
           ? 'Wait for the customer to share their location before pricing.'
           : 'Select the customer address from the suggestions before pricing.',
       );
-      return;
     }
 
     const lockingNutCharge =
@@ -236,8 +242,15 @@ export function useAssistedChatPrice({ draft, update }: UseAssistedChatPriceArgs
       })();
 
       const [result] = await Promise.all([apiCall, runStagedDelay()]);
-      applyQuote(result.quickBookingId, result.breakdown, result.distanceKm);
+      if (options.isCurrent && !options.isCurrent()) return { ok: false, code: 'stale', error: STALE_PRICE_MESSAGE };
+      const quote = applyQuote(result.quickBookingId, result.breakdown, result.distanceKm, draft.tyreLines);
+      return quote
+        ? { ok: true, quote, quickBookingId: result.quickBookingId }
+        : { ok: false, code: 'server', error: 'Pricing engine returned no breakdown.' };
     } catch (err) {
+      // The account, draft or composer changed while the request was in
+      // flight: discard the outcome without touching the draft or the error.
+      if (options.isCurrent && !options.isCurrent()) return { ok: false, code: 'stale', error: STALE_PRICE_MESSAGE };
       // Stale quick_booking row (deleted by another admin, expired cleanup,
       // or wiped DB in dev) — clear the saved id so the next press creates
       // a fresh one. Never crash, never loop.
@@ -254,7 +267,9 @@ export function useAssistedChatPrice({ draft, update }: UseAssistedChatPriceArgs
           dispatchedRefNumber: null,
           dispatchedBookingId: null,
         });
-        setError('This quick booking session expired. Tap Get Price again to start a new one.');
+        const message = 'This quick booking session expired. Tap Get Price again to start a new one.';
+        setError(message);
+        return { ok: false, code: 'expired', error: message };
       } else if (err instanceof ApiError && err.status === 422) {
         update({
           quote: null,
@@ -265,18 +280,31 @@ export function useAssistedChatPrice({ draft, update }: UseAssistedChatPriceArgs
           dispatchedBookingId: null,
         });
         setError(err.message);
+        return { ok: false, code: 'manual_quote', error: err.message };
+      } else if (err instanceof ApiError && err.status === 409) {
+        setError(err.message);
+        return { ok: false, code: 'conflict', error: err.message };
       } else {
-        setError(err instanceof Error ? err.message : 'Unknown error');
+        const message = err instanceof Error ? err.message : 'Unknown error';
+        setError(message);
+        return { ok: false, code: 'server', error: message };
       }
     } finally {
       setLoading(false);
       setStageIdx(-1);
       inflight.current = false;
     }
-  }, [draft, applyQuote, runStagedDelay, update]);
+  }, [applyQuote, runStagedDelay, update]);
+
+  // Zero parameters on purpose: PriceSummary passes the press event as the
+  // first argument, and it must never be mistaken for a draft.
+  const getPrice = useCallback(async () => {
+    await priceDraft(currentDraft);
+  }, [currentDraft, priceDraft]);
 
   return {
     getPrice,
+    priceDraft,
     loading,
     stageIdx,
     stageLabels: QUOTE_STAGE_LABELS,
