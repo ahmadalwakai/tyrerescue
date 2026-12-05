@@ -796,7 +796,7 @@ const createInvoiceDraft: ToolDefinition = {
 
     return {
       success: true,
-      data: { ...result, preview },
+      data: { ...result, preview: { ...preview, invoiceNumber: result.invoiceNumber } },
       after: { invoiceNumber: result.invoiceNumber, totalAmount: preview.totalAmount },
     };
   },

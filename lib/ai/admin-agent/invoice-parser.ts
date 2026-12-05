@@ -2,7 +2,7 @@
 
 import { db } from '@/lib/db';
 import { invoices, invoiceItems } from '@/lib/db/schema';
-import { ilike, count } from 'drizzle-orm';
+import { createWithInvoiceNumber, nextInvoiceNumber } from '@/lib/invoices/invoice-number';
 import type { InvoicePreviewData } from './types';
 
 /* ── Company defaults (shared constant) ───────────────── */
@@ -14,17 +14,11 @@ export const COMPANY = {
   email: 'support@tyrerescue.uk',
 };
 
-/* ── Invoice number generation (reuse pattern from admin/invoices route) ── */
+/* ── Invoice number (shared allocator, lib/invoices/invoice-number.ts) ── */
 
+/** The number the next invoice would get now. Shown in a preview only; saving allocates afresh. */
 export async function generateInvoiceNumber(): Promise<string> {
-  const year = new Date().getFullYear();
-  const prefix = `INV-${year}-`;
-  const [result] = await db
-    .select({ cnt: count() })
-    .from(invoices)
-    .where(ilike(invoices.invoiceNumber, `${prefix}%`));
-  const next = (result?.cnt ?? 0) + 1;
-  return `${prefix}${String(next).padStart(4, '0')}`;
+  return nextInvoiceNumber(db);
 }
 
 /* ── VAT disabled for live system ────────────────────── */
@@ -92,30 +86,35 @@ export async function persistInvoiceDraft(
   const now = new Date();
   const issueDate = now.toISOString().slice(0, 10);
 
-  const [invoice] = await db
-    .insert(invoices)
-    .values({
-      invoiceNumber: preview.invoiceNumber,
-      bookingId: input.bookingId || null,
-      status: 'draft',
-      customerName: preview.customerName,
-      customerEmail: input.customerEmail || '',
-      customerPhone: input.customerPhone || null,
-      customerAddress: input.customerAddress || null,
-      companyName: COMPANY.name,
-      companyAddress: COMPANY.address,
-      companyPhone: COMPANY.phone,
-      companyEmail: COMPANY.email,
-      issueDate: new Date(issueDate),
-      dueDate: new Date(preview.dueDate || defaultDueDate()),
-      subtotal: String(preview.subtotal),
-      vatRate: String(preview.vatRate),
-      vatAmount: String(preview.vatAmount),
-      totalAmount: String(preview.totalAmount),
-      notes: preview.notes || null,
-      createdBy: userId,
-    })
-    .returning({ id: invoices.id });
+  // The preview's number was only provisional: another invoice may have taken
+  // it since. Allocate at save time and report the number actually stored.
+  const { invoiceNumber, created: invoice } = await createWithInvoiceNumber(db, async (candidate) => {
+    const [row] = await db
+      .insert(invoices)
+      .values({
+        invoiceNumber: candidate,
+        bookingId: input.bookingId || null,
+        status: 'draft',
+        customerName: preview.customerName,
+        customerEmail: input.customerEmail || '',
+        customerPhone: input.customerPhone || null,
+        customerAddress: input.customerAddress || null,
+        companyName: COMPANY.name,
+        companyAddress: COMPANY.address,
+        companyPhone: COMPANY.phone,
+        companyEmail: COMPANY.email,
+        issueDate: new Date(issueDate),
+        dueDate: new Date(preview.dueDate || defaultDueDate()),
+        subtotal: String(preview.subtotal),
+        vatRate: String(preview.vatRate),
+        vatAmount: String(preview.vatAmount),
+        totalAmount: String(preview.totalAmount),
+        notes: preview.notes || null,
+        createdBy: userId,
+      })
+      .returning({ id: invoices.id });
+    return row;
+  });
 
   // Insert line items
   for (let i = 0; i < preview.items.length; i++) {
@@ -130,7 +129,7 @@ export async function persistInvoiceDraft(
     });
   }
 
-  return { invoiceId: invoice.id, invoiceNumber: preview.invoiceNumber };
+  return { invoiceId: invoice.id, invoiceNumber };
 }
 
 /* ── Helpers ──────────────────────────────────────────── */

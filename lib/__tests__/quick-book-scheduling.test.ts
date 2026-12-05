@@ -3,12 +3,14 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle, type PgliteDatabase } from 'drizzle-orm/pglite';
 import { PgDialect, getTableConfig } from 'drizzle-orm/pg-core';
+import { eq } from 'drizzle-orm';
 import * as schema from '../db/schema';
 
 const state = vi.hoisted(() => ({
   db: null as unknown as PgliteDatabase<typeof schema>, activeTx: null as unknown as PgliteDatabase<typeof schema> | null,
   auth: vi.fn(), pricing: vi.fn(), checkout: vi.fn(), retire: vi.fn(), push: vi.fn(), tracking: vi.fn(), weather: vi.fn(),
   beforeTransaction: null as (() => Promise<void>) | null, slotLocks: 0,
+  afterExecute: null as ((text: string, result: unknown) => Promise<void>) | null,
 }));
 vi.mock('@/lib/db', () => ({ db: new Proxy({}, { get(_, key) {
   const current = state.activeTx ?? state.db;
@@ -24,7 +26,15 @@ vi.mock('drizzle-orm/neon-serverless', () => ({ drizzle: () => ({ transaction: a
   return state.db.transaction(async (tx) => {
     state.activeTx = tx as unknown as PgliteDatabase<typeof schema>;
     try { return await work(new Proxy(tx, { get(target, key) {
-      if (key === 'execute') return (...args: Parameters<typeof tx.execute>) => { state.slotLocks += 1; return tx.execute(...args); };
+      if (key === 'execute') return async (...args: Parameters<typeof tx.execute>) => {
+        // Count slot row locks only; invoice numbering runs its own SQL here too.
+        const query = args[0];
+        const text = typeof query === 'string' ? query : new PgDialect().sqlToQuery((query as { getSQL(): Parameters<PgDialect['sqlToQuery']>[0] }).getSQL()).sql;
+        if (/availability_slots/i.test(text)) state.slotLocks += 1;
+        const result = await tx.execute(...args);
+        await state.afterExecute?.(text, result);
+        return result;
+      };
       const value = Reflect.get(target, key); return typeof value === 'function' ? value.bind(target) : value;
     } })); } finally { state.activeTx = null; }
   });
@@ -74,11 +84,13 @@ beforeAll(async () => {
     });
     await pg.exec(`CREATE TABLE "${name}" (${definitions.join(',')})`);
   }
+  // As in production (drizzle/migrations/0001_fresh_sphinx.sql), so a reused number fails.
+  await pg.exec('ALTER TABLE invoices ADD CONSTRAINT invoices_invoice_number_unique UNIQUE (invoice_number)');
   state.db = drizzle(pg, { schema });
 }, 30_000);
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-06-01T08:00:00Z'));
-  vi.clearAllMocks(); state.activeTx = null; state.beforeTransaction = null; state.slotLocks = 0;
+  vi.clearAllMocks(); state.activeTx = null; state.beforeTransaction = null; state.slotLocks = 0; state.afterExecute = null;
   state.auth.mockResolvedValue({ user: { id: adminId } });
   state.pricing.mockImplementation(priceResult); state.push.mockResolvedValue(undefined); state.tracking.mockResolvedValue(undefined); state.weather.mockResolvedValue(null); state.retire.mockResolvedValue(undefined);
   state.checkout.mockResolvedValue({ checkoutUrl: 'https://checkout.isolated.invalid/pay', sessionId: 'cs_isolated', paymentIntentId: null, expiresAt: null, amountInPence: 12000 });
@@ -206,6 +218,49 @@ describe('scheduled quick booking route lifecycle', () => {
     expect(state.retire).toHaveBeenCalledWith('cs_isolated', 120, expect.objectContaining({ customerEmail: 'phone-booking@tyrerescue.uk' }));
     expect((await state.db.select().from(schema.bookings))).toHaveLength(0);
     expect((await state.db.select().from(schema.quickBookings))[0].bookingId).toBeNull();
+  });
+  it('numbers the invoice after the greatest number this year, so a deleted invoice cannot block finalizing', async () => {
+    // INV-2026-0002 was deleted: a row count + 1 would reuse INV-2026-0003 and fail on the unique index.
+    const invoiceRow = (invoiceNumber: string) => ({
+      invoiceNumber, status: 'issued', customerName: 'Earlier caller', customerEmail: 'earlier@isolated.invalid',
+      companyName: 'Tyre Rescue', companyAddress: 'Isolated garage', companyPhone: '0000', companyEmail: 'garage@isolated.invalid',
+      issueDate: new Date(), dueDate: new Date(), subtotal: '10.00', vatAmount: '0.00', totalAmount: '10.00',
+    });
+    await state.db.insert(schema.invoices).values([invoiceRow('INV-2026-0001'), invoiceRow('INV-2026-0003'), invoiceRow('INV-2025-0099')]);
+    await seedQuick({ bookingType: 'emergency', scheduledAt: null, pricingContext: 'emergency_mobile_fitting' });
+    const response = await finalize(request('POST', { paymentMethod: 'cash' }), context);
+    expect(response.status).toBe(200);
+    expect((await response.json()).invoiceNumber).toBe('INV-2026-0004');
+    const [booking] = await state.db.select().from(schema.bookings);
+    const [invoice] = await state.db.select().from(schema.invoices).where(eq(schema.invoices.bookingId, booking.id));
+    expect(invoice.invoiceNumber).toBe('INV-2026-0004');
+  });
+  it('keeps the booking when another creator takes the invoice number mid-finalize, and uses the next one', async () => {
+    const invoiceRow = (invoiceNumber: string) => ({
+      invoiceNumber, status: 'draft', customerName: 'Manual invoice', customerEmail: 'manual@isolated.invalid',
+      companyName: 'Tyre Rescue', companyAddress: 'Isolated garage', companyPhone: '0000', companyEmail: 'garage@isolated.invalid',
+      issueDate: new Date(), dueDate: new Date(), subtotal: '10.00', vatAmount: '0.00', totalAmount: '10.00',
+    });
+    await state.db.insert(schema.invoices).values(invoiceRow('INV-2026-0001'));
+    let raced: string | null = null;
+    // Right after finalize reads the greatest number, an unlocked creator (web/mobile
+    // manual invoice) stores the same next number. Without the savepoint and retry
+    // the unique index would abort the whole booking transaction.
+    state.afterExecute = async (text, result) => {
+      if (raced || !/last_number/.test(text)) return;
+      const last = Number((result as { rows: Array<{ last_number: unknown }> }).rows[0].last_number);
+      raced = `INV-2026-${String(last + 1).padStart(4, '0')}`;
+      await state.activeTx!.insert(schema.invoices).values(invoiceRow(raced));
+    };
+    await seedQuick({ bookingType: 'emergency', scheduledAt: null, pricingContext: 'emergency_mobile_fitting' });
+    const response = await finalize(request('POST', { paymentMethod: 'cash' }), context);
+    expect(response.status).toBe(200);
+    expect(raced).toBe('INV-2026-0002');
+    expect((await response.json()).invoiceNumber).toBe('INV-2026-0003');
+    const [booking] = await state.db.select().from(schema.bookings);
+    expect(booking).toBeTruthy();
+    const numbers = (await state.db.select({ n: schema.invoices.invoiceNumber }).from(schema.invoices)).map((row) => row.n).sort();
+    expect(numbers).toEqual(['INV-2026-0001', 'INV-2026-0002', 'INV-2026-0003']);
   });
   it('keeps the existing emergency booking path and immediate tracking behaviour', async () => {
     await seedQuick({ bookingType: 'emergency', scheduledAt: null, pricingContext: 'emergency_mobile_fitting' });

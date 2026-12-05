@@ -14,7 +14,8 @@ import {
   payments,
   tyreProducts,
 } from '@/lib/db/schema';
-import { eq, count, ilike, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
+import { createWithInvoiceNumber, lockInvoiceNumbering } from '@/lib/invoices/invoice-number';
 import { QuickBookScheduleError, resolveQuickBookSchedule, resolveQuickBookPricingContext, validateQuickBookSchedule, type QuickBookSchedule } from '@/lib/quick-book-schedule';
 import { generateRefNumber } from '@/lib/utils';
 import {
@@ -87,17 +88,6 @@ function readVehicleSnapshot(value: unknown): {
   const model = typeof record.model === 'string' && record.model.trim() ? record.model.trim() : null;
   if (!registrationNumber || !make) return null;
   return { registrationNumber, make, model };
-}
-
-async function generateInvoiceNumber(): Promise<string> {
-  const year = new Date().getFullYear();
-  const prefix = `INV-${year}-`;
-  const [result] = await db
-    .select({ cnt: count() })
-    .from(invoices)
-    .where(ilike(invoices.invoiceNumber, `${prefix}%`));
-  const next = (result?.cnt ?? 0) + 1;
-  return `${prefix}${String(next).padStart(4, '0')}`;
 }
 
 /**
@@ -576,7 +566,8 @@ export async function POST(
     );
   }
 
-  const invoiceNumber = await generateInvoiceNumber();
+  // Allocated inside the booking transaction, under the shared numbering lock.
+  let invoiceNumber: string | null = null;
   const issueDate = new Date();
   const dueDate = new Date(issueDate.getTime() + 7 * 24 * 60 * 60 * 1000);
 
@@ -618,7 +609,7 @@ export async function POST(
     }
   };
 
-  type BookingWriteExecutor = Pick<typeof executor, 'insert' | 'update'>;
+  type BookingWriteExecutor = Pick<typeof executor, 'insert' | 'update' | 'execute' | 'transaction'>;
 
   const persistFinalizeWrites = async (executor: BookingWriteExecutor) => {
     await executor.insert(bookings).values({
@@ -706,30 +697,39 @@ export async function POST(
       note: statusNote,
     });
 
-    const [createdInvoice] = await executor.insert(invoices).values({
-      invoiceNumber,
-      bookingId,
-      userId: null,
-      status: invoiceStatus,
-      customerName: qb.customerName,
-      customerEmail: dbCustomerEmail,
-      customerPhone: qb.customerPhone,
-      customerAddress: addressLine,
-      companyName: COMPANY.name,
-      companyAddress: COMPANY.address,
-      companyPhone: COMPANY.phone,
-      companyEmail: COMPANY.email,
-      companyVatNumber: null,
-      issueDate,
-      dueDate,
-      subtotal: breakdown.subtotal.toFixed(2),
-      vatRate: '0.00',
-      vatAmount: breakdown.vatAmount.toFixed(2),
-      totalAmount: breakdown.total.toFixed(2),
-      notes: `Quick booking ref ${refNumber}`,
-      createdBy: session.user.id,
-      updatedBy: session.user.id,
-    }).returning();
+    // The number is the greatest one issued this year + 1, never a row count,
+    // so a deleted invoice cannot make it clash. The savepoint keeps a clash
+    // with an unlocked creator from aborting the booking: retry, then go on.
+    await lockInvoiceNumbering(executor);
+    const allocated = await createWithInvoiceNumber(executor, (candidate) => executor.transaction(async (savepoint) => {
+      const [row] = await savepoint.insert(invoices).values({
+        invoiceNumber: candidate,
+        bookingId,
+        userId: null,
+        status: invoiceStatus,
+        customerName: qb.customerName,
+        customerEmail: dbCustomerEmail,
+        customerPhone: qb.customerPhone,
+        customerAddress: addressLine,
+        companyName: COMPANY.name,
+        companyAddress: COMPANY.address,
+        companyPhone: COMPANY.phone,
+        companyEmail: COMPANY.email,
+        companyVatNumber: null,
+        issueDate,
+        dueDate,
+        subtotal: breakdown.subtotal.toFixed(2),
+        vatRate: '0.00',
+        vatAmount: breakdown.vatAmount.toFixed(2),
+        totalAmount: breakdown.total.toFixed(2),
+        notes: `Quick booking ref ${refNumber}`,
+        createdBy: session.user.id,
+        updatedBy: session.user.id,
+      }).returning();
+      return row;
+    }), { now: issueDate });
+    invoiceNumber = allocated.invoiceNumber;
+    const createdInvoice = allocated.created;
 
     if (invoiceItemsData.length > 0 && createdInvoice) {
       await executor.insert(invoiceItems).values(

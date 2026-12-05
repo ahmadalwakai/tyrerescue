@@ -3,6 +3,7 @@ import type { Booking, Invoice, PaymentEvent } from '@/lib/db';
 import { buildDriverPaymentSummary } from '@/lib/payments/payment-summary';
 import { GARAGE_ADDRESS } from '@/lib/garage';
 import { InvoiceDomainError } from './invoice-domain';
+import { INVOICE_NUMBER_LOCK_KEY } from './invoice-number';
 import { parseInvoicePresentation, withInvoicePresentation } from './invoice-presentation';
 import { validateScheduledSlotForBooking } from '@/lib/availability';
 
@@ -277,7 +278,7 @@ async function ensureBookingInvoiceOnce(bookingRef: string, options: SyncOptions
     const prefix = `INV-${new Date().getFullYear()}-`;
     // One numbering lock across bookings, alongside each booking lock. Use the
     // greatest allocated suffix, so archived/deleted/gapped numbers stay used.
-    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['booking-invoice-number-allocation']);
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [INVOICE_NUMBER_LOCK_KEY]);
     const allocated = await client.query(`SELECT COALESCE(MAX(SUBSTRING(invoice_number FROM $2)::bigint),0) AS last_number
       FROM invoices WHERE invoice_number LIKE $1 AND invoice_number ~ $2`, [`${prefix}%`, `^${prefix}([0-9]+)$`]);
     const invoiceNumber = `${prefix}${String(Number(allocated.rows[0]?.last_number ?? 0) + 1).padStart(4, '0')}`;

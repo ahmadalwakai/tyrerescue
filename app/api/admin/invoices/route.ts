@@ -3,6 +3,7 @@ import { requireAdmin } from '@/lib/auth';
 import { db, invoices, invoiceItems, users, bookings } from '@/lib/db';
 import { eq, desc, and, isNull, ilike, or, sql, count } from 'drizzle-orm';
 import { z } from 'zod/v4';
+import { createWithInvoiceNumber } from '@/lib/invoices/invoice-number';
 
 const itemSchema = z.object({
   description: z.string().min(1).max(500),
@@ -27,17 +28,6 @@ const createSchema = z.object({
   // Optional: link to existing user
   userId: z.string().uuid().nullable().optional(),
 });
-
-async function generateInvoiceNumber(): Promise<string> {
-  const year = new Date().getFullYear();
-  const prefix = `INV-${year}-`;
-  const [result] = await db
-    .select({ cnt: count() })
-    .from(invoices)
-    .where(ilike(invoices.invoiceNumber, `${prefix}%`));
-  const next = (result?.cnt ?? 0) + 1;
-  return `${prefix}${String(next).padStart(4, '0')}`;
-}
 
 // Company defaults
 const COMPANY = {
@@ -149,33 +139,35 @@ export async function POST(request: Request) {
     const vatAmount = 0;
     const totalAmount = subtotal;
 
-    const invoiceNumber = await generateInvoiceNumber();
-
-    const [created] = await db.insert(invoices).values({
-      invoiceNumber,
-      bookingId: data.bookingId ?? null,
-      userId: data.userId ?? null,
-      status: 'draft',
-      customerName: data.customerName,
-      customerEmail: data.customerEmail,
-      customerPhone: data.customerPhone ?? null,
-      customerAddress: data.customerAddress ?? null,
-      companyName: COMPANY.name,
-      companyAddress: COMPANY.address,
-      companyPhone: COMPANY.phone,
-      companyEmail: COMPANY.email,
-      companyVatNumber: null,
-      issueDate: new Date(data.issueDate),
-      dueDate: new Date(data.dueDate),
-      subtotal: subtotal.toFixed(2),
-      vatRate: vatRate.toFixed(2),
-      vatAmount: vatAmount.toFixed(2),
-      totalAmount: totalAmount.toFixed(2),
-      notes: data.notes ?? null,
-      internalNotes: data.internalNotes ?? null,
-      createdBy: session.user.id,
-      updatedBy: session.user.id,
-    }).returning();
+    // Greatest number this year + 1; a clash with a concurrent creator retries.
+    const { invoiceNumber, created } = await createWithInvoiceNumber(db, async (candidate) => {
+      const [row] = await db.insert(invoices).values({
+        invoiceNumber: candidate,
+        bookingId: data.bookingId ?? null,
+        userId: data.userId ?? null,
+        status: 'draft',
+        customerName: data.customerName,
+        customerEmail: data.customerEmail,
+        customerPhone: data.customerPhone ?? null,
+        customerAddress: data.customerAddress ?? null,
+        companyName: COMPANY.name,
+        companyAddress: COMPANY.address,
+        companyPhone: COMPANY.phone,
+        companyEmail: COMPANY.email,
+        companyVatNumber: null,
+        issueDate: new Date(data.issueDate),
+        dueDate: new Date(data.dueDate),
+        subtotal: subtotal.toFixed(2),
+        vatRate: vatRate.toFixed(2),
+        vatAmount: vatAmount.toFixed(2),
+        totalAmount: totalAmount.toFixed(2),
+        notes: data.notes ?? null,
+        internalNotes: data.internalNotes ?? null,
+        createdBy: session.user.id,
+        updatedBy: session.user.id,
+      }).returning();
+      return row;
+    });
 
     // Insert line items
     if (data.items.length > 0) {
