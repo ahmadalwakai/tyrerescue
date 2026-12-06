@@ -265,7 +265,92 @@ final class TransactionTests: XCTestCase {
         XCTAssertEqual(summary.title, "TRADE POINT")
         XCTAssertEqual(summary.detail, "31 Jul 2026 · 5 items · Tools & Equipment")
         XCTAssertEqual(summary.amount, "126.21 GBP")
-        XCTAssertNil(TransactionSummary(try scanned(harness, text: text)).amount)
+        XCTAssertNil(summary.status)
+    }
+
+    private func card(
+        _ receipt: Receipt, repository: TransactionRepository
+    ) throws -> TransactionSummary {
+        let reading = try repository.cardReading(
+            for: receipt, parsed: ReceiptParser.parse(receipt.text, calendar: calendar), calendar: calendar
+        )
+        return TransactionSummary(receipt, reading: reading, calendar: calendar)
+    }
+
+    /// A scanned receipt reads like a transaction straight away, marked as
+    /// still to be checked, and nothing is stored for it.
+    func testTheCardOfAReceiptToReviewShowsWhatTheTextSays() throws {
+        let harness = try Harness()
+        let repository = try repository(harness)
+        let receipt = try scanned(harness, text: text)
+
+        let summary = try card(receipt, repository: repository)
+
+        XCTAssertEqual(summary.title, "TRADE POINT")
+        XCTAssertEqual(summary.detail, "31 Jul 2026 · 3 items · Tools & Equipment")
+        XCTAssertEqual(summary.amount, "62.99 GBP")
+        XCTAssertEqual(summary.status, TransactionSummary.needsReview)
+        XCTAssertTrue(receipt.needsReview)
+        XCTAssertEqual(receipt.merchant, "")
+        XCTAssertNil(receipt.category)
+        XCTAssertNil(receipt.totalAmount)
+    }
+
+    func testTheCardOfAReceiptToReviewKeepsWhatTheUserSet() throws {
+        let harness = try Harness()
+        let repository = try repository(harness)
+        let receipt = try scanned(harness, text: text)
+        receipt.merchant = "My Supplier"
+        receipt.category = try harness.library.categories().first { $0.name == "Office" }
+
+        let summary = try card(receipt, repository: repository)
+
+        XCTAssertEqual(summary.title, "My Supplier")
+        XCTAssertEqual(summary.detail, "31 Jul 2026 · 3 items · Office")
+
+        // A title the user typed stays while no merchant is set.
+        receipt.merchant = ""
+        receipt.title = "Van tools"
+        XCTAssertEqual(try card(receipt, repository: repository).title, "Van tools")
+    }
+
+    /// The rules' category shows only when the library has it, as in the form.
+    func testTheCardOfAReceiptToReviewShowsOnlyCategoriesInTheLibrary() throws {
+        let harness = try Harness()
+        let repository = TransactionRepository(library: harness.library)
+        let receipt = try scanned(harness, text: text)
+
+        let summary = try card(receipt, repository: repository)
+
+        XCTAssertEqual(summary.detail, "31 Jul 2026 · 3 items")
+        XCTAssertNil(try repository.form(for: receipt).categoryID)
+    }
+
+    /// Text that is not a receipt gives no amount and no count of items, and
+    /// the card says when it was added while the text is being read.
+    func testTheCardOfAReceiptToReviewInventsNothing() throws {
+        let harness = try Harness()
+        let repository = try repository(harness)
+        let receipt = try scanned(harness, text: text)
+        let added = "Added \(receipt.createdAt.receiptDay)"
+
+        let reading = TransactionSummary(receipt, reading: nil, calendar: calendar)
+        XCTAssertEqual(reading.title, "Untitled Receipt")
+        XCTAssertEqual(reading.detail, added)
+        XCTAssertNil(reading.amount)
+        XCTAssertEqual(reading.status, TransactionSummary.needsReview)
+
+        receipt.recognizedText = ""
+        let empty = try card(receipt, repository: repository)
+        XCTAssertEqual(empty.title, "Untitled Receipt")
+        XCTAssertEqual(empty.detail, added)
+        XCTAssertNil(empty.amount)
+
+        receipt.recognizedText = "Thank you for visiting"
+        let words = try card(receipt, repository: repository)
+        XCTAssertNil(words.amount)
+        XCTAssertTrue(words.detail.hasPrefix(added))
+        XCTAssertFalse(words.detail.contains("item"))
     }
 
     func testSearchFindsItemsAndReceiptNumbers() throws {

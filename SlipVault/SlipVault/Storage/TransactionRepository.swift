@@ -1,30 +1,19 @@
 import Foundation
 import SwiftData
 
-/// Reading and saving transactions. A transaction lives on its receipt, so it
-/// stays linked to the original images and the recognised text.
-@MainActor
-struct TransactionRepository {
-    let library: ReceiptLibrary
-
-    /// The form to review. A saved transaction is shown as saved. Otherwise it
-    /// starts from what the receipt's text says, and anything the user had
-    /// already set wins. Nothing is stored until the user saves.
-    ///
-    /// `extractAgain` reads the text again over a saved transaction, keeping
-    /// saved values the text does not give.
-    func form(
-        for receipt: Receipt, extractAgain: Bool = false, now: Date = .now, calendar: Calendar = .current
-    ) throws -> TransactionForm {
+/// What a receipt's text says, with anything the user had already set winning.
+/// The review form starts from it, and the card of a receipt still to be
+/// checked shows it. Nothing is stored.
+enum ReceiptReading {
+    /// `parsed` is the text already read, for a card that reads it off the main
+    /// thread; nil reads it here. `extractAgain` reads the text again over a
+    /// saved transaction, keeping saved values the text does not give.
+    static func read(
+        _ receipt: Receipt, parsed: ParsedReceipt? = nil, extractAgain: Bool = false,
+        now: Date = .now, calendar: Calendar = .current
+    ) -> ParsedReceipt {
         let saved = receipt.transaction
-        if !receipt.needsReview, !extractAgain {
-            return TransactionForm(
-                saved, categoryID: receipt.category?.id, title: receipt.title, notes: receipt.notes,
-                calendar: calendar
-            )
-        }
-
-        let parsed = ReceiptParser.parse(receipt.text, now: now, calendar: calendar)
+        let parsed = parsed ?? ReceiptParser.parse(receipt.text, now: now, calendar: calendar)
         var values = parsed.values
         if extractAgain {
             values.merchantName = values.merchantName ?? saved.merchantName
@@ -49,16 +38,54 @@ struct TransactionRepository {
            !extractAgain || values.day == nil {
             values.day = chosenDay
         }
+        // A category the user chose wins over the rules.
+        return ParsedReceipt(values: values, categoryName: receipt.category?.name ?? parsed.categoryName)
+    }
+}
 
-        var categoryID = receipt.category?.id
-        if categoryID == nil, let name = parsed.categoryName {
-            categoryID = try library.categories().first {
-                $0.name.compare(name, options: .caseInsensitive) == .orderedSame
-            }?.id
+/// Reading and saving transactions. A transaction lives on its receipt, so it
+/// stays linked to the original images and the recognised text.
+@MainActor
+struct TransactionRepository {
+    let library: ReceiptLibrary
+
+    /// The form to review. A saved transaction is shown as saved. Otherwise it
+    /// starts from what the receipt's text says, and anything the user had
+    /// already set wins. Nothing is stored until the user saves.
+    ///
+    /// `extractAgain` reads the text again over a saved transaction, keeping
+    /// saved values the text does not give.
+    func form(
+        for receipt: Receipt, extractAgain: Bool = false, now: Date = .now, calendar: Calendar = .current
+    ) throws -> TransactionForm {
+        if !receipt.needsReview, !extractAgain {
+            return TransactionForm(
+                receipt.transaction, categoryID: receipt.category?.id, title: receipt.title, notes: receipt.notes,
+                calendar: calendar
+            )
         }
+
+        let read = ReceiptReading.read(receipt, extractAgain: extractAgain, now: now, calendar: calendar)
+        let categoryID = try receipt.category?.id ?? category(named: read.categoryName)?.id
         return TransactionForm(
-            values, categoryID: categoryID, title: receipt.title, notes: receipt.notes, calendar: calendar
+            read.values, categoryID: categoryID, title: receipt.title, notes: receipt.notes, calendar: calendar
         )
+    }
+
+    /// What the card of a receipt still to be checked shows: its text, read
+    /// off the main thread, as the review form will start. The rules' category
+    /// counts only when the library has it, as in the form.
+    func cardReading(for receipt: Receipt, parsed: ParsedReceipt, calendar: Calendar = .current) throws -> ParsedReceipt {
+        var read = ReceiptReading.read(receipt, parsed: parsed, calendar: calendar)
+        if receipt.category == nil {
+            read.categoryName = try category(named: read.categoryName)?.name
+        }
+        return read
+    }
+
+    private func category(named name: String?) throws -> ReceiptCategory? {
+        guard let name else { return nil }
+        return try library.categories().first { $0.name.compare(name, options: .caseInsensitive) == .orderedSame }
     }
 
     /// Saves a reviewed transaction.
@@ -165,22 +192,42 @@ struct TransactionSection: Identifiable {
 
 /// The words of a transaction card.
 struct TransactionSummary: Equatable {
+    static let needsReview = "Needs review"
+
     let title: String
     let detail: String
-    /// Nil while the receipt has not been reviewed.
+    /// Nil when a receipt still to be checked gives no total.
     let amount: String?
+    /// `needsReview` until the user has checked and saved the transaction.
+    let status: String?
 
-    init(_ receipt: Receipt, calendar: Calendar = .current) {
-        title = receipt.merchantName ?? receipt.displayTitle
+    /// `reading` is what a receipt still to be checked reads as (see
+    /// `TransactionRepository.cardReading`), nil while it is being read. It is
+    /// shown so a receipt reads like a transaction as soon as it is scanned,
+    /// marked to check. Only what was read is shown: nothing is made up.
+    init(_ receipt: Receipt, reading: ParsedReceipt? = nil, calendar: Calendar = .current) {
         guard !receipt.needsReview else {
-            detail = "Added \(receipt.createdAt.receiptDay) · Needs review"
-            amount = nil
+            let values = reading?.values ?? TransactionValues()
+            let day = values.day.flatMap { DayText.date(from: $0, calendar: calendar) }
+            // A title the user typed stays, unless they also set a merchant.
+            title = receipt.merchantName ?? (receipt.title.isEmpty ? values.merchantName : nil) ?? receipt.displayTitle
+            detail = [
+                day?.receiptDay ?? "Added \(receipt.createdAt.receiptDay)",
+                values.lineItems.isEmpty ? nil : ItemCount.label(values.itemCount),
+                reading?.categoryName ?? receipt.category?.name
+            ]
+            .compactMap { $0 }
+            .joined(separator: " · ")
+            amount = values.totalAmount.map { Money.text($0, currency: values.currency) }
+            status = Self.needsReview
             return
         }
+        title = receipt.merchantName ?? receipt.displayTitle
         let day = receipt.transactionDay.flatMap { DayText.date(from: $0, calendar: calendar) }
         detail = [day?.receiptDay, ItemCount.label(receipt.itemCount), receipt.category?.name]
             .compactMap { $0 }
             .joined(separator: " · ")
         amount = receipt.totalAmount.map { Money.text($0, currency: receipt.currencyCode) } ?? "No total"
+        status = nil
     }
 }
