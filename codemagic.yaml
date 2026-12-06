@@ -292,3 +292,45 @@ workflows:
         auth: integration
         submit_to_testflight: false
         submit_to_app_store: false
+
+
+  quran-ios-test:
+    name: Quran - build and test
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: '26.2'
+    scripts:
+      - name: Build, test and take screenshots
+        script: bash Quran/ci/build-and-test.sh
+    artifacts:
+      - Quran/build/artifacts/*
+
+  quran-ios-testflight:
+    name: Quran - upload to TestFlight
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    integrations:
+      app_store_connect: Vibeset Codemagic
+    environment:
+      xcode: '26.2'
+      ios_signing:
+        provisioning_profiles:
+          - quran_app_store
+        certificates:
+          - vibeset_distribution
+    scripts:
+      - name: Apply signing profile
+        script: xcode-project use-profiles --project Quran/Quran.xcodeproj
+      - name: Build signed IPA
+        script: |
+          set -euo pipefail
+          xcode-project build-ipa --project Quran/Quran.xcodeproj --scheme Quran
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: false
+        submit_to_app_store: false
