@@ -45,6 +45,7 @@ import { authMobile, signMobileToken, verifyMobileToken } from '../auth';
 import { verifySignedMobileToken, serverSigningSecret } from '../auth/mobile-token';
 import { POST as login } from '@/app/api/mobile/customer/auth/login/route';
 import { POST as register } from '@/app/api/mobile/customer/auth/register/route';
+import { STAFF_ACCOUNT_MESSAGE } from '@/lib/auth/staff-in-customer-apps';
 
 const pg = new PGlite();
 const userId = '10000000-0000-4000-8000-000000000001';
@@ -169,6 +170,38 @@ describe('customer password sign-in races', () => {
     state.compare.mockImplementation(async () => { await update(change); return true; });
     const response = await login(body({ email, password: 'Synthetic123' }));
     expect(response.status).toBe(401); expect(await response.json()).not.toHaveProperty('token');
+  });
+
+  it.each(['admin', 'driver'])('tells a %s with the right password that staff cannot sign in here', async (role) => {
+    await update({ role });
+    const response = await login(body({ email, password: 'Synthetic123' }));
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: STAFF_ACCOUNT_MESSAGE });
+    expect(state.compare).toHaveBeenCalledWith('Synthetic123', 'synthetic-hash');
+    // The apps show this text as it is.
+    expect(STAFF_ACCOUNT_MESSAGE).toMatch(/staff account/i);
+  });
+
+  it.each(['admin', 'driver'])('gives a %s with a wrong password the usual answer', async (role) => {
+    await update({ role }); state.compare.mockResolvedValue(false);
+    const response = await login(body({ email, password: 'Wrong123' }));
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: 'Invalid email or password' });
+    expect(state.compare).toHaveBeenCalledWith('Wrong123', 'synthetic-hash');
+  });
+
+  it.each(['admin', 'driver'])('refuses a suspended %s before checking the password', async (role) => {
+    await update({ role, customerSuspendedAt: new Date() });
+    const response = await login(body({ email, password: 'Synthetic123' }));
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: 'Invalid email or password' });
+    expect(state.compare).not.toHaveBeenCalled();
+  });
+
+  it('keeps refusing other accounts before checking the password', async () => {
+    await update({ role: 'deleted_customer' });
+    expect((await login(body({ email, password: 'Synthetic123' }))).status).toBe(401);
+    expect(state.compare).not.toHaveBeenCalled();
   });
 
   it('web credentials retain the checked generation and reject concurrent changes', async () => {

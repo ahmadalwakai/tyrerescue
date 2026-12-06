@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { db } from '@/lib/db';
 import { users } from '@/lib/db/schema';
 import { sendAccountPasswordReset } from '@/lib/auth/account-recovery';
+import { isStaffRole, sendStaffAppResetNotice } from '@/lib/auth/staff-in-customer-apps';
 import { checkRateLimit, getClientIp, RATE_LIMITS, logSecurityRejection } from '@/lib/security';
 
 export const runtime = 'nodejs';
@@ -43,13 +44,19 @@ export async function POST(request: Request) {
       .where(eq(users.email, email))
       .limit(1);
 
-    // Staff and driver addresses get the link too, as the website's form already
-    // does. Answering "sent" and sending nothing left them waiting for it.
     if (!user) {
       return NextResponse.json({ success: true, message: SUCCESS_MESSAGE });
     }
 
-    await sendAccountPasswordReset(user);
+    // Staff and drivers get an email too, since answering "sent" and sending
+    // nothing left them waiting. Not a reset link: this app cannot sign them
+    // in, so a changed password looked like a reset that failed. The email
+    // says so and points to the website, where staff passwords are reset.
+    if (isStaffRole(user.role)) {
+      await sendStaffAppResetNotice(user);
+    } else {
+      await sendAccountPasswordReset(user);
+    }
 
     return NextResponse.json({ success: true, message: SUCCESS_MESSAGE });
   } catch {

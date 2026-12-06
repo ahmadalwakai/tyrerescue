@@ -5,6 +5,7 @@ const state = vi.hoisted(() => ({
   select: vi.fn(),
   insert: vi.fn(),
   reset: vi.fn(),
+  notice: vi.fn(),
   send: vi.fn(),
   rejection: vi.fn(),
   bot: vi.fn(),
@@ -38,6 +39,10 @@ vi.mock('@/lib/auth/account-recovery', () => ({
   issueAccountRecoveryToken: async () => ({ id: 'new-user' }),
 }));
 vi.mock('@/lib/email/resend', () => ({ createNotificationAndSend: state.send }));
+vi.mock('@/lib/auth/staff-in-customer-apps', async (original) => ({
+  ...await original<typeof import('@/lib/auth/staff-in-customer-apps')>(),
+  sendStaffAppResetNotice: state.notice,
+}));
 vi.mock('@/lib/email/templates', () => ({
   welcome: ({ name }: { name: string }) => ({ subject: 'Welcome', html: name }),
   verifyEmail: ({ name }: { name: string }) => ({ subject: 'Verify', html: name }),
@@ -182,13 +187,30 @@ describe('app registration', () => {
 });
 
 describe('app password reset', () => {
-  it.each(['customer', 'admin', 'driver'])('sends the link to a %s address', async (role) => {
-    state.user = { id: 'user', email: 'sam@isolated.invalid', name: 'Sam', role };
-
+  const answerFor = async (role: string | null) => {
+    state.user = role ? { id: 'user', email: 'sam@isolated.invalid', name: 'Sam', role } : null;
     const response = await mobileForgot(request({ email: 'sam@isolated.invalid' }));
+    return { status: response.status, body: await response.json() };
+  };
 
-    expect(response.status).toBe(200);
+  it('sends the link to a customer address', async () => {
+    const answer = await answerFor('customer');
+
+    expect(answer.status).toBe(200);
     expect(state.reset).toHaveBeenCalledWith(state.user);
+    expect(state.notice).not.toHaveBeenCalled();
+  });
+
+  // The app cannot sign staff in, so a link only changed a password that
+  // still failed there.
+  it.each(['admin', 'driver'])('tells a %s address why, and sends no link', async (role) => {
+    const answer = await answerFor(role);
+
+    expect(state.notice).toHaveBeenCalledWith(state.user);
+    expect(state.reset).not.toHaveBeenCalled();
+    // The answer cannot tell who is staff.
+    expect(answer).toEqual(await answerFor('customer'));
+    expect(answer).toEqual(await answerFor(null));
   });
 
   it('gives the same answer and sends nothing for an unknown address', async () => {

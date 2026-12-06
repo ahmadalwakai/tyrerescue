@@ -5,6 +5,7 @@ import { z } from 'zod';
 
 import { db } from '@/lib/db';
 import { users } from '@/lib/db/schema';
+import { isStaffRole, STAFF_ACCOUNT_MESSAGE } from '@/lib/auth/staff-in-customer-apps';
 import {
   buildCustomerSessionPayload,
   linkUnclaimedBookingsForEmail,
@@ -49,13 +50,19 @@ export async function POST(request: Request) {
       .where(sql`lower(${users.email}) = ${email}`)
       .limit(1);
 
-    if (!userRow || userRow.role !== 'customer' || !userRow.passwordHash || userRow.customerSuspendedAt) {
+    const staff = isStaffRole(userRow?.role);
+    if (!userRow || (userRow.role !== 'customer' && !staff) || !userRow.passwordHash || userRow.customerSuspendedAt) {
       return NextResponse.json({ error: 'Invalid email or password' }, { status: 401 });
     }
 
     const validPassword = await bcrypt.compare(parsed.data.password, userRow.passwordHash);
     if (!validPassword) {
       return NextResponse.json({ error: 'Invalid email or password' }, { status: 401 });
+    }
+    // Only now, with the password right, so the address alone tells nothing.
+    // A wrong-password answer here sent staff to a reset that could not help.
+    if (staff) {
+      return NextResponse.json({ error: STAFF_ACCOUNT_MESSAGE }, { status: 403 });
     }
 
     const [unchanged] = await db.select({ id: users.id }).from(users).where(and(

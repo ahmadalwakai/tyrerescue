@@ -9,6 +9,9 @@ export type { VerifyEmailData } from './verify-email';
 export { resetPassword } from './reset-password';
 export type { ResetPasswordData } from './reset-password';
 
+export { staffAppResetNotice } from './staff-app-reset-notice';
+export type { StaffAppResetNoticeData } from './staff-app-reset-notice';
+
 export { bookingConfirmed } from './booking-confirmed';
 export type { BookingConfirmedData } from './booking-confirmed';
 
