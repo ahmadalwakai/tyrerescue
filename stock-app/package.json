@@ -11,7 +11,8 @@
     "web": "expo start --web --port 8081",
     "ios": "expo start --ios --port 8081",
     "android": "expo start --android --port 8081",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test scripts/tyre-size-scan.test.mjs"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.1.1",
