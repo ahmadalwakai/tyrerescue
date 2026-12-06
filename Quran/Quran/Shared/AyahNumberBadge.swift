@@ -33,7 +33,11 @@ private struct StarRosette: Shape {
             let offset = Double(square) * .pi / 4
             for corner in 0..<4 {
                 let angle = offset + Double(corner) * .pi / 2
-                let p = CGPoint(x: c.x + r * cos(angle), y: c.y + r * sin(angle))
+                // Compute in Double, then convert once: mixing CGFloat (r, c)
+                // with Double (cos/sin of a Double angle) makes `cos` ambiguous.
+                let x = Double(c.x) + Double(r) * cos(angle)
+                let y = Double(c.y) + Double(r) * sin(angle)
+                let p = CGPoint(x: x, y: y)
                 corner == 0 ? path.move(to: p) : path.addLine(to: p)
             }
             path.closeSubpath()
