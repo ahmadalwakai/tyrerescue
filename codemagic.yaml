@@ -5,12 +5,14 @@ workflows:
     instance_type: mac_mini_m2
     max_build_duration: 60
     working_directory: stock-app
+    integrations:
+      app_store_connect: Vibeset Codemagic
     environment:
       node: 24.22.1
       xcode: '26.2'
       cocoapods: default
-      # Signing comes from the account's Codemagic code signing identities
-      # (Apple Distribution certificate + App Store profile for this bundle).
+      # Signing comes from the account's Codemagic code signing identities:
+      # vibeset_distribution + "Tyre Rescue Stock App Store Codemagic".
       ios_signing:
         distribution_type: app_store
         bundle_identifier: uk.tyrerescue.stock
@@ -68,6 +70,13 @@ workflows:
     artifacts:
       - $CM_BUILD_DIR/stock-app/build/ios/ipa/*.ipa
       - /tmp/xcodebuild_logs/*.log
+    # Uploads to App Store Connect (app 6800557132), where internal TestFlight
+    # testers get the build once Apple finishes processing. No external review.
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: false
+        submit_to_app_store: false
 
   assisted-chat-ios:
     name: Tyre Rescue Assisted Chat - iOS
