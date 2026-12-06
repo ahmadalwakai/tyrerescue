@@ -51,6 +51,8 @@ function StockWorkspace() {
   const [saleSearch, setSaleSearch] = useState('');
   const [inventoryScan, setInventoryScan] = useState<string>();
   const [saleScan, setSaleScan] = useState<string>();
+  // A partial scan ("205/55") matches several rim sizes, so the sale list shows all results.
+  const [saleWide, setSaleWide] = useState(false);
   const [season, setSeason] = useState<StockSeasonFilter>('all');
   const [sort, setSort] = useState<StockSortOption>('size');
   const [selection, setSelection] = useState<InventoryItem | null>(null);
@@ -160,18 +162,18 @@ function StockWorkspace() {
     if (writing.current || pending.current || restoringPending || recoveryError || (activeShift && activeShift.cityId !== nextCity.id)) return;
     setCityId(nextCity.id); setCityPickerOpen(false); setSelection(null);
     setSearch(''); setSaleSearch(''); setSeason('all'); setSelectedWorkerId(null);
-    setInventoryScan(undefined); setSaleScan(undefined);
+    setInventoryScan(undefined); setSaleScan(undefined); setSaleWide(false);
     setSaleError(null); setNotice(null); setActionError(null);
   };
   const selectItem = (nextItem: InventoryItem) => {
     if (pending.current) { setSaleOpen(true); return; }
     if (writing.current || restoringPending || recoveryError || nextItem.cityId !== cityRef.current) return;
-    setSaleScan(undefined);
+    setSaleScan(undefined); setSaleWide(false);
     setSelection(nextItem); setSaleSearch(nextItem.product.sizeDisplay); setSaleError(null); setSaleOpen(true);
   };
-  const changeSaleSearch = (value: string, scannedSize?: string) => {
+  const changeSaleSearch = (value: string, scannedSize?: string, wide = false) => {
     if (pending.current || writing.current) return;
-    setSaleSearch(value); setSaleScan(scannedSize); setSelection(null); setSaleError(null);
+    setSaleSearch(value); setSaleScan(scannedSize); setSaleWide(wide); setSelection(null); setSaleError(null);
   };
   const submitMovement = async (draft: MovementDraft) => {
     if (writing.current) throw new Error('Please wait for the current operation.');
@@ -274,9 +276,9 @@ function StockWorkspace() {
               onSearchChange={changeSaleSearch}
               scanner={city && saleOpen && !restoringPending && !recoveryError ? <StockTyreSizeScanner
                 key={JSON.stringify([city.id, saleSearch, selection?.tyreProductId])}
-                onConfirm={({ search: size }) => changeSaleSearch(size, size)}
+                onConfirm={({ search: size, partial }) => changeSaleSearch(size, partial ? undefined : size, Boolean(partial))}
               /> : undefined}
-              results={saleScan ? saleInventory.items : saleInventory.items.slice(0, 4)} loading={saleInventory.loading}
+              results={saleScan || saleWide ? saleInventory.items : saleInventory.items.slice(0, 4)} loading={saleInventory.loading}
               error={saleError ?? saleInventory.error} onSelect={selectItem}
               onClose={() => { if (!saving && !uncertain) setSaleOpen(false); }}
               onSubmit={submitMovement} saving={saving} blockedReason={blockedReason}
@@ -299,8 +301,8 @@ function StockWorkspace() {
           {!city ? <View style={styles.noCity}><Text style={styles.noCityTitle}>{coreLoading ? 'Loading your stock cities…' : 'No stock city access'}</Text><Text style={styles.secondary}>{coreLoading ? 'Please wait.' : 'Ask your manager to enable access to a stock city.'}</Text></View>
             : tab === 'inventory' ? <StockInventory items={inventory.items} summary={inventory.summary} search={search}
               onSearchChange={(value) => { setSearch(value); setInventoryScan(undefined); }}
-              scanner={<StockTyreSizeScanner key={JSON.stringify([city.id, search])} onConfirm={({ search: size }) => {
-                setSearch(size); setInventoryScan(size); setSeason('all');
+              scanner={<StockTyreSizeScanner key={JSON.stringify([city.id, search])} onConfirm={({ search: size, partial }) => {
+                setSearch(size); setInventoryScan(partial ? undefined : size); setSeason('all');
               }} />}
               season={season} onSeasonChange={setSeason} sort={sort} onSortChange={setSort} loading={inventory.loading} loadingMore={inventory.loadingMore} error={inventory.error} hasLoaded={inventory.hasLoaded} totalCount={inventory.totalCount} hasMore={inventory.hasMore} onLoadMore={inventory.loadMore} onRetry={inventory.reload} onSelect={selectItem} onMissing={recordMissing} canRecordMissing={city.roleInCity !== 'viewer' && !pending.current && !coreError && !coreLoading} missingSaving={missingSaving} onSeasonEdit={editSeason} canManage={canManage && !saving && !uncertain} />
               : tab === 'movements' ? <ScrollView keyboardShouldPersistTaps="handled"><StockMovements items={movements.items} loading={movements.loading} error={movements.error} onRetry={movements.reload} /></ScrollView>
