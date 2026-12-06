@@ -1056,7 +1056,7 @@ export function ChatHubModal({ visible, onClose, onDismiss, entryMode = 'all', i
                 ) : messages.length === 0 && !error ? (
                   <View style={styles.empty}>
                     <Text style={styles.emptyTitle}>No messages yet</Text>
-                    <Text style={styles.muted}>Send the first message from the hub.</Text>
+                    <Text style={styles.muted}>Type below to send the first message.</Text>
                   </View>
                 ) : (
                   messages.filter((message) => !message.localState || !outbox.items.some((item) => item.clientMessageId === message.id)).map((message) => {

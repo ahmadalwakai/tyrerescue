@@ -388,7 +388,9 @@ export function NotificationReliabilityCard({ testID, onSetupChanged, onStatusCh
 }
 
 const styles = StyleSheet.create({
-  rtl: { direction: 'rtl' },
+  // `direction` is a Yoga layout style on native; react-native-web rejects it,
+  // so the web build gets no layout flip (text alignment still follows the copy).
+  rtl: Platform.OS === 'web' ? {} : { direction: 'rtl' },
   card: {
     backgroundColor: colors.surface,
     borderColor: colors.border,

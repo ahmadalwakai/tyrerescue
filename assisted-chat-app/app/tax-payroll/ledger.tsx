@@ -41,7 +41,7 @@ export default function LedgerScreen() {
     setError(null);
     try {
       const tb = await api.get<TrialBalance>(
-        `/api/admin/tax/companies/${companyId}/ledger/trial-balance`,
+        `/api/admin/tax/companies/${encodeURIComponent(companyId)}/ledger/trial-balance`,
       );
       setTrialBalance(tb);
     } catch (err: unknown) {
@@ -54,7 +54,7 @@ export default function LedgerScreen() {
   const provision = useCallback(async () => {
     setProvisioning(true);
     try {
-      await api.post(`/api/admin/tax/companies/${companyId}/ledger/trial-balance`, {});
+      await api.post(`/api/admin/tax/companies/${encodeURIComponent(companyId)}/ledger/trial-balance`, {});
       await load();
     } catch {
       // non-fatal

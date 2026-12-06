@@ -25,7 +25,7 @@ export function usePayrollDraft(companyId: string, runId: string) {
     setState((s) => ({ ...s, loading: true, error: null }));
     try {
       const run = await api.get<PayrollRunDto>(
-        `/api/admin/tax/companies/${companyId}/payroll/runs/${runId}`,
+        `/api/admin/tax/companies/${encodeURIComponent(companyId)}/payroll/runs/${encodeURIComponent(runId)}`,
       );
       setState({ run, loading: false, error: null });
     } catch (err: unknown) {
@@ -40,7 +40,7 @@ export function usePayrollDraft(companyId: string, runId: string) {
       setSaveError(null);
       try {
         const result = await api.patch<{ lines: PayrollRunLineDto[] }>(
-          `/api/admin/tax/companies/${companyId}/payroll/runs/${runId}`,
+          `/api/admin/tax/companies/${encodeURIComponent(companyId)}/payroll/runs/${encodeURIComponent(runId)}`,
           input,
         );
         await load();
@@ -64,7 +64,7 @@ export function usePayrollDraft(companyId: string, runId: string) {
     setCalcError(null);
     try {
       const preview = await api.post<GrossPayPreviewDto>(
-        `/api/admin/tax/companies/${companyId}/payroll/runs/${runId}/preview`,
+        `/api/admin/tax/companies/${encodeURIComponent(companyId)}/payroll/runs/${encodeURIComponent(runId)}/preview`,
         {},
       );
       await load();
@@ -85,7 +85,7 @@ export function usePayrollDraft(companyId: string, runId: string) {
     setSaving(true);
     setSaveError(null);
     try {
-      await api.del(`/api/admin/tax/companies/${companyId}/payroll/runs/${runId}`);
+      await api.del(`/api/admin/tax/companies/${encodeURIComponent(companyId)}/payroll/runs/${encodeURIComponent(runId)}`);
       await load();
       return true;
     } catch (err: unknown) {

@@ -11,7 +11,7 @@ export function useEmployee(companyId:string,employeeId:string){
   const [terms,setTerms]=useState<{scope:object;items:PayTermsDto[]|null}>({scope,items:null});
   const pending=useRef<object|null>(null),reads=useRef(0),termsReads=useRef(0);
   useEffect(()=>{pending.current=null;reads.current+=1;termsReads.current+=1;},[scope]);
-  const path=`/api/admin/tax/companies/${companyId}/employees/${employeeId}`;
+  const path=`/api/admin/tax/companies/${encodeURIComponent(companyId)}/employees/${encodeURIComponent(employeeId)}`;
   const load=useCallback(async()=>{
     if(!isCurrent()||pending.current)return;
     const sequence=++reads.current;setState({scope,data:null,loading:true,error:null});

@@ -6,6 +6,9 @@ import { adminDeviceSessionMetadataFromRequest, createAdminDeviceSession } from 
 import { expoDevCorsPreflight, jsonWithExpoDevCors } from '@/lib/api/dev-cors';
 import { checkRateLimit, getClientIp, RATE_LIMITS, logSecurityRejection } from '@/lib/security';
 
+// bcrypt hash (cost 12) of a random value nobody knows; only used for timing parity.
+const TIMING_PARITY_HASH = '$2b$12$A2dw4V7J9onQVm7AaoP6t.ZO7hcE1cyPqAKx4RHhlrtvwhio/DD7K';
+
 export async function POST(request: Request) {
   const ip = getClientIp(request);
   const rl = await checkRateLimit(`admin-login:${ip}`, RATE_LIMITS.login);
@@ -33,17 +36,12 @@ export async function POST(request: Request) {
       .where(eq(users.email, email))
       .limit(1);
 
-    if (!user || !user.passwordHash) {
+    // Always run bcrypt so response time does not reveal whether the email exists,
+    // and answer every failure (including a correct password on a customer or
+    // driver account) with the same 401 so this endpoint cannot confirm passwords.
+    const isValid = await bcrypt.compare(password, user?.passwordHash || TIMING_PARITY_HASH);
+    if (!user || !user.passwordHash || !isValid || user.role !== 'admin') {
       return jsonWithExpoDevCors(request, { error: 'Invalid credentials' }, { status: 401 });
-    }
-
-    const isValid = await bcrypt.compare(password, user.passwordHash);
-    if (!isValid) {
-      return jsonWithExpoDevCors(request, { error: 'Invalid credentials' }, { status: 401 });
-    }
-
-    if (user.role !== 'admin') {
-      return jsonWithExpoDevCors(request, { error: 'This app is for administrators only' }, { status: 403 });
     }
 
     if (!user.emailVerified) {

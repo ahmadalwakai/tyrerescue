@@ -156,6 +156,20 @@ export async function getRevokedAdminDeviceSessionId(token: string): Promise<str
   return session?.revokedAt && matchesHash(parsed.hash, session.tokenHash) ? session.id : null;
 }
 
+/** Revokes every live admin device session (and its push registrations) for a user,
+ * e.g. after a password change, so a stolen admin token stops working. */
+export async function revokeAllAdminDeviceSessionsForUser(userId: string): Promise<number> {
+  const result = await db.execute<{ id: string }>(sql`
+    WITH revoked AS (
+      UPDATE admin_device_sessions SET revoked_at = NOW(), revoked_by = ${userId}::uuid
+      WHERE user_id = ${userId}::uuid AND revoked_at IS NULL RETURNING id
+    ), removed_push AS (
+      DELETE FROM admin_push_tokens WHERE user_id = ${userId}::uuid AND device_session_id IN (SELECT id FROM revoked) RETURNING id
+    ) SELECT id FROM revoked
+  `);
+  return result.rows.length;
+}
+
 /** Both the credential and its linked push registrations are revoked atomically. */
 export async function revokeOwnedAdminDeviceSession(sessionId: string, userId: string): Promise<boolean> {
   const result = await db.execute<{ id: string }>(sql`

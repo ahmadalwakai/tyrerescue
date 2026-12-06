@@ -23,7 +23,7 @@ export function useCorporationTax(companyId: string) {
       setError(null);
       try {
         const res = await api.get<{ period: CorporationTaxPeriodDto }>(
-          `/api/admin/tax/companies/${companyId}/corporation-tax/periods/${periodId}`,
+          `/api/admin/tax/companies/${encodeURIComponent(companyId)}/corporation-tax/periods/${encodeURIComponent(periodId)}`,
         );
         setPeriod(res.period);
       } catch (err: unknown) {
@@ -41,7 +41,7 @@ export function useCorporationTax(companyId: string) {
       setError(null);
       try {
         const res = await api.patch<{ calculation: CorporationTaxPeriodDto; newVersion: number }>(
-          `/api/admin/tax/companies/${companyId}/corporation-tax/periods/${periodId}`,
+          `/api/admin/tax/companies/${encodeURIComponent(companyId)}/corporation-tax/periods/${encodeURIComponent(periodId)}`,
           req,
         );
         setPeriod((p) => p ? { ...p, ...res.calculation, version: res.newVersion } : null);

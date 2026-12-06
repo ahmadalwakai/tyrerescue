@@ -20,7 +20,7 @@ export function CompanyPayrollAccessPanel({ companyId }: { companyId: string }) 
   const loading = progress.scope === scope ? progress.loading : true; const busy = progress.scope === scope && progress.busy;
   const error = feedback.scope === scope ? feedback.error : null; const notice = feedback.scope === scope ? feedback.notice : null;
   const [email, setEmail] = useState('');
-  const path = `/api/admin/tax/companies/${companyId}/members`;
+  const path = `/api/admin/tax/companies/${encodeURIComponent(companyId)}/members`;
   const load = useCallback(async () => {
     if (!isCurrent() || lock.current) return;
     const request = {}; read.current = request; setState({ scope, feed: null });
