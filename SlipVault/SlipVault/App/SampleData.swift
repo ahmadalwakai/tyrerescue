@@ -57,7 +57,10 @@ enum SampleData {
 
     private static func insert(library: ReceiptLibrary) throws {
         let repository = TransactionRepository(library: library)
-        let waiting = Receipt(recognitionState: .done)
+        // One reading of the clock, as a real import makes: a date on another
+        // day than the one it was added counts as chosen by the user.
+        let now = Date.now
+        let waiting = Receipt(date: now, createdAt: now, recognitionState: .done)
         library.context.insert(waiting)
         waiting.recognizedText = receiptText
         try library.commit()

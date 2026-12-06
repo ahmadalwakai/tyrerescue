@@ -171,28 +171,48 @@ enum ReceiptParser {
         return (names.firstIndex(of: String(name.lowercased().prefix(3))) ?? -1) + 1
     }
 
-    private static func days(in line: String, currency: String?, calendar: Calendar) -> [Date] {
-        func make(_ year: Int, _ month: Int, _ day: Int) -> Date? {
-            DayText.date(year: year < 100 ? 2000 + year : year, month: month, day: day, calendar: calendar)
+    /// The value of digits matched by `\d`. That also matches the digits of other
+    /// scripts, such as ٣١ in a PDF's text, which `Int(_:)` refuses.
+    private static func number(_ digits: String?) -> Int? {
+        guard let digits, !digits.isEmpty, digits.unicodeScalars.count <= 9 else { return nil }
+        var value = 0
+        for scalar in digits.unicodeScalars {
+            guard scalar.properties.numericType == .decimal, let digit = scalar.properties.numericValue
+            else { return nil }
+            value = value * 10 + Int(digit)
         }
-        var dates: [Date?] = []
+        return value
+    }
+
+    private static func days(in line: String, currency: String?, calendar: Calendar) -> [Date] {
+        var dates: [Date] = []
+        func add(_ year: Int?, _ month: Int?, _ day: Int?) {
+            guard let year, let month, let day,
+                  let date = DayText.date(year: year < 100 ? 2000 + year : year, month: month, day: day, calendar: calendar)
+            else { return }
+            dates.append(date)
+        }
         for match in yearFirst.all(line) {
-            dates.append(make(Int(match[1]!)!, Int(match[2]!)!, Int(match[3]!)!))
+            add(number(match[1]), number(match[2]), number(match[3]))
         }
         for match in numeric.all(line) {
-            let first = Int(match[1]!)!, second = Int(match[3]!)!, year = Int(match[4]!)!
+            guard let first = number(match[1]), let second = number(match[3]) else { continue }
             // Day first, as in Britain, unless the numbers or a dollar receipt
             // say the month comes first.
             let monthFirst = second > 12 || (currency == "USD" && first <= 12)
-            dates.append(monthFirst ? make(year, first, second) : make(year, second, first))
+            if monthFirst {
+                add(number(match[4]), first, second)
+            } else {
+                add(number(match[4]), second, first)
+            }
         }
         for match in dayMonthName.all(line) {
-            dates.append(make(Int(match[3]!)!, month(match[2]!), Int(match[1]!)!))
+            add(number(match[3]), match[2].map(month), number(match[1]))
         }
         for match in monthNameDay.all(line) {
-            dates.append(make(Int(match[3]!)!, month(match[1]!), Int(match[2]!)!))
+            add(number(match[3]), match[1].map(month), number(match[2]))
         }
-        return dates.compactMap { $0 }
+        return dates
     }
 
     private static func date(
@@ -220,7 +240,7 @@ enum ReceiptParser {
             let matches = clock.all(line)
             // Two times on a line are a range, such as opening hours.
             guard matches.count == 1, let match = matches.first, !openingHours.matches(line),
-                  var hour = Int(match[1]!), let minute = Int(match[2]!) else { return nil }
+                  var hour = number(match[1]), let minute = number(match[2]) else { return nil }
             if let half = match[3]?.lowercased() {
                 guard (1...12).contains(hour) else { return nil }
                 hour = hour % 12 + (half == "p" ? 12 : 0)

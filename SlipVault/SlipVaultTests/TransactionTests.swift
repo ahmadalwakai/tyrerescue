@@ -184,11 +184,34 @@ final class TransactionTests: XCTestCase {
         let receipt = try scanned(harness, text: text)
         receipt.merchant = "My Supplier"
         receipt.category = try harness.library.categories().first { $0.name == "Office" }
+        // The text says 31 July; the user had set 8 July by hand.
+        receipt.date = try XCTUnwrap(DayText.date(from: "2026-07-08", calendar: calendar))
 
-        let form = try repository.form(for: receipt)
+        let form = try repository.form(for: receipt, calendar: calendar)
 
         XCTAssertEqual(form.merchant, "My Supplier")
         XCTAssertEqual(try harness.library.category(id: form.categoryID)?.name, "Office")
+        XCTAssertEqual(DayText.string(from: try XCTUnwrap(form.date), calendar: calendar), "2026-07-08")
+    }
+
+    func testTheTextGivesTheDateWhenTheUserHadNotSetOne() throws {
+        let harness = try Harness()
+        let repository = try repository(harness)
+        let receipt = try scanned(harness, text: text)
+
+        let form = try repository.form(for: receipt, calendar: calendar)
+
+        XCTAssertEqual(DayText.string(from: try XCTUnwrap(form.date), calendar: calendar), "2026-07-31")
+
+        // Receipts added by hand in earlier versions read the clock twice, so
+        // their date can be seconds from when they were added, on the same day.
+        let added = try XCTUnwrap(DayText.date(from: "2026-12-01", calendar: calendar))
+        receipt.createdAt = added
+        receipt.date = added.addingTimeInterval(-5)
+
+        let again = try repository.form(for: receipt, calendar: calendar)
+
+        XCTAssertEqual(DayText.string(from: try XCTUnwrap(again.date), calendar: calendar), "2026-07-31")
     }
 
     func testExtractingAgainKeepsSavedValuesTheTextDoesNotGive() throws {

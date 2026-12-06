@@ -40,9 +40,14 @@ struct TransactionRepository {
         } else {
             values.merchantName = saved.merchantName ?? values.merchantName
         }
-        // A date that differs from the day it was added was chosen by the user.
-        if values.day == nil, receipt.date != receipt.createdAt {
-            values.day = DayText.string(from: receipt.date, calendar: calendar)
+        // A date on another day than the one it was added was chosen by the
+        // user, in a version before transactions. Like the merchant, it wins over
+        // the text, unless the text is being read again. Days are compared, not
+        // instants: receipts added by hand back then got two clock readings.
+        let chosenDay = DayText.string(from: receipt.date, calendar: calendar)
+        if chosenDay != DayText.string(from: receipt.createdAt, calendar: calendar),
+           !extractAgain || values.day == nil {
+            values.day = chosenDay
         }
 
         var categoryID = receipt.category?.id

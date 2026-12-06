@@ -143,6 +143,17 @@ final class ParserTests: XCTestCase {
         XCTAssertNil(parse("A SHOP", "01/05/2027").values.day)
     }
 
+    /// Text from a PDF, or typed by the user, can carry the digits of other
+    /// scripts. The date rules match them, so they are read by their value.
+    func testDatesWrittenInOtherDigits() {
+        XCTAssertEqual(parse("A SHOP", "Date: ٣١/٠٧/٢٦").values.day, "2026-07-31")
+        XCTAssertEqual(parse("A SHOP", "٣١ Jul ٢٦").values.day, "2026-07-31")
+        XCTAssertEqual(parse("A SHOP", "Jul ٣١, 2026").values.day, "2026-07-31")
+        XCTAssertEqual(parse("A SHOP", "2026-۰۷-۳۱").values.day, "2026-07-31")
+        XCTAssertEqual(parse("A SHOP", "٣١/٠٧/٢٦ ٢:30").values.time, "02:30")
+        XCTAssertNil(parse("A SHOP", "٣١/٠٢/٢٦").values.day)
+    }
+
     func testQuantityPrintedUnderItsItem() {
         let parsed = parse("MOTOR FACTORS LTD", "WIPER BLADES 14.00", "2 @ 7.00", "TOTAL 14.00")
 
