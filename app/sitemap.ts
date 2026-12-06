@@ -11,10 +11,15 @@ import { EMERGENCY_LANDING_PAGES } from '@/lib/ads/emergencyCampaign';
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl = getSiteUrl();
-  const now = new Date();
   const out: MetadataRoute.Sitemap = [];
   const emittedUrls = new Set<string>();
-  const excludedPathPattern = /^\/(?:admin|api|auth|login|dashboard|tracking|checkout)(?:\/|$)/;
+  // Private areas, plus /services/* which permanently redirects to
+  // /mobile-tyre-fitting/*: a sitemap lists final, indexable URLs only.
+  const excludedPathPattern = /^\/(?:admin|api|auth|login|dashboard|tracking|checkout|services)(?:\/|$)/;
+
+  // lastModified is only sent where the project knows a real change date
+  // (articles, comparisons, tyre products). Stamping every page with the
+  // request time would make the field meaningless to crawlers.
 
   function addUrl(path: string, priority: number, freq: 'daily' | 'weekly' | 'monthly') {
     if (excludedPathPattern.test(path)) return;
@@ -22,8 +27,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     if (emittedUrls.has(url)) return;
     emittedUrls.add(url);
     out.push({
-      url: `${baseUrl}${path}`,
-      lastModified: now,
+      url,
       changeFrequency: freq,
       priority,
     });
@@ -34,6 +38,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { path: '/emergency', priority: 0.9, freq: 'weekly' },
     { path: '/emergency-tyre-fitting-near-me', priority: 0.9, freq: 'weekly' },
     { path: '/book', priority: 0.9, freq: 'weekly' },
+    { path: '/quote', priority: 0.6, freq: 'monthly' },
     { path: '/tyres', priority: 0.8, freq: 'weekly' },
     { path: '/pricing-faq', priority: 0.7, freq: 'monthly' },
     { path: '/help', priority: 0.7, freq: 'monthly' },
@@ -105,7 +110,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   try {
     const tyres = await db
-      .select({ slug: tyreProducts.slug })
+      .select({ slug: tyreProducts.slug, updatedAt: tyreProducts.updatedAt })
       .from(tyreProducts)
       .where(eq(tyreProducts.availableNew, true));
     for (const tyre of tyres) {
@@ -113,8 +118,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       if (emittedUrls.has(url)) continue;
       emittedUrls.add(url);
       out.push({
-        url: `${baseUrl}/tyres/${tyre.slug}`,
-        lastModified: now,
+        url,
+        ...(tyre.updatedAt ? { lastModified: tyre.updatedAt } : {}),
         changeFrequency: 'weekly' as const,
         priority: 0.6,
       });

@@ -5,6 +5,7 @@ import { getCityBySlug } from '@/lib/cities';
 import { ServiceAreaContent } from '@/components/seo/ServiceAreaContent';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { getServiceSchema, getBreadcrumbSchema, getFAQSchema } from '@/lib/seo/schemas';
+import { absoluteUrl, buildPageMetadata, DEFAULT_OG_IMAGE } from '@/lib/seo/metadata';
 import { getNeighborhoodEnrichment } from '@/lib/data/neighborhoodEnrichment';
 import { getPriorityServiceAreaParams } from '@/lib/seo/priority';
 import { cityContent } from '@/lib/data/cityContent';
@@ -27,31 +28,16 @@ export async function generateMetadata({ params }: { params: Promise<{ service: 
   const area = getAreaBySlug(citySlug, areaSlug);
   if (!service || !city || !area) return {};
 
-  const enrichment = getNeighborhoodEnrichment(citySlug, areaSlug);
   const description = `${service.name} in ${area.name}, ${city.name} (${area.postcode}). Available 24/7 at your home, work or roadside. ${SEO_RESPONSE_TIME_MINUTES} min response. Book online.`;
 
-  return {
-    title: { absolute: `${service.name} ${area.name} ${area.postcode} | Tyre Rescue` },
+  return buildPageMetadata({
+    title: `${service.name} ${area.name} ${area.postcode} | Tyre Rescue`,
+    absoluteTitle: true,
     description,
-    keywords: [
-      `${service.name.toLowerCase()} ${area.name.toLowerCase()}`,
-      `${service.name.toLowerCase()} ${area.postcode}`,
-      `tyre fitting ${area.name.toLowerCase()}`,
-      `mobile tyre ${area.name.toLowerCase()}`,
-      `tyre repair ${area.name.toLowerCase()}`,
-      `tyre fitting ${area.postcode}`,
-      ...(enrichment?.landmarks.slice(0, 3).map(l => `tyre fitting near ${l.toLowerCase()}`) ?? []),
-    ].join(', '),
-    openGraph: {
-      title: `${service.name} in ${area.name}, ${city.name} | Tyre Rescue`,
-      description,
-      url: `https://www.tyrerescue.uk/${service.slug}/${city.slug}/${area.slug}`,
-      images: [{ url: 'https://www.tyrerescue.uk/images/home/slide-1.webp', width: 1200, height: 630, alt: `${service.name} in ${area.name}, ${city.name}` }],
-    },
-    alternates: {
-      canonical: `https://www.tyrerescue.uk/${service.slug}/${city.slug}/${area.slug}`,
-    },
-  };
+    path: `/${service.slug}/${city.slug}/${area.slug}`,
+    socialTitle: `${service.name} in ${area.name}, ${city.name} | Tyre Rescue`,
+    image: { ...DEFAULT_OG_IMAGE, alt: `${service.name} in ${area.name}, ${city.name}` },
+  });
 }
 
 export default async function ServiceAreaPage({ params }: { params: Promise<{ service: string; city: string; area: string }> }) {
@@ -98,6 +84,8 @@ export default async function ServiceAreaPage({ params }: { params: Promise<{ se
         postcode: area.postcode,
         county: city.county,
         mapUrl: `https://maps.google.com/?q=${area.lat},${area.lng}`,
+        serviceSlug: service.slug,
+        url: absoluteUrl(`/${service.slug}/${city.slug}/${area.slug}`),
       })} />
       <JsonLd data={getBreadcrumbSchema([
         { name: 'Home', path: '/' },

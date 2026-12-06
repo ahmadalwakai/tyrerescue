@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 export const metadata: Metadata = {
-  title: 'Download Driver App | Tyre Rescue',
+  title: 'Download Driver App',
   description:
     'Download the Tyre Rescue Driver app for Android. Accept jobs, navigate to customers, and manage your tyre fitting schedule on the go.',
   robots: { index: false, follow: false },

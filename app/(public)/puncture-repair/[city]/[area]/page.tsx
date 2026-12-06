@@ -93,7 +93,7 @@ export default async function PunctureRepairLocalPage({ params }: PunctureRepair
         <EmergencyTrustBar />
         <EmergencyServiceCards />
         <EmergencyPricingSection />
-        <EmergencyCoverageSection currentArea={serviceArea} />
+        <EmergencyCoverageSection currentArea={serviceArea} kind="puncture" />
         <EmergencyFaq framed />
       </main>
       <Footer />
@@ -102,9 +102,13 @@ export default async function PunctureRepairLocalPage({ params }: PunctureRepair
       <JsonLd
         data={buildEmergencyBreadcrumbJsonLd([
           { name: 'Home', path: '/' },
-          { name: 'Puncture Repair', path: '/puncture-repair/glasgow/city-centre' },
+          { name: 'Puncture Repair', path: '/puncture-repair' },
           {
-            name: `${serviceArea.cityName} ${serviceArea.areaName}`,
+            name: serviceArea.cityName,
+            path: `/puncture-repair/${serviceArea.citySlug}`,
+          },
+          {
+            name: serviceArea.areaName,
             path: serviceArea.punctureRepairPath ?? serviceArea.emergencyPath,
           },
         ])}

@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { competitors, getCompetitorBySlug } from '@/lib/data/competitors';
 import { ComparisonContent } from './ComparisonContent';
 import { JsonLd } from '@/components/seo/JsonLd';
+import { buildPageMetadata } from '@/lib/seo/metadata';
 
 interface Props {
   params: Promise<{ slug: string }>;
@@ -21,19 +22,15 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const data = getCompetitorBySlug(slug);
   if (!data) return {};
 
-  return {
+  return buildPageMetadata({
     title: data.metaTitle,
+    // Every comparison title already names Tyre Rescue.
+    absoluteTitle: /Tyre Rescue/i.test(data.metaTitle),
     description: data.metaDescription,
-    alternates: { canonical: `https://www.tyrerescue.uk/compare/${data.slug}` },
-    openGraph: {
-      title: data.metaTitle,
-      description: data.metaDescription,
-      url: `https://www.tyrerescue.uk/compare/${data.slug}`,
-      siteName: 'Tyre Rescue',
-      type: 'article',
-    },
-    keywords: data.keywords,
-  };
+    path: `/compare/${data.slug}`,
+    type: 'article',
+    modifiedTime: data.lastModified,
+  });
 }
 
 function buildComparisonJsonLd(slug: string) {

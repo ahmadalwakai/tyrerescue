@@ -1318,7 +1318,7 @@ export function HomePage() {
                   _hover={{ borderColor: colors.accent, color: colors.accent }}
                   transition="all 0.2s"
                 >
-                  <Link href={`/services/${city.slug}`}>
+                  <Link href={`/mobile-tyre-fitting/${city.slug}`}>
                     <Box
                       bg={colors.card}
                       borderWidth="1px"
