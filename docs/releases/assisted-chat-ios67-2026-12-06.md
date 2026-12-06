@@ -21,6 +21,10 @@ with the same request body as before.
   the branch and workflow). The build dialog kept reporting "codemagic.yaml not found"
   for the new branch, although the file is valid and the build machine read it. The
   upload does not request beta or App Store review.
+- App Store Connect, checked after processing: build 67 "Ready to Submit", expires
+  in 90 days, in the two internal groups `ts` and `ty` (both have access to all
+  builds). The external group is not associated with it, and the owner decided
+  internal testing is enough, so no external beta review was requested.
 
 ## What is in it since build 66
 
@@ -56,7 +60,6 @@ newer Xcode before then.
 
 ## Not verified
 
-- App Store Connect processing and the internal TestFlight groups.
 - The app on a device.
 
 ## State of the branches
