@@ -4,7 +4,7 @@
 import { createContext, useContext, useEffect } from 'react';
 import { useAdminNotifications } from '@/lib/notifications/use-admin-notifications';
 import { AdminNotificationToast } from './AdminNotificationToast';
-import { registerServiceWorker } from '@/lib/notifications/push-subscription';
+import { registerServiceWorker, resyncPushSubscription } from '@/lib/notifications/push-subscription';
 
 type NotificationContextType = ReturnType<typeof useAdminNotifications>;
 
@@ -29,7 +29,9 @@ export function AdminNotificationProvider({
 
   // Register service worker for Web Push on mount
   useEffect(() => {
-    registerServiceWorker();
+    void registerServiceWorker().then((registration) => {
+      if (registration) void resyncPushSubscription();
+    });
   }, []);
 
   return (

@@ -48,6 +48,9 @@ export async function PATCH(request: Request, { params }: Props) {
   const [driverUser] = driver.userId
     ? await db.select().from(users).where(eq(users.id, driver.userId)).limit(1)
     : [undefined];
+  if (driverUser?.staffSuspendedAt) {
+    return NextResponse.json({ error: 'This driver is suspended. Reactivate them before assigning jobs.' }, { status: 409 });
+  }
 
   const [booking] = await db.select().from(bookings).where(eq(bookings.refNumber, ref)).limit(1);
   if (!booking) {

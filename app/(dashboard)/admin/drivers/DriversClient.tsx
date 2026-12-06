@@ -41,6 +41,8 @@ interface Driver {
   currentLng: string | null;
   locationAt: string | null;
   createdAt: string | null;
+  suspendedAt: string | null;
+  suspensionReason: string | null;
   activeJobRef: string | null;
   driverSituation: DriverSituation | null;
 }
@@ -63,7 +65,8 @@ function statusColor(status: string): string {
 
 export function DriversClient({ drivers: initialDrivers }: Props) {
   const router = useRouter();
-  const [drivers] = useState(initialDrivers);
+  // Read props directly: router.refresh() re-renders with fresh server data.
+  const drivers = initialDrivers;
 
   // Create form
   const [showForm, setShowForm] = useState(false);
@@ -82,6 +85,13 @@ export function DriversClient({ drivers: initialDrivers }: Props) {
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const [deleteHasHistory, setDeleteHasHistory] = useState(false);
+
+  // Suspend / reactivate state
+  const [accessTarget, setAccessTarget] = useState<Driver | null>(null);
+  const [suspendReason, setSuspendReason] = useState('');
+  const [accessLoading, setAccessLoading] = useState(false);
+  const [accessError, setAccessError] = useState('');
 
   // Search/filter
   const [search, setSearch] = useState('');
@@ -172,22 +182,79 @@ export function DriversClient({ drivers: initialDrivers }: Props) {
   }
 
   // ── DELETE ──
+  function startDelete(driverId: string) {
+    setDeleteId(driverId);
+    setDeleteError('');
+    setDeleteHasHistory(false);
+  }
+
+  function cancelDelete() {
+    setDeleteId(null);
+    setDeleteError('');
+    setDeleteHasHistory(false);
+  }
+
   async function handleDelete() {
     if (!deleteId) return;
     setDeleteLoading(true);
     setDeleteError('');
+    setDeleteHasHistory(false);
     try {
       const res = await fetch(`/api/admin/drivers/${deleteId}`, { method: 'DELETE' });
       if (!res.ok) {
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
+        if (data.code === 'DRIVER_HAS_HISTORY') setDeleteHasHistory(true);
         throw new Error(data.error || 'Failed to delete');
       }
       setDeleteId(null);
+      setSuccess('Driver deleted');
       router.refresh();
     } catch (err) {
       setDeleteError(err instanceof Error ? err.message : 'Failed to delete');
     } finally {
       setDeleteLoading(false);
+    }
+  }
+
+  // ── SUSPEND / REACTIVATE ──
+  function startAccessChange(driver: Driver) {
+    setAccessTarget(driver);
+    setSuspendReason('');
+    setAccessError('');
+    cancelDelete();
+  }
+
+  function cancelAccessChange() {
+    setAccessTarget(null);
+    setSuspendReason('');
+    setAccessError('');
+  }
+
+  async function handleAccessChange() {
+    if (!accessTarget?.userId) return;
+    const suspending = !accessTarget.suspendedAt;
+    if (suspending && suspendReason.trim().length < 3) {
+      setAccessError('Enter a short reason (at least 3 characters).');
+      return;
+    }
+    setAccessLoading(true);
+    setAccessError('');
+    try {
+      const res = await fetch(`/api/admin/staff/${accessTarget.userId}/access`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(suspending ? { action: 'suspend', reason: suspendReason.trim() } : { action: 'reactivate' }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not update this driver');
+      setAccessTarget(null);
+      setSuspendReason('');
+      setSuccess(data.message || (suspending ? 'Driver suspended' : 'Driver reactivated'));
+      router.refresh();
+    } catch (err) {
+      setAccessError(err instanceof Error ? err.message : 'Could not update this driver');
+    } finally {
+      setAccessLoading(false);
     }
   }
 
@@ -219,7 +286,9 @@ export function DriversClient({ drivers: initialDrivers }: Props) {
 
   // ── FILTER ──
   const filtered = drivers.filter((d) => {
-    if (filterStatus !== 'all') {
+    if (filterStatus === 'suspended') {
+      if (!d.suspendedAt) return false;
+    } else if (filterStatus !== 'all') {
       if (filterStatus === 'online') {
         const p = getPresence(d);
         if (p === 'offline') return false;
@@ -260,6 +329,7 @@ export function DriversClient({ drivers: initialDrivers }: Props) {
             <option value="all">All Statuses</option>
             <option value="online">Online</option>
             <option value="offline">Offline</option>
+            <option value="suspended">Suspended</option>
             {STATUS_OPTIONS.filter((s) => s.value !== 'offline').map((s) => (
               <option key={s.value} value={s.value}>{s.label}</option>
             ))}
@@ -317,19 +387,63 @@ export function DriversClient({ drivers: initialDrivers }: Props) {
         </Box>
       )}
 
+      {/* Suspend / reactivate confirmation */}
+      {accessTarget && (
+        <Box bg={accessTarget.suspendedAt ? 'rgba(34,197,94,0.08)' : 'rgba(245,158,11,0.08)'} border="1px solid"
+          borderColor={accessTarget.suspendedAt ? 'green.500' : 'orange.400'} borderRadius="md" p={4} style={anim.scaleIn('0.2s')}>
+          <Text color={accessTarget.suspendedAt ? 'green.400' : 'orange.300'} fontWeight="600" mb={2}>
+            {accessTarget.suspendedAt ? `Reactivate ${accessTarget.name}` : `Suspend ${accessTarget.name}`}
+          </Text>
+          {accessTarget.suspendedAt ? (
+            <Text color={c.text} fontSize="sm" mb={3}>
+              They will be able to sign in again with their password. Nothing else changes.
+            </Text>
+          ) : (
+            <>
+              <Text color={c.text} fontSize="sm" mb={3}>
+                They are signed out of the driver app and the website straight away, go offline, stop receiving job
+                notifications and cannot sign in or reset their password. Their jobs, messages and history are kept.
+                {accessTarget.activeJobRef ? ` They still have active job #${accessTarget.activeJobRef} — reassign it.` : ''}
+              </Text>
+              <Text fontSize="sm" fontWeight="medium" color={c.muted} mb={1}>Reason (kept in the audit log)</Text>
+              <Input {...inputProps} value={suspendReason} onChange={(e) => setSuspendReason(e.target.value)}
+                placeholder="e.g. Left the company" maxLength={500} mb={3} />
+            </>
+          )}
+          {accessError && <Text color="red.400" fontSize="sm" mb={2}>{accessError}</Text>}
+          <HStack>
+            <Button bg={accessTarget.suspendedAt ? 'green.600' : 'orange.500'} color="white"
+              _hover={{ bg: accessTarget.suspendedAt ? 'green.700' : 'orange.600' }} onClick={handleAccessChange} disabled={accessLoading}>
+              {accessLoading ? <Spinner size="sm" /> : accessTarget.suspendedAt ? 'Yes, Reactivate' : 'Yes, Suspend'}
+            </Button>
+            <Button variant="outline" borderColor={c.border} color={c.muted} onClick={cancelAccessChange}>Cancel</Button>
+          </HStack>
+        </Box>
+      )}
+
       {/* Delete confirmation */}
       {deleteId && (
         <Box bg="rgba(239,68,68,0.08)" border="1px solid" borderColor="red.500" borderRadius="md" p={4} style={anim.scaleIn('0.2s')}>
           <Text color="red.400" fontWeight="600" mb={2}>Delete Driver</Text>
           <Text color={c.text} fontSize="sm" mb={3}>
-            Are you sure? This will permanently delete the driver account and unlink all their completed bookings. Active bookings must be reassigned first.
+            This permanently deletes a driver account that has never had a job. A driver with job history cannot be
+            deleted — suspend them instead so their bookings keep their driver.
           </Text>
           {deleteError && <Text color="red.400" fontSize="sm" mb={2}>{deleteError}</Text>}
           <HStack>
-            <Button bg="red.500" color="white" _hover={{ bg: 'red.600' }} onClick={handleDelete} disabled={deleteLoading}>
-              {deleteLoading ? <Spinner size="sm" /> : 'Yes, Delete'}
-            </Button>
-            <Button variant="outline" borderColor={c.border} color={c.muted} onClick={() => { setDeleteId(null); setDeleteError(''); }}>Cancel</Button>
+            {deleteHasHistory ? (
+              <Button bg="orange.500" color="white" _hover={{ bg: 'orange.600' }} onClick={() => {
+                const target = drivers.find((d) => d.id === deleteId);
+                if (target) startAccessChange(target);
+              }} disabled={!drivers.find((d) => d.id === deleteId && !d.suspendedAt)}>
+                Suspend instead
+              </Button>
+            ) : (
+              <Button bg="red.500" color="white" _hover={{ bg: 'red.600' }} onClick={handleDelete} disabled={deleteLoading}>
+                {deleteLoading ? <Spinner size="sm" /> : 'Yes, Delete'}
+              </Button>
+            )}
+            <Button variant="outline" borderColor={c.border} color={c.muted} onClick={cancelDelete}>Cancel</Button>
           </HStack>
         </Box>
       )}
@@ -396,6 +510,14 @@ export function DriversClient({ drivers: initialDrivers }: Props) {
                             ))}
                           </NativeSelect.Field>
                         </NativeSelect.Root>
+                      ) : driver.suspendedAt ? (
+                        <HStack gap={2} title={driver.suspensionReason ? `Reason: ${driver.suspensionReason}` : undefined}>
+                          <Box w="8px" h="8px" borderRadius="full" bg="orange.400" />
+                          <VStack align="start" gap={0}>
+                            <Text fontSize="sm" fontWeight="600" color="orange.300">Suspended</Text>
+                            <Text fontSize="xs" color={c.muted}>since {formatDate(driver.suspendedAt)}</Text>
+                          </VStack>
+                        </HStack>
                       ) : (
                         <HStack gap={2}>
                           <Box w="8px" h="8px" borderRadius="full" bg={statusColor(driver.status)} />
@@ -450,7 +572,12 @@ export function DriversClient({ drivers: initialDrivers }: Props) {
                           <Button size="xs" variant="outline" borderColor={c.border} color={c.muted} _hover={{ borderColor: c.accent, color: c.accent }} onClick={() => startEdit(driver)}>
                             Edit
                           </Button>
-                          <Button size="xs" variant="outline" borderColor={c.border} color={c.muted} _hover={{ borderColor: 'red.400', color: 'red.400' }} onClick={() => setDeleteId(driver.id)}>
+                          <Button size="xs" variant="outline" borderColor={c.border} color={c.muted}
+                            _hover={{ borderColor: driver.suspendedAt ? 'green.400' : 'orange.400', color: driver.suspendedAt ? 'green.400' : 'orange.400' }}
+                            onClick={() => startAccessChange(driver)} disabled={!driver.userId}>
+                            {driver.suspendedAt ? 'Reactivate' : 'Suspend'}
+                          </Button>
+                          <Button size="xs" variant="outline" borderColor={c.border} color={c.muted} _hover={{ borderColor: 'red.400', color: 'red.400' }} onClick={() => startDelete(driver.id)}>
                             Delete
                           </Button>
                         </HStack>
@@ -508,7 +635,12 @@ export function DriversClient({ drivers: initialDrivers }: Props) {
                     <Flex justify="space-between" align="center" mb={2}>
                       <Text fontWeight="bold" color={c.text}>{driver.name}</Text>
                       <HStack gap={1}>
-                        {(() => {
+                        {driver.suspendedAt ? (
+                          <>
+                            <Box w="8px" h="8px" borderRadius="full" bg="orange.400" />
+                            <Text fontSize="xs" fontWeight="medium" color="orange.300">Suspended</Text>
+                          </>
+                        ) : (() => {
                           const p = getPresence(driver);
                           const pColor = PRESENCE_COLORS[p];
                           return (
@@ -532,25 +664,36 @@ export function DriversClient({ drivers: initialDrivers }: Props) {
                     <Text fontSize="sm" color={c.muted} mb={2}>{driver.phone || 'No phone'}</Text>
 
                     {/* Quick status change */}
-                    <Box mb={3}>
-                      <NativeSelect.Root size="sm">
-                        <NativeSelect.Field
-                          bg={c.surface}
-                          color={c.text}
-                          borderColor={c.border}
-                          value={driver.status || 'offline'}
-                          onChange={(e) => handleStatusChange(driver.id, e.target.value)}
-                        >
-                          {STATUS_OPTIONS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-                        </NativeSelect.Field>
-                      </NativeSelect.Root>
-                    </Box>
+                    {driver.suspendedAt ? (
+                      <Text fontSize="xs" color={c.muted} mb={3}>
+                        Suspended since {formatDate(driver.suspendedAt)}{driver.suspensionReason ? ` — ${driver.suspensionReason}` : ''}
+                      </Text>
+                    ) : (
+                      <Box mb={3}>
+                        <NativeSelect.Root size="sm">
+                          <NativeSelect.Field
+                            bg={c.surface}
+                            color={c.text}
+                            borderColor={c.border}
+                            value={driver.status || 'offline'}
+                            onChange={(e) => handleStatusChange(driver.id, e.target.value)}
+                          >
+                            {STATUS_OPTIONS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+                          </NativeSelect.Field>
+                        </NativeSelect.Root>
+                      </Box>
+                    )}
 
                     <Flex gap={2}>
                       <Button size="xs" variant="outline" borderColor={c.border} color={c.muted} _hover={{ borderColor: c.accent, color: c.accent }} onClick={() => startEdit(driver)} flex={1} minH="36px">
                         Edit
                       </Button>
-                      <Button size="xs" variant="outline" borderColor={c.border} color={c.muted} _hover={{ borderColor: 'red.400', color: 'red.400' }} onClick={() => setDeleteId(driver.id)} flex={1} minH="36px">
+                      <Button size="xs" variant="outline" borderColor={c.border} color={c.muted}
+                        _hover={{ borderColor: driver.suspendedAt ? 'green.400' : 'orange.400', color: driver.suspendedAt ? 'green.400' : 'orange.400' }}
+                        onClick={() => startAccessChange(driver)} disabled={!driver.userId} flex={1} minH="36px">
+                        {driver.suspendedAt ? 'Reactivate' : 'Suspend'}
+                      </Button>
+                      <Button size="xs" variant="outline" borderColor={c.border} color={c.muted} _hover={{ borderColor: 'red.400', color: 'red.400' }} onClick={() => startDelete(driver.id)} flex={1} minH="36px">
                         Delete
                       </Button>
                     </Flex>

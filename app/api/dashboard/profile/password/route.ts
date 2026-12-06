@@ -5,6 +5,7 @@ import { users } from '@/lib/db/schema';
 import { eq } from 'drizzle-orm';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
+import { isStaffRole, replaceStaffPassword } from '@/lib/auth/staff-access';
 
 const passwordSchema = z.object({
   currentPassword: z.string().min(1),
@@ -43,6 +44,17 @@ export async function POST(request: Request) {
   }
 
   const hash = await bcrypt.hash(parsed.data.newPassword, 12);
+
+  // Staff: store it and end every session (this browser included) in one
+  // step, so a stolen device or forgotten browser cannot stay signed in.
+  if (isStaffRole(session.user.role)) {
+    const changed = await replaceStaffPassword({ userId: session.user.id, role: session.user.role,
+      previousHash: user.passwordHash, newHash: hash });
+    if (!changed) {
+      return NextResponse.json({ error: 'Your password was changed elsewhere. Please sign in again.' }, { status: 409 });
+    }
+    return NextResponse.json({ success: true, signInAgain: true });
+  }
 
   await db
     .update(users)

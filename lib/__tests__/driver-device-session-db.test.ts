@@ -47,6 +47,10 @@ beforeAll(async () => {
   }
   const migration = readFileSync('drizzle/migrations/0033_driver_device_sessions.sql', 'utf8');
   await pg.exec(migration); await pg.exec(migration);
+  // 0048 stamps each driver device session with its staff session generation.
+  const staffAccess = readFileSync('drizzle/migrations/0048_staff_access_controls.sql', 'utf8').split('--> statement-breakpoint')
+    .filter((statement) => /ALTER TABLE (users|driver_device_sessions) /.test(statement)).join(';');
+  await pg.exec(staffAccess); await pg.exec(staffAccess);
   state.db = drizzle(pg, { schema });
 }, 30_000);
 beforeEach(async () => {

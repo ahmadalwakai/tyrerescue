@@ -44,11 +44,13 @@ export async function signMobileToken(payload: {
   driverId?: string;
   sessionVersion?: number;
 }): Promise<string> {
-  const sessionVersion = payload.role === 'customer' ? payload.sessionVersion ?? 0 : undefined;
-  if (sessionVersion !== undefined && (!Number.isSafeInteger(sessionVersion) || sessionVersion < 0)) {
-    throw new Error('Invalid customer session version');
+  // Customer tokens carry customer_session_version, staff tokens carry
+  // staff_session_version; verification compares against the matching column.
+  const sessionVersion = payload.sessionVersion ?? 0;
+  if (!Number.isSafeInteger(sessionVersion) || sessionVersion < 0) {
+    throw new Error('Invalid session version');
   }
-  return new SignJWT({ ...payload, ...(sessionVersion === undefined ? {} : { sessionVersion }), purpose: PURPOSE })
+  return new SignJWT({ ...payload, sessionVersion, purpose: PURPOSE })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuer(ISSUER)
     .setAudience(AUDIENCE)

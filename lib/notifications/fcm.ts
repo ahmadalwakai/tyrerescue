@@ -438,6 +438,27 @@ export async function subscribeTokensToFcmTopic(
   tokens: string[],
   topic: string,
 ): Promise<TopicSubscriptionResult> {
+  return changeFcmTopicMembership('batchAdd', tokens, topic);
+}
+
+/**
+ * Remove raw FCM device tokens from a topic, so a signed-out or suspended
+ * installation stops receiving topic broadcasts.
+ *
+ * Endpoint: POST https://iid.googleapis.com/iid/v1:batchRemove
+ */
+export async function unsubscribeTokensFromFcmTopic(
+  tokens: string[],
+  topic: string,
+): Promise<TopicSubscriptionResult> {
+  return changeFcmTopicMembership('batchRemove', tokens, topic);
+}
+
+async function changeFcmTopicMembership(
+  operation: 'batchAdd' | 'batchRemove',
+  tokens: string[],
+  topic: string,
+): Promise<TopicSubscriptionResult> {
   if (tokens.length === 0) {
     return { successCount: 0, failureCount: 0 };
   }
@@ -454,8 +475,11 @@ export async function subscribeTokensToFcmTopic(
       return { successCount: 0, failureCount: tokens.length, error: 'Failed to obtain FCM access token' };
     }
 
-    const res = await fetch('https://iid.googleapis.com/iid/v1:batchAdd', {
+    const res = await fetch(`https://iid.googleapis.com/iid/v1:${operation}`, {
       method: 'POST',
+      // Callers await this after their database change has committed; a slow
+      // Google endpoint must not stall that response.
+      signal: AbortSignal.timeout(8_000),
       headers: {
         'Authorization': `Bearer ${accessToken}`,
         'access_token_auth': 'true',

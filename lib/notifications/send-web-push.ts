@@ -12,8 +12,8 @@ export async function sendWebPushToAll(payload: PushPayload): Promise<void> {
   // Dynamic import — web-push is server-only
   const webpush = await import('web-push');
   const { db } = await import('@/lib/db');
-  const { pushSubscriptions } = await import('@/lib/db/schema');
-  const { eq } = await import('drizzle-orm');
+  const { pushSubscriptions, users } = await import('@/lib/db/schema');
+  const { and, eq, isNull, sql } = await import('drizzle-orm');
 
   const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
   const vapidPrivateKey = process.env.VAPID_PRIVATE_KEY;
@@ -28,10 +28,22 @@ export async function sendWebPushToAll(payload: PushPayload): Promise<void> {
 
   webpush.setVapidDetails(vapidSubject, vapidPublicKey, vapidPrivateKey);
 
-  const subscriptions = await db
-    .select()
+  // Only browsers of current, verified, unsuspended administrators, saved
+  // under the account's current session generation. A subscription that
+  // outlived a suspension, demotion or password change (or was saved by a
+  // request in flight at that moment) is never used.
+  const rows = await db
+    .select({ id: pushSubscriptions.id, endpoint: pushSubscriptions.endpoint,
+      p256dh: pushSubscriptions.p256dh, auth: pushSubscriptions.auth })
     .from(pushSubscriptions)
-    .where(eq(pushSubscriptions.isActive, true));
+    .innerJoin(users, sql`${users.id}::text = ${pushSubscriptions.userId}`)
+    .where(and(eq(pushSubscriptions.isActive, true), eq(users.role, 'admin'),
+      eq(users.emailVerified, true), isNull(users.staffSuspendedAt),
+      eq(pushSubscriptions.staffSessionVersion, users.staffSessionVersion)));
+  // One browser profile can hold rows for several admins who signed in there;
+  // it gets each notification once.
+  const seenEndpoints = new Set<string>();
+  const subscriptions = rows.filter((row) => !seenEndpoints.has(row.endpoint) && Boolean(seenEndpoints.add(row.endpoint)));
 
   if (subscriptions.length === 0) return;
 
@@ -64,7 +76,7 @@ export async function sendWebPushToAll(payload: PushPayload): Promise<void> {
           await db
             .update(pushSubscriptions)
             .set({ isActive: false, updatedAt: new Date() })
-            .where(eq(pushSubscriptions.id, sub.id));
+            .where(eq(pushSubscriptions.endpoint, sub.endpoint));
         } else {
           console.error(
             '[WebPush] Send failed for endpoint:',

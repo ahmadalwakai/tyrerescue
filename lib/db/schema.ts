@@ -20,6 +20,7 @@ import {
   real,
   doublePrecision,
   customType,
+  type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 
 const bytea = customType<{ data: Buffer; notNull: true; default: false }>({
@@ -72,6 +73,13 @@ export const users = pgTable('users', {
   customerSessionVersion: integer('customer_session_version').notNull().default(0),
   customerSuspendedAt: timestamp('customer_suspended_at', { withTimezone: true }),
   customerSuspensionReason: varchar('customer_suspension_reason', { length: 500 }),
+  // Staff (admin/driver) access controls. Bumping the version ends every web
+  // session and signed app token; suspension blocks sign-in without deleting
+  // any record. Pre-migration tokens belong to generation zero.
+  staffSessionVersion: integer('staff_session_version').notNull().default(0),
+  staffSuspendedAt: timestamp('staff_suspended_at', { withTimezone: true }),
+  staffSuspensionReason: varchar('staff_suspension_reason', { length: 500 }),
+  staffSuspendedBy: uuid('staff_suspended_by').references((): AnyPgColumn => users.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at', { withTimezone: true }).default(sql`NOW()`),
   updatedAt: timestamp('updated_at', { withTimezone: true }).default(sql`NOW()`),
 });
@@ -117,6 +125,8 @@ export const adminDeviceSessions = pgTable('admin_device_sessions', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   revokedAt: timestamp('revoked_at', { withTimezone: true }),
   revokedBy: uuid('revoked_by').references(() => users.id, { onDelete: 'set null' }),
+  /** users.staff_session_version this session was issued under; any later move ends it. */
+  staffSessionVersion: integer('staff_session_version').notNull().default(0),
 }, (table) => [index('admin_device_sessions_user_idx').on(table.userId)]);
 
 // Driver installations explicitly opt in after password authentication. The
@@ -134,6 +144,8 @@ export const driverDeviceSessions = pgTable('driver_device_sessions', {
   lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  /** users.staff_session_version this session was issued under; any later move ends it. */
+  staffSessionVersion: integer('staff_session_version').notNull().default(0),
 }, (table) => [index('driver_device_sessions_user_idx').on(table.userId)]);
 
 // OAuth accounts table (for Google sign-in etc.)
@@ -1335,6 +1347,8 @@ export const pushSubscriptions = pgTable('push_subscriptions', {
   isActive: boolean('is_active').default(true).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  /** users.staff_session_version of the session that saved it; a later move stops delivery. */
+  staffSessionVersion: integer('staff_session_version').notNull().default(0),
 });
 
 // ──────────────────────────────────────────────

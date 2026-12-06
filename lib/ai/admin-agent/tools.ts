@@ -545,12 +545,14 @@ const assignDriverToBooking: ToolDefinition = {
     }
 
     const [driver] = await db
-      .select({ id: drivers.id, userId: drivers.userId })
+      .select({ id: drivers.id, userId: drivers.userId, suspendedAt: users.staffSuspendedAt })
       .from(drivers)
+      .leftJoin(users, eq(drivers.userId, users.id))
       .where(eq(drivers.id, parsed.data.driverId))
       .limit(1);
 
     if (!driver) return { success: false, error: `Driver ${parsed.data.driverId} not found` };
+    if (driver.suspendedAt) return { success: false, error: 'This driver is suspended. Reactivate them before assigning jobs.' };
 
     const assignedAt = new Date();
     const updates: Record<string, unknown> = {

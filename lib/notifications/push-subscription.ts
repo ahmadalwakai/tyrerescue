@@ -81,6 +81,27 @@ export async function subscribeToPush(): Promise<boolean> {
   }
 }
 
+/**
+ * Re-save this browser's existing push subscription, without prompting.
+ * A password change or suspension removes every saved subscription of that
+ * account; the browser the admin signs back in with restores its own here.
+ */
+export async function resyncPushSubscription(): Promise<void> {
+  try {
+    if (!isPushSupported() || Notification.permission !== 'granted') return;
+    const registration = await navigator.serviceWorker.ready;
+    const subscription = await registration.pushManager.getSubscription();
+    if (!subscription) return;
+    await fetch('/api/admin/admin-notifications/subscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ subscription: subscription.toJSON(), userAgent: navigator.userAgent }),
+    });
+  } catch {
+    // Best effort: the notifications page toggle can still re-enable push.
+  }
+}
+
 export async function unsubscribeFromPush(): Promise<boolean> {
   try {
     const registration = await navigator.serviceWorker.ready;

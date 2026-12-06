@@ -4,6 +4,7 @@ import { adminPushTokens } from '@/lib/db/schema';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { getMobileAdminUser, unauthorizedResponse } from '../_lib';
 import { registerDeviceBoundAdminPush } from '@/lib/notifications/admin-device-push';
+import { joinUrgentBookingsTopic } from '@/lib/notifications/urgent-topic-membership';
 
 function isExpoPushToken(token: string): boolean {
   return token.startsWith('ExponentPushToken[') || token.startsWith('ExpoPushToken[');
@@ -56,7 +57,12 @@ export async function POST(request: NextRequest) {
   try {
     const deviceRegistration = await registerDeviceBoundAdminPush(request, user.id, token.trim(), safePlatform);
     if (deviceRegistration !== null) {
-      return deviceRegistration ? NextResponse.json({ ok: true, registered: true }) : unauthorizedResponse();
+      if (!deviceRegistration) return unauthorizedResponse();
+      // Signing out, a password change or a suspension removes the device from
+      // the urgent topic; the app re-registers here after every sign-in but
+      // keeps a local "already subscribed" flag, so rejoin from the server.
+      if (safePlatform === 'android') await joinUrgentBookingsTopic(token.trim());
+      return NextResponse.json({ ok: true, registered: true });
     }
 
     // Legacy clients replace only unlinked native registrations. Managed
@@ -85,6 +91,7 @@ export async function POST(request: NextRequest) {
       });
 
     console.log(`[native-alert-token] Native token registered user=${user.id} tokenSuffix=${token.trim().slice(-8)}`);
+    if (safePlatform === 'android') await joinUrgentBookingsTopic(token.trim());
 
     return NextResponse.json({ ok: true, registered: true });
   } catch (err) {

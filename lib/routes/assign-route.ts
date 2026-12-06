@@ -51,12 +51,13 @@ export async function assignRouteToDriver(input: { routeId: string; driverId?: u
   if (!isUuid(driverId)) throw new RouteError('Choose a driver for this route first', 400);
 
   const [driver] = await db
-    .select({ id: drivers.id, userId: drivers.userId, name: users.name, phone: users.phone })
+    .select({ id: drivers.id, userId: drivers.userId, name: users.name, phone: users.phone, suspendedAt: users.staffSuspendedAt })
     .from(drivers)
     .innerJoin(users, eq(drivers.userId, users.id))
     .where(eq(drivers.id, driverId))
     .limit(1);
   if (!driver) throw new RouteError('Driver not found', 404);
+  if (driver.suspendedAt) throw new RouteError('This driver is suspended. Reactivate them before assigning a route.', 409);
 
   if (driverId !== route.driverId) {
     const [taken] = await db

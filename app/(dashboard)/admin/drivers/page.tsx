@@ -37,6 +37,8 @@ export default async function AdminDriversPage() {
         name: users.name,
         email: users.email,
         phone: users.phone,
+        suspendedAt: users.staffSuspendedAt,
+        suspensionReason: users.staffSuspensionReason,
       })
       .from(drivers)
       .innerJoin(users, eq(drivers.userId, users.id))
@@ -101,6 +103,8 @@ export default async function AdminDriversPage() {
       currentLng: d.currentLng?.toString() ?? null,
       locationAt: d.locationAt?.toISOString() ?? null,
       createdAt: d.createdAt?.toISOString() ?? null,
+      suspendedAt: d.suspendedAt?.toISOString() ?? null,
+      suspensionReason: d.suspensionReason ?? null,
       activeJobRef: activeBooking?.refNumber ?? null,
       driverSituation: activeBooking
         ? calculateDriverSituation({

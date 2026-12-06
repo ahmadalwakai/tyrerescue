@@ -43,6 +43,7 @@ export async function POST(req: NextRequest) {
           auth: subscription.keys.auth,
           userAgent: userAgent ?? null,
           isActive: true,
+          staffSessionVersion: session.user.sessionVersion ?? 0,
           updatedAt: new Date(),
         })
         .where(eq(pushSubscriptions.id, existing[0].id));
@@ -53,6 +54,7 @@ export async function POST(req: NextRequest) {
         p256dh: subscription.keys.p256dh,
         auth: subscription.keys.auth,
         userAgent: userAgent ?? null,
+        staffSessionVersion: session.user.sessionVersion ?? 0,
       });
     }
 

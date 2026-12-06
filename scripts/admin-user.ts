@@ -19,7 +19,9 @@
  * - Sets role='admin' and emailVerified=true so the mobile login endpoint
  *   (/api/mobile/admin/auth/login) accepts the account.
  * - If the user already exists, only password / role / emailVerified are updated.
- *   Name is left untouched unless creating a new row.
+ *   Name is left untouched unless creating a new row. Like a password reset,
+ *   that also signs the account out of every browser and app device.
+ * - Does not lift a staff suspension; the owner reactivates suspended staff.
  * - Never prints the password or password hash.
  */
 
@@ -97,16 +99,51 @@ async function createOrUpdateAdmin(email: string, password: string, name: string
     .limit(1);
 
   if (existing) {
-    await db
-      .update(users)
-      .set({
-        passwordHash,
-        role: 'admin',
-        emailVerified: true,
-        updatedAt: new Date(),
-      })
-      .where(eq(users.id, existing.id));
-    console.log(`Updated existing user → admin: ${email}`);
+    // One statement, like a password reset: moving the staff session
+    // generation ends web sessions and signed app tokens, and every device
+    // session and push registration of the account goes with it.
+    const result = await db.execute<{ suspended: boolean; removedPushTokens: string[] | null }>(sql`
+      WITH changed AS (
+        UPDATE users SET password_hash = ${passwordHash}, role = 'admin', email_verified = TRUE,
+          updated_at = NOW(), staff_session_version = staff_session_version + 1
+        WHERE id = ${existing.id}::uuid
+        RETURNING id, staff_suspended_at
+      ), admin_sessions_revoked AS (
+        UPDATE admin_device_sessions SET revoked_at = NOW()
+        WHERE user_id IN (SELECT id FROM changed) AND revoked_at IS NULL
+      ), driver_sessions_revoked AS (
+        UPDATE driver_device_sessions SET revoked_at = NOW()
+        WHERE user_id IN (SELECT id FROM changed) AND revoked_at IS NULL
+      ), admin_push_removed AS (
+        -- Registrations of older builds that belong to no device session stay,
+        -- as on a password reset: those phones never register again.
+        DELETE FROM admin_push_tokens WHERE user_id IN (SELECT id FROM changed) AND device_session_id IS NOT NULL
+        RETURNING token
+      ), web_push_removed AS (
+        DELETE FROM push_subscriptions WHERE user_id IN (SELECT id::text FROM changed)
+      ), reset_links_removed AS (
+        DELETE FROM password_reset_tokens WHERE user_id IN (SELECT id FROM changed)
+      )
+      SELECT staff_suspended_at IS NOT NULL AS suspended,
+        COALESCE((SELECT array_agg(token) FROM admin_push_removed), ARRAY[]::text[]) AS "removedPushTokens"
+      FROM changed
+    `);
+    console.log(`Updated existing user → admin: ${email} (signed out of every browser and device)`);
+    // Signed-out app devices also leave the urgent-booking broadcast. Best
+    // effort: the account change above is already saved.
+    const removed = (result.rows[0]?.removedPushTokens ?? [])
+      .filter((token) => !token.startsWith('ExponentPushToken[') && !token.startsWith('ExpoPushToken['));
+    if (removed.length > 0) {
+      try {
+        const { isFcmConfigured, unsubscribeTokensFromFcmTopic } = await import('../lib/notifications/fcm');
+        if (isFcmConfigured()) await unsubscribeTokensFromFcmTopic(removed, 'urgent_bookings');
+      } catch (error) {
+        console.warn('Could not remove signed-out devices from urgent alerts:', error instanceof Error ? error.message : error);
+      }
+    }
+    if (result.rows[0]?.suspended) {
+      console.log('Note: this account is suspended and cannot sign in until the owner reactivates it.');
+    }
   } else {
     await db.insert(users).values({
       email,

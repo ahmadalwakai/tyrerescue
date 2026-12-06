@@ -16,7 +16,11 @@ export async function POST(request: Request) {
     if (payload.role !== 'driver' || !payload.driverId) return response({ error: 'Unauthorized' }, 401);
     const user = await getCurrentDriverSessionUser(payload.id, payload.driverId);
     const body = await request.json().catch(() => null);
-    const persistentToken = isDriverDeviceSessionToken(token) ? token : await createDriverDeviceSession(user.id, body?.device);
+    // verifyMobileToken matched the signed token to this generation; a
+    // password change or suspension since then refuses the upgrade.
+    const verifiedVersion = 'sessionVersion' in payload ? payload.sessionVersion : undefined;
+    const persistentToken = isDriverDeviceSessionToken(token) ? token
+      : await createDriverDeviceSession(user.id, body?.device, false, { sessionVersion: verifiedVersion ?? 0 });
     return response({ token: persistentToken, user: { id: user.id, email: user.email,
       name: user.name, role: user.role, driverId: user.driverId } });
   } catch (error) {

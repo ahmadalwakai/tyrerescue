@@ -2,7 +2,7 @@ import bcrypt from 'bcryptjs';
 import { db, users } from '@/lib/db';
 import { eq } from 'drizzle-orm';
 import { signMobileToken } from '@/lib/auth';
-import { adminDeviceSessionMetadataFromRequest, createAdminDeviceSession } from '@/lib/auth/admin-device-sessions';
+import { AdminDeviceSessionUnauthorizedError, adminDeviceSessionMetadataFromRequest, createAdminDeviceSession } from '@/lib/auth/admin-device-sessions';
 import { expoDevCorsPreflight, jsonWithExpoDevCors } from '@/lib/api/dev-cors';
 import { checkRateLimit, getClientIp, RATE_LIMITS, logSecurityRejection } from '@/lib/security';
 
@@ -50,12 +50,18 @@ export async function POST(request: Request) {
       return jsonWithExpoDevCors(request, { error: 'Please verify your email before signing in' }, { status: 403 });
     }
 
+    // A suspended administrator gets the same answer as a wrong password.
+    if (user.staffSuspendedAt) {
+      return jsonWithExpoDevCors(request, { error: 'Invalid credentials' }, { status: 401 });
+    }
+
     const token = body?.persistentSession === true ? await createAdminDeviceSession(user.id,
-      adminDeviceSessionMetadataFromRequest(request, body?.device, true)) : await signMobileToken({
+      adminDeviceSessionMetadataFromRequest(request, body?.device, true), { sessionVersion: user.staffSessionVersion }) : await signMobileToken({
       id: user.id,
       email: user.email,
       name: user.name,
       role: 'admin',
+      sessionVersion: user.staffSessionVersion,
     });
 
     return jsonWithExpoDevCors(request, {
@@ -67,7 +73,10 @@ export async function POST(request: Request) {
         role: 'admin',
       },
     }, { headers: { 'Cache-Control': 'private, no-store' } });
-  } catch {
+  } catch (error) {
+    if (error instanceof AdminDeviceSessionUnauthorizedError) {
+      return jsonWithExpoDevCors(request, { error: 'Invalid credentials' }, { status: 401 });
+    }
     return jsonWithExpoDevCors(request, { error: 'Login failed' }, { status: 500 });
   }
 }

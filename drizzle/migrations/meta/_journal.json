@@ -337,6 +337,13 @@
       "when": 1796299200000,
       "tag": "0047_route_planner_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1796385600000,
+      "tag": "0048_staff_access_controls",
+      "breakpoints": true
     }
   ]
 }

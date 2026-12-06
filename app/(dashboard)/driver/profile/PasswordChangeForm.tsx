@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { signOut } from 'next-auth/react';
 import { Box, VStack, Text, Input, Button, HStack, Spinner } from '@chakra-ui/react';
 import { colorTokens as c, inputProps } from '@/lib/design-tokens';
 
@@ -45,15 +46,21 @@ export function PasswordChangeForm() {
         }),
       });
 
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const data = await res.json();
         throw new Error(data.error || 'Failed to change password');
       }
 
-      setSuccess('Password changed successfully');
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
+      if (data.signInAgain) {
+        // Every session, this browser included, was signed out.
+        setSuccess('Password changed. Please sign in again with your new password.');
+        window.setTimeout(() => { void signOut({ callbackUrl: '/login' }); }, 1500);
+        return;
+      }
+      setSuccess('Password changed successfully');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to change password');
     } finally {

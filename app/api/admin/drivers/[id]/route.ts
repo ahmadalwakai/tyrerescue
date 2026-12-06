@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/auth';
-import { db, users, drivers, bookings, notifications, bookingMessages, driverNotifications, chatSessions } from '@/lib/db';
-import { eq, and, sql, notInArray } from 'drizzle-orm';
+import { db, users, drivers, bookings } from '@/lib/db';
+import { eq, and, sql } from 'drizzle-orm';
 import { createAdminNotification } from '@/lib/notifications';
+import { deleteDriverWithoutHistory, DRIVER_HAS_HISTORY_MESSAGE } from '@/lib/admin/driver-removal';
 
 // GET /api/admin/drivers/[id] — fetch single driver with stats
 export async function GET(
@@ -26,6 +27,8 @@ export async function GET(
         name: users.name,
         email: users.email,
         phone: users.phone,
+        suspendedAt: users.staffSuspendedAt,
+        suspensionReason: users.staffSuspensionReason,
       })
       .from(drivers)
       .innerJoin(users, eq(drivers.userId, users.id))
@@ -52,6 +55,7 @@ export async function GET(
       currentLng: driver.currentLng?.toString() ?? null,
       locationAt: driver.locationAt?.toISOString() ?? null,
       createdAt: driver.createdAt?.toISOString() ?? null,
+      suspendedAt: driver.suspendedAt?.toISOString() ?? null,
       totalJobs: Number(stats?.totalJobs ?? 0),
       completedJobs: Number(stats?.completedJobs ?? 0),
       activeJobs: Number(stats?.activeJobs ?? 0),
@@ -76,13 +80,18 @@ export async function PUT(
 
     // Find the driver
     const [driver] = await db
-      .select({ id: drivers.id, userId: drivers.userId })
+      .select({ id: drivers.id, userId: drivers.userId, suspendedAt: users.staffSuspendedAt })
       .from(drivers)
+      .innerJoin(users, eq(drivers.userId, users.id))
       .where(eq(drivers.id, id))
       .limit(1);
 
     if (!driver || !driver.userId) {
       return NextResponse.json({ error: 'Driver not found' }, { status: 404 });
+    }
+
+    if (driver.suspendedAt && body.status !== undefined && body.status !== 'offline') {
+      return NextResponse.json({ error: 'This driver is suspended. Reactivate them before changing their status.' }, { status: 409 });
     }
 
     // Update user fields (name, email, phone)
@@ -155,7 +164,8 @@ export async function PUT(
   }
 }
 
-// DELETE /api/admin/drivers/[id] — delete driver (cascade deletes user too)
+// DELETE /api/admin/drivers/[id] — delete a driver account that has no job history.
+// Drivers with history are kept (suspend them instead) so no booking loses its driver.
 export async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -163,49 +173,17 @@ export async function DELETE(
   try {
     await requireAdmin();
     const { id } = await params;
-
-    const [driver] = await db
-      .select({ id: drivers.id, userId: drivers.userId })
-      .from(drivers)
-      .where(eq(drivers.id, id))
-      .limit(1);
-
-    if (!driver || !driver.userId) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
       return NextResponse.json({ error: 'Driver not found' }, { status: 404 });
     }
 
-    // Check for active bookings
-    const [active] = await db
-      .select({ count: sql<number>`count(*)` })
-      .from(bookings)
-      .where(
-        and(
-          eq(bookings.driverId, id),
-          notInArray(bookings.status, ['completed', 'cancelled', 'refunded', 'refunded_partial', 'cancelled_refund_pending', 'draft'])
-        )
-      );
-
-    if (Number(active?.count) > 0) {
-      return NextResponse.json(
-        { error: 'Cannot delete driver with active bookings. Reassign or complete them first.' },
-        { status: 409 }
-      );
+    const outcome = await deleteDriverWithoutHistory(id);
+    if (outcome === 'not_found') {
+      return NextResponse.json({ error: 'Driver not found' }, { status: 404 });
     }
-
-    // Unlink driver from completed bookings (keep booking history)
-    await db
-      .update(bookings)
-      .set({ driverId: null })
-      .where(eq(bookings.driverId, id));
-
-    // Clean up non-cascading FK references before deleting user
-    await db.delete(notifications).where(eq(notifications.userId, driver.userId));
-    await db.delete(driverNotifications).where(eq(driverNotifications.driverId, id));
-    await db.delete(bookingMessages).where(eq(bookingMessages.senderId, driver.userId));
-    await db.delete(chatSessions).where(eq(chatSessions.userId, driver.userId));
-
-    // Delete user (cascades to driver record and accounts)
-    await db.delete(users).where(eq(users.id, driver.userId));
+    if (outcome === 'has_history') {
+      return NextResponse.json({ error: DRIVER_HAS_HISTORY_MESSAGE, code: 'DRIVER_HAS_HISTORY' }, { status: 409 });
+    }
 
     return NextResponse.json({ success: true });
   } catch (error) {

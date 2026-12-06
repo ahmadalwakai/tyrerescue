@@ -7,9 +7,16 @@ import { addSSEListener } from '@/lib/notifications';
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
+/** How often an open stream re-checks that its admin is still signed in. */
+const ACCESS_RECHECK_MS = 30_000;
+
 export async function GET(req: NextRequest) {
+  let adminId: string;
+  let sessionVersion: number | undefined;
   try {
-    await requireAdmin();
+    const session = await requireAdmin();
+    adminId = session.user.id;
+    sessionVersion = session.user.sessionVersion;
   } catch (error) {
     if (error instanceof Error && error.message.includes('Forbidden')) {
       return new Response('Admin access required', { status: 403 });
@@ -34,16 +41,10 @@ export async function GET(req: NextRequest) {
         }
       });
 
-      const keepalive = setInterval(() => {
-        try {
-          controller.enqueue(encoder.encode(': keepalive\n\n'));
-        } catch {
-          clearInterval(keepalive);
-          unsubscribe();
-        }
-      }, 30_000);
-
-      req.signal.addEventListener('abort', () => {
+      let closed = false;
+      const close = () => {
+        if (closed) return;
+        closed = true;
         clearInterval(keepalive);
         unsubscribe();
         try {
@@ -51,7 +52,30 @@ export async function GET(req: NextRequest) {
         } catch {
           // Already closed
         }
-      });
+      };
+
+      // The sign-in check above runs once. A suspension or password change
+      // must also end a stream that is already open; the reconnect is then
+      // refused by requireAdmin.
+      const keepalive = setInterval(async () => {
+        try {
+          const { currentStaffAccount } = await import('@/lib/auth/staff-access');
+          if (!await currentStaffAccount(adminId, 'admin', sessionVersion)) {
+            close();
+            return;
+          }
+        } catch {
+          // A database blip keeps the stream, as the session check does.
+        }
+        if (closed) return;
+        try {
+          controller.enqueue(encoder.encode(': keepalive\n\n'));
+        } catch {
+          close();
+        }
+      }, ACCESS_RECHECK_MS);
+
+      req.signal.addEventListener('abort', close);
     },
   });
 

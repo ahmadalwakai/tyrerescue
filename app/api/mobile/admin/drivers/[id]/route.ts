@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
-import { and, eq, inArray, notInArray, sql } from 'drizzle-orm';
-import { db, users, drivers, bookings, notifications, bookingMessages, driverNotifications, chatSessions } from '@/lib/db';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import { db, users, drivers, bookings } from '@/lib/db';
+import { deleteDriverWithoutHistory, DRIVER_HAS_HISTORY_MESSAGE } from '@/lib/admin/driver-removal';
 import { getMobileAdminUser, unauthorizedResponse } from '@/app/api/mobile/admin/_lib';
 import { haversineDistanceMiles } from '@/lib/mapbox';
 import { GARAGE_LOCATION } from '@/lib/garage';
@@ -44,6 +45,8 @@ export async function GET(request: Request, { params }: Props) {
       currentLng: drivers.currentLng,
       locationAt: drivers.locationAt,
       createdAt: drivers.createdAt,
+      suspendedAt: users.staffSuspendedAt,
+      suspensionReason: users.staffSuspensionReason,
     })
     .from(drivers)
     .innerJoin(users, eq(drivers.userId, users.id))
@@ -110,6 +113,7 @@ export async function GET(request: Request, { params }: Props) {
     currentLng: driver.currentLng?.toString() ?? null,
     locationAt: driver.locationAt?.toISOString() ?? null,
     createdAt: driver.createdAt?.toISOString() ?? null,
+    suspendedAt: driver.suspendedAt?.toISOString() ?? null,
     totalJobs: Number(stats?.totalJobs || 0),
     completedJobs: Number(stats?.completedJobs || 0),
     activeJobs: Number(stats?.activeJobs || 0),
@@ -142,9 +146,13 @@ export async function PUT(request: Request, { params }: Props) {
   const { id } = await params;
   const body = await request.json();
 
-  const [driver] = await db.select({ id: drivers.id, userId: drivers.userId }).from(drivers).where(eq(drivers.id, id)).limit(1);
+  const [driver] = await db.select({ id: drivers.id, userId: drivers.userId, suspendedAt: users.staffSuspendedAt })
+    .from(drivers).innerJoin(users, eq(drivers.userId, users.id)).where(eq(drivers.id, id)).limit(1);
   if (!driver || !driver.userId) {
     return NextResponse.json({ error: 'Driver not found' }, { status: 404 });
+  }
+  if (driver.suspendedAt && body.status !== undefined && String(body.status) !== 'offline') {
+    return NextResponse.json({ error: 'This driver is suspended. Reactivate them before changing their status.' }, { status: 409 });
   }
 
   const userUpdates: Record<string, unknown> = {};
@@ -193,27 +201,19 @@ export async function DELETE(request: Request, { params }: Props) {
   if (!admin) return unauthorizedResponse();
 
   const { id } = await params;
-  const [driver] = await db.select({ id: drivers.id, userId: drivers.userId }).from(drivers).where(eq(drivers.id, id)).limit(1);
-
-  if (!driver || !driver.userId) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
     return NextResponse.json({ error: 'Driver not found' }, { status: 404 });
   }
 
-  const [active] = await db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(bookings)
-    .where(and(eq(bookings.driverId, id), notInArray(bookings.status, ['completed', 'cancelled', 'refunded', 'refunded_partial', 'draft'])));
-
-  if (Number(active?.count || 0) > 0) {
-    return NextResponse.json({ error: 'Cannot delete driver with active bookings' }, { status: 409 });
+  // Only a driver with no job history can be deleted, in a single step;
+  // anyone else is suspended instead so bookings never lose their driver.
+  const outcome = await deleteDriverWithoutHistory(id);
+  if (outcome === 'not_found') {
+    return NextResponse.json({ error: 'Driver not found' }, { status: 404 });
   }
-
-  await db.update(bookings).set({ driverId: null }).where(eq(bookings.driverId, id));
-  await db.delete(notifications).where(eq(notifications.userId, driver.userId));
-  await db.delete(driverNotifications).where(eq(driverNotifications.driverId, id));
-  await db.delete(bookingMessages).where(eq(bookingMessages.senderId, driver.userId));
-  await db.delete(chatSessions).where(eq(chatSessions.userId, driver.userId));
-  await db.delete(users).where(eq(users.id, driver.userId));
+  if (outcome === 'has_history') {
+    return NextResponse.json({ error: DRIVER_HAS_HISTORY_MESSAGE, code: 'DRIVER_HAS_HISTORY' }, { status: 409 });
+  }
 
   return NextResponse.json({ success: true });
 }

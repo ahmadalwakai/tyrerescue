@@ -37,14 +37,20 @@ function rawToken(type: string) {
 beforeAll(async () => {
   await pg.exec(`CREATE TABLE users (id uuid PRIMARY KEY, name text NOT NULL, email text UNIQUE NOT NULL, phone text,
     role text NOT NULL, password_hash text, email_verified boolean, customer_session_version integer NOT NULL DEFAULT 0,
-    customer_suspended_at timestamptz, customer_suspension_reason text, created_at timestamptz, updated_at timestamptz);
+    customer_suspended_at timestamptz, customer_suspension_reason text, staff_session_version integer NOT NULL DEFAULT 0,
+    staff_suspended_at timestamptz, created_at timestamptz, updated_at timestamptz);
     CREATE TABLE customer_email_changes (id uuid DEFAULT gen_random_uuid() PRIMARY KEY, user_id uuid REFERENCES users(id), token_hash text UNIQUE,
       previous_email text, new_email text, session_version integer, expires_at timestamptz, used_at timestamptz, created_at timestamptz DEFAULT now());
     CREATE TABLE audit_logs (actor_user_id uuid REFERENCES users(id), actor_role text, entity_type text, entity_id uuid, action text, before_json jsonb, after_json jsonb, user_agent text);
     CREATE TABLE bookings (id uuid DEFAULT gen_random_uuid() PRIMARY KEY, user_id uuid REFERENCES users(id));
     CREATE TABLE accounts (user_id uuid REFERENCES users(id));
     CREATE TABLE customer_push_tokens (id uuid DEFAULT gen_random_uuid() PRIMARY KEY, user_id uuid REFERENCES users(id));
-    CREATE TABLE customer_live_activities (booking_id uuid REFERENCES bookings(id), owner_user_id uuid REFERENCES users(id));`);
+    CREATE TABLE customer_live_activities (booking_id uuid REFERENCES bookings(id), owner_user_id uuid REFERENCES users(id));
+    CREATE TABLE admin_device_sessions (id uuid DEFAULT gen_random_uuid() PRIMARY KEY, user_id uuid REFERENCES users(id), revoked_at timestamptz, revoked_by uuid);
+    CREATE TABLE driver_device_sessions (id uuid DEFAULT gen_random_uuid() PRIMARY KEY, user_id uuid REFERENCES users(id), revoked_at timestamptz);
+    CREATE TABLE admin_push_tokens (id uuid DEFAULT gen_random_uuid() PRIMARY KEY, user_id uuid REFERENCES users(id), device_session_id uuid, token text);
+    CREATE TABLE drivers (id uuid DEFAULT gen_random_uuid() PRIMARY KEY, user_id uuid REFERENCES users(id), push_token text, push_token_platform text);
+    CREATE TABLE push_subscriptions (id uuid DEFAULT gen_random_uuid() PRIMARY KEY, user_id text, endpoint text);`);
   for (const table of ['password_reset_tokens', 'email_verification_tokens']) await pg.exec(`CREATE TABLE ${table} (
     id uuid DEFAULT gen_random_uuid() PRIMARY KEY, user_id uuid REFERENCES users(id), token_hash text, email text,
     session_version integer, expires_at timestamptz, used boolean DEFAULT false)`);

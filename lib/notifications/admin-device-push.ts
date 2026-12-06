@@ -3,16 +3,22 @@ import { sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { adminPushTokens } from '@/lib/db/schema';
 
-/** A revoked linked installation must not remain an iOS push recipient. */
+/** Only an active, unsuspended administrator receives admin pushes, and a
+ * revoked linked installation must not remain a push recipient. */
 export function activeAdminPushSession() {
-  return sql`(${adminPushTokens.deviceSessionId} IS NULL OR EXISTS (
+  return sql`(EXISTS (
+    SELECT 1 FROM users push_owner
+    WHERE push_owner.id = ${adminPushTokens.userId}
+      AND push_owner.role = 'admin' AND push_owner.email_verified = TRUE
+      AND push_owner.staff_suspended_at IS NULL
+  ) AND (${adminPushTokens.deviceSessionId} IS NULL OR EXISTS (
     SELECT 1 FROM admin_device_sessions push_session
-    JOIN users push_user ON push_user.id = push_session.user_id
+    JOIN users session_owner ON session_owner.id = push_session.user_id
     WHERE push_session.id = ${adminPushTokens.deviceSessionId}
       AND push_session.user_id = ${adminPushTokens.userId}
       AND push_session.revoked_at IS NULL
-      AND push_user.role = 'admin' AND push_user.email_verified = TRUE
-  ))`;
+      AND push_session.staff_session_version = session_owner.staff_session_version
+  )))`;
 }
 
 /**

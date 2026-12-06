@@ -11,6 +11,7 @@ import { db, users, accounts, drivers } from '@/lib/db';
 import { errors as joseErrors } from 'jose';
 import { signMobileToken, verifySignedMobileToken } from './auth/mobile-token';
 import { decideGoogleSignIn } from './auth/google-link';
+import { isStaffRole, staffSessionGeneration } from './auth/staff-session';
 import { eq, and, isNull, sql } from 'drizzle-orm';
 import {
   hashPassword as hashPasswordValue,
@@ -100,7 +101,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           .limit(1);
 
         if (!user || !user.passwordHash || !['customer', 'driver', 'admin'].includes(user.role)
-          || (user.role === 'customer' && user.customerSuspendedAt)) {
+          || (user.role === 'customer' && user.customerSuspendedAt)
+          || (user.role !== 'customer' && user.staffSuspendedAt)) {
           return null;
         }
 
@@ -124,6 +126,13 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             eq(users.passwordHash, user.passwordHash), eq(users.email, user.email), eq(users.emailVerified, true),
           )).limit(1);
           if (!unchanged) return null;
+        } else {
+          const [unchanged] = await db.select({ id: users.id }).from(users).where(and(
+            eq(users.id, user.id), eq(users.role, user.role), isNull(users.staffSuspendedAt),
+            eq(users.staffSessionVersion, user.staffSessionVersion),
+            eq(users.passwordHash, user.passwordHash), eq(users.email, user.email), eq(users.emailVerified, true),
+          )).limit(1);
+          if (!unchanged) return null;
         }
 
         return {
@@ -131,7 +140,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           email: user.email,
           name: user.name,
           role: user.role as 'customer' | 'driver' | 'admin',
-          ...(user.role === 'customer' ? { sessionVersion: user.customerSessionVersion } : {}),
+          sessionVersion: user.role === 'customer' ? user.customerSessionVersion : user.staffSessionVersion,
         };
       },
     }),
@@ -158,7 +167,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         .limit(1);
 
       if (existing && (!['customer', 'driver', 'admin'].includes(existing.role)
-        || (existing.role === 'customer' && existing.customerSuspendedAt))) return false;
+        || (existing.role === 'customer' && existing.customerSuspendedAt)
+        || (existing.role !== 'customer' && existing.staffSuspendedAt))) return false;
       // Resolve an existing provider identity before considering email linking.
       // It must never be silently reassigned to a different customer by email.
       const [providerLink] = await db.select({ userId: accounts.userId }).from(accounts)
@@ -195,7 +205,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       user.email = authenticated.email;
       user.name = authenticated.name;
       user.role = authenticated.role as 'customer' | 'driver' | 'admin';
-      user.sessionVersion = authenticated.role === 'customer' ? authenticated.customerSessionVersion : undefined;
+      user.sessionVersion = authenticated.role === 'customer' ? authenticated.customerSessionVersion : authenticated.staffSessionVersion;
       return true;
     },
     async jwt({ token, user, account }) {
@@ -210,7 +220,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         token.email = user.email;
         token.name = user.name;
         token.role = user.role;
-        if (user.role === 'customer') token.sessionVersion = user.sessionVersion;
+        token.sessionVersion = user.sessionVersion;
       }
       if (token.role === 'customer') {
         if (typeof token.id !== 'string') return null;
@@ -221,6 +231,25 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         // This is the validated existing generation, never the latest DB
         // version assigned to a rolling/renewed session after revocation.
         token.sessionVersion = customer.sessionVersion;
+      } else if (isStaffRole(token.role)) {
+        if (typeof token.id !== 'string') return null;
+        // Loaded on demand like the device-session modules: staff-access is
+        // server-only, and lib/auth must stay importable by the tsx scripts.
+        const { currentStaffAccount } = await import('./auth/staff-access');
+        let staff: Awaited<ReturnType<typeof currentStaffAccount>>;
+        try {
+          staff = await currentStaffAccount(token.id, token.role, token.sessionVersion);
+        } catch (error) {
+          // Any error here clears the session cookie. A database outage must
+          // not sign every admin and driver out, so only a confirmed
+          // suspension, role change or newer session generation ends it.
+          console.error('[auth] staff session check unavailable', error instanceof Error ? error.message : error);
+          return token;
+        }
+        if (!staff) return null;
+        token.email = staff.email;
+        token.name = staff.name;
+        token.sessionVersion = staff.sessionVersion;
       }
       return token;
     },
@@ -231,6 +260,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         session.user.name = token.name as string;
         session.user.role = token.role as 'customer' | 'driver' | 'admin';
         if (token.role === 'customer') session.user.sessionVersion = customerVersion(token.sessionVersion) ?? undefined;
+        else if (isStaffRole(token.role)) session.user.sessionVersion = staffSessionGeneration(token.sessionVersion) ?? undefined;
       }
       return session;
     },
@@ -311,17 +341,21 @@ export async function verifyMobileToken(token: string) {
   // failure propagates unchanged so callers answer 5xx, never a false 401.
   if (payload.role === 'driver') {
     const { getCurrentDriverSessionUser, DriverDeviceSessionUnauthorizedError } = await import('./auth/driver-device-sessions');
+    const sessionVersion = staffSessionGeneration(payload.sessionVersion);
+    if (sessionVersion === null) throw new joseErrors.JWTInvalid('Driver session is no longer active');
     try {
-      return await getCurrentDriverSessionUser(payload.id, payload.driverId);
+      return await getCurrentDriverSessionUser(payload.id, payload.driverId, { sessionVersion });
     } catch (error) {
       if (error instanceof DriverDeviceSessionUnauthorizedError) throw new joseErrors.JWTInvalid('Driver account is no longer active');
       throw error;
     }
   }
   if (payload.role === 'admin') {
-    const [admin] = await db.select({ id: users.id }).from(users)
-      .where(and(eq(users.id, payload.id), eq(users.role, 'admin'), eq(users.emailVerified, true))).limit(1);
-    if (!admin) throw new joseErrors.JWTInvalid('Admin account is no longer active');
+    // Suspension, a password change or reset moves the staff session
+    // generation on, ending every signed admin token issued before it.
+    const { currentStaffAccount } = await import('./auth/staff-access');
+    const admin = await currentStaffAccount(payload.id, 'admin', payload.sessionVersion);
+    if (!admin || admin.emailVerified !== true) throw new joseErrors.JWTInvalid('Admin account is no longer active');
   }
   return payload;
 }

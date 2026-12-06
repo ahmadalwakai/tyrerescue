@@ -13,8 +13,9 @@ let pg: PGlite;
 const relay = vi.fn(async (_url: string, options: { body: string }) => ({ ok: true, json: async () => ({ data: JSON.parse(options.body).map(() => ({ status: 'ok' })) }) }));
 beforeAll(async () => {
   pg = new PGlite(); state.db = drizzle(pg, { schema });
-  await pg.exec(`CREATE TABLE users(id uuid PRIMARY KEY, role text, email_verified boolean);
-    CREATE TABLE admin_device_sessions(id uuid PRIMARY KEY, user_id uuid, revoked_at timestamptz);
+  await pg.exec(`CREATE TABLE users(id uuid PRIMARY KEY, role text, email_verified boolean, staff_suspended_at timestamptz,
+      staff_session_version integer NOT NULL DEFAULT 0);
+    CREATE TABLE admin_device_sessions(id uuid PRIMARY KEY, user_id uuid, revoked_at timestamptz, staff_session_version integer NOT NULL DEFAULT 0);
     CREATE TABLE admin_push_tokens(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, token text, platform text, device_session_id uuid);
     INSERT INTO users VALUES ('${admin}','admin',TRUE),('${other}','admin',TRUE),('10000000-0000-4000-8000-000000000003','customer',TRUE),('10000000-0000-4000-8000-000000000004','admin',FALSE);
     INSERT INTO admin_device_sessions VALUES ('20000000-0000-4000-8000-000000000001','${admin}',NOW());

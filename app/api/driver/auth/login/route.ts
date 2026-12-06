@@ -2,7 +2,7 @@ import bcrypt from 'bcryptjs';
 import { db, users, drivers } from '@/lib/db';
 import { eq } from 'drizzle-orm';
 import { signMobileToken } from '@/lib/auth';
-import { createDriverDeviceSession } from '@/lib/auth/driver-device-sessions';
+import { createDriverDeviceSession, DriverDeviceSessionUnauthorizedError } from '@/lib/auth/driver-device-sessions';
 import { expoDevCorsPreflight, jsonWithExpoDevCors } from '@/lib/api/dev-cors';
 import { checkRateLimit, getClientIp, logSecurityRejection } from '@/lib/security';
 
@@ -51,6 +51,11 @@ export async function POST(request: Request) {
       return jsonWithExpoDevCors(request, { error: 'Please verify your email address first' }, { status: 403 });
     }
 
+    // A suspended driver gets the same answer as a wrong password.
+    if (user.staffSuspendedAt) {
+      return jsonWithExpoDevCors(request, { error: 'Invalid credentials' }, { status: 401 });
+    }
+
     // Get driver record
     const [driver] = await db
       .select({ id: drivers.id })
@@ -66,13 +71,16 @@ export async function POST(request: Request) {
       );
     }
 
-    const token = body.persistentSession === true ? await createDriverDeviceSession(user.id, body.device, true) : await signMobileToken({
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      role: user.role,
-      driverId: driver.id,
-    });
+    const token = body.persistentSession === true
+      ? await createDriverDeviceSession(user.id, body.device, true, { sessionVersion: user.staffSessionVersion })
+      : await signMobileToken({
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        role: user.role,
+        driverId: driver.id,
+        sessionVersion: user.staffSessionVersion,
+      });
 
     return jsonWithExpoDevCors(request, {
       token,
@@ -84,7 +92,10 @@ export async function POST(request: Request) {
         driverId: driver.id,
       },
     }, { headers: { 'Cache-Control': 'private, no-store' } });
-  } catch {
+  } catch (error) {
+    if (error instanceof DriverDeviceSessionUnauthorizedError) {
+      return jsonWithExpoDevCors(request, { error: 'Invalid credentials' }, { status: 401 });
+    }
     return jsonWithExpoDevCors(request, { error: 'Login failed' }, { status: 500 });
   }
 }

@@ -3,7 +3,7 @@ import { errors } from 'jose';
 
 const state = vi.hoisted(() => {
   process.env.NEXTAUTH_SECRET = 'isolated-revocation-test-key-not-for-production';
-  return { adminRows: [] as Array<{ id: string }>, driverLookup: vi.fn() };
+  return { adminRows: [] as Array<{ id: string; emailVerified: boolean }>, driverLookup: vi.fn() };
 });
 
 vi.mock('@/lib/db', () => {
@@ -27,7 +27,7 @@ beforeEach(() => {
 
 describe('verifyMobileToken re-checks staff accounts', () => {
   it('accepts an admin token while the user is still a verified admin', async () => {
-    state.adminRows = [{ id: 'admin-1' }];
+    state.adminRows = [{ id: 'admin-1', emailVerified: true }];
     const token = await signMobileToken({ id: 'admin-1', email: 'a@example.com', name: 'A', role: 'admin' });
     await expect(verifyMobileToken(token)).resolves.toMatchObject({ id: 'admin-1', role: 'admin' });
   });
@@ -41,7 +41,7 @@ describe('verifyMobileToken re-checks staff accounts', () => {
     state.driverLookup.mockResolvedValue({ id: 'u-2', sub: 'u-2', email: 'd@example.com', name: 'D', role: 'driver', driverId: 'drv-1' });
     const token = await signMobileToken({ id: 'u-2', email: 'd@example.com', name: 'D', role: 'driver', driverId: 'drv-1' });
     await expect(verifyMobileToken(token)).resolves.toMatchObject({ driverId: 'drv-1' });
-    expect(state.driverLookup).toHaveBeenCalledWith('u-2', 'drv-1');
+    expect(state.driverLookup).toHaveBeenCalledWith('u-2', 'drv-1', { sessionVersion: 0 });
   });
 
   it('rejects a driver token once the driver is removed, as an auth failure', async () => {

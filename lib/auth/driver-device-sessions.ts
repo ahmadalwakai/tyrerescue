@@ -14,6 +14,8 @@ export interface DriverDeviceDetails {
 }
 export interface DriverDeviceSessionPayload {
   id: string; sub: string; email: string; name: string; role: 'driver'; driverId: string;
+  /** Current staff session generation; signed tokens must still match it. */
+  sessionVersion: number;
 }
 export class DriverDeviceSessionUnauthorizedError extends Error {
   constructor() { super('Unauthorized'); this.name = 'DriverDeviceSessionUnauthorizedError'; }
@@ -40,23 +42,34 @@ function parse(token: string): { id: string; hash: Buffer } | null {
 function matches(hash: Buffer, stored: string): boolean {
   return /^[0-9a-f]{64}$/.test(stored) && timingSafeEqual(hash, Buffer.from(stored, 'hex'));
 }
-/** Live account/driver lookup prevents cached identities granting driver access. */
-export async function getCurrentDriverSessionUser(userId: string, expectedDriverId?: string): Promise<DriverDeviceSessionPayload> {
+/** Live account/driver lookup prevents cached identities granting driver access.
+ * A suspended driver, or a signed token from an older session generation, is refused. */
+export async function getCurrentDriverSessionUser(userId: string, expectedDriverId?: string,
+  expected: { sessionVersion?: number } = {}): Promise<DriverDeviceSessionPayload> {
   const [row] = await db.select({ id: users.id, email: users.email, name: users.name, role: users.role,
-    emailVerified: users.emailVerified, driverId: drivers.id }).from(users)
+    emailVerified: users.emailVerified, suspendedAt: users.staffSuspendedAt, sessionVersion: users.staffSessionVersion,
+    driverId: drivers.id }).from(users)
     .innerJoin(drivers, eq(drivers.userId, users.id)).where(eq(users.id, userId)).limit(1);
-  if (!row || row.role !== 'driver' || row.emailVerified !== true ||
-      (expectedDriverId && row.driverId !== expectedDriverId)) throw new DriverDeviceSessionUnauthorizedError();
-  return { id: row.id, sub: row.id, email: row.email, name: row.name, role: 'driver', driverId: row.driverId };
+  if (!row || row.role !== 'driver' || row.emailVerified !== true || row.suspendedAt ||
+      (expectedDriverId && row.driverId !== expectedDriverId) ||
+      (expected.sessionVersion !== undefined && row.sessionVersion !== expected.sessionVersion)) throw new DriverDeviceSessionUnauthorizedError();
+  return { id: row.id, sub: row.id, email: row.email, name: row.name, role: 'driver', driverId: row.driverId,
+    sessionVersion: row.sessionVersion };
 }
-export async function createDriverDeviceSession(userId: string, details: unknown = {}, passwordLogin = false): Promise<string> {
-  const user = await getCurrentDriverSessionUser(userId);
+/** `expected.sessionVersion` is the generation the caller authenticated against:
+ * a password change or suspension since then refuses the new session. */
+export async function createDriverDeviceSession(userId: string, details: unknown = {}, passwordLogin = false,
+  expected: { sessionVersion?: number } = {}): Promise<string> {
+  const user = await getCurrentDriverSessionUser(userId, undefined, expected);
   const id = randomUUID();
   const token = `${PREFIX}${id}.${randomBytes(32).toString('base64url')}`;
   const now = new Date();
   await db.insert(driverDeviceSessions).values({ id, userId: user.id,
     tokenHash: createHash('sha256').update(token).digest('hex'), ...normaliseDriverDeviceDetails(details),
-    lastLoginAt: passwordLogin ? now : null, lastSeenAt: now });
+    lastLoginAt: passwordLogin ? now : null, lastSeenAt: now,
+    // A password change, reset or suspension committing between the check
+    // above and this insert moves the user on, so verification refuses it.
+    staffSessionVersion: user.sessionVersion });
   return token;
 }
 export async function verifyDriverDeviceSession(token: string): Promise<DriverDeviceSessionPayload> {
@@ -64,7 +77,7 @@ export async function verifyDriverDeviceSession(token: string): Promise<DriverDe
   if (!parsed) throw new DriverDeviceSessionUnauthorizedError();
   const [session] = await db.select().from(driverDeviceSessions).where(eq(driverDeviceSessions.id, parsed.id)).limit(1);
   if (!session || !matches(parsed.hash, session.tokenHash) || session.revokedAt) throw new DriverDeviceSessionUnauthorizedError();
-  const user = await getCurrentDriverSessionUser(session.userId);
+  const user = await getCurrentDriverSessionUser(session.userId, undefined, { sessionVersion: session.staffSessionVersion });
   const now = new Date();
   if (!session.lastSeenAt || now.getTime() - session.lastSeenAt.getTime() >= 60_000) {
     try {
@@ -73,6 +86,10 @@ export async function verifyDriverDeviceSession(token: string): Promise<DriverDe
     } catch { /* Activity telemetry cannot expire a valid session. */ }
   }
   return user;
+}
+/** The opaque session id of an already verified driver device token, if it is one. */
+export function driverDeviceSessionIdFromToken(token: string): string | null {
+  return parse(token)?.id ?? null;
 }
 /** A matching secret can revoke itself idempotently even after role removal. */
 export async function revokeDriverDeviceSession(token: string): Promise<boolean> {

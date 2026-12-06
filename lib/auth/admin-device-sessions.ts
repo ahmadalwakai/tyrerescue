@@ -4,6 +4,7 @@ import { isIP } from 'node:net';
 import { and, desc, eq, gte, isNull, lte, or, sql } from 'drizzle-orm';
 import { adminDeviceSessions, db, users } from '@/lib/db';
 import { getClientIp } from '@/lib/security/request-meta';
+import { releaseRemovedAdminPushTokens } from '@/lib/notifications/urgent-topic-membership';
 
 const SESSION_PREFIX = 'acs_v1.';
 const SESSION_PATTERN = /^acs_v1\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.([A-Za-z0-9_-]{43})$/;
@@ -97,10 +98,14 @@ function matchesHash(hash: Buffer, stored: string): boolean {
   return /^[0-9a-f]{64}$/.test(stored) && timingSafeEqual(hash, Buffer.from(stored, 'hex'));
 }
 
-/** Only this opt-in admin app issues these tokens. No plaintext token is persisted. */
-export async function createAdminDeviceSession(userId: string, metadata: AdminDeviceSessionMetadata = {}): Promise<string> {
-  const [user] = await db.select({ id: users.id }).from(users)
-    .where(and(eq(users.id, userId), eq(users.role, 'admin'), eq(users.emailVerified, true))).limit(1);
+/** Only this opt-in admin app issues these tokens. No plaintext token is persisted.
+ * `expected.sessionVersion` is the generation the caller authenticated against:
+ * a password change or suspension since then refuses the new session. */
+export async function createAdminDeviceSession(userId: string, metadata: AdminDeviceSessionMetadata = {},
+  expected: { sessionVersion?: number } = {}): Promise<string> {
+  const [user] = await db.select({ id: users.id, sessionVersion: users.staffSessionVersion }).from(users)
+    .where(and(eq(users.id, userId), eq(users.role, 'admin'), eq(users.emailVerified, true), isNull(users.staffSuspendedAt),
+      ...(expected.sessionVersion === undefined ? [] : [eq(users.staffSessionVersion, expected.sessionVersion)]))).limit(1);
   if (!user) throw new AdminDeviceSessionUnauthorizedError();
   const id = randomUUID();
   const token = `${SESSION_PREFIX}${id}.${randomBytes(32).toString('base64url')}`;
@@ -109,7 +114,10 @@ export async function createAdminDeviceSession(userId: string, metadata: AdminDe
   await db.insert(adminDeviceSessions).values({ id, userId: user.id,
     tokenHash: createHash('sha256').update(token).digest('hex'), ...normaliseAdminDeviceDetails(metadata),
     userAgent: boundedLabel(metadata.userAgent, 256) ?? null, firstIp: ip, lastIp: ip,
-    lastLoginAt: metadata.passwordLogin === true ? now : null, lastSeenAt: now });
+    lastLoginAt: metadata.passwordLogin === true ? now : null, lastSeenAt: now,
+    // A password change, reset or suspension committing between the check
+    // above and this insert moves the user on, so verification refuses it.
+    staffSessionVersion: user.sessionVersion });
   return token;
 }
 
@@ -121,7 +129,8 @@ export async function verifyAdminDeviceSession(token: string): Promise<AdminDevi
     .innerJoin(users, eq(adminDeviceSessions.userId, users.id))
     .where(eq(adminDeviceSessions.id, parsed.id)).limit(1);
   if (!row || !matchesHash(parsed.hash, row.session.tokenHash) || row.session.revokedAt
-    || row.user.role !== 'admin' || row.user.emailVerified !== true) throw new AdminDeviceSessionUnauthorizedError();
+    || row.user.role !== 'admin' || row.user.emailVerified !== true || row.user.staffSuspendedAt
+    || row.session.staffSessionVersion !== row.user.staffSessionVersion) throw new AdminDeviceSessionUnauthorizedError();
   const now = new Date();
   if (!row.session.lastSeenAt || now.getTime() - row.session.lastSeenAt.getTime() >= 60_000) {
     try {
@@ -141,6 +150,11 @@ export async function revokeAdminDeviceSession(token: string): Promise<boolean> 
   return revokeOwnedAdminDeviceSession(session.id, session.userId);
 }
 
+/** The opaque session id of an already verified admin device token, if it is one. */
+export function adminDeviceSessionIdFromToken(token: string): string | null {
+  return parseToken(token)?.id ?? null;
+}
+
 /** Safe for API/push registration consumers; an unverified UUID is never enough. */
 export async function getCurrentAdminDeviceSessionId(token: string, expectedUserId: string): Promise<string | null> {
   if (!isAdminDeviceSessionToken(token)) return null;
@@ -158,15 +172,18 @@ export async function getRevokedAdminDeviceSessionId(token: string): Promise<str
 
 /** Both the credential and its linked push registrations are revoked atomically. */
 export async function revokeOwnedAdminDeviceSession(sessionId: string, userId: string): Promise<boolean> {
-  const result = await db.execute<{ id: string }>(sql`
+  const result = await db.execute<{ id: string; removedPushTokens: string[] | null }>(sql`
     WITH revoked AS (
       UPDATE admin_device_sessions SET revoked_at = COALESCE(revoked_at, NOW()), revoked_by = COALESCE(revoked_by, ${userId}::uuid)
       WHERE id = ${sessionId}::uuid AND user_id = ${userId}::uuid RETURNING id
     ), removed_push AS (
-      DELETE FROM admin_push_tokens WHERE user_id = ${userId}::uuid AND device_session_id IN (SELECT id FROM revoked) RETURNING id
-    ) SELECT id FROM revoked
+      DELETE FROM admin_push_tokens WHERE user_id = ${userId}::uuid AND device_session_id IN (SELECT id FROM revoked) RETURNING token
+    ) SELECT id, COALESCE((SELECT array_agg(token) FROM removed_push), ARRAY[]::text[]) AS "removedPushTokens" FROM revoked
   `);
-  return result.rows.length > 0;
+  if (result.rows.length === 0) return false;
+  // A signed-out or removed device must not keep the urgent-booking broadcast.
+  await releaseRemovedAdminPushTokens(result.rows[0].removedPushTokens);
+  return true;
 }
 
 export async function listAdminDeviceSessions(userId: string, currentSessionId: string | null): Promise<DeviceSessionItem[]> {

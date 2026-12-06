@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { requireDriverMobile, hashPassword, verifyPassword } from '@/lib/auth';
 import { db, users } from '@/lib/db';
 import { eq } from 'drizzle-orm';
+import { driverDeviceSessionIdFromToken } from '@/lib/auth/driver-device-sessions';
+import { replaceStaffPassword } from '@/lib/auth/staff-access';
 
 export async function POST(request: Request) {
   try {
@@ -64,18 +66,24 @@ export async function POST(request: Request) {
     // Hash new password
     const newPasswordHash = await hashPassword(newPassword);
 
-    // Update password
-    await db
-      .update(users)
-      .set({
-        passwordHash: newPasswordHash,
-        updatedAt: new Date(),
-      })
-      .where(eq(users.id, session.user.id));
+    // Store it and sign every other device and browser out in one step. The
+    // app's own device session (already verified above) stays signed in.
+    const authorization = request.headers.get('authorization');
+    const bearer = authorization?.startsWith('Bearer ') ? authorization.slice(7) : '';
+    const keepDriverSessionId = bearer ? driverDeviceSessionIdFromToken(bearer) : null;
+    const changed = await replaceStaffPassword({ userId: session.user.id, role: 'driver',
+      previousHash: dbUser.passwordHash, newHash: newPasswordHash, keepDriverSessionId });
+    if (!changed) {
+      return NextResponse.json(
+        { error: 'Your password was changed elsewhere. Please sign in again.' },
+        { status: 409 }
+      );
+    }
 
     return NextResponse.json({
       success: true,
       message: 'Password changed successfully',
+      signInAgain: !keepDriverSessionId,
     });
   } catch (error) {
     console.error('Error changing password:', error);

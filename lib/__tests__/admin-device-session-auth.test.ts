@@ -2,17 +2,20 @@ import { createHash } from 'node:crypto';
 import { SignJWT, jwtVerify } from 'jose';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-type User = { id: string; email: string; name: string; role: string; emailVerified: boolean; passwordHash: string | null };
+type User = { id: string; email: string; name: string; role: string; emailVerified: boolean; passwordHash: string | null;
+  staffSuspendedAt: Date | null; staffSessionVersion: number };
 type Session = { id: string; userId: string; tokenHash: string; createdAt: Date; revokedAt: Date | null;
   lastSeenAt?: Date | null; lastLoginAt?: Date | null; lastActiveAt?: Date | null; deviceName?: string | null;
   modelName?: string | null; platform?: string | null; osVersion?: string | null; appVersion?: string | null;
-  userAgent?: string | null; firstIp?: string | null; lastIp?: string | null; revokedBy?: string | null };
+  userAgent?: string | null; firstIp?: string | null; lastIp?: string | null; revokedBy?: string | null; staffSessionVersion?: number };
 type Predicate = { column: string; value: unknown; op?: 'gte' | 'lte' } | { any: Predicate[] } | Predicate[];
 const fixture = vi.hoisted(() => {
   process.env.NEXTAUTH_SECRET = 'isolated-session-regression-key-never-a-production-key';
-  const usersTable = { id: 'users.id', email: 'users.email', name: 'users.name', role: 'users.role', emailVerified: 'users.emailVerified' };
+  const usersTable = { id: 'users.id', email: 'users.email', name: 'users.name', role: 'users.role', emailVerified: 'users.emailVerified',
+    staffSuspendedAt: 'users.staffSuspendedAt', staffSessionVersion: 'users.staffSessionVersion' };
   const sessionsTable = Object.fromEntries(['id', 'userId', 'tokenHash', 'revokedAt', 'lastSeenAt', 'lastLoginAt', 'lastActiveAt',
-    'deviceName', 'modelName', 'platform', 'osVersion', 'appVersion', 'userAgent', 'firstIp', 'lastIp', 'createdAt'].map((key) => [key, `session.${key}`]));
+    'deviceName', 'modelName', 'platform', 'osVersion', 'appVersion', 'userAgent', 'firstIp', 'lastIp', 'createdAt', 'staffSessionVersion']
+    .map((key) => [key, `session.${key}`]));
   return { usersTable, sessionsTable, users: [] as User[], sessions: [] as Session[], unavailable: false, telemetryUnavailable: false, seenWrites: 0 };
 });
 vi.mock('drizzle-orm', () => ({ eq: (column: string, value: unknown) => ({ column, value }), and: (...args: Predicate[]) => args,
@@ -94,7 +97,8 @@ function request(body?: unknown, token?: string) {
 }
 beforeEach(() => {
   fixture.sessions = []; fixture.unavailable = false; fixture.telemetryUnavailable = false; fixture.seenWrites = 0;
-  fixture.users = [{ id: adminId, email: 'admin@isolated.invalid', name: 'Test admin', role: 'admin', emailVerified: true, passwordHash: 'mock-hash' }];
+  fixture.users = [{ id: adminId, email: 'admin@isolated.invalid', name: 'Test admin', role: 'admin', emailVerified: true, passwordHash: 'mock-hash',
+    staffSuspendedAt: null, staffSessionVersion: 0 }];
 });
 
 describe('account-scoped signed-in device management', () => {
