@@ -8,6 +8,16 @@ const API_ORIGIN = 'https://api.appstoreconnect.apple.com';
 const MAX_SEGMENT_BYTES = 20 * 1024 * 1024;
 const MAX_EXPANDED_BYTES = 80 * 1024 * 1024;
 const REQUEST_TIMEOUT_MS = 15_000;
+// Apple's names for the report. The live API returned 'App Downloads Standard' on 2 and 6 Dec 2026;
+// in 2024 it was 'App Store Downloads Standard'. Apple says report values are not case sensitive.
+// 'App Downloads Detailed' carries the same downloads split further and has no daily files.
+const DOWNLOAD_REPORT_NAMES = new Set(['app downloads standard', 'app store downloads standard']);
+const isDownloadReport = (name: unknown) => typeof name === 'string' && DOWNLOAD_REPORT_NAMES.has(name.trim().toLowerCase());
+// Download Type values seen in live reports on 6 Dec 2026, normalised by downloadType().
+// An unrecognised value stops the import instead of silently counting it as zero.
+const FIRST_TIME_DOWNLOAD = 'first time download';
+const OTHER_DOWNLOAD_TYPES = new Set(['redownload', 'auto update', 'manual update', 'restore']);
+const downloadType = (value: string) => value.trim().toLowerCase().replace(/[\s_-]+/g, ' ');
 
 export interface AppleCredentials { keyId: string; issuerId: string; privateKey: string }
 export function readAppleCredentials(): AppleCredentials | null {
@@ -63,9 +73,12 @@ export function parseDownloadInstance(segments: string[], processingDate: string
       if (!validDate(date) || date > processingDate || !/^\d+$/.test(countText)) throw new AppleReportError('invalid_report', 'Invalid report value');
       const count = Number(countText);
       if (!Number.isSafeInteger(count)) throw new AppleReportError('invalid_report', 'Invalid report count');
+      // Apple writes 'First-time download'; its documentation capitalises it differently.
+      const type = downloadType(row[columns[2]]);
+      if (type !== FIRST_TIME_DOWNLOAD && !OTHER_DOWNLOAD_TYPES.has(type)) throw new AppleReportError('invalid_report', 'Unknown download type');
       // Presence of other download types establishes a real zero first-time count.
       if (!days.has(date)) days.set(date, 0);
-      if (row[columns[2]].trim() === 'First-time Download') {
+      if (type === FIRST_TIME_DOWNLOAD) {
         const total = days.get(date)! + count;
         if (!Number.isSafeInteger(total)) throw new AppleReportError('invalid_report', 'Invalid report total');
         days.set(date, total);
@@ -130,10 +143,15 @@ export async function downloadAppleReportBatch(
   const hasActiveRequest = reportRequests.some((request) => request.attributes?.accessType === 'ONGOING' && request.attributes.stoppedDueToInactivity !== true);
   const hasSnapshot = reportRequests.some((request) => request.attributes?.accessType === 'ONE_TIME_SNAPSHOT');
   const reportIds = new Set<string>();
+  let listedReports = 0;
   for (const request of reportRequests) {
     const reports = await list(`/v1/analyticsReportRequests/${encodeURIComponent(request.id)}/reports?limit=200`);
-    for (const report of reports) if (report.attributes?.name === 'App Store Downloads') reportIds.add(report.id);
+    listedReports += reports.length;
+    for (const report of reports) if (isDownloadReport(report.attributes?.name)) reportIds.add(report.id);
   }
+  // Apple listing reports without ours means the name changed. Saying so keeps the
+  // last count marked stale; finding nothing would freeze it while it looked current.
+  if (listedReports > 0 && reportIds.size === 0) throw new AppleReportError('invalid_report', 'Download report not found');
   const instances = new Map<string, Resource>();
   for (const reportId of reportIds) {
     const listInstances = await list(`/v1/analyticsReports/${encodeURIComponent(reportId)}/instances?filter%5Bgranularity%5D=DAILY&limit=200`);

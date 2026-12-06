@@ -63,6 +63,9 @@ export async function refreshAppStoreDownloads(now = new Date()): Promise<AppDow
       if (!totals || batch.hasMore || batch.incomplete || !batch.hasActiveRequest) interval = RETRY_MS;
     } catch (error) {
       interval = RETRY_MS;
+      // The admin only sees "stale"; the reason belongs in the server log.
+      console.error('[app-store-downloads] refresh failed:', error instanceof AppleReportError
+        ? `${error.reason}: ${error.message}` : error instanceof Error ? error.message : 'unknown error');
       const message = error instanceof AppleReportError && error.reason === 'access'
         ? 'App Store reporting access is unavailable. Check the reporting key permissions.'
         : 'App Store download reports could not be refreshed. Automatic retry is scheduled.';

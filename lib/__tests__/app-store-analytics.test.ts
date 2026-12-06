@@ -13,7 +13,7 @@ describe('Apple first-time download report interpretation', () => {
   it('counts first downloads across all segments and excludes redownloads, updates, restores, and other apps', () => {
     const days = parseDownloadInstance([
       tsv(row('2026-10-23', 3), row('2026-10-23', 20, 'Redownload'), row('2026-10-23', 80, 'Auto-update'), row('2026-10-23', 7, 'Restore')),
-      tsv(row('2026-10-23', 2), row('2026-10-24', 3, 'Manual update'), row('2026-10-24', 999, 'First-time Download', 'another-app')),
+      tsv(row('2026-10-23', 2, 'First-time download'), row('2026-10-24', 3, 'Manual update'), row('2026-10-24', 999, 'First-time Download', 'another-app')),
     ], '2026-10-25', 'one');
     expect(days).toEqual([
       { date: '2026-10-23', firstTimeDownloads: 5, processingDate: '2026-10-25', instanceId: 'one' },
@@ -25,6 +25,23 @@ describe('Apple first-time download report interpretation', () => {
     const corrected = parseDownloadInstance([tsv(row('2026-10-23', 7))], '2026-10-25', 'new');
     expect(latestDownloadDays([...corrected, ...old, ...corrected])).toEqual(corrected);
     expect(() => latestDownloadDays([...corrected, { ...corrected[0], firstTimeDownloads: 99 }])).toThrow('Conflicting');
+  });
+  it('reads the 12-column layout Apple actually delivers (live report shape, 6 Dec 2026)', () => {
+    const live = [
+      'Date\tApp Name\tApp Apple Identifier\tDownload Type\tApp Version\tDevice\tPlatform Version\tSource Type\tPage Type\tPre-Order\tTerritory\tCounts',
+      '2026-11-29\tTyre Rescue\t6782555222\tFirst-time download\t1.0.7\tiPhone\tiOS 26.6\tWeb referrer\tProduct page\t\tGB\t2',
+      '2026-11-29\tTyre Rescue\t6782555222\tAuto-update\t1.0.7\tiPhone\tiOS 18.7\tWeb referrer\tProduct page\t\tGB\t4',
+      '2026-11-30\tTyre Rescue\t6782555222\tManual update\t1.0.7\tiPhone\tiOS 27.2\tApp Store search\tNo page\t\tGB\t1',
+      '',
+    ].join('\n');
+    expect(parseDownloadInstance([live], '2026-12-01', 'live')).toEqual([
+      { date: '2026-11-29', firstTimeDownloads: 2, processingDate: '2026-12-01', instanceId: 'live' },
+      { date: '2026-11-30', firstTimeDownloads: 0, processingDate: '2026-12-01', instanceId: 'live' },
+    ]);
+  });
+  it('stops on an unrecognised download type instead of counting it as zero', () => {
+    expect(() => parseDownloadInstance([tsv(row('2026-10-23', 4, 'New download'))], '2026-10-25', 'renamed')).toThrow('Unknown download type');
+    expect(parseDownloadInstance([tsv(row('2026-10-23', 4, 'New download', 'another-app'))], '2026-10-25', 'other')).toEqual([]);
   });
   it('does not invent zero from empty/header-only data and rejects malformed fields', () => {
     expect(parseDownloadInstance([tsv()], '2026-10-25', 'empty')).toEqual([]);
@@ -49,8 +66,8 @@ describe('Apple report API pagination and segment integrity', () => {
     const pages: Record<string, unknown> = {
       '/v1/apps/6782555222/analyticsReportRequests?limit=200': { data: [{ id: 'ongoing', attributes: { accessType: 'ONGOING' } }], links: { next: 'https://api.appstoreconnect.apple.com/requests-page-two' } },
       '/requests-page-two': { data: [{ id: 'snapshot', attributes: { accessType: 'ONE_TIME_SNAPSHOT' } }] },
-      '/v1/analyticsReportRequests/ongoing/reports?limit=200': { data: [{ id: 'standard', attributes: { name: 'App Store Downloads' } }, { id: 'detailed', attributes: { name: 'App Store Downloads Detailed' } }] },
-      '/v1/analyticsReportRequests/snapshot/reports?limit=200': { data: [{ id: 'standard', attributes: { name: 'App Store Downloads' } }] },
+      '/v1/analyticsReportRequests/ongoing/reports?limit=200': { data: [{ id: 'standard', attributes: { name: 'App Downloads Standard' } }, { id: 'detailed', attributes: { name: 'App Downloads Detailed' } }] },
+      '/v1/analyticsReportRequests/snapshot/reports?limit=200': { data: [{ id: 'standard', attributes: { name: 'App Downloads Standard' } }] },
       '/v1/analyticsReports/standard/instances?filter%5Bgranularity%5D=DAILY&limit=200': { data: [{ id: 'one', attributes: { processingDate: '2026-10-25', granularity: 'DAILY' } }, { id: 'monthly', attributes: { processingDate: '2026-10-25', granularity: 'MONTHLY' } }] },
       '/v1/analyticsReportInstances/one/segments?limit=200': { data: downloads.map((download, index) => ({ id: `segment-${index}`, attributes: { url: `https://reporting.s3.amazonaws.com/${index}.gz`, sizeInBytes: download.length, checksum: createHash('md5').update(download).digest('hex') } })) },
     };
@@ -92,6 +109,25 @@ describe('Apple report API pagination and segment integrity', () => {
       ? new Response(new Uint8Array(empty) as BodyInit) : f.fetcher(input, init);
     const result = await downloadAppleReportBatch(credentials, new Set(), fetcher);
     expect(result).toMatchObject({ days: [], processedInstanceIds: ['one'], incomplete: false, hasMore: false });
+  });
+  it('fails loudly when Apple lists reports but none has the download report name', async () => {
+    const f = fixture();
+    const renamed = { data: [{ id: 'standard', attributes: { name: 'App Store Downloads' } }] };
+    f.pages['/v1/analyticsReportRequests/ongoing/reports?limit=200'] = renamed;
+    f.pages['/v1/analyticsReportRequests/snapshot/reports?limit=200'] = renamed;
+    await expect(downloadAppleReportBatch(credentials, new Set(), f.fetcher)).rejects.toThrow('Download report not found');
+  });
+  it('also accepts the name Apple used in 2024, in any letter case', async () => {
+    const f = fixture();
+    f.pages['/v1/analyticsReportRequests/ongoing/reports?limit=200'] = { data: [{ id: 'standard', attributes: { name: 'App Store Downloads Standard' } }] };
+    f.pages['/v1/analyticsReportRequests/snapshot/reports?limit=200'] = { data: [{ id: 'standard', attributes: { name: 'APP DOWNLOADS STANDARD' } }] };
+    expect((await downloadAppleReportBatch(credentials, new Set(), f.fetcher)).days[0].firstTimeDownloads).toBe(5);
+  });
+  it('treats a request whose reports are not listed yet as pending, not as a renamed report', async () => {
+    const f = fixture();
+    f.pages['/v1/analyticsReportRequests/ongoing/reports?limit=200'] = { data: [] };
+    f.pages['/v1/analyticsReportRequests/snapshot/reports?limit=200'] = { data: [] };
+    expect(await downloadAppleReportBatch(credentials, new Set(), f.fetcher)).toMatchObject({ days: [], processedInstanceIds: [], hasMore: false });
   });
   it('rejects foreign pagination origins before sending a credential', async () => {
     const f = fixture(); f.pages['/requests-page-two'] = { data: [], links: { next: 'https://untrusted.example/steal' } };
