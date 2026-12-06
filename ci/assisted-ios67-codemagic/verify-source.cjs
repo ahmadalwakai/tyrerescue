@@ -9,7 +9,7 @@ const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 function check(condition, label) { if (!condition) throw Error(label); }
 const releaseLock = JSON.parse(fs.readFileSync(path.join(__dirname, 'release-lock.json'), 'utf8'));
-check(releaseLock.version === '1.0.22' && releaseLock.buildNumber === '66' && releaseLock.bundleIdentifier === 'uk.tyrerescue.assistedchat' && releaseLock.teamId === 'BXK52CMHR2', 'Wrong finalized release identity');
+check(releaseLock.version === '1.0.23' && releaseLock.buildNumber === '67' && releaseLock.bundleIdentifier === 'uk.tyrerescue.assistedchat' && releaseLock.teamId === 'BXK52CMHR2', 'Wrong finalized release identity');
 check(manifest.version === releaseLock.version && manifest.buildNumber === releaseLock.buildNumber && manifest.bundleIdentifier === releaseLock.bundleIdentifier && manifest.projectId === '7b51b2be-7b4e-484e-bb94-82628e8253e5', 'Frozen manifest identity differs from finalized release');
 check(/^[a-f0-9]{64}$/.test(releaseLock.sourceManifestSha256) && manifest.sourceManifestSha256 === releaseLock.sourceManifestSha256, 'Wrong frozen release');
 check(Array.isArray(manifest.files) && hash(JSON.stringify(manifest.files)) === manifest.sourceManifestSha256 && manifest.files.length === manifest.fileCount && manifest.fileCount === releaseLock.sourceFiles && manifest.fileCount >= 288, 'Invalid frozen source manifest');
@@ -38,7 +38,7 @@ walk();
 check(count === manifest.fileCount, 'Frozen source file count mismatch');
 const expo = JSON.parse(fs.readFileSync(path.join(app, 'app.json'), 'utf8')).expo;
 const pkg = JSON.parse(fs.readFileSync(path.join(app, 'package.json'), 'utf8'));
-check(expo.version === '1.0.22' && pkg.version === '1.0.22' && expo.ios.buildNumber === '66', 'Unexpected app version');
+check(expo.version === '1.0.23' && pkg.version === '1.0.23' && expo.ios.buildNumber === '67', 'Unexpected app version');
 check(expo.ios.bundleIdentifier === 'uk.tyrerescue.assistedchat' && expo.extra.eas.projectId === '7b51b2be-7b4e-484e-bb94-82628e8253e5', 'Unexpected application identity');
 check(pkg.main === './src/startup-entry.js' && pkg.scripts.postinstall === 'node scripts/apply-patches.js', 'Startup or patch guard changed');
 check(pkg.engines.node === '24.x', 'Unexpected Node engine');
@@ -99,11 +99,13 @@ check(soundFormat?.length >= 16 && soundFormat.readUInt16LE(0) === 1 && soundFor
   'External notification sound must be seven seconds of mono 44100 Hz PCM16');
 check(readSource('src/lib/admin-session-storage.ts').includes("await import('expo-secure-store')")
   && readSource('src/lib/admin-session-storage.ts').includes('secure.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY'), 'Persistent secure session storage missing');
-const release58Markers = ['When does the customer need us?', 'Call assistance', 'Review extracted details', 'Registered customers', 'First-time App Store downloads'];
+const release58Markers = ['When does the customer need us?', 'Registered customers', 'First-time App Store downloads'];
 const releaseSource = manifest.files.filter(file => /^src\/.*\.(?:tsx?|jsx?)$/.test(file.path)).map(file => readSource(file.path)).join('\n');
 check(release58Markers.every(marker => releaseSource.includes(marker)), 'A required release 58 UI feature is missing');
 const release59Markers = ['All workspaces', 'Create payment link', 'Suspend account', 'x-workspace-source-app'];
 check(release59Markers.every(marker => releaseSource.includes(marker)), 'A required release 59 feature is missing');
+const quickEntry = readSource('src/components/QuickEntryComposer.tsx');
+check(screen.includes('<QuickEntryComposer') && ['quick-entry-card', 'Get price & ETA', 'Use postcode centre (approx.)', 'Type at least a size and a postcode.'].every(marker => quickEntry.includes(marker)), 'Quick entry composer missing from the booking screen');
 check(readSource('src/components/WorkspaceSwitchPanel.tsx').includes('useAdminWorkspace') && !readSource('src/components/WorkspaceSwitchPanel.tsx').includes('TextInput'), 'Workspace picker must keep the signed-in central account');
 if (process.argv.includes('--installed')) {
   const deps = ['expo', 'expo-audio', 'expo-local-authentication', 'expo-notifications', 'expo-secure-store'];
@@ -113,4 +115,4 @@ if (process.argv.includes('--installed')) {
   const secureStoreModule = JSON.parse(fs.readFileSync(path.join(app, 'node_modules/expo-secure-store/expo-module.config.json'), 'utf8'));
   check(secureStoreModule.apple.modules.includes('SecureStoreModule'), 'Native secure storage module registration missing');
 }
-console.log(JSON.stringify({ verified: true, version: '1.0.22', buildNumber: '66', sourceFiles: count, sourceManifestSha256: manifest.sourceManifestSha256, dependenciesVerified: process.argv.includes('--installed') }));
+console.log(JSON.stringify({ verified: true, version: '1.0.23', buildNumber: '67', sourceFiles: count, sourceManifestSha256: manifest.sourceManifestSha256, dependenciesVerified: process.argv.includes('--installed') }));

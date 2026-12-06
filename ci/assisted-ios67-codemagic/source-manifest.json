@@ -1,9 +1,9 @@
 {
-  "version": "1.0.22",
-  "buildNumber": "66",
+  "version": "1.0.23",
+  "buildNumber": "67",
   "bundleIdentifier": "uk.tyrerescue.assistedchat",
   "projectId": "7b51b2be-7b4e-484e-bb94-82628e8253e5",
-  "sourceManifestSha256": "c02c9c8bebc3469edde05ba09183f7467bdfbe332d297e7a696829a4551e5f7b",
+  "sourceManifestSha256": "ca129dd28235e9c52ffa8bf769987f68c99afcf08cf66b2278f5ae939a4201d2",
   "files": [
     {
       "path": ".easignore",
@@ -23,7 +23,7 @@
     {
       "path": "app.json",
       "bytes": 3643,
-      "sha256": "a35d6cf891970540aeff9c85b70da7f90ecb2b131e990f14701d65600eec64f6"
+      "sha256": "2a90587013c0424e47ec3f58c5c8a02c563ed71ac8f5abb40d9287f8276a3494"
     },
     {
       "path": "app/_layout.tsx",
@@ -233,12 +233,12 @@
     {
       "path": "package-lock.json",
       "bytes": 366134,
-      "sha256": "ee97348106d490cb82846785aade95b4c1f4588650494d46b24c0987343cfabb"
+      "sha256": "4c4a79fd59ace471160b93db6e930bcd103b218fc02b8a7c8551bd88c537ca18"
     },
     {
       "path": "package.json",
       "bytes": 2068,
-      "sha256": "64d7c9736ba1d97b649d143aee1d55f0e50a7233cc2b5da41bac6b4e47cae608"
+      "sha256": "2d97e8c32a4e80251df6d16336990059d1215897efb5d9cefb65cfa69610a6f0"
     },
     {
       "path": "patches/expo-notifications+55.0.25.patch",
@@ -317,8 +317,8 @@
     },
     {
       "path": "scripts/booking-schedule-data.test.cjs",
-      "bytes": 25207,
-      "sha256": "212ce929bd7b1871dbc119ce2a5068f4744a769997b78b55b4beba9029464ea8"
+      "bytes": 29328,
+      "sha256": "626ef7fa163ac2e14d047cf30612d74ced56d019db3f0d1ab3f02bdf444e98ed"
     },
     {
       "path": "scripts/booking-schedule-ui.test.cjs",
@@ -327,13 +327,13 @@
     },
     {
       "path": "scripts/call-booking-draft.test.cjs",
-      "bytes": 11771,
-      "sha256": "5ae822da457aefb82ee125b9883a7ebceec9a4c3b818bf2555a08d9078e7a0d3"
+      "bytes": 14118,
+      "sha256": "6b692b5368ef8b54f5e2c6b74e9e18da8404b3c877403c394c1e32026e186924"
     },
     {
       "path": "scripts/call-booking-integration.test.cjs",
-      "bytes": 5523,
-      "sha256": "1c81bdc7c8cfeef817d2100c447a42c27131d4534ff9e48c36d9fbb2e7fdcfa7"
+      "bytes": 4893,
+      "sha256": "fd26f0dcea4e22363e5561d3cf6011357004c19e40048b4b03592768584832b4"
     },
     {
       "path": "scripts/call-booking-review.test.cjs",
@@ -511,6 +511,41 @@
       "sha256": "e821261c2c3023c5c115e41de50d2970140fd343e1e58c79d40bdd373f533b63"
     },
     {
+      "path": "scripts/quick-entry-draft.test.cjs",
+      "bytes": 20878,
+      "sha256": "9d4685503ee56d1780668a4e3196afd9d459358827f9bce115c23fd518503edc"
+    },
+    {
+      "path": "scripts/quick-entry-fields.test.cjs",
+      "bytes": 20944,
+      "sha256": "d8ceb92dd6ba43ad81bfd41aba15d6ca39b67137414c07c686d959768721e7ba"
+    },
+    {
+      "path": "scripts/quick-entry-highlight.test.cjs",
+      "bytes": 6534,
+      "sha256": "c718521b09606ccda8a09b36e44db59491bd122a17c0306c4e1d48b4d607ba9e"
+    },
+    {
+      "path": "scripts/quick-entry-location.test.cjs",
+      "bytes": 18885,
+      "sha256": "6b7c5343921ccc010345447489561e6304fe5153caa1f80bd19d3cc6c7a9f85d"
+    },
+    {
+      "path": "scripts/quick-entry-order.test.cjs",
+      "bytes": 18461,
+      "sha256": "49c0cfb5cb3f58ceae63c98346f986e90827f037862a244908c9d28df3de830c"
+    },
+    {
+      "path": "scripts/quick-entry-parser.test.cjs",
+      "bytes": 22251,
+      "sha256": "1b86ad80bafd21d0bcdd14a8cd0e33ee5791cba3916fd72f55b4a9cb33cc079f"
+    },
+    {
+      "path": "scripts/quick-entry-run.test.cjs",
+      "bytes": 22310,
+      "sha256": "8373252f5d488fc1265a371554606026735dc86fb571b6d442235a3b1919dbca"
+    },
+    {
       "path": "scripts/returning-customer.test.cjs",
       "bytes": 5763,
       "sha256": "8a71870295504dbea4b728282fadfa8311bf16367bd9508db66aff43a016d6a2"
@@ -652,8 +687,8 @@
     },
     {
       "path": "src/components/AssistedChatScreen.tsx",
-      "bytes": 241272,
-      "sha256": "1c3da4f7bc5e6b69f8fdf5d7c6685d9cff38d2212a9f0b9e559b032542f81096"
+      "bytes": 245852,
+      "sha256": "3759f1669c5f142d4b360a68433391aac6918724bf4f7923ad25475255c0f7c9"
     },
     {
       "path": "src/components/BonlineCallButton.tsx",
@@ -762,8 +797,8 @@
     },
     {
       "path": "src/components/LocationSection.tsx",
-      "bytes": 78098,
-      "sha256": "1a201381c9d8de57daa4d9f7012408cc6602a182555a5085164a168baa9160c9"
+      "bytes": 79089,
+      "sha256": "8f2badb130e3e9398c8560da8bbb6b65bd545ab2188e334db0a715924583b5e4"
     },
     {
       "path": "src/components/LockingWheelNutSection.tsx",
@@ -799,6 +834,11 @@
       "path": "src/components/ProjectSourcesModal.tsx",
       "bytes": 13125,
       "sha256": "3febec317a541cf6b568daf0ecb9b67063e52a34d33f86aa3c65168b0aba6a0b"
+    },
+    {
+      "path": "src/components/QuickEntryComposer.tsx",
+      "bytes": 27187,
+      "sha256": "1167e5e2a42fcd15e028cdd93cf2dc061e0fb49341b5e8ee626d9643908dd559"
     },
     {
       "path": "src/components/QuoteDraftActions.tsx",
@@ -842,8 +882,8 @@
     },
     {
       "path": "src/components/TyreSelectionSection.tsx",
-      "bytes": 42470,
-      "sha256": "0b3187594c41c893bfe0871945cff80a71f5a7e9213868caf4baf6698a63af8a"
+      "bytes": 43313,
+      "sha256": "a095c738621ad3eaec5455fb8bc9950dafd7f8789978dff8281a8b65fdf817e0"
     },
     {
       "path": "src/components/VirtualLandlineModal.tsx",
@@ -1032,8 +1072,8 @@
     },
     {
       "path": "src/components/workflow/OperatorStepProgress.tsx",
-      "bytes": 10259,
-      "sha256": "3ceedf22abda2091f2dab8d2834b6869f2c2ee8962ed645115a85fe8dedcab09"
+      "bytes": 11303,
+      "sha256": "7e4fb6cba993c2d4f6d9be8cba53b849bfd31b4455394108221fa332d997acf2"
     },
     {
       "path": "src/components/workflow/StepCard.tsx",
@@ -1112,8 +1152,8 @@
     },
     {
       "path": "src/hooks/useAssistedChatPrice.ts",
-      "bytes": 10737,
-      "sha256": "4bfcb126f354a622855e0355f109f600bbebe1f3372b1b366a864422d618962f"
+      "bytes": 12532,
+      "sha256": "60c4e60233983d0c51c1ca3992d07a01f6098114b8248874f6a79dfb4c5994c2"
     },
     {
       "path": "src/hooks/useAssistedChatQuoteActions.ts",
@@ -1276,6 +1316,11 @@
       "sha256": "98fa6c88929c7be0e93055865253e8558926e7a35797d9b51e552cc1eaf9930d"
     },
     {
+      "path": "src/hooks/useQuickEntry.ts",
+      "bytes": 7119,
+      "sha256": "8b164df7242cca31dc2eeeb138f96d4cac571108ced2b096f414c1e52f23af6c"
+    },
+    {
       "path": "src/hooks/useRecentCustomers.ts",
       "bytes": 3463,
       "sha256": "bf1b6ab4862743b00d02784736db7fb1097cca6eb402b049221cf0078f02dee4"
@@ -1402,8 +1447,8 @@
     },
     {
       "path": "src/lib/call-booking-draft.ts",
-      "bytes": 11130,
-      "sha256": "a7b50b940d0cfb4aaa6e540dee8653b027c17faf9375198ef9c85598c4b8f4e6"
+      "bytes": 12812,
+      "sha256": "5c1d962c6f19e66aeac946520c0eecec63e2510a77c6432d44e69b64f2205ed2"
     },
     {
       "path": "src/lib/chat-attachments.ts",
@@ -1516,6 +1561,11 @@
       "sha256": "0d29dce5ffda16790e184183827e7bfce6cf9e8f65b6fda1cb78fe13337742fa"
     },
     {
+      "path": "src/lib/location-confirm.ts",
+      "bytes": 981,
+      "sha256": "ae122de0da6dd8512b92ab388476b751c79efdda572597ef5f0671162345e2a1"
+    },
+    {
       "path": "src/lib/manual-logout.ts",
       "bytes": 737,
       "sha256": "4b1109e8cfd873355ad15f764fda077e22b29d8f72223d5efe00228254210657"
@@ -1614,6 +1664,31 @@
       "path": "src/lib/project-config.ts",
       "bytes": 4488,
       "sha256": "bc9760b277f5dfc97af629c5e33af68b8ac6b3cd3ac75ab3ac1b1c7aa43045c9"
+    },
+    {
+      "path": "src/lib/quick-entry-draft.ts",
+      "bytes": 14173,
+      "sha256": "28853879d5a5b1a5fc364b9b4f110e03514af425a452dba4b77c5ced90ec0253"
+    },
+    {
+      "path": "src/lib/quick-entry-fields.ts",
+      "bytes": 16467,
+      "sha256": "056cbb6eac7e2c1f5d1589f0bc2fbb81086685fa2c42d5712a697d81a092f7f8"
+    },
+    {
+      "path": "src/lib/quick-entry-location.ts",
+      "bytes": 10729,
+      "sha256": "610906ee9001c400ca0d25769e77b8bbaa8c213c4c7d8b11a1c51f6aa75a8eb7"
+    },
+    {
+      "path": "src/lib/quick-entry-parser.ts",
+      "bytes": 56476,
+      "sha256": "38058a7373d2a95e7b1c5ffbf089ee4eed40d8b91199cc752d87451fb94b57bb"
+    },
+    {
+      "path": "src/lib/quick-entry-run.ts",
+      "bytes": 10963,
+      "sha256": "cf780919e52666b79777d2edec1e2a06a8054add987d02cb0ae1936352968e89"
     },
     {
       "path": "src/lib/quote-price-display.ts",
@@ -1722,8 +1797,8 @@
     },
     {
       "path": "src/types/assisted-chat.ts",
-      "bytes": 15231,
-      "sha256": "ad69db9b3f5dae86cf825a0d719fe6db92571b3b7c5975269eb9d76292ed352a"
+      "bytes": 15782,
+      "sha256": "1325fe4813b8913ccacee23ead5826b1f0e2e2d628c9b08c52d8cff9b6bbad73"
     },
     {
       "path": "src/types/bonline.ts",
@@ -1781,5 +1856,5 @@
       "sha256": "fdeefdc1272476c88fc72e83bb77b15fdd05d47f1ea12bc4e3dcb353d396427f"
     }
   ],
-  "fileCount": 355
+  "fileCount": 370
 }
