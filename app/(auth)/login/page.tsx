@@ -1,7 +1,7 @@
 import { Suspense } from 'react';
 import LoginClient from './LoginClient';
 
-export const metadata = { title: 'Sign In | Tyre Rescue' };
+export const metadata = { title: 'Sign In' };
 
 export default function LoginPage() {
   return (

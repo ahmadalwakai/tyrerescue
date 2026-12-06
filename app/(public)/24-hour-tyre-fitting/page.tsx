@@ -7,45 +7,21 @@ import { JsonLd } from '@/components/seo/JsonLd';
 import { SEO_RESPONSE_TIME_LABEL } from '@/lib/seo/response-time';
 import { PUBLIC_PRICES as P, gbp } from '@/lib/pricing';
 import {
-  getLocalBusinessSchema,
   getBreadcrumbSchema,
   getFAQSchema,
   getEmergencyServiceSchema,
 } from '@/lib/seo/schemas';
+import { buildPageMetadata, DEFAULT_OG_IMAGE } from '@/lib/seo/metadata';
 
-const SITE_URL = 'https://www.tyrerescue.uk';
-
-export const metadata: Metadata = {
-  title: '24 Hour Tyre Fitting Scotland | Night Callout | Tyre Rescue',
+export const metadata: Metadata = buildPageMetadata({
+  title: '24 Hour Tyre Fitting Scotland | Night Callout',
   description:
-    'Tyre Rescue provides 24 hour mobile tyre fitting across all of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Highlands and Islands. Flat tyre at 2am? Call 0333 015 2519. We answer night and day.',
-  keywords: [
-    '24 hour tyre fitting scotland',
-    '24 hour tyre fitting glasgow',
-    '24 hour tyre fitting edinburgh',
-    '24/7 tyre fitting scotland',
-    'night tyre fitting scotland',
-    'out of hours tyre fitting scotland',
-    'overnight tyre fitting glasgow',
-    'emergency tyre fitting 24 hour scotland',
-    'flat tyre at night scotland',
-    '24 hour mobile tyre fitter near me',
-  ].join(', '),
-  alternates: { canonical: `${SITE_URL}/24-hour-tyre-fitting` },
-  openGraph: {
-    title: '24 Hour Tyre Fitting Scotland | Night Callout | Tyre Rescue',
-    description:
-      'Flat tyre at midnight? We operate 24 hours a day, 7 days a week across all of Scotland. Call 0333 015 2519.',
-    url: `${SITE_URL}/24-hour-tyre-fitting`,
-    type: 'website',
-    images: [{ url: `${SITE_URL}/images/home/slide-1.webp`, width: 1200, height: 630, alt: '24 hour mobile tyre fitting Scotland — Tyre Rescue' }],
-  },
-  twitter: {
-    card: 'summary_large_image',
-    title: '24 Hour Tyre Fitting Scotland | Tyre Rescue',
-    description: 'Available 24 hours a day, 7 days a week across all of Scotland. Call 0333 015 2519.',
-  },
-};
+    '24 hour mobile tyre fitting across Scotland — Glasgow, Edinburgh, Aberdeen, Inverness and beyond. Flat tyre at 2am? Call 0333 015 2519. We answer night and day.',
+  path: '/24-hour-tyre-fitting',
+  socialDescription:
+    'Flat tyre at midnight? We operate 24 hours a day, 7 days a week across all of Scotland. Call 0333 015 2519.',
+  image: { ...DEFAULT_OG_IMAGE, alt: '24 hour mobile tyre fitting Scotland — Tyre Rescue' },
+});
 
 const faqs = [
   {
@@ -141,7 +117,6 @@ const steps = [
 
 export default function TwentyFourHourTyreFittingPage() {
   const jsonLd = [
-    getLocalBusinessSchema(),
     getEmergencyServiceSchema(),
     getBreadcrumbSchema([
       { name: 'Home', path: '/' },

@@ -13,6 +13,8 @@ if (!process.env.DATABASE_URL) {
 const sitemapModule = await import('@/app/sitemap');
 const sitemap = sitemapModule.default;
 const PRIVATE_PATH_PATTERN = /^\/(?:admin|api|auth|login|dashboard|tracking|checkout)(?:\/|$)/;
+// /services/:city permanently redirects to /mobile-tyre-fitting/:city (next.config.ts).
+const REDIRECTED_PATH_PATTERN = /^\/services(?:\/|$)/;
 
 describe('sitemap.xml', () => {
   it('contains homepage and excludes private routes', async () => {
@@ -49,7 +51,7 @@ describe('sitemap.xml', () => {
     }
 
     for (const page of EMERGENCY_LANDING_PAGES) {
-      if (PRIVATE_PATH_PATTERN.test(page.path)) continue;
+      if (PRIVATE_PATH_PATTERN.test(page.path) || REDIRECTED_PATH_PATTERN.test(page.path)) continue;
       expectedUrls.add(`https://www.tyrerescue.uk${page.path}`);
     }
 
@@ -82,7 +84,17 @@ describe('sitemap.xml', () => {
       expect(url).not.toContain('localhost');
       expect(url).not.toContain('127.0.0.1');
       expect(PRIVATE_PATH_PATTERN.test(new URL(url).pathname)).toBe(false);
+      expect(REDIRECTED_PATH_PATTERN.test(new URL(url).pathname)).toBe(false);
       expect(url === 'https://www.tyrerescue.uk' || url.startsWith('https://www.tyrerescue.uk/')).toBe(true);
     }
+  });
+
+  it('only sends lastModified where a real change date exists', async () => {
+    const entries = await sitemap();
+    const home = entries.find((e) => e.url === 'https://www.tyrerescue.uk');
+    expect(home?.lastModified).toBeUndefined();
+
+    const article = entries.find((e) => e.url.startsWith('https://www.tyrerescue.uk/blog/'));
+    expect(article?.lastModified).toBeInstanceOf(Date);
   });
 });

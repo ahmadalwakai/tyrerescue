@@ -212,10 +212,11 @@ export function Footer() {
             <Flex direction="column" gap={2}>
               {[
                 { label: 'Mobile Tyre Fitting Scotland', href: '/mobile-tyre-fitting' },
-                { label: 'Emergency Tyre Fitting', href: '/emergency-tyre-fitting/glasgow' },
-                { label: 'Tyre Repair', href: '/tyre-repair/glasgow' },
-                { label: 'Puncture Repair', href: '/puncture-repair/glasgow' },
-                { label: 'Tyre Fitting', href: '/tyre-fitting/glasgow' },
+                { label: 'Emergency Tyre Fitting', href: '/emergency' },
+                { label: '24 Hour Tyre Fitting', href: '/24-hour-tyre-fitting' },
+                { label: 'Puncture Repair', href: '/puncture-repair' },
+                { label: 'Tyre Repair Glasgow', href: '/tyre-repair/glasgow' },
+                { label: 'Tyre Fitting Glasgow', href: '/tyre-fitting/glasgow' },
               ].map((link) => (
                 <ChakraLink
                   key={link.href}

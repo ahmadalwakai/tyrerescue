@@ -4,8 +4,10 @@ import { getAreasForCity, getServiceBySlug } from '@/lib/areas';
 import { getCityBySlug } from '@/lib/cities';
 import { ServiceCityContent } from '@/components/seo/ServiceCityContent';
 import { JsonLd } from '@/components/seo/JsonLd';
-import { getServiceSchema, getBreadcrumbSchema, getFAQSchema, getCityLocalBusinessSchema } from '@/lib/seo/schemas';
+import { getServiceSchema, getBreadcrumbSchema, getFAQSchema } from '@/lib/seo/schemas';
+import { absoluteUrl, buildPageMetadata, DEFAULT_OG_IMAGE } from '@/lib/seo/metadata';
 import { getPriorityServiceCityParams } from '@/lib/seo/priority';
+import { priceCitySlugs } from '@/lib/seo/cities';
 import { getServiceCityFaqs } from '@/lib/content/serviceCityFaq';
 import { SEO_RESPONSE_TIME_MINUTES } from '@/lib/seo/response-time';
 
@@ -27,29 +29,14 @@ export async function generateMetadata({ params }: { params: Promise<{ service: 
   const location = city.name;
   const title = `${service.name} ${location} | 24/7 | Tyre Rescue`;
   const description = `${service.name} in ${location}, 24/7 at your home, work or roadside. ${service.priceFrom}. ${SEO_RESPONSE_TIME_MINUTES} min response. Book online.`;
-  return {
-    title: { absolute: title },
+  return buildPageMetadata({
+    title,
+    absoluteTitle: true,
     description,
-    keywords: [
-      `${service.name.toLowerCase()} ${city.name.toLowerCase()}`,
-      `${service.name.toLowerCase()} near me`,
-      `mobile tyre fitter ${city.name.toLowerCase()}`,
-      `emergency tyre ${city.name.toLowerCase()}`,
-      `tyre repair ${city.name.toLowerCase()}`,
-      `puncture repair ${city.name.toLowerCase()}`,
-      `24 hour tyre fitting ${city.name.toLowerCase()}`,
-      `tyre fitting near me ${city.name.toLowerCase()}`,
-    ].join(', '),
-    openGraph: {
-      title: `${service.name} in ${location} — Tyre Rescue`,
-      description,
-      url: `https://www.tyrerescue.uk/${service.slug}/${city.slug}`,
-      images: [{ url: 'https://www.tyrerescue.uk/images/home/slide-1.webp', width: 1200, height: 630, alt: `${service.name} in ${location}` }],
-    },
-    alternates: {
-      canonical: `https://www.tyrerescue.uk/${service.slug}/${city.slug}`,
-    },
-  };
+    path: `/${service.slug}/${city.slug}`,
+    socialTitle: `${service.name} in ${location} — Tyre Rescue`,
+    image: { ...DEFAULT_OG_IMAGE, alt: `${service.name} in ${location}` },
+  });
 }
 
 export default async function ServiceCityPage({ params }: { params: Promise<{ service: string; city: string }> }) {
@@ -67,20 +54,21 @@ export default async function ServiceCityPage({ params }: { params: Promise<{ se
         serviceName: `${service.name} in ${city.name}`,
         areaName: city.name,
         areaType: 'City',
+        serviceSlug: service.slug,
+        url: absoluteUrl(`/${service.slug}/${city.slug}`),
       })} />
       <JsonLd data={getBreadcrumbSchema([
         { name: 'Home', path: '/' },
         { name: `${service.name} ${city.name}`, path: `/${service.slug}/${city.slug}` },
       ])} />
       <JsonLd data={getFAQSchema(faqs)} />
-      <JsonLd data={getCityLocalBusinessSchema({
-        cityName: city.name,
-        serviceSlug: serviceSlug,
-        serviceName: service.name,
-        pageUrl: `https://www.tyrerescue.uk/${serviceSlug}/${citySlug}`,
-        priceFrom: service.priceFrom,
-      })} />
-      <ServiceCityContent service={service} city={city} areas={areas} faqs={faqs} />
+      <ServiceCityContent
+        service={service}
+        city={city}
+        areas={areas}
+        faqs={faqs}
+        priceGuideHref={priceCitySlugs.includes(city.slug) ? `/mobile-tyre-fitting-${city.slug}-price` : undefined}
+      />
     </>
   );
 }

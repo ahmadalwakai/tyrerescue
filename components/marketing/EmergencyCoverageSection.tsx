@@ -7,13 +7,21 @@ import { emergencyCampaign, type ServiceArea } from '@/lib/ads/emergencyCampaign
 type EmergencyCoverageSectionProps = {
   readonly areas?: readonly ServiceArea[];
   readonly currentArea?: ServiceArea;
+  /** Which city hub the local dispatch note links back to. */
+  readonly kind?: 'emergency' | 'puncture';
 };
 
 export function EmergencyCoverageSection({
   areas = emergencyCampaign.serviceAreas,
   currentArea,
+  kind = 'emergency',
 }: EmergencyCoverageSectionProps) {
   const visibleAreas = areas.length > 0 ? areas : emergencyCampaign.serviceAreas;
+  const cityHub = currentArea
+    ? kind === 'puncture'
+      ? { href: `/puncture-repair/${currentArea.citySlug}`, label: `All puncture repair areas in ${currentArea.cityName}` }
+      : { href: `/emergency-tyre-fitting/${currentArea.citySlug}`, label: `All emergency tyre fitting areas in ${currentArea.cityName}` }
+    : null;
 
   return (
     <Box as="section" bg={colorTokens.surface} py={{ base: '44px', md: '72px' }} px={{ base: 4, md: 8 }}>
@@ -41,6 +49,22 @@ export function EmergencyCoverageSection({
                 <Text fontSize="14px" color={colorTokens.muted} lineHeight="1.7" style={{ fontFamily: 'var(--font-body)' }}>
                   For {currentArea.areaName}, {currentArea.cityName}, we confirm access near {currentArea.landmark}, tyre size, and fitter availability before dispatch.
                 </Text>
+                {cityHub && (
+                  <ChakraLink
+                    href={cityHub.href}
+                    display="inline-block"
+                    mt="10px"
+                    fontSize="14px"
+                    fontWeight="700"
+                    color={colorTokens.accent}
+                    textDecoration="underline"
+                    textUnderlineOffset="3px"
+                    _hover={{ opacity: 0.85 }}
+                    style={{ fontFamily: 'var(--font-body)' }}
+                  >
+                    {cityHub.label} &rarr;
+                  </ChakraLink>
+                )}
               </Box>
             )}
           </Box>

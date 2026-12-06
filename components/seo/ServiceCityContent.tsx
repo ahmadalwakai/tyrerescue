@@ -42,7 +42,14 @@ function capitalize(slug: string) {
   return slug.split('-').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
 }
 
-export function ServiceCityContent({ service, city, areas, faqs = [] }: { service: ServiceSEO; city: City; areas: Area[]; faqs?: FaqItem[] }) {
+export function ServiceCityContent({ service, city, areas, faqs = [], priceGuideHref }: {
+  service: ServiceSEO;
+  city: City;
+  areas: Area[];
+  faqs?: FaqItem[];
+  /** The city's price page, when one exists. */
+  priceGuideHref?: string;
+}) {
   const otherServices = services.filter((s) => s.slug !== service.slug);
   const cityData = cityContent[city.slug];
   const hasUniqueContent = cityData && !cityData.uniqueIntro.startsWith('TODO');
@@ -84,9 +91,10 @@ export function ServiceCityContent({ service, city, areas, faqs = [] }: { servic
               fontSize={{ base: '52px', md: '80px', lg: '100px' }}
               lineHeight="0.95"
               color={c.text}
+              textTransform="uppercase"
               style={{ fontFamily: 'var(--font-display)' }}
             >
-              {service.h1Template.replace('{location}', city.name).toUpperCase()}.
+              {service.h1Template.replace('{location}', city.name)}.
             </Text>
             <Text
               fontSize="17px"
@@ -488,6 +496,15 @@ export function ServiceCityContent({ service, city, areas, faqs = [] }: { servic
             </Text>
             <Text fontSize="14px" color={c.muted} mb={8} style={{ fontFamily: 'var(--font-body)' }}>
               Price includes labour. Tyre cost extra if applicable.
+              {priceGuideHref ? (
+                <>
+                  {' '}
+                  <Link href={priceGuideHref} style={{ color: c.accent, textDecoration: 'underline' }}>
+                    See the full {city.name} price guide
+                  </Link>
+                  .
+                </>
+              ) : null}
             </Text>
             <ChakraLink
               asChild

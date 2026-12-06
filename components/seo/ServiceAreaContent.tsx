@@ -68,9 +68,10 @@ export function ServiceAreaContent({ service, city, area, allCityAreas, enrichme
               fontSize={{ base: '44px', md: '72px', lg: '90px' }}
               lineHeight="0.95"
               color={c.text}
+              textTransform="uppercase"
               style={{ fontFamily: 'var(--font-display)' }}
             >
-              {service.name.toUpperCase()} IN {area.name.toUpperCase()}, {city.name.toUpperCase()}.
+              {service.name} in {area.name}, {city.name}.
             </Text>
             <Text
               fontSize="17px"

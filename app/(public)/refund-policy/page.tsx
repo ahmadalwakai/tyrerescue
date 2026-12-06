@@ -1,12 +1,13 @@
 import { Metadata } from 'next';
+import { buildPageMetadata } from '@/lib/seo/metadata';
 import { RefundContent } from './RefundContent';
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildPageMetadata({
   title: 'Refund Policy',
   description:
-    'Our refund policy for Tyre Rescue mobile tyre fitting services. Learn about cancellations, refunds and our satisfaction guarantee.',
-  alternates: { canonical: 'https://www.tyrerescue.uk/refund-policy' },
-};
+    'Our refund policy for Tyre Rescue mobile tyre fitting services. Learn how cancellations and refunds work.',
+  path: '/refund-policy',
+});
 
 export default function RefundPolicyPage() {
   return <RefundContent />;

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { load } from 'cheerio';
 import CityPricePage, { generateMetadata } from '@/app/(public)/mobile-tyre-fitting-price/[city]/page';
-import { getCityLocalBusinessSchema, getLocalBusinessSchema } from '@/lib/seo/schemas';
+import { getBusinessId, getLocalBusinessSchema, getServiceOffer } from '@/lib/seo/schemas';
 import { getCityPriceData, priceCitySlugs } from '@/lib/seo/cities';
 import { cityContent } from '@/lib/data/cityContent';
 import { WORKSHOP_ADDRESS, WORKSHOP_ADDRESS_LABEL } from '@/lib/config/business-contact';
@@ -23,15 +23,13 @@ describe('SEO service offer prices', () => {
     ['tyre-repair', 49, 'repairable'],
     ['puncture-repair', 49, 'travel to you starts at £24'],
   ])('publishes a numeric fee with its conditions for %s', (slug, fee, condition) => {
-    const schema = getCityLocalBusinessSchema({
-      cityName: 'Glasgow',
+    const offer = getServiceOffer({
       serviceSlug: String(slug),
       serviceName: 'Tyre service',
-      pageUrl: `https://www.tyrerescue.uk/${slug}/glasgow`,
+      url: `https://www.tyrerescue.uk/${slug}/glasgow`,
       // A display label is deliberately not a source for the machine price.
-      priceFrom: 'A marketing label containing £999 is not a numeric price',
+      fallbackDescription: 'A marketing label containing £999 is not a numeric price',
     });
-    const offer = schema.hasOfferCatalog.itemListElement[0];
 
     expect(offer.price).toBe(fee);
     expect(typeof offer.price).toBe('number');
@@ -41,12 +39,13 @@ describe('SEO service offer prices', () => {
   });
 
   it('omits a numeric price for an unrecognised service instead of guessing', () => {
-    const schema = getCityLocalBusinessSchema({
-      cityName: 'Glasgow', serviceSlug: 'unconfigured-service',
-      serviceName: 'Unconfigured service', pageUrl: 'https://www.tyrerescue.uk/example',
-      priceFrom: 'Request a quote',
+    const offer = getServiceOffer({
+      serviceSlug: 'unconfigured-service',
+      serviceName: 'Unconfigured service', url: 'https://www.tyrerescue.uk/example',
+      fallbackDescription: 'Request a quote',
     });
-    expect(schema.hasOfferCatalog.itemListElement[0]).not.toHaveProperty('price');
+    expect(offer).not.toHaveProperty('price');
+    expect(offer.description).toBe('Request a quote');
   });
 });
 
@@ -86,6 +85,13 @@ describe('City price pages', () => {
       name: string; acceptedAnswer: { text: string };
     }) => ({ question: question.name, answer: question.acceptedAnswer.text }))).toEqual(visibleFaq);
     expect(visibleFaq[1].answer).toContain(SEO_RESPONSE_TIME_LABEL);
+
+    // The business is described once, site-wide, in the root layout. The city
+    // page must not publish a second copy with a one-city service area.
+    expect(structured.some((schema) => schema['@id'] === getBusinessId())).toBe(false);
+    const service = structured.find((schema) => schema['@type'] === 'Service');
+    expect(service.provider['@id']).toBe(getBusinessId());
+    expect(service.offers.price).toBe(SERVICE_PRICING.fitting.from);
   });
 
   it('uses the existing configured Glasgow service location throughout the city copy', () => {

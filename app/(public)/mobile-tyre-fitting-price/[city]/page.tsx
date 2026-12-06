@@ -1,8 +1,9 @@
-import { Metadata } from 'next';
+import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { JsonLd } from '@/components/seo/JsonLd';
-import { getLocalBusinessSchema, getServiceSchema, getBreadcrumbSchema, getFAQSchema } from '@/lib/seo/schemas';
+import { getServiceSchema, getBreadcrumbSchema, getFAQSchema } from '@/lib/seo/schemas';
+import { absoluteUrl, buildPageMetadata, DEFAULT_OG_IMAGE } from '@/lib/seo/metadata';
 import { priceCitySlugs, getCityPriceData } from '@/lib/seo/cities';
 import { CityQuoteWidget } from './CityQuoteWidget';
 import { SEO_RESPONSE_TIME_LABEL } from '@/lib/seo/response-time';
@@ -28,25 +29,13 @@ export async function generateMetadata({
   const title = `Mobile Tyre Fitting ${city.name} Prices | Tyre Rescue`;
   const description = `Mobile tyre fitting prices in ${city.name}. A fitting visit from ${gbp(SERVICE_PRICING.fitting.from)} plus tyre cost; emergency callout from ${gbp(SERVICE_PRICING.emergency.from)} plus tyre. Get an exact quote before booking.`;
 
-  return {
-    title: { absolute: title },
+  return buildPageMetadata({
+    title,
+    absoluteTitle: true,
     description,
-    keywords: [
-      `mobile tyre fitting ${city.name.toLowerCase()} price`,
-      `tyre fitting cost ${city.name.toLowerCase()}`,
-      `how much mobile tyre fitting ${city.name.toLowerCase()}`,
-      `cheap tyre fitting ${city.name.toLowerCase()}`,
-      `emergency tyre fitting ${city.name.toLowerCase()} price`,
-    ].join(', '),
-    openGraph: {
-      title,
-      description,
-      url: `https://www.tyrerescue.uk/mobile-tyre-fitting-${slug}-price`,
-    },
-    alternates: {
-      canonical: `https://www.tyrerescue.uk/mobile-tyre-fitting-${slug}-price`,
-    },
-  };
+    path: `/mobile-tyre-fitting-${slug}-price`,
+    image: { ...DEFAULT_OG_IMAGE, alt: `Mobile tyre fitting prices in ${city.name} — Tyre Rescue` },
+  });
 }
 
 export default async function CityPricePage({
@@ -58,23 +47,22 @@ export default async function CityPricePage({
   const city = getCityPriceData(slug);
   if (!city) notFound();
 
-  const businessSchema = getLocalBusinessSchema();
-  const localSchema = {
-    ...businessSchema,
-    areaServed: [{ '@type': 'City', name: city.name }],
-  };
-
+  // The business node lives once in the root layout; this page describes the
+  // priced service in this city and points at that business as provider.
   const serviceSchema = getServiceSchema({
     serviceName: `Mobile Tyre Fitting in ${city.name}`,
     areaName: city.name,
     areaType: 'City',
     geo: { latitude: city.coordinates.lat, longitude: city.coordinates.lng },
+    serviceSlug: 'mobile-tyre-fitting',
+    url: absoluteUrl(`/mobile-tyre-fitting-${slug}-price`),
   });
 
   const breadcrumbs = getBreadcrumbSchema([
     { name: 'Home', path: '/' },
-    { name: 'Mobile Tyre Fitting', path: '/mobile-tyre-fitting/glasgow' },
-    { name: `Mobile Tyre Fitting ${city.name} Price`, path: `/mobile-tyre-fitting-${slug}-price` },
+    { name: 'Mobile Tyre Fitting', path: '/mobile-tyre-fitting' },
+    { name: city.name, path: `/mobile-tyre-fitting/${slug}` },
+    { name: `${city.name} Prices`, path: `/mobile-tyre-fitting-${slug}-price` },
   ]);
 
   const faqs = [
@@ -102,7 +90,6 @@ export default async function CityPricePage({
 
   return (
     <>
-      <JsonLd data={localSchema} />
       <JsonLd data={serviceSchema} />
       <JsonLd data={breadcrumbs} />
       <JsonLd data={getFAQSchema(faqs)} />
@@ -111,7 +98,9 @@ export default async function CityPricePage({
         <nav aria-label="Breadcrumb" style={{ fontSize: '0.875rem', marginBottom: '1.5rem', color: colors.muted }}>
           <Link href="/">Home</Link>
           {' / '}
-          <Link href="/mobile-tyre-fitting/glasgow">Mobile Tyre Fitting</Link>
+          <Link href="/mobile-tyre-fitting">Mobile Tyre Fitting</Link>
+          {' / '}
+          <Link href={`/mobile-tyre-fitting/${slug}`}>{city.name}</Link>
           {' / '}
           <span>{city.name} Prices</span>
         </nav>

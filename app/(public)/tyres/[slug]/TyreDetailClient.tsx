@@ -108,12 +108,13 @@ export function TyreDetailClient({ tyre, relatedTyres }: Props) {
             <Grid templateColumns={{ base: '1fr', md: '2fr 1fr' }} gap={6}>
               <GridItem>
                 <VStack align="start" gap={4}>
-                  <Box>
-                    <Text color={c.muted} fontSize="sm" textTransform="uppercase">
+                  {/* One h1 naming the product: brand, pattern and size. */}
+                  <Box as="h1">
+                    <Text as="span" display="block" color={c.muted} fontSize="sm" textTransform="uppercase">
                       {tyre.brand}
-                    </Text>
-                    <Heading size="xl" color={c.text}>{tyre.pattern}</Heading>
-                    <Text fontSize="lg" color={c.muted} mt={1}>
+                    </Text>{' '}
+                    <Heading as="span" display="block" size="xl" color={c.text}>{tyre.pattern}</Heading>{' '}
+                    <Text as="span" display="block" fontSize="lg" color={c.muted} mt={1}>
                       {tyre.sizeDisplay}
                     </Text>
                   </Box>

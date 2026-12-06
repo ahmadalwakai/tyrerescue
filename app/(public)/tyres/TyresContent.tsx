@@ -54,6 +54,39 @@ interface TyresResponse {
   };
 }
 
+function TyresIntro() {
+  return (
+    <Box>
+      <Heading as="h1" size="xl" mb={2} color={c.text}>
+        Tyre Catalogue
+      </Heading>
+      <Text color={c.muted}>
+        Find the perfect tyres for your vehicle. Filter by brand, season, type, and price.
+      </Text>
+      <Text color={c.muted} mt={2}>
+        Know your tyre size?{' '}
+        <NextLink href="/book" style={{ color: c.accent, fontWeight: 600 }}>
+          Book online
+        </NextLink>{' '}
+        and enter it to see the tyres that fit and your total price.
+      </Text>
+    </Box>
+  );
+}
+
+/** Server-rendered stand-in shown until the catalogue hydrates. */
+export function TyresPageFallback() {
+  return (
+    <Box bg={c.bg} minH="100vh" py={8}>
+      <Container maxW="1200px">
+        <VStack align="stretch" gap={6}>
+          <TyresIntro />
+        </VStack>
+      </Container>
+    </Box>
+  );
+}
+
 export function TyresContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -162,21 +195,7 @@ export function TyresContent() {
       <Container maxW="1200px">
         <VStack align="stretch" gap={6}>
           {/* Header */}
-          <Box>
-            <Heading size="xl" mb={2} color={c.text}>
-              Tyre Catalogue
-            </Heading>
-            <Text color={c.muted}>
-              Find the perfect tyres for your vehicle. Filter by brand, season, type, and price.
-            </Text>
-            <Text color={c.muted} mt={2}>
-              Know your tyre size?{' '}
-              <NextLink href="/book" style={{ color: c.accent, fontWeight: 600 }}>
-                Book online
-              </NextLink>{' '}
-              and enter it to see the tyres that fit and your total price.
-            </Text>
-          </Box>
+          <TyresIntro />
 
           {/* Filters Bar */}
           <Box bg={c.card} p={6} borderRadius="md" borderWidth="1px" borderColor={c.border} style={anim.fadeUp('0.5s', '0.1s')}>
