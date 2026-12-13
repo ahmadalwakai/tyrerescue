@@ -37,6 +37,14 @@ interface SaleCardProps {
   onSeasonEdit?: (item: InventoryItem, season: TyreSeason) => Promise<void>;
   recoveryDraft?: MovementDraft | null;
   maxHeight?: number;
+  /** Shown under "No matching tyres", e.g. an "Add new tyre" button. */
+  noMatchAction?: ReactNode;
+  /** Shown under a list of matches, e.g. "Add another brand". */
+  resultsAction?: ReactNode;
+  /** Replaces the results and the selected tyre while it is shown, e.g. the add-tyre form. */
+  panel?: ReactNode;
+  /** Each new number switches the card to Receive (after a tyre was just added). */
+  receiveRequest?: number;
 }
 
 const OPERATIONS: { value: MovementDraft['movementType']; label: string }[] = [
@@ -79,6 +87,10 @@ export function SaleCard({
   onSeasonEdit,
   recoveryDraft,
   maxHeight,
+  noMatchAction,
+  resultsAction,
+  panel,
+  receiveRequest = 0,
 }: SaleCardProps) {
   const { height } = useWindowDimensions();
   const [movementType, setMovementType] = useState<MovementDraft['movementType']>('SALE');
@@ -93,6 +105,8 @@ export function SaleCard({
   const submittedDraft = useRef<MovementDraft | null>(null);
   const submitting = useRef(false);
   const seasonWriting = useRef(false);
+  const handledReceiveRequest = useRef(0);
+  const autoReceiveFor = useRef<string | null>(null);
   const locked = saving || uncertain || seasonSaving;
   const lockedRef = useRef(locked);
   lockedRef.current = locked;
@@ -128,6 +142,26 @@ export function SaleCard({
     }
     // A submitted operation must remain unchanged until its result is known.
   }, [item?.balanceId, city?.id]);
+
+  // Receive was chosen automatically for a tyre that was just added. It ends
+  // as soon as that tyre is no longer the one on the card, so the next tyre
+  // picked is a sale again.
+  useEffect(() => {
+    if (autoReceiveFor.current && item?.balanceId !== autoReceiveFor.current && !lockedRef.current) {
+      autoReceiveFor.current = null;
+      setMovementType('SALE');
+    }
+  }, [item?.balanceId]);
+  useEffect(() => {
+    if (receiveRequest <= handledReceiveRequest.current) return;
+    handledReceiveRequest.current = receiveRequest;
+    if (!canManage || lockedRef.current || !item) return;
+    autoReceiveFor.current = item.balanceId;
+    setMovementType('RECEIVED');
+    setLocalError(null);
+    // Only a new request may switch the card; the other values are read as they are now.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [receiveRequest]);
 
   useEffect(() => {
     if (!uncertain || !recoveryDraft || submittedDraft.current) return;
@@ -190,6 +224,7 @@ export function SaleCard({
     try {
       await onSubmit(draft);
       submittedDraft.current = null;
+      if (autoReceiveFor.current) { autoReceiveFor.current = null; setMovementType('SALE'); }
       setQuantityText('1');
       setNote('');
       setBookingId('');
@@ -237,7 +272,7 @@ export function SaleCard({
                 accessibilityRole="button"
                 accessibilityState={{ selected: movementType === entry.value, disabled: locked }}
                 disabled={locked}
-                onPress={() => { setMovementType(entry.value); setLocalError(null); }}
+                onPress={() => { autoReceiveFor.current = null; setMovementType(entry.value); setLocalError(null); }}
                 style={({ pressed }) => [styles.choice, movementType === entry.value && styles.choiceSelected, pressed && styles.pressed, locked && styles.disabled]}
               >
                 <Text style={[styles.choiceText, movementType === entry.value && styles.choiceTextSelected]}>{entry.label}</Text>
@@ -269,7 +304,9 @@ export function SaleCard({
           {!locked && scanner}
         </View>
 
-        {showResults && results.length > 0 && !loading ? (
+        {panel}
+
+        {panel ? null : showResults && results.length > 0 && !loading ? (
           <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" style={styles.results}>
             {results.map((result) => (
               <Pressable
@@ -288,9 +325,16 @@ export function SaleCard({
               </Pressable>
             ))}
           </ScrollView>
-        ) : showResults && !loading && !error ? <Text style={styles.hint}>No matching tyres. Try another size or brand.</Text> : null}
+        ) : showResults && !loading && !error ? (
+          <>
+            <Text style={styles.hint}>No matching tyres. Try another size or brand.</Text>
+            {!locked ? noMatchAction : null}
+          </>
+        ) : null}
 
-        {item ? (
+        {!panel && !locked && showResults && results.length > 0 && !loading ? resultsAction : null}
+
+        {item && !panel ? (
           <View style={styles.selectedItem}>
             <View style={styles.itemTop}>
               <View style={styles.resultDescription}>
@@ -341,7 +385,7 @@ export function SaleCard({
               </View>
             ) : null}
           </View>
-        ) : <Text style={styles.hint}>Select a tyre from the search results or inventory.</Text>}
+        ) : panel ? null : <Text style={styles.hint}>Select a tyre from the search results or inventory.</Text>}
 
         {item ? <View style={styles.quantityRow}>
           <Text style={styles.label}>Quantity</Text>
@@ -434,7 +478,7 @@ export function SaleCard({
             <Text style={[styles.previewBalance, (nextStock < item.reservedStock) && styles.errorText]}>{item.currentStock} → {nextStock}</Text>
           </View>
         ) : null}
-        {blockedReason ? <Text accessibilityLiveRegion="polite" style={styles.notice}>{blockedReason}</Text> : null}
+        {blockedReason && !panel ? <Text accessibilityLiveRegion="polite" style={styles.notice}>{blockedReason}</Text> : null}
         {error || localError ? <Text accessibilityRole="alert" style={styles.errorText}>{localError ?? error}</Text> : null}
         {uncertain ? (
           <View style={styles.retryNotice}>
@@ -446,7 +490,8 @@ export function SaleCard({
         ) : null}
       </ScrollView>
 
-      <View style={styles.footer}>
+      {/* The add-tyre form has its own buttons; the movement footer would only crowd it. */}
+      <View style={[styles.footer, panel ? styles.footerHidden : null]}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={uncertain ? 'Retry the same stock operation' : `Confirm ${operation.label.toLowerCase()}`}
@@ -515,6 +560,7 @@ const styles = StyleSheet.create({
   preview: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 6, paddingVertical: 4 },
   previewBalance: { fontSize: 18, fontWeight: '800', color: colors.text },
   hint: { color: colors.muted, fontSize: 13, lineHeight: 18 },
+  footerHidden: { display: 'none' },
   notice: { color: colors.warning, fontSize: 13, lineHeight: 18 },
   errorText: { color: colors.danger, fontSize: 13, lineHeight: 18 },
   retryNotice: { gap: 6 },

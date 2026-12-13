@@ -5,6 +5,8 @@ import type {
   InventoryPage,
   LoginResponse,
   MovementPayload,
+  NewTyreInput,
+  NewTyreResult,
   SaleChannel,
   SessionRole,
   StockCity,
@@ -310,6 +312,17 @@ export const stockApi = {
       }
       throw error;
     }
+  },
+
+  addTyre: (cityId: string, input: NewTyreInput) =>
+    request<NewTyreResult>('POST', `/api/stock/cities/${encodeURIComponent(cityId)}/tyres`, input),
+
+  inventoryItem: async (cityId: string, tyreProductId: string): Promise<InventoryItem | null> => {
+    const page = await request<InventoryPage>(
+      'GET',
+      `/api/stock/cities/${encodeURIComponent(cityId)}/inventory?perPage=50&page=1&search=&season=all&sort=size&tyreProductId=${encodeURIComponent(tyreProductId)}`,
+    );
+    return page.items.find((entry) => entry.tyreProductId === tyreProductId) ?? null;
   },
 
   recordMissingTyre: (payload: {

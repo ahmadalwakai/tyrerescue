@@ -28,6 +28,8 @@ export interface StockInventoryProps {
   onMissing: (size: string) => Promise<void>;
   canRecordMissing: boolean;
   missingSaving: boolean;
+  /** Managers only: open the add-tyre form for the size that was searched. */
+  onAddTyre?: (size: string) => void;
   onSeasonEdit?: (item: InventoryItem, season: TyreSeason) => Promise<void>;
   canManage: boolean;
 }
@@ -49,7 +51,7 @@ function Metric({ label, value, warning = false }: { label: string; value: numbe
   return <View style={styles.metric}><Text style={[styles.metricValue, warning && { color: colors.warning }]}>{value}</Text><Text style={styles.metricLabel}>{label}</Text></View>;
 }
 
-export function StockInventory({ items, summary, search, onSearchChange, scanner, season, onSeasonChange, sort, onSortChange, loading, loadingMore, error, hasLoaded, totalCount, hasMore, onLoadMore, onRetry, onSelect, onMissing, canRecordMissing, missingSaving }: StockInventoryProps) {
+export function StockInventory({ items, summary, search, onSearchChange, scanner, season, onSeasonChange, sort, onSortChange, loading, loadingMore, error, hasLoaded, totalCount, hasMore, onLoadMore, onRetry, onSelect, onMissing, canRecordMissing, missingSaving, onAddTyre }: StockInventoryProps) {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [requestedSize, setRequestedSize] = useState<string | null>(null);
   const [missingError, setMissingError] = useState<{ size: string; message: string } | null>(null);
@@ -150,6 +152,13 @@ export function StockInventory({ items, summary, search, onSearchChange, scanner
     <View>
       <EmptyState title={query || season !== 'all' ? 'No matching tyres' : 'No inventory yet'} description={season !== 'all' ? 'Try all tyre types or change your search.' : query ? 'Check the size or try searching by brand.' : 'No products are recorded for this city.'} />
       {season !== 'all' ? <Button title="Search all tyre types" onPress={() => onSeasonChange('all')} /> : null}
+      {onAddTyre && query.length >= 3 ? (
+        <View style={[styles.missing, styles.addTyre]}>
+          <Text style={styles.missingTitle}>Have this tyre?</Text>
+          <Text style={styles.caption}>Add “{query}” as a new size or brand, then receive the quantity.</Text>
+          <Button title="Add new tyre" icon="plus" tone="primary" onPress={() => onAddTyre(query)} />
+        </View>
+      ) : null}
       {canRecordMissing && query.length >= 3 && season === 'all' ? (
         <View style={styles.missing}>
           <Text style={styles.missingTitle}>Need this size?</Text>
@@ -225,6 +234,7 @@ const styles = StyleSheet.create({
   price: { color: colors.text, fontSize: 12, fontWeight: '600', marginTop: 3 },
   separator: { height: 10 },
   loading: { padding: 30, alignItems: 'center', gap: 12 },
+  addTyre: { marginBottom: 12 },
   missing: { padding: 16, borderRadius: radius.lg, backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.border, gap: 12 },
   missingTitle: { color: colors.text, fontSize: 16, fontWeight: '700' },
   footer: { paddingVertical: 20, gap: 12, alignItems: 'stretch' },
