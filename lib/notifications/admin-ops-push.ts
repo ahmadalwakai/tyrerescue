@@ -1,0 +1,73 @@
+import { after } from 'next/server';
+import { sendAdminExpoPushWithResult, type ExpoPushSendResult } from './expo-admin-push';
+
+/**
+ * Operational alerts, sent to the staff iPhones.
+ *
+ * An admin notification is saved to the inbox on the admin site and pushed to
+ * browsers that have push turned on. None has, and the inbox is rarely opened,
+ * so an alert sent only that way is not seen by anyone. The staff phones do
+ * receive pushes, through the relay the booking alerts use. The few alerts
+ * that ask someone to act (a scheduled job failed, the daily stock check, a
+ * booking whose tyres did not come off stock) go there as well.
+ *
+ * The released Assisted Chat app shows a push of a type it does not know as an
+ * ordinary banner, and a tap on it just opens the app.
+ */
+
+/** The relay keeps trying a phone that is off or out of signal for this long. */
+const OPS_PUSH_TTL_SECONDS = 6 * 60 * 60;
+const MAX_TITLE_LENGTH = 80;
+/** A lock screen shows about four lines; the rest is in the admin inbox. */
+const MAX_BODY_LENGTH = 320;
+
+export type AdminOpsPushKind = 'cron_failed' | 'stock_watchdog' | 'booking_stock_alert';
+
+export interface AdminOpsPushInput {
+  kind: AdminOpsPushKind;
+  title: string;
+  body: string;
+  /** No sound: for an alert that can fire at any hour and can wait until someone looks. */
+  silent?: boolean;
+  /** Extra values for the push data. Strings only. */
+  data?: Record<string, string>;
+}
+
+/** Best effort: never throws. Reports what the relay accepted. */
+export async function sendAdminOpsPush(input: AdminOpsPushInput): Promise<ExpoPushSendResult> {
+  try {
+    return await sendAdminExpoPushWithResult({
+      title: clip(input.title, MAX_TITLE_LENGTH),
+      body: clip(input.body, MAX_BODY_LENGTH),
+      data: { ...input.data, type: input.kind },
+      platforms: ['ios'],
+      channelId: 'booking_updates',
+      ttl: OPS_PUSH_TTL_SECONDS,
+      ...(input.silent ? { sound: null } : {}),
+    });
+  } catch {
+    console.error('[admin-ops-push] send failed', { kind: input.kind });
+    return { accepted: 0, failed: 0, unavailable: true };
+  }
+}
+
+/**
+ * Send without making the caller wait. Inside a request the platform is asked
+ * to keep the function alive until the push has gone; outside one (a script, a
+ * test) the push is simply started.
+ */
+export function sendAdminOpsPushInBackground(input: AdminOpsPushInput): void {
+  try {
+    after(() => sendAdminOpsPush(input).then(() => undefined));
+  } catch {
+    // Not in a request scope.
+    void sendAdminOpsPush(input);
+  }
+}
+
+/** Counted in whole characters, so an emoji is never cut in half. */
+function clip(text: string, max: number): string {
+  const characters = [...text.replace(/\s+/g, ' ').trim()];
+  if (characters.length <= max) return characters.join('');
+  return `${characters.slice(0, max - 1).join('').trimEnd()}…`;
+}
