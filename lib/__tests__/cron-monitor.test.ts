@@ -229,6 +229,18 @@ describe('withCronMonitoring: a healthy run is left alone', () => {
 });
 
 describe('withCronMonitoring: a failed run tells the admins', () => {
+  it('still answers 500 and alerts when an error names itself as its cause', async () => {
+    const error = new Error('loops back');
+    error.cause = error;
+    const GET = await failing('expire-unpaid-checkouts', error);
+
+    const response = await GET(cronRequest());
+
+    expect(response.status).toBe(500);
+    expect(errorLog).toHaveBeenCalledWith('[cron/expire-unpaid-checkouts] run failed with an error', error);
+    expect(await alerts()).toHaveLength(1);
+  });
+
   it('alerts once and answers 500 when the handler throws', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-13T14:05:00Z'));

@@ -53,7 +53,13 @@ export function withCronMonitoring<Args extends unknown[]>(
       response = await handler(...args);
     } catch (error) {
       // redirect(), notFound() and the like throw to steer the request. They are not failures.
-      unstable_rethrow(error);
+      try {
+        unstable_rethrow(error);
+      } catch (steer) {
+        // It follows error.cause without a guard, so a cause that loops back
+        // overflows the stack. That is still a failed job: log it and alert.
+        if (!(steer instanceof RangeError) || steer === error) throw steer;
+      }
       // Next.js no longer sees this error, so the stack has to be logged here.
       console.error(`[cron/${name}] run failed with an error`, error);
       await alertAdmins(name, { kind: 'threw', error });
