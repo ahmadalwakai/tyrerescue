@@ -313,6 +313,30 @@ function inputTyreLines(input: QuickBookPricingInput): QuickBookTyreLineInput[] 
   return [];
 }
 
+/**
+ * Stored tyre lines as pricing input, to price the same tyres again when only
+ * the distance or the timing has changed. Pass the lines as
+ * `selectedTyreSnapshots` too, with `resolveTyreFromSize: false`.
+ */
+export function tyreLineInputsFromSelections(lines: QuickBookTyreLineSelection[]): QuickBookTyreLineInput[] {
+  return lines.map((line, index) => ({
+    id: line.id || `tyre-${index + 1}`,
+    size: line.normalizedSize ?? line.sizeDisplay ?? line.requestedSize,
+    quantity: line.quantity,
+    axle: line.axle ?? null,
+    loadIndex: line.loadIndex ?? null,
+    speedIndex: line.speedIndex ?? null,
+    runFlat: line.runFlat ?? null,
+    xl: line.xl ?? null,
+    commercial: line.commercial ?? null,
+    brand: line.brand,
+    pattern: line.pattern,
+    season: line.season ?? null,
+    source: line.source ?? null,
+    price: line.unitPrice,
+  }));
+}
+
 export function extractQuickBookTyreLineSelections(raw: {
   priceBreakdown?: unknown;
 }): QuickBookTyreLineSelection[] {

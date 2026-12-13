@@ -162,6 +162,8 @@ describe('emergency price from a size alone', () => {
   it('quotes a budget tyre in a size that was never on the first stock sheet', async () => {
     const size = '275/40/R20';
     expect(isBudgetTyre(size)).toBe(false);
+    // With the budget tyre alone in its size, any way of picking would return it.
+    await addTyre({ size, tier: 'premium', price: '210.00', stock: 9, featured: true });
     const budget = await addTyre({ size, tier: 'budget', price: '120.00', stock: 2 });
 
     const result = await priceFromSize({ tyreSize: ' 275/40/r20 ' });

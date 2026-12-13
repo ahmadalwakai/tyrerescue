@@ -26,6 +26,7 @@ vi.mock('@/lib/availability', async (importOriginal) => {
 });
 vi.mock('@/lib/quick-book-pricing', () => ({
   calculateQuickBookPricing: (...args: unknown[]) => state.pricing(...args), extractQuickBookTyreSnapshot: () => null,
+  extractQuickBookTyreLineSelections: () => [], tyreLineInputsFromSelections: () => [],
 }));
 vi.mock('@/lib/quick-book-distance', () => ({
   resolveQuickBookDistance: (...args: unknown[]) => state.driverDistance(...args), distanceResultToKm: () => 8,
@@ -51,7 +52,7 @@ beforeEach(() => {
   state.available = true;
   state.patches = [];
   state.locks = [];
-  state.pricing.mockReset().mockResolvedValue({ breakdown: { subtotal: 100, total: 120, distanceMiles: 5 } });
+  state.pricing.mockReset().mockResolvedValue({ breakdown: { subtotal: 100, total: 120, distanceMiles: 5 }, tyreLineSelections: [] });
   const distance = { distanceMiles: 5, pricingDistanceMiles: 5, originLat: 55.8, originLng: -4.2, distanceSource: 'garage', selectedDriverId: null, durationMinutes: 20 };
   state.garageDistance.mockReset().mockResolvedValue(distance);
   state.driverDistance.mockReset().mockResolvedValue(distance);

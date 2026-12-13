@@ -10,7 +10,9 @@ import { z } from 'zod';
 import { distanceResultToKm, resolveQuickBookDistance } from '@/lib/quick-book-distance';
 import {
   calculateQuickBookPricing,
+  extractQuickBookTyreLineSelections,
   extractQuickBookTyreSnapshot,
+  tyreLineInputsFromSelections,
   type QuickBookServiceType,
 } from '@/lib/quick-book-pricing';
 import type { PricingContext } from '@/lib/pricing-engine';
@@ -246,13 +248,28 @@ export async function POST(
           selectedTyreSizeDisplay: booking.tyreSize,
         });
 
+        // A draft already priced with tyre lines keeps them: a shared location
+        // changes the distance, not the tyres. Pricing from the size and count
+        // alone dropped every line after the first.
+        const storedLines = isServiceOnly
+          ? []
+          : extractQuickBookTyreLineSelections({ priceBreakdown: booking.priceBreakdown });
+
         const priced = await calculateQuickBookPricing({
           serviceType,
           tyreSize: isServiceOnly ? null : booking.tyreSize ?? null,
           tyreCount: isServiceOnly ? 1 : booking.tyreCount ?? 1,
           distanceMiles,
-          selectedTyreSnapshot: isServiceOnly ? null : tyreSnapshot,
-          resolveTyreFromSize: !isServiceOnly && !tyreSnapshot && Boolean(booking.tyreSize?.trim()),
+          ...(storedLines.length > 0
+            ? {
+                tyreLines: tyreLineInputsFromSelections(storedLines),
+                selectedTyreSnapshots: storedLines,
+                resolveTyreFromSize: false,
+              }
+            : {
+                selectedTyreSnapshot: isServiceOnly ? null : tyreSnapshot,
+                resolveTyreFromSize: !isServiceOnly && !tyreSnapshot && Boolean(booking.tyreSize?.trim()),
+              }),
           requireTyreForFit: false, // Don't fail if tyre not found - keep existing pricing
           adminAdjustmentAmount: Number(booking.adminAdjustmentAmount ?? 0),
           adminAdjustmentReason: booking.adminAdjustmentReason,
@@ -267,6 +284,7 @@ export async function POST(
         totalPrice = priced.breakdown.total;
         priceBreakdown = {
           ...priced.breakdown,
+          ...(priced.tyreLineSelections.length > 0 ? { tyreLines: priced.tyreLineSelections } : {}),
           ...schedule,
           pricingContext,
           ...(adminDistanceLimitMiles != null ? { adminDistanceLimitMiles } : {}),

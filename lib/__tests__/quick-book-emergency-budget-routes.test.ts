@@ -108,15 +108,18 @@ async function createTable(table: PgTable) {
 }
 
 let serial = 0;
-async function addTyre(tier: 'budget' | 'mid' | 'premium', price: string, stock: number, featured = false): Promise<string> {
+async function addTyre(
+  tier: 'budget' | 'mid' | 'premium', price: string, stock: number, featured = false,
+  [width, aspect, rim]: [number, number, number] = [205, 55, 16],
+): Promise<string> {
   serial += 1;
   const shared = {
     brand: `Brand ${serial}`,
     pattern: `Pattern ${serial}`,
-    width: 205,
-    aspect: 55,
-    rim: 16,
-    sizeDisplay: SIZE,
+    width,
+    aspect,
+    rim,
+    sizeDisplay: `${width}/${aspect}/R${rim}`,
     season: 'summer' as const,
     slug: `tyre-${serial}`,
   };
@@ -400,5 +403,75 @@ describe('a customer shares their location on an emergency draft with a size but
     const [row] = await drafts();
     expect(row.status).toBe('location_received');
     expect((row.priceBreakdown as { totalTyreCost?: number }).totalTyreCost).toBe(55);
+  });
+});
+
+describe('a customer shares their location on a draft that is already priced', () => {
+  type Line = { productId: string; quantity: number; unitPrice: number };
+  type Stored = { tyreLines?: Line[]; totalTyreCost?: number; total?: number };
+
+  /** A link draft as the app makes it: priced straight away, waiting for the location. */
+  async function createLinkDraft(lines: { id: string; size: string; quantity: number }[]) {
+    const response = await create(request('POST', {
+      ...quickEntry,
+      locationMethod: 'link',
+      locationAddress: undefined,
+      locationLat: undefined,
+      locationLng: undefined,
+      tyreSize: lines[0].size,
+      tyreCount: lines.reduce((sum, line) => sum + line.quantity, 0),
+      tyreLines: lines,
+      items: lines,
+    }));
+    expect(response.status).toBe(201);
+    const [row] = await drafts();
+    expect(row.locationLinkToken).toBeTruthy();
+    return { id: row.id, token: row.locationLinkToken as string, breakdown: row.priceBreakdown as Stored };
+  }
+
+  const share = (token: string) => shareLocation(
+    new Request(`https://isolated.invalid/api/location-share/${token}`, {
+      method: 'POST',
+      body: JSON.stringify({ lat: 55.86, lng: -4.25, address: '12 High Street' }),
+    }),
+    { params: Promise.resolve({ token }) },
+  );
+
+  it('keeps every tyre line, not only the first', async () => {
+    const front = await addTyre('budget', '55.00', 4);
+    const rear = await addTyre('budget', '80.00', 4, false, [225, 45, 17]);
+    const draft = await createLinkDraft([
+      { id: 'tyre-1', size: SIZE, quantity: 2 },
+      { id: 'tyre-2', size: '225/45/R17', quantity: 2 },
+    ]);
+    expect(draft.breakdown.totalTyreCost).toBe(270);
+
+    expect((await share(draft.token)).status).toBe(200);
+
+    const [row] = await drafts();
+    const stored = row.priceBreakdown as Stored;
+    expect(row.status).toBe('location_received');
+    expect(stored.totalTyreCost).toBe(270);
+    expect(stored.tyreLines).toMatchObject([
+      { productId: front, quantity: 2, unitPrice: 55 },
+      { productId: rear, quantity: 2, unitPrice: 80 },
+    ]);
+  });
+
+  it('a later price adjustment changes the price by the adjustment, not the tyre', async () => {
+    await addTyre('premium', '150.00', 9, true);
+    const budget = await addTyre('budget', '55.00', 1);
+    const draft = await createLinkDraft([{ id: 'tyre-1', size: SIZE, quantity: 1 }]);
+    expect((await share(draft.token)).status).toBe(200);
+    const [shared] = await drafts();
+    const before = Number(shared.totalPrice);
+    await setStock(budget, 0);
+
+    const response = await patch(draft.id, { adminAdjustmentAmount: 5, adminAdjustmentReason: 'Locking nut' });
+
+    expect(response.status).toBe(200);
+    const { booking } = await response.json();
+    expect(booking.selectedTyreProductId).toBe(budget);
+    expect(Number(booking.totalPrice)).toBeCloseTo(before + 5, 2);
   });
 });
