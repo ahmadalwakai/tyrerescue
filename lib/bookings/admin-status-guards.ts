@@ -2,6 +2,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { db, bookings, bookingStatusHistory } from '@/lib/db';
 import { payments } from '@/lib/db/schema';
 import { stripe } from '@/lib/stripe';
+import { settleBookingStockOnStatus } from '@/lib/inventory/booking-stock-settlement';
 
 export type GuardResult = { ok: true } | { ok: false; status: number; error: string };
 
@@ -119,6 +120,13 @@ export async function overrideBookingStatus(params: {
     actorUserId: params.actorUserId,
     actorRole: params.actorUserId ? 'admin' : 'system',
     note: params.note,
+  });
+  // Paid or completed by hand: the tyres come off stock unless a payment
+  // already took them. Best effort, never throws; the status is saved.
+  await settleBookingStockOnStatus({
+    bookingId: params.bookingId,
+    status: params.toStatus,
+    actorUserId: params.actorUserId,
   });
   return true;
 }

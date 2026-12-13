@@ -8,6 +8,7 @@ import { createNotificationAndSend } from '@/lib/email/resend';
 import { bookingCancelled } from '@/lib/email/templates/booking-cancelled';
 import { jobCancelled, jobUpdated } from '@/lib/email/templates';
 import { restoreBookingStock } from '@/lib/inventory/stock-service';
+import { restoreStockForClosedBooking } from '@/lib/inventory/booking-stock-settlement';
 import {
   guardAdminCancellation,
   guardManualStatus,
@@ -874,6 +875,15 @@ export async function PATCH(request: NextRequest, { params }: Props) {
       if (!stockResult.success) {
         console.error('[cancel] stock restore failed:', stockResult.error);
       }
+    }
+
+    // "Refund pending" chosen by hand is a cancelled job too: its tyres go back.
+    if (newStatus === 'cancelled_refund_pending') {
+      await restoreStockForClosedBooking({
+        bookingId: booking.id,
+        refNumber: booking.refNumber,
+        actorUserId: session.user.id,
+      });
     }
 
     if (newStatus === 'paid') {

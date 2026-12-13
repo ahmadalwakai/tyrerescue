@@ -10,6 +10,7 @@ import { createAdminNotification } from '@/lib/notifications';
 import { sendDriverPushNotification } from '@/lib/notifications/driver-push';
 import { notifyCustomerBookingStatus } from '@/lib/notifications/customer-push';
 import { sendAdminStatusUpdatePush } from '@/lib/notifications/admin-status-push';
+import { settleBookingStockOnStatus } from '@/lib/inventory/booking-stock-settlement';
 import {
   bookingRequiresWheelNutConsent,
   isValidWheelNutConsent,
@@ -136,6 +137,11 @@ export async function PATCH(request: Request, { params }: Props) {
       actorUserId: user.id,
       actorRole: 'driver',
     });
+
+    // A finished job has used its tyres: take them off stock unless a payment
+    // already did (a payment link left unpaid, cash handed to the driver).
+    // Best effort, never throws; the job is completed either way.
+    await settleBookingStockOnStatus({ bookingId: booking.id, status: newStatus, actorUserId: user.id });
 
     // Notify admin of status change
     createAdminNotification({

@@ -8,6 +8,7 @@
 
 import { db, bookingStatusHistory, bookings } from '@/lib/db';
 import { and, eq } from 'drizzle-orm';
+import { settleBookingStockOnStatus } from '@/lib/inventory/booking-stock-settlement';
 
 /**
  * Valid booking statuses
@@ -268,6 +269,11 @@ export async function executeTransition(
       actorRole: actor.role,
       note,
     });
+
+    // A booking that is now paid or completed has sold its tyres: take them
+    // off stock unless a payment already did. Best effort, never throws; the
+    // status above is saved either way.
+    await settleBookingStockOnStatus({ bookingId, status: newStatus, actorUserId: actor.userId ?? null });
 
     return {
       success: true,

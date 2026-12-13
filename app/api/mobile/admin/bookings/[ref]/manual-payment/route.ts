@@ -4,6 +4,7 @@ import { getMobileAdminUser, unauthorizedResponse } from '@/app/api/mobile/admin
 import { synchronizeBookingInvoices } from '@/lib/invoices/booking-invoice-sync';
 import { notifyCustomerBookingStatus } from '@/lib/notifications/customer-push';
 import { recordManualPaymentForBooking } from '@/lib/payments/manual-payment';
+import { settleBookingStock } from '@/lib/inventory/booking-stock-settlement';
 
 interface Props { params: Promise<{ ref: string }> }
 
@@ -31,6 +32,9 @@ export async function POST(request: Request, { params }: Props) {
     if (result.status === 'not_found') return NextResponse.json({ error: 'Booking not found' }, { status: 404 });
     if (result.status === 'not_payable') return NextResponse.json({ error: result.reason }, { status: 409 });
     if (result.status === 'recorded') {
+      // Paid outside Stripe, so no webhook will take the tyres off stock: do
+      // it here, whatever the booking's status. Best effort, never throws.
+      await settleBookingStock({ bookingId: result.bookingId, reason: 'payment recorded by staff', actorUserId: user.id });
       try {
         await synchronizeBookingInvoices(result.bookingId, { actorUserId: user.id, reason: 'manual_payment_confirmed' });
       } catch (syncError) {

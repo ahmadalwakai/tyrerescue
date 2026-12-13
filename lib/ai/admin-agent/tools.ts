@@ -16,6 +16,7 @@ import {
 } from '@/lib/db/schema';
 import { eq, and, sql, gte, desc, lte, ilike } from 'drizzle-orm';
 import { adjustStock } from '@/lib/inventory/stock-service';
+import { restoreStockForClosedBooking } from '@/lib/inventory/booking-stock-settlement';
 import { isValidTransition, getValidNextStates, type BookingStatus } from '@/lib/state-machine';
 import {
   guardAdminCancellation,
@@ -501,6 +502,11 @@ const updateBookingStatus: ToolDefinition = {
     });
     if (!changed) {
       return { success: false, error: `Booking ${ref} changed while this was being applied. Check it and try again.` };
+    }
+
+    // A job that is off returns its tyres to stock, as on the staff screens.
+    if (toStatus === 'cancelled' || toStatus === 'cancelled_refund_pending') {
+      await restoreStockForClosedBooking({ bookingId: booking.id, refNumber: booking.refNumber, actorUserId: ctx.userId });
     }
 
     await logAudit(ctx, 'booking', booking.id, 'status_change', { status: fromStatus }, { status: toStatus });

@@ -27,6 +27,7 @@ import {
 import { notifyCustomerBookingStatus } from '@/lib/notifications/customer-push';
 import { notifyBookingCancelled, notifyIfRescheduled } from '@/lib/bookings/job-change-notifications';
 import { restoreBookingStock } from '@/lib/inventory/stock-service';
+import { restoreStockForClosedBooking } from '@/lib/inventory/booking-stock-settlement';
 import { haversineDistanceMiles } from '@/lib/mapbox';
 import { GARAGE_LOCATION } from '@/lib/garage';
 import { buildBookingTimeline, deriveBookingInformation } from '@/lib/bookings/booking-audit';
@@ -506,6 +507,11 @@ export async function PATCH(request: Request, { params }: Props) {
     });
     if (!stockResult.success) console.error('[cancel] stock restore failed', { bookingId: booking.id });
     await notifyBookingCancelled({ booking, reason: note || null });
+  }
+
+  // "Refund pending" chosen by hand is a cancelled job too: its tyres go back.
+  if (nextStatus === 'cancelled_refund_pending') {
+    await restoreStockForClosedBooking({ bookingId: booking.id, refNumber: booking.refNumber, actorUserId: user.id });
   }
 
   if (nextStatus === 'paid') {
