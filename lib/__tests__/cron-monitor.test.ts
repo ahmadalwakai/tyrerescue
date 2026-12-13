@@ -347,6 +347,21 @@ describe('one alert per job every six hours', () => {
     expect((await alerts()).map((row) => row.entity_id)).toEqual(['expire-unpaid-checkouts', 'reconcile-payments']);
   });
 
+  it('returns a repeated 5xx whole too, when the earlier alert is found in the database', async () => {
+    const answer = () => NextResponse.json({ ok: false, error: 'Payment follow-up failed' }, { status: 500 });
+    await (await monitored('payment-follow-up', async () => answer()))(cronRequest());
+
+    vi.resetModules(); // another server instance: it reads what the job said, then asks the database
+    const repeat = answer();
+    const GET = await monitored('payment-follow-up', async () => repeat);
+
+    expect(await GET(cronRequest())).toBe(repeat);
+    expect(state.lookup).toHaveBeenCalledTimes(2);
+    expect(await repeat.json()).toEqual({ ok: false, error: 'Payment follow-up failed' });
+    expect(await alerts()).toHaveLength(1);
+    expect(state.webPush).toHaveBeenCalledTimes(1);
+  });
+
   it('answers a repeat from memory, without asking the database again', async () => {
     const GET = await failing('customer-push');
     await GET(cronRequest());
