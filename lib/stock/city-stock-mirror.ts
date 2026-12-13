@@ -247,6 +247,25 @@ export interface MirrorBookingSaleResult {
 }
 
 /**
+ * True when staff recorded this booking's sale of this tyre in the Stock app:
+ * it has already come off both counters.
+ */
+export async function saleRecordedByStaff(
+  client: StockQueryRunner,
+  params: { bookingId: string; tyreProductId: string },
+): Promise<boolean> {
+  const recorded = await client.query(
+    `SELECT m.id
+       FROM stock_movements m
+      WHERE m.booking_id = $1 AND m.tyre_product_id = $2 AND m.movement_type = 'SALE'
+        AND m.reason IS DISTINCT FROM $3 AND ${UNREVERSED}
+      LIMIT 1`,
+    [params.bookingId, params.tyreProductId, BOOKING_SALE_REASON],
+  );
+  return Boolean(recorded.rows[0]);
+}
+
+/**
  * Take the tyres a paid booking sold off the primary city's balance.
  *
  * Returns null, and changes nothing, when there is nothing to do: the sale

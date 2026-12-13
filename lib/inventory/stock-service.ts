@@ -15,6 +15,7 @@ import {
   lockCityBalancesForBookingRestore,
   lockCityBalancesForProduct,
   mirrorBookingSaleToPrimaryCity,
+  saleRecordedByStaff,
   mirrorStockTotalToPrimaryCity,
   prepareCityBalancesForBooking,
   restoreBookingSaleInCity,
@@ -453,6 +454,34 @@ export async function commitReservationsForBooking(
         };
       }
 
+      // Staff may have recorded this sale in the Stock app already, which took
+      // the tyres off both counters. Deducting again would take them twice. The
+      // marker moves nothing, so a later cancellation has nothing to give back.
+      let recordedByStaff = false;
+      if (cityStockReady) {
+        await tryCityStockStep(client, 'city_stock_recorded', async (runner) => {
+          recordedByStaff = await saleRecordedByStaff(runner, { bookingId, tyreProductId: tyreId });
+        });
+      }
+      if (recordedByStaff) {
+        // The website total follows the Stock app's count, as after every sale there.
+        const { rows: synced } = await client.query(
+          `UPDATE tyre_products
+              SET stock_new = (SELECT COALESCE(SUM(current_stock), 0)::int FROM stock_inventory_balances WHERE tyre_product_id = $1),
+                  updated_at = NOW()
+            WHERE id = $1
+            RETURNING stock_new`,
+          [tyreId],
+        );
+        await client.query(
+          `INSERT INTO inventory_movements
+             (id, tyre_id, booking_id, movement_type, quantity_delta, stock_after, actor_user_id, note)
+           VALUES (gen_random_uuid(), $1, $2, 'sale', 0, $3, $4, $5)`,
+          [tyreId, bookingId, sanitizeInt(synced[0]?.stock_new), actorUserId ?? null, 'Already recorded in the Stock app: nothing taken off'],
+        );
+        continue;
+      }
+
       const updateResult = await client.query(
         `UPDATE tyre_products
             SET stock_new = stock_new - $1,
@@ -672,10 +701,13 @@ export async function restoreBookingStock(params: RestoreBookingStockParams): Pr
 
     // Was the stock ever deducted for this booking? Look for a sale movement.
     const { rows: saleRows } = await client.query(
-      `SELECT id FROM inventory_movements
-        WHERE booking_id = $1 AND movement_type = 'sale'
-        LIMIT 1`,
+      `SELECT tyre_id, quantity_delta FROM inventory_movements
+        WHERE booking_id = $1 AND movement_type = 'sale'`,
       [bookingId],
+    );
+    // A sale that moved nothing (recorded by staff) has nothing to give back.
+    const nothingTaken = new Set(
+      saleRows.filter((sale) => Number(sale.quantity_delta) === 0).map((sale) => sale.tyre_id),
     );
 
     if (saleRows.length === 0) {
@@ -707,7 +739,7 @@ export async function restoreBookingStock(params: RestoreBookingStockParams): Pr
 
     for (const bt of bookingTyreRows) {
       const qty = sanitizeInt(bt.quantity);
-      if (qty <= 0) continue;
+      if (qty <= 0 || nothingTaken.has(bt.tyre_id)) continue;
 
       // Lock the row so a concurrent commit/refund cannot interleave.
       await client.query(

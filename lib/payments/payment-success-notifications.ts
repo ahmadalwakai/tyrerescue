@@ -8,6 +8,7 @@ import { bookingConfirmed, paymentReceipt, adminNewBooking } from '@/lib/email/t
 import { createAdminNotification } from '@/lib/notifications';
 import { ensureTrackingSession } from '@/lib/tracking-session';
 import { sendAdminExpoPush } from '@/lib/notifications/expo-admin-push';
+import { sendAdminOpsPushInBackground } from '@/lib/notifications/admin-ops-push';
 import { notifyDriverPaymentReceived } from '@/lib/notifications/driver-push';
 import type { StripePaymentIdentity } from '@/lib/payments/stripe-webhook';
 import { formatTyreDisplayLine, resolveBookingTyreDisplay, totalTyreLineQuantity } from '@/lib/bookings/tyre-line-display';
@@ -334,11 +335,16 @@ export async function settleStockAfterPayment(params: {
     code: result.code,
   });
   const ref = params.refNumber ?? params.bookingId;
+  const message = {
+    title: 'Paid booking needs stock check',
+    body: `${ref} is paid but its tyres could not be taken from stock (${result.code}). Source the tyre before the job.`,
+  };
+  // The inbox below is rarely opened: the staff iPhones are what gets read.
+  sendAdminOpsPushInBackground({ kind: 'booking_stock_alert', ...message, data: { refNumber: ref } });
   try {
     await createAdminNotification({
       type: 'stock.low',
-      title: 'Paid booking needs stock check',
-      body: `${ref} is paid but its tyres could not be taken from stock (${result.code}). Source the tyre before the job.`,
+      ...message,
       entityType: 'booking',
       entityId: params.bookingId,
       link: params.refNumber ? `/admin/bookings/${params.refNumber}` : undefined,

@@ -349,6 +349,30 @@ const statusOf = async (id: string) =>
   (await state.db.select({ status: schema.bookings.status }).from(schema.bookings).where(eq(schema.bookings.id, id)))[0].status;
 
 describe('settleBookingStock', () => {
+  it('takes nothing more off when staff already recorded the sale in the Stock app, and puts nothing back on cancel', async () => {
+    await addTyre(16, 10);
+    const booking = await seedBooking({ status: 'paid', tyres: [[16, 2]] });
+    // What the Stock app does: a SALE linked to the booking, and both counters at the new figure.
+    await pg.query(
+      `INSERT INTO stock_movements (city_id, tyre_product_id, movement_type, quantity_delta, previous_balance,
+         resulting_balance, booking_id, sale_channel, reason)
+       VALUES ($1, $2, 'SALE', -2, 10, 8, $3, 'EMERGENCY_CALL_OUT', 'sold on the call out')`,
+      [GLASGOW, tyre(16), booking.id],
+    );
+    await setStock(16, 8);
+
+    await settleBookingStockOnStatus({ bookingId: booking.id, status: 'completed' });
+
+    expect(await totalStock(16)).toBe(8);
+    expect(await cityStock(16)).toBe(8);
+    expect(await movements(booking.id)).toEqual([['sale', 0]]);
+    expect(await stockAlerts()).toEqual([]);
+
+    expect(await restoreStockForClosedBooking({ bookingId: booking.id, refNumber: booking.refNumber })).toBe(true);
+    expect(await totalStock(16)).toBe(8);
+    expect(await cityStock(16)).toBe(8);
+  });
+
   it('takes the tyres of a completed, never-paid payment-link booking off both counters, once', async () => {
     await addTyre(16, 5);
     const booking = await seedBooking({ status: 'completed', tyres: [[16, 2]] });
