@@ -9,12 +9,13 @@ export const maxDuration = 60;
 const headers = { 'Cache-Control': 'private, no-store' };
 
 /**
- * Vercel Cron, once a day (06:30 UTC, see vercel.json): compares the two
+ * Vercel Cron, once a day (08:00 UTC, see vercel.json): compares the two
  * stock counters and the day's sales, and tells the admins once when
  * something does not add up. It reads stock and never changes it.
  *
- * The full result is returned either way. `?dryRun=1` runs the checks
- * without notifying anyone.
+ * The run waits for its own push before it answers, so nothing is left
+ * running when the function is frozen. The full result is returned either
+ * way. `?dryRun=1` runs the checks without saving or notifying anything.
  */
 export async function GET(request: Request) {
   if (!isAuthorizedCronRequest(request)) {

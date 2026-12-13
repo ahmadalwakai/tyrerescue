@@ -11,10 +11,23 @@ const state = vi.hoisted(() => ({
   failMirror: false,
   /** Makes any pooled statement that contains this text fail. */
   failStatement: null as string | null,
-  /** Makes the pooled connection itself fail. */
-  failConnect: false,
+  /** What that failure says. */
+  failMessage: 'simulated query failure',
+  /** Makes this many of the next pooled connections fail. */
+  failConnects: 0,
+  /** Makes the pool itself impossible to create. */
+  failPool: false,
+  /**
+   * PGlite is one session. With this on, a connection that opens a
+   * transaction keeps the session until it ends it, and every other
+   * connection waits, the way separate connections wait on a lock.
+   */
+  serialize: false,
+  session: Promise.resolve() as Promise<void>,
   /** Every statement sent through a pooled connection. */
   statements: [] as string[],
+  /** The parameters of those statements. */
+  parameters: [] as unknown[][],
   push: vi.fn<(payload: Record<string, unknown>) => Promise<void>>(async () => {}),
   email: vi.fn<(message: Record<string, unknown>) => Promise<{ success: boolean }>>(async () => ({ success: true })),
 }));
@@ -36,21 +49,45 @@ vi.mock('@/lib/email/sender', () => ({ sendWithFallback: state.email }));
 // connection; hand them the isolated database.
 vi.mock('@neondatabase/serverless', () => ({
   Pool: vi.fn(function MockPool() {
+    if (state.failPool) throw new Error('simulated pool failure');
     return {
       connect: async () => {
-        if (state.failConnect) throw new Error('simulated connection failure');
+        if (state.failConnects > 0) {
+          state.failConnects -= 1;
+          throw new Error('simulated connection failure');
+        }
+        /** Set while this connection holds the session; hands it to the next in line. */
+        const held = { handBack: null as (() => void) | null };
+        const handBack = () => {
+          held.handBack?.();
+          held.handBack = null;
+        };
+        const run = async (text: string, params?: unknown[]) => {
+          state.statements.push(text);
+          state.parameters.push(params ?? []);
+          if (state.failMirror && text.includes('INSERT INTO stock_movements')) {
+            throw new Error('simulated stock_movements failure');
+          }
+          if (state.failStatement && text.includes(state.failStatement)) {
+            throw new Error(state.failMessage);
+          }
+          return (state.pg as PGlite).query(text, params as unknown[]);
+        };
         return {
           query: async (text: string, params?: unknown[]) => {
-            state.statements.push(text);
-            if (state.failMirror && text.includes('INSERT INTO stock_movements')) {
-              throw new Error('simulated stock_movements failure');
+            if (!state.serialize) return run(text, params);
+            if (/^BEGIN\b/.test(text) && !held.handBack) {
+              const waited = state.session;
+              state.session = new Promise<void>((resolve) => { held.handBack = resolve; });
+              await waited;
             }
-            if (state.failStatement && text.includes(state.failStatement)) {
-              throw new Error('simulated query failure');
+            try {
+              return await run(text, params);
+            } finally {
+              if (/^(COMMIT|ROLLBACK)$/.test(text)) handBack();
             }
-            return (state.pg as PGlite).query(text, params as unknown[]);
           },
-          release: () => {},
+          release: handBack,
         };
       },
       end: async () => {},
@@ -65,11 +102,15 @@ import { recordCityStockMovement, reverseCityStockSale } from '@/lib/stock/city-
 import {
   BOOKING_CITY_DEDUCTION_LIVE_AT,
   STOCK_APP_ADD_TYRE_ACTION,
+  STOCK_WATCHDOG_RUN_ACTION,
   buildStockWatchdogMessage,
+  checkSoldNotDeducted,
+  hasNewStockFindings,
   londonDayKey,
   runStockWatchdog,
   runStockWatchdogChecks,
   stockWatchdogScope,
+  stockWatchdogWindows,
   type StockWatchdogChecks,
 } from '@/lib/stock/stock-watchdog';
 import { GET } from '../../app/api/cron/stock-watchdog/route';
@@ -77,6 +118,9 @@ import { GET } from '../../app/api/cron/stock-watchdog/route';
 const GLASGOW = '20000000-0000-4000-8000-000000000001';
 const EDINBURGH = '20000000-0000-4000-8000-000000000002';
 const STAFF = '10000000-0000-4000-8000-000000000001';
+/** A fitter: a user of the Stock app who is also the driver of some bookings. */
+const FITTER = '10000000-0000-4000-8000-000000000002';
+const FITTER_AS_DRIVER = '70000000-0000-4000-8000-000000000001';
 const SHIFT = '30000000-0000-4000-8000-000000000001';
 const pad = (n: number) => String(n).padStart(12, '0');
 const tyre = (n: number) => `40000000-0000-4000-8000-${pad(n)}`;
@@ -90,6 +134,8 @@ const hoursAgo = (hours: number, from = NOW) => new Date(from.getTime() - hours 
 /** The same moment the way the watchdog prints it. */
 const stamp = (hours: number, from = NOW) => hoursAgo(hours, from).replace(/\.\d{3}Z$/, 'Z');
 const LONG_AGO = '2026-06-01T00:00:00Z';
+/** What the owner is told when a check could not run. */
+const CATCH_UP = "Tomorrow's check will catch up. If you see this again, tell your developer.";
 
 const read = (file: string) => readFileSync(path.resolve(__dirname, '../..', file), 'utf8');
 
@@ -133,13 +179,24 @@ async function addBalance(n: number, stock: number, options: { city?: string; cr
 async function addBooking(
   n: number,
   tyres: Array<[number | null, number]>,
-  options: { status?: string; completedAt?: string | null; updatedAt?: string; preOrder?: boolean } = {},
+  options: {
+    status?: string; completedAt?: string | null; updatedAt?: string; preOrder?: boolean;
+    /** The time the job is booked for. */
+    scheduledAt?: string | null;
+    /** When the driver started the job. */
+    inProgressAt?: string | null;
+    /** The driver who has the job (a row of `drivers`). */
+    driver?: string | null;
+  } = {},
 ) {
   await pg.query(
-    `INSERT INTO bookings (id, ref_number, status, has_pre_order_items, completed_at, created_at, updated_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    `INSERT INTO bookings
+       (id, ref_number, status, has_pre_order_items, completed_at, created_at, updated_at,
+        scheduled_at, in_progress_at, driver_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
     [booking(n), ref(n), options.status ?? 'paid', options.preOrder ?? false, options.completedAt ?? null,
-      LONG_AGO, options.updatedAt ?? LONG_AGO],
+      LONG_AGO, options.updatedAt ?? LONG_AGO,
+      options.scheduledAt ?? null, options.inProgressAt ?? null, options.driver ?? null],
   );
   for (const [tyreNumber, quantity] of tyres) {
     await pg.query(
@@ -170,6 +227,8 @@ interface CityMovement {
   channel?: 'GARAGE' | 'EMERGENCY_CALL_OUT' | null;
   actor?: string | null;
   city?: string;
+  /** Only to pin the order of two rows written at the same instant. */
+  id?: string;
 }
 
 /** A row of the city ledger. Returns its id. */
@@ -177,12 +236,13 @@ async function cityMovement(m: CityMovement): Promise<string> {
   const [row] = await rows<{ id: string }>(
     `INSERT INTO stock_movements
        (city_id, tyre_product_id, movement_type, quantity_delta, previous_balance, resulting_balance,
-        actor_user_id, booking_id, sale_channel, reason, occurred_at, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)
+        actor_user_id, booking_id, sale_channel, reason, occurred_at, created_at, id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11, COALESCE($12::uuid, gen_random_uuid()))
      RETURNING id`,
     [
       m.city ?? GLASGOW, tyre(m.tyre), m.type ?? 'SALE', m.delta, m.before, m.before + m.delta,
       m.actor ?? null, m.booking == null ? null : booking(m.booking), m.channel ?? null, m.reason ?? null, m.at,
+      m.id ?? null,
     ],
   );
   return row.id;
@@ -196,8 +256,8 @@ const bookingSale = (bookingNumber: number, tyreNumber: number, quantity: number
   });
 
 /** What staff write when they record a walk-in sale in the Stock app. */
-const handSale = (tyreNumber: number, quantity: number, at: string, before = 10) =>
-  cityMovement({ tyre: tyreNumber, delta: -quantity, before, at, channel: 'GARAGE', actor: STAFF });
+const handSale = (tyreNumber: number, quantity: number, at: string, before = 10, actor: string = STAFF) =>
+  cityMovement({ tyre: tyreNumber, delta: -quantity, before, at, channel: 'GARAGE', actor });
 
 /** An undo in the Stock app, or (reason 'booking_restore') the automatic return on a refund. */
 async function reverse(movementId: string, at: string, reason = 'undo_sale') {
@@ -250,6 +310,18 @@ const notifications = () => rows<{
     ORDER BY entity_id`,
 );
 
+/** The row every real run leaves behind: how far each check got. Oldest run first. */
+const runRecords = async () => (await rows<{
+  actor_role: string | null; entity_type: string | null; entity_id: string | null;
+  after_json: {
+    day: string; ranAt: string; totalFindings: number; failedChecks: string[]; notification: string;
+    windows: Record<string, string>; coveredUntil: Record<string, string>;
+  };
+}>(
+  'SELECT actor_role, entity_type, entity_id, after_json FROM audit_logs WHERE action = $1 ORDER BY created_at, id',
+  [STOCK_WATCHDOG_RUN_ACTION],
+));
+
 /** Everything the watchdog must leave exactly as it found it. */
 async function stockSnapshot(): Promise<string> {
   return JSON.stringify({
@@ -260,7 +332,8 @@ async function stockSnapshot(): Promise<string> {
     reservations: await rows('SELECT * FROM inventory_reservations ORDER BY id'),
     bookings: await rows('SELECT * FROM bookings ORDER BY id'),
     bookingTyres: await rows('SELECT * FROM booking_tyres ORDER BY id'),
-    audit: await rows('SELECT * FROM audit_logs ORDER BY id'),
+    // Its own run records are the one thing the watchdog adds here.
+    audit: await rows('SELECT * FROM audit_logs WHERE action IS DISTINCT FROM $1 ORDER BY id', [STOCK_WATCHDOG_RUN_ACTION]),
   });
 }
 
@@ -293,11 +366,18 @@ beforeAll(async () => {
       created_at timestamptz DEFAULT NOW(),
       updated_at timestamptz DEFAULT NOW()
     );
+    CREATE TABLE drivers (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+      user_id uuid REFERENCES users(id) ON DELETE CASCADE
+    );
     CREATE TABLE bookings (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
       ref_number varchar(20) NOT NULL UNIQUE,
       status text DEFAULT 'draft' NOT NULL,
+      driver_id uuid REFERENCES drivers(id),
+      scheduled_at timestamptz,
       has_pre_order_items boolean DEFAULT false,
+      in_progress_at timestamptz,
       completed_at timestamptz,
       created_at timestamptz DEFAULT NOW(),
       updated_at timestamptz DEFAULT NOW()
@@ -436,7 +516,9 @@ beforeAll(async () => {
       ON stock_movements (city_id, tyre_product_id, occurred_at);
     CREATE INDEX stock_movements_booking_idx ON stock_movements (booking_id);
 
-    INSERT INTO users (id, email, name, role) VALUES ('${STAFF}', 'sam@example.test', 'Sam', 'admin');
+    INSERT INTO users (id, email, name, role) VALUES
+      ('${STAFF}', 'sam@example.test', 'Sam', 'admin'),
+      ('${FITTER}', 'dana@example.test', 'Dana', 'driver');
   `);
 }, 30_000);
 
@@ -445,19 +527,26 @@ afterAll(async () => { await pg.close(); });
 beforeEach(async () => {
   state.failMirror = false;
   state.failStatement = null;
-  state.failConnect = false;
+  state.failMessage = 'simulated query failure';
+  state.failConnects = 0;
+  state.failPool = false;
+  state.serialize = false;
+  state.session = Promise.resolve();
   state.statements.length = 0;
-  state.push.mockClear();
+  state.parameters.length = 0;
+  state.push.mockReset();
+  state.push.mockImplementation(async () => {});
   state.email.mockClear();
   await pg.exec(`
     DELETE FROM stock_movements; DELETE FROM inventory_movements; DELETE FROM inventory_reservations;
     DELETE FROM booking_status_history; DELETE FROM booking_tyres; DELETE FROM audit_logs;
     DELETE FROM admin_notifications; DELETE FROM stock_inventory_balances; DELETE FROM stock_shifts;
-    DELETE FROM bookings; DELETE FROM tyre_products; DELETE FROM stock_cities;
+    DELETE FROM bookings; DELETE FROM drivers; DELETE FROM tyre_products; DELETE FROM stock_cities;
     INSERT INTO stock_cities (id, slug, name, is_active, created_at) VALUES
       ('${EDINBURGH}', 'edinburgh', 'Edinburgh', true, '2026-06-01'),
       ('${GLASGOW}', 'glasgow', 'Glasgow', true, '2026-03-01');
     INSERT INTO stock_shifts (id, user_id, city_id) VALUES ('${SHIFT}', '${STAFF}', '${GLASGOW}');
+    INSERT INTO drivers (id, user_id) VALUES ('${FITTER_AS_DRIVER}', '${FITTER}');
   `);
 });
 
@@ -472,6 +561,27 @@ describe('the look-back window', () => {
     expect(londonDayKey(NOW)).toBe('2027-01-20');
     expect(londonDayKey(new Date('2027-06-30T22:59:00Z'))).toBe('2027-06-30');
     expect(londonDayKey(new Date('2027-06-30T23:30:00Z'))).toBe('2027-07-01');
+  });
+
+  it('goes back to where a check last got to after a failed or missed run, seven days at most', () => {
+    const usual = '2027-01-19T04:30:00.000Z';
+    const from = (coveredUntil: string) => stockWatchdogWindows(NOW, { soldNotDeducted: coveredUntil });
+
+    expect(stockWatchdogWindows(NOW)).toEqual({
+      failedAutoDeduction: usual, doubleRecording: usual, soldNotDeducted: usual, newTyresToPrice: usual,
+    });
+    // The run before was yesterday: the usual 26 hours.
+    expect(from(hoursAgo(24)).soldNotDeducted).toBe(usual);
+    // Yesterday's run was missed, or this check failed in it: back to the run
+    // before, with the same two hours of overlap.
+    expect(from(hoursAgo(48)).soldNotDeducted).toBe(hoursAgo(50));
+    // Each check keeps its own place.
+    expect(from(hoursAgo(48)).doubleRecording).toBe(usual);
+    // Never further than seven days.
+    expect(from(hoursAgo(30 * 24)).soldNotDeducted).toBe(hoursAgo(7 * 24));
+    // Never later than the usual start, whatever the record says.
+    expect(from(hoursAgo(-5)).soldNotDeducted).toBe(usual);
+    expect(from('not a date').soldNotDeducted).toBe(usual);
   });
 });
 
@@ -679,6 +789,36 @@ describe('b. a paid booking that never came off the Stock app', () => {
     expect(await failed()).toEqual(quiet);
   });
 
+  it('reads two movements written at the same instant in the order they happened', async () => {
+    // One transaction can place a tyre in the city and sell it: both rows
+    // then carry the same time, and their ids are random. The ids here are
+    // pinned the wrong way round, so only the real order gives the answer.
+    const low = (n: number) => `00000000-0000-4000-8000-${pad(n)}`;
+    const high = (n: number) => `ffffffff-ffff-4fff-bfff-${pad(n)}`;
+    // An earlier booking placed the tyre and took the only one. The city had none after it.
+    await addTyre(2, { stock: 3 });
+    await addBalance(2, 0, { createdAt: hoursAgo(10) });
+    await addBooking(8, [[2, 1]]);
+    await ledger(8, 2, 1, hoursAgo(10));
+    await cityMovement({
+      tyre: 2, delta: 1, before: 0, at: hoursAgo(10), type: 'CORRECTION', reason: 'catalogue_sync', id: high(1),
+    });
+    await cityMovement({
+      tyre: 2, delta: -1, before: 1, at: hoursAgo(10), booking: 8, reason: 'booking_sale', channel: 'EMERGENCY_CALL_OUT', id: low(1),
+    });
+    await paidBooking(2, [[2, 1]], hoursAgo(5));
+    // Nothing logged before the booking; the first two rows after it share a time.
+    await addTyre(3, { stock: 2 });
+    await addBalance(3, 2);
+    await paidBooking(3, [[3, 1]], hoursAgo(5));
+    await cityMovement({
+      tyre: 3, delta: 3, before: 0, at: hoursAgo(2), type: 'CORRECTION', reason: 'catalogue_sync', id: high(2),
+    });
+    await cityMovement({ tyre: 3, delta: -1, before: 3, at: hoursAgo(2), channel: 'GARAGE', actor: STAFF, id: low(2) });
+
+    expect(await failed()).toEqual(quiet);
+  });
+
   it('is quiet when no stock city is active', async () => {
     await paidBooking(1, [[1, 2]], hoursAgo(5));
     await pg.exec('UPDATE stock_cities SET is_active = false');
@@ -755,7 +895,85 @@ describe('c. a sale recorded by hand on top of a paid booking', () => {
       examples: [{
         movementId: recorded, size: '205/55/R16', brand: 'Budget', bookingRef: 'TR-1001',
         manualQuantity: 1, bookingQuantity: 2, manualAt: stamp(3), bookingAt: stamp(5), recordedBy: 'Sam',
+        byDriver: false, matchedOn: 'payment', matchedAt: stamp(5),
       }],
+    });
+  });
+
+  it('catches a scheduled job: paid days before, recorded by hand when the tyre is fitted', async () => {
+    // Paid on Monday evening for Wednesday morning. The booking came off stock
+    // when it was paid, 38 hours before the fitter recorded the same tyres.
+    await addTyre(2, { stock: 7 });
+    await addBalance(2, 7);
+    await addBooking(2, [[2, 2]], { scheduledAt: hoursAgo(4) });
+    await bookingSale(2, 2, 2, hoursAgo(42));
+    const recorded = await handSale(2, 2, hoursAgo(3.75), 8);
+
+    expect(await doubled()).toEqual({
+      ok: true, count: 1,
+      examples: [{
+        movementId: recorded, size: '215/55/R16', brand: 'Budget', bookingRef: 'TR-1002',
+        manualQuantity: 2, bookingQuantity: 2, manualAt: stamp(3.75), bookingAt: stamp(42), recordedBy: 'Sam',
+        byDriver: false, matchedOn: 'job', matchedAt: stamp(4),
+      }],
+    });
+  });
+
+  it('goes by when the job was really done, whatever time it was booked for', async () => {
+    // Booked for last week, started yesterday evening and finished an hour later.
+    await addTyre(2, { stock: 7 });
+    await addBalance(2, 7);
+    await addBooking(2, [[2, 1]], {
+      status: 'completed', scheduledAt: hoursAgo(170), inProgressAt: hoursAgo(15), completedAt: hoursAgo(14),
+    });
+    await ledger(2, 2, 1, hoursAgo(200));
+    await bookingSale(2, 2, 1, hoursAgo(200));
+    const recorded = await handSale(2, 1, hoursAgo(3), 8); // 11 hours after the job was finished
+
+    expect(await doubled()).toMatchObject({
+      count: 1,
+      examples: [{ movementId: recorded, bookingRef: 'TR-1002', matchedOn: 'job', matchedAt: stamp(14) }],
+    });
+  });
+
+  it('is quiet for a walk-in sale more than 12 hours from the payment and from the job', async () => {
+    await addBooking(2, [[1, 1]], {
+      status: 'completed', scheduledAt: hoursAgo(60), inProgressAt: hoursAgo(59), completedAt: hoursAgo(58),
+    });
+    await bookingSale(2, 1, 1, hoursAgo(90));
+    await handSale(1, 1, hoursAgo(20), 8); // 38 hours after the job, 70 after the payment
+
+    expect(await doubled()).toEqual(quiet);
+  });
+
+  it('a booking explains only as many tyres as it sold: five walk-ins by a one-tyre booking are one suspect', async () => {
+    await addBooking(2, [[1, 1]]);
+    await bookingSale(2, 1, 1, hoursAgo(6));
+    await handSale(1, 1, hoursAgo(10));
+    await handSale(1, 1, hoursAgo(8));
+    const nearest = await handSale(1, 1, hoursAgo(5.5));
+    await handSale(1, 1, hoursAgo(3));
+    await handSale(1, 1, hoursAgo(1));
+
+    expect(await doubled()).toMatchObject({ count: 1, examples: [{ movementId: nearest, bookingRef: 'TR-1002' }] });
+  });
+
+  it('a four-tyre walk-in next to a two-tyre booking is one suspect, and uses the booking up', async () => {
+    await bookingSale(1, 1, 2, hoursAgo(6));
+    const four = await handSale(1, 4, hoursAgo(5));
+    await handSale(1, 1, hoursAgo(2));
+
+    expect(await doubled()).toMatchObject({ count: 1, examples: [{ movementId: four, manualQuantity: 4, bookingQuantity: 2 }] });
+  });
+
+  it("puts the booking's own driver first, before a closer sale by someone else", async () => {
+    await addBooking(2, [[1, 1]], { driver: FITTER_AS_DRIVER });
+    await bookingSale(2, 1, 1, hoursAgo(6));
+    await handSale(1, 1, hoursAgo(5.9)); // Sam, six minutes later
+    const fitters = await handSale(1, 1, hoursAgo(2), 10, FITTER); // Dana, who has the job, four hours later
+
+    expect(await doubled()).toMatchObject({
+      count: 1, examples: [{ movementId: fitters, bookingRef: 'TR-1002', recordedBy: 'Dana', byDriver: true }],
     });
   });
 
@@ -857,14 +1075,15 @@ describe('c. a sale recorded by hand on top of a paid booking', () => {
     expect(result.examples.map((example) => example.recordedBy)).toEqual([null, 'Sam']);
   });
 
-  it('keeps the full count and caps the examples at ten', async () => {
-    await bookingSale(1, 1, 2, hoursAgo(6));
-    for (let n = 1; n <= 11; n += 1) await handSale(1, 1, hoursAgo(n / 2));
+  it('keeps the full count and caps the examples at ten, newest first', async () => {
+    await bookingSale(1, 1, 12, hoursAgo(6), 20); // a fleet job: twelve tyres
+    const recorded: string[] = [];
+    for (let n = 1; n <= 11; n += 1) recorded.push(await handSale(1, 1, hoursAgo(n / 2)));
 
     const result = await doubled();
 
     expect(result.count).toBe(11);
-    expect(result.examples).toHaveLength(10);
+    expect(result.examples.map((example) => example.movementId)).toEqual(recorded.slice(0, 10));
   });
 });
 
@@ -966,6 +1185,33 @@ describe('d. a finished job that never came off stock', () => {
     expect(result.examples).toHaveLength(10);
     expect(result.examples[0].bookingRef).toBe('TR-1001');
   });
+
+  it('stays quick however many old jobs have no completion time', async () => {
+    // Jobs finished before completion times were kept are dated from the
+    // status history, which has no index on the booking.
+    await pg.exec(`
+      INSERT INTO bookings (ref_number, status, completed_at, created_at, updated_at)
+      SELECT 'OLD-' || n, 'completed', NULL, '2026-06-01', '2026-06-01' FROM generate_series(1, 4000) n;
+      INSERT INTO booking_status_history (booking_id, from_status, to_status, created_at)
+      SELECT b.id, 'step-' || k, CASE WHEN k = 6 THEN 'completed' ELSE 'step-' || k END, '2026-06-01'
+        FROM bookings b CROSS JOIN generate_series(1, 6) k;
+      INSERT INTO booking_tyres (booking_id, tyre_id, quantity, unit_price, service)
+      SELECT b.id, '${tyre(1)}', 1, '58.00', 'fit' FROM bookings b;
+    `);
+    await addBooking(1, [[1, 1]], { status: 'completed' });
+    await statusHistory(1, 'completed', hoursAgo(3));
+
+    const started = performance.now();
+    const result = await checkSoldNotDeducted(runner, stockWatchdogScope(NOW));
+    const took = performance.now() - started;
+
+    expect(result).toMatchObject({ count: 1, examples: [{ bookingRef: 'TR-1001', completedAt: stamp(3) }] });
+    // One pass over the history takes some tens of milliseconds. Looking it
+    // up booking by booking took 6 seconds for these 4,000 jobs, four times
+    // what it took for 2,000: a little more and the check runs into its 8
+    // second limit every day.
+    expect(took).toBeLessThan(1_000);
+  }, 30_000);
 });
 
 describe('e. tyres added from the Stock app that still need a price', () => {
@@ -1085,36 +1331,39 @@ describe('the message an admin reads', () => {
     expect(buildStockWatchdogMessage(nothing())).toBeNull();
   });
 
-  it('tells the owner to count when stock numbers are wrong', () => {
+  const finishedJob = (n: number, special = false) => ({
+    bookingId: booking(n), bookingRef: ref(n), completedAt: stamp(n), quantity: 1,
+    tyres: `1 x ${size(n)} Budget`, hasPreOrderItems: special,
+  });
+  const failed = { ok: false, count: 0, examples: [], error: 'simulated query failure' };
+
+  it('tells the owner to count when stock numbers are wrong, before anything else', () => {
     const checks = nothing();
     checks.counterMismatch = { ok: true, count: 1, differing: 1, notInAnyCity: 0, examples: [differing(1)] };
 
     expect(buildStockWatchdogMessage(checks)).toEqual({
       title: 'Stock check: 1 thing to look at',
-      body: 'The website and the Stock app show different numbers for 1 tyre: 205/55/R16 Budget (website 4, Stock app 6). '
-        + 'Count these tyres and correct the numbers in the Stock app.',
+      body: 'Count the tyres named here and correct the numbers in the Stock app. '
+        + 'The website and the Stock app show different numbers for 1 tyre: 205/55/R16 Budget (website 4, Stock app 6).',
     });
   });
 
-  it('shows two examples and says how many more there are', () => {
+  it('names two of the day\'s events and five of the tyres to count, and says how many more there are', () => {
     const checks = nothing();
     checks.counterMismatch = {
-      ok: true, count: 17, differing: 17, notInAnyCity: 0, examples: [differing(1), differing(2), differing(3)],
+      ok: true, count: 20, differing: 17, notInAnyCity: 3,
+      examples: [...[1, 2, 3, 4, 5, 6, 7].map(differing), ...[8, 9, 10].map(unplaced)],
     };
-    checks.soldNotDeducted = {
-      ok: true, count: 2,
-      examples: [
-        { bookingId: booking(1), bookingRef: 'TR-1001', completedAt: stamp(1), quantity: 2, tyres: '2 x 205/55/R16 Budget', hasPreOrderItems: true },
-        { bookingId: booking(2), bookingRef: 'TR-1002', completedAt: stamp(2), quantity: 1, tyres: '1 x 215/55/R16 Budget', hasPreOrderItems: false },
-      ],
-    };
+    checks.soldNotDeducted = { ok: true, count: 4, examples: [finishedJob(1, true), finishedJob(2), finishedJob(3)] };
 
     expect(buildStockWatchdogMessage(checks)).toEqual({
-      title: 'Stock check: 19 things to look at',
-      body: '2 finished jobs were never taken off stock: TR-1001 (2 x 205/55/R16 Budget, special order), TR-1002 (1 x 215/55/R16 Budget). '
+      title: 'Stock check: 24 things to look at',
+      body: 'Count the tyres named here and correct the numbers in the Stock app. '
+        + '4 finished jobs were never taken off stock: TR-1001 (1 x 205/55/R16 Budget, special order), TR-1002 (1 x 215/55/R16 Budget) and 2 more. '
         + 'The website and the Stock app show different numbers for 17 tyres: 205/55/R16 Budget (website 4, Stock app 6), '
-        + '215/55/R16 Budget (website 4, Stock app 6) and 15 more. '
-        + 'Count these tyres and correct the numbers in the Stock app.',
+        + '215/55/R16 Budget (website 4, Stock app 6), 225/55/R16 Budget (website 4, Stock app 6), '
+        + '235/55/R16 Budget (website 4, Stock app 6), 245/55/R16 Budget (website 4, Stock app 6) and 12 more. '
+        + '3 tyres are not in the Stock app yet: 275/55/R16 Budget, 285/55/R16 Budget, 295/55/R16 Budget.',
     });
   });
 
@@ -1122,15 +1371,15 @@ describe('the message an admin reads', () => {
     const placing = nothing();
     placing.counterMismatch = { ok: true, count: 2, differing: 0, notInAnyCity: 2, examples: [unplaced(1), unplaced(2)] };
     expect(buildStockWatchdogMessage(placing)?.body).toBe(
-      '2 tyres are not in the Stock app yet: 205/55/R16 Budget, 215/55/R16 Budget. '
-      + 'Open the stock list in the Stock app and they will be added.',
+      'Open the stock list in the Stock app to add the missing tyres. '
+      + '2 tyres are not in the Stock app yet: 205/55/R16 Budget, 215/55/R16 Budget.',
     );
 
     const pricing = nothing();
     pricing.newTyresToPrice = { ok: true, count: 2, examples: [newTyre(1, 59.5), newTyre(2, null)] };
     expect(buildStockWatchdogMessage(pricing)?.body).toBe(
-      '2 new tyres still have the starting price: 205/55/R16 Budget (£59.50), 215/55/R16 Budget (no price). '
-      + 'Set the right price for the new tyres.',
+      'Set the right price for the new tyres. '
+      + '2 new tyres still have the starting price: 205/55/R16 Budget (£59.50), 215/55/R16 Budget (no price).',
     );
 
     const both = nothing();
@@ -1138,10 +1387,177 @@ describe('the message an admin reads', () => {
     both.newTyresToPrice = { ok: true, count: 1, examples: [newTyre(2, 58)] };
     expect(buildStockWatchdogMessage(both)).toEqual({
       title: 'Stock check: 2 things to look at',
-      body: '1 tyre is not in the Stock app yet: 205/55/R16 Budget. '
-        + '1 new tyre still has the starting price: 215/55/R16 Budget (£58). '
-        + 'Open the stock list in the Stock app so they are added, and set the right price for the new tyre.',
+      body: 'Open the stock list in the Stock app to add the missing tyres, and price the new tyre. '
+        + '1 tyre is not in the Stock app yet: 205/55/R16 Budget. '
+        + '1 new tyre still has the starting price: 215/55/R16 Budget (£58).',
     });
+  });
+
+  it('puts what to do first and keeps it short, whatever was found', () => {
+    // The admin lists, the toast and the admin app cut the body after two
+    // lines, and a lock screen shows about four. What is cut must not be the
+    // one sentence that says what to do.
+    const kinds: Array<(checks: StockWatchdogChecks) => void> = [
+      (checks) => { checks.failedAutoDeduction = { ok: true, count: 1, examples: [{ bookingId: booking(1), bookingRef: 'TR-1001', soldAt: stamp(1), quantity: 2, tyres: '2 x 205/55/R16 Budget' }] }; },
+      (checks) => {
+        checks.doubleRecording = {
+          ok: true, count: 1,
+          examples: [{
+            movementId: 'm', size: size(1), brand: 'Budget', bookingRef: 'TR-1002', manualQuantity: 1, bookingQuantity: 1,
+            manualAt: stamp(1), bookingAt: stamp(2), recordedBy: 'Sam', byDriver: false, matchedOn: 'payment', matchedAt: stamp(2),
+          }],
+        };
+      },
+      (checks) => { checks.soldNotDeducted = { ok: true, count: 1, examples: [finishedJob(3)] }; },
+      (checks) => {
+        checks.counterMismatch = {
+          ...checks.counterMismatch, differing: 1, count: checks.counterMismatch.count + 1,
+          examples: [...checks.counterMismatch.examples, differing(1)],
+        };
+      },
+      (checks) => {
+        checks.counterMismatch = {
+          ...checks.counterMismatch, notInAnyCity: 1, count: checks.counterMismatch.count + 1,
+          examples: [...checks.counterMismatch.examples, unplaced(2)],
+        };
+      },
+      (checks) => { checks.newTyresToPrice = { ok: true, count: 2, examples: [newTyre(1, 58), newTyre(2, 58)] }; },
+    ];
+
+    for (let mix = 1; mix < 2 ** kinds.length; mix += 1) {
+      const checks = nothing();
+      kinds.forEach((add, bit) => { if (mix & (2 ** bit)) add(checks); });
+
+      const message = buildStockWatchdogMessage(checks);
+      const first = message?.body.slice(0, (message?.body.indexOf('.') ?? 0) + 1) ?? '';
+
+      expect(first).toMatch(/^(Count the tyres named here|Open the stock list in the Stock app to add the missing tyres|Set the right price for the new tyres)\b/);
+      expect(first.length).toBeLessThanOrEqual(90);
+    }
+  });
+
+  it('says which checks could not run, so a short message is never taken for a clean one', () => {
+    const partly = nothing();
+    partly.counterMismatch = { ok: true, count: 1, differing: 1, notInAnyCity: 0, examples: [differing(1)] };
+    partly.soldNotDeducted = failed;
+    expect(buildStockWatchdogMessage(partly)).toEqual({
+      title: 'Stock check incomplete: 1 thing to look at',
+      body: 'Count the tyres named here and correct the numbers in the Stock app. '
+        + 'The website and the Stock app show different numbers for 1 tyre: 205/55/R16 Budget (website 4, Stock app 6). '
+        + `Not checked today: finished jobs. ${CATCH_UP}`,
+    });
+
+    // Nothing was found, but two checks did not look.
+    const blind = nothing();
+    blind.failedAutoDeduction = failed;
+    blind.newTyresToPrice = failed;
+    expect(buildStockWatchdogMessage(blind)).toEqual({
+      title: 'Stock check could not finish',
+      body: `Not checked today: paid bookings, new tyre prices. ${CATCH_UP}`,
+    });
+
+    const dead = nothing();
+    dead.counterMismatch = { ...failed, differing: 0, notInAnyCity: 0 };
+    dead.failedAutoDeduction = failed;
+    dead.doubleRecording = failed;
+    dead.soldNotDeducted = failed;
+    dead.newTyresToPrice = failed;
+    expect(buildStockWatchdogMessage(dead)).toEqual({
+      title: 'Stock check could not finish',
+      body: `Today's stock check did not run. ${CATCH_UP}`,
+    });
+  });
+
+  it('calls a day that only repeats the last report "still open"', () => {
+    const checks = nothing();
+    checks.counterMismatch = { ok: true, count: 3, differing: 3, notInAnyCity: 0, examples: [1, 2, 3].map(differing) };
+
+    expect(buildStockWatchdogMessage(checks, { nothingNew: true })?.title).toBe('Stock check: 3 things still open');
+    checks.doubleRecording = failed;
+    expect(buildStockWatchdogMessage(checks, { nothingNew: true })?.title).toBe('Stock check incomplete: 3 things still open');
+    expect(buildStockWatchdogMessage(checks)?.title).toBe('Stock check incomplete: 3 things to look at');
+  });
+});
+
+describe('what counts as new since the last report', () => {
+  const nothing = (): StockWatchdogChecks => ({
+    counterMismatch: { ok: true, count: 0, differing: 0, notInAnyCity: 0, examples: [] },
+    failedAutoDeduction: { ok: true, count: 0, examples: [] },
+    doubleRecording: { ok: true, count: 0, examples: [] },
+    soldNotDeducted: { ok: true, count: 0, examples: [] },
+    newTyresToPrice: { ok: true, count: 0, examples: [] },
+  });
+  const differing = (n: number) => ({
+    tyreProductId: tyre(n), size: size(n), brand: 'Budget', totalStock: 4, cityStock: 6,
+  });
+  const withDiffering = (...numbers: number[]) => {
+    const checks = nothing();
+    checks.counterMismatch = {
+      ok: true, count: numbers.length, differing: numbers.length, notInAnyCity: 0, examples: numbers.map(differing),
+    };
+    return checks;
+  };
+  /** What the watchdog saved with yesterday's notification. */
+  const savedWith = (checks: StockWatchdogChecks, failedChecks: string[] = []) => ({
+    counts: {
+      stockNumbersDiffer: checks.counterMismatch.differing, notInAnyCity: checks.counterMismatch.notInAnyCity,
+      failedAutoDeduction: checks.failedAutoDeduction.count, doubleRecording: checks.doubleRecording.count,
+      soldNotDeducted: checks.soldNotDeducted.count, newTyresToPrice: checks.newTyresToPrice.count,
+    },
+    failedChecks,
+    examples: {
+      counterMismatch: checks.counterMismatch.examples, failedAutoDeduction: checks.failedAutoDeduction.examples,
+      doubleRecording: checks.doubleRecording.examples, soldNotDeducted: checks.soldNotDeducted.examples,
+      newTyresToPrice: checks.newTyresToPrice.examples,
+    },
+  });
+
+  it('is everything when there was no report yesterday', () => {
+    expect(hasNewStockFindings(withDiffering(1), null)).toBe(true);
+  });
+
+  it('is nothing when the same tyres are still wrong, or fewer of them', () => {
+    const yesterday = savedWith(withDiffering(1, 2, 3));
+
+    expect(hasNewStockFindings(withDiffering(1, 2, 3), yesterday)).toBe(false);
+    expect(hasNewStockFindings(withDiffering(3, 1), yesterday)).toBe(false);
+  });
+
+  it('is a tyre, booking or sale the last report did not name', () => {
+    const yesterday = savedWith(withDiffering(1, 2, 3));
+    expect(hasNewStockFindings(withDiffering(1, 2, 4), yesterday)).toBe(true);
+
+    const today = withDiffering(1, 2, 3);
+    today.soldNotDeducted = {
+      ok: true, count: 1,
+      examples: [{ bookingId: booking(1), bookingRef: 'TR-1001', completedAt: stamp(1), quantity: 1, tyres: '1 x 205/55/R16 Budget', hasPreOrderItems: false }],
+    };
+    expect(hasNewStockFindings(today, yesterday)).toBe(true);
+    // The same job seen again a day later, through the overlap of the two windows.
+    expect(hasNewStockFindings(today, savedWith(today))).toBe(false);
+  });
+
+  it('is a count that went up, even when the named examples are the same', () => {
+    const yesterday = savedWith(withDiffering(1, 2, 3));
+    const more = withDiffering(1, 2, 3);
+    more.counterMismatch.differing = 14;
+    more.counterMismatch.count = 14;
+
+    expect(hasNewStockFindings(more, yesterday)).toBe(true);
+  });
+
+  it('is a check that has stopped running, once', () => {
+    const today = withDiffering(1);
+    today.soldNotDeducted = { ok: false, count: 0, examples: [], error: 'simulated query failure' };
+
+    expect(hasNewStockFindings(today, savedWith(withDiffering(1)))).toBe(true);
+    expect(hasNewStockFindings(today, savedWith(withDiffering(1), ['soldNotDeducted']))).toBe(false);
+  });
+
+  it('treats a report it cannot read as one that named nothing', () => {
+    expect(hasNewStockFindings(withDiffering(1), {})).toBe(true);
+    expect(hasNewStockFindings(withDiffering(1), { counts: 'x', examples: [1, 2], failedChecks: 'no' })).toBe(true);
+    expect(hasNewStockFindings(nothing(), {})).toBe(false);
   });
 });
 
@@ -1170,17 +1586,31 @@ async function somethingInEveryCheck() {
 
 const SIX_THINGS = {
   title: 'Stock check: 6 things to look at',
-  body: '1 paid booking was not taken off the Stock app: TR-1001 (2 x 225/55/R16 Budget). '
+  body: 'Count the tyres named here, correct the Stock app numbers and price the new tyre. '
+    + '1 paid booking was not taken off the Stock app: TR-1001 (2 x 225/55/R16 Budget). '
     + '1 sale may have been taken off stock twice: 235/55/R16 Budget (booking TR-1002, also recorded by hand by Sam). '
     + '1 finished job was never taken off stock: TR-1003 (2 x 245/55/R16 Budget). '
     + 'The website and the Stock app show different numbers for 1 tyre: 205/55/R16 Budget (website 4, Stock app 6). '
     + '1 tyre is not in the Stock app yet: 215/55/R16 Budget. '
-    + '1 new tyre still has the starting price: 255/55/R17 Budget (£72). '
-    + 'Count these tyres, correct the numbers in the Stock app and set the right price for the new tyre.',
+    + '1 new tyre still has the starting price: 255/55/R17 Budget (£72).',
 };
 
+/** A run this many days after NOW, at the same hour. */
+const onDay = (days: number, options: { dryRun?: boolean } = {}) =>
+  runStockWatchdog({ now: new Date(NOW.getTime() + days * 24 * 3_600_000), ...options });
+/** One of each check's statements, to make that check fail. */
+const STATEMENT_OF = {
+  counterMismatch: 'city_totals',
+  failedAutoDeduction: 'primary_city',
+  doubleRecording: 'pairs AS',
+  soldNotDeducted: 'booking_status_history',
+  newTyresToPrice: 'DISTINCT ON (p.id)',
+};
+const USUAL = (days = 0) => hoursAgo(26 - days * 24);
+const quietly = () => vi.spyOn(console, 'error').mockImplementation(() => {});
+
 describe('the daily run', () => {
-  it('notifies nobody when nothing is wrong', async () => {
+  it('notifies nobody when nothing is wrong, and leaves a record of the run', async () => {
     await addTyre(1, { stock: 5 });
     await addBalance(1, 5);
     await addBooking(1, [[1, 2]], { status: 'completed', completedAt: hoursAgo(4) });
@@ -1191,11 +1621,22 @@ describe('the daily run', () => {
 
     expect(result).toMatchObject({
       ok: true, ranAt: '2027-01-20T06:30:00.000Z', windowStart: '2027-01-19T04:30:00.000Z', day: '2027-01-20',
-      totalFindings: 0, notification: { sent: false, reason: 'nothing_found' },
+      windows: { failedAutoDeduction: USUAL(), doubleRecording: USUAL(), soldNotDeducted: USUAL(), newTyresToPrice: USUAL() },
+      totalFindings: 0, failedChecks: [], notification: { sent: false, reason: 'nothing_found' },
     });
     expect(await notifications()).toEqual([]);
     expect(state.push).not.toHaveBeenCalled();
     expect(state.statements.some((statement) => statement.includes('admin_notifications'))).toBe(false);
+
+    // The next run reads this to know where each check has got to.
+    const at = NOW.toISOString();
+    expect(await runRecords()).toEqual([{
+      actor_role: 'system', entity_type: 'stock_watchdog', entity_id: null,
+      after_json: expect.objectContaining({
+        day: '2027-01-20', ranAt: at, totalFindings: 0, failedChecks: [], notification: 'nothing_found',
+        coveredUntil: { failedAutoDeduction: at, doubleRecording: at, soldNotDeducted: at, newTyresToPrice: at },
+      }),
+    }]);
   });
 
   it('sends one plain notification with counts, examples and what to do', async () => {
@@ -1204,7 +1645,10 @@ describe('the daily run', () => {
 
     const result = await runStockWatchdog({ now: NOW });
 
-    expect(result).toMatchObject({ ok: true, day: '2027-01-20', totalFindings: 6, notification: { sent: true, ...SIX_THINGS } });
+    expect(result).toMatchObject({
+      ok: true, day: '2027-01-20', totalFindings: 6, failedChecks: [],
+      notification: { sent: true, ...SIX_THINGS, severity: 'warning', push: 'sent' },
+    });
     expect(result.checks).toMatchObject({
       counterMismatch: { ok: true, count: 2, differing: 1, notInAnyCity: 1 },
       failedAutoDeduction: { ok: true, count: 1 },
@@ -1220,14 +1664,19 @@ describe('the daily run', () => {
       severity: 'warning', link: '/admin/stock', created_by: 'cron', is_read: false,
     });
     expect(saved[0].metadata).toMatchObject({
-      adminPath: '/admin/stock', day: '2027-01-20',
+      adminPath: '/admin/stock', day: '2027-01-20', somethingNew: true,
       counts: {
         stockNumbersDiffer: 1, notInAnyCity: 1, failedAutoDeduction: 1,
         doubleRecording: 1, soldNotDeducted: 1, newTyresToPrice: 1,
       },
+      checksOk: {
+        counterMismatch: true, failedAutoDeduction: true, doubleRecording: true, soldNotDeducted: true, newTyresToPrice: true,
+      },
+      failedChecks: [],
       examples: { failedAutoDeduction: [{ bookingRef: 'TR-1001' }], soldNotDeducted: [{ bookingRef: 'TR-1003' }] },
     });
     expect(result.notification.id).toEqual(expect.any(String));
+    expect((await runRecords()).map((run) => run.after_json.notification)).toEqual(['saved']);
   });
 
   it('reaches phones as an ordinary notification, never as an emergency alert, and sends no email', async () => {
@@ -1235,91 +1684,425 @@ describe('the daily run', () => {
     await somethingInEveryCheck();
 
     await runStockWatchdog({ now: NOW });
-    await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(state.push).toHaveBeenCalledTimes(1);
-    expect(state.push.mock.calls[0][0]).toMatchObject({
-      title: SIX_THINGS.title, url: '/admin/stock', urgency: 'normal', requireInteraction: false,
+    expect(state.push.mock.calls[0][0]).toEqual({
+      ...SIX_THINGS, url: '/admin/stock', tag: 'stock-watchdog', icon: '/icon.png', badge: '/icon.png',
+      urgency: 'normal', requireInteraction: false, actions: [{ action: 'open', title: 'View' }],
     });
     expect(state.email).not.toHaveBeenCalled();
   });
 
-  it('does not notify a second time on the same day, and does again the next day', async () => {
+  it('waits until the push has left before it answers', async () => {
+    // A serverless function can be frozen as soon as it has answered.
+    await somethingInEveryCheck();
+    let left = false;
+    state.push.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      left = true;
+    });
+
+    const result = await runStockWatchdog({ now: NOW });
+
+    expect(left).toBe(true);
+    expect(result.notification).toMatchObject({ sent: true, push: 'sent' });
+  });
+
+  it('does not wait for ever on a push that hangs, and a push that fails does not fail the run', async () => {
+    await somethingInEveryCheck();
+    state.push.mockImplementation(() => new Promise<void>(() => {}));
+
+    const hung = await runStockWatchdog({ now: NOW, pushWaitMs: 30 });
+
+    expect(hung).toMatchObject({ ok: true, notification: { sent: true, push: 'timed_out' } });
+    expect(await notifications()).toHaveLength(1);
+
+    await addTyre(7, { stock: 9 }); // something new the next day, so that phones are buzzed again
+    await addBalance(7, 1);
+    state.push.mockImplementation(async () => { throw new Error('push service down'); });
+    const logged = quietly();
+
+    const failed = await onDay(1);
+
+    expect(failed).toMatchObject({ ok: true, notification: { sent: true, push: 'failed' } });
+    expect(await notifications()).toHaveLength(2);
+    expect(logged).toHaveBeenCalledWith('[stock-watchdog] push failed:', 'push service down');
+    logged.mockRestore();
+  });
+
+  it('does not notify a second time on the same day', async () => {
     await somethingInEveryCheck();
 
     const first = await runStockWatchdog({ now: NOW });
     const again = await runStockWatchdog({ now: new Date(NOW.getTime() + 3 * 3_600_000) });
 
     expect(first.notification.sent).toBe(true);
-    expect(again).toMatchObject({ ok: true, totalFindings: 6, notification: { sent: false, reason: 'already_notified_today' } });
+    expect(again).toMatchObject({
+      ok: true, totalFindings: 6, notification: { sent: false, reason: 'already_notified_today', ...SIX_THINGS },
+    });
     expect(await notifications()).toHaveLength(1);
     expect(state.push).toHaveBeenCalledTimes(1);
-
-    // A day later only the snapshot still applies: the two counter findings.
-    const nextDay = await runStockWatchdog({ now: new Date(NOW.getTime() + 24 * 3_600_000) });
-
-    expect(nextDay).toMatchObject({ day: '2027-01-21', totalFindings: 2, notification: { sent: true } });
-    expect((await notifications()).map((row) => row.entity_id)).toEqual(['2027-01-20', '2027-01-21']);
   });
 
-  it('a dry run reports everything and notifies nobody', async () => {
+  it('two runs at the same moment save one notification and push once', async () => {
+    // Vercel can deliver one cron event twice.
+    await somethingInEveryCheck();
+    state.serialize = true;
+
+    const results = await Promise.all([runStockWatchdog({ now: NOW }), runStockWatchdog({ now: NOW })]);
+
+    expect(results.map((result) => result.notification.reason ?? 'saved').sort()).toEqual(['already_notified_today', 'saved']);
+    expect(await notifications()).toHaveLength(1);
+    expect(state.push).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes a lock named after the day before it looks for the day\'s notification', async () => {
+    // Two connections do not see each other's unfinished work: only the lock
+    // makes the second run wait for the first. One session cannot show that,
+    // so the order of the statements is pinned here.
+    await somethingInEveryCheck();
+
+    await runStockWatchdog({ now: NOW });
+
+    const lock = state.statements.findIndex((statement) => statement.includes('pg_advisory_xact_lock'));
+    const begin = state.statements.lastIndexOf('BEGIN', lock);
+    const look = state.statements.findIndex((statement) => /FROM admin_notifications/.test(statement));
+    const save = state.statements.findIndex((statement) => statement.includes('INSERT INTO admin_notifications'));
+    const commit = state.statements.indexOf('COMMIT', save);
+
+    expect(state.statements[lock]).toBe('SELECT pg_advisory_xact_lock(hashtext($1))');
+    expect(state.parameters[lock]).toEqual(['stock-watchdog:2027-01-20']);
+    expect(begin).toBeGreaterThanOrEqual(0);
+    expect([begin < lock, lock < look, look < save, save < commit]).toEqual([true, true, true, true]);
+    // Nothing ends that transaction between the lock and the save.
+    expect(state.statements.slice(begin + 1, save).filter((statement) => /^(BEGIN|COMMIT|ROLLBACK)\b/.test(statement))).toEqual([]);
+  });
+
+  it('saves a day that only repeats the last report quietly, without buzzing a phone', async () => {
+    await somethingInEveryCheck();
+    await onDay(0);
+
+    // A day later only the snapshot still applies: the same two counter findings.
+    const nextDay = await onDay(1);
+
+    expect(nextDay).toMatchObject({
+      day: '2027-01-21', totalFindings: 2,
+      notification: { sent: true, title: 'Stock check: 2 things still open', severity: 'info', push: 'not_needed' },
+    });
+    expect((await notifications()).map((row) => [row.entity_id, row.severity, row.metadata?.somethingNew])).toEqual([
+      ['2027-01-20', 'warning', true],
+      ['2027-01-21', 'info', false],
+    ]);
+    expect(state.push).toHaveBeenCalledTimes(1);
+  });
+
+  it('buzzes phones again for something new, and once a week for what is still open', async () => {
+    await somethingInEveryCheck();
+    const days: Array<[string | undefined, string | undefined]> = [];
+
+    for (let day = 0; day <= 9; day += 1) {
+      if (day === 2) {
+        await addTyre(7, { stock: 9 }); // one more tyre goes wrong on the third day
+        await addBalance(7, 1);
+      }
+      const { notification } = await onDay(day);
+      days.push([notification.severity, notification.title]);
+    }
+
+    expect(days).toEqual([
+      ['warning', 'Stock check: 6 things to look at'],
+      ['info', 'Stock check: 2 things still open'],
+      ['warning', 'Stock check: 3 things to look at'],
+      ['info', 'Stock check: 3 things still open'],
+      ['info', 'Stock check: 3 things still open'],
+      ['info', 'Stock check: 3 things still open'],
+      ['info', 'Stock check: 3 things still open'],
+      ['info', 'Stock check: 3 things still open'],
+      ['info', 'Stock check: 3 things still open'],
+      ['warning', 'Stock check: 3 things still open'], // a week after the last push
+    ]);
+    expect(state.push).toHaveBeenCalledTimes(3);
+  });
+
+  it('tells the admins again after a clean day, even when the same tyre is wrong again', async () => {
+    await addTyre(1, { stock: 4 });
+    await addBalance(1, 6);
+    await onDay(0);
+    await pg.exec('UPDATE stock_inventory_balances SET current_stock = 4');
+    expect((await onDay(1)).notification).toEqual({ sent: false, reason: 'nothing_found' });
+    await pg.exec('UPDATE stock_inventory_balances SET current_stock = 6');
+
+    expect((await onDay(2)).notification).toMatchObject({
+      sent: true, title: 'Stock check: 1 thing to look at', severity: 'warning', push: 'sent',
+    });
+  });
+
+  it('a dry run reports everything, notifies nobody and leaves no record', async () => {
     await somethingInEveryCheck();
 
     const dry = await runStockWatchdog({ now: NOW, dryRun: true });
 
     expect(dry).toMatchObject({ ok: true, totalFindings: 6, notification: { sent: false, reason: 'dry_run', ...SIX_THINGS } });
     expect(await notifications()).toEqual([]);
+    expect(await runRecords()).toEqual([]);
     expect(state.push).not.toHaveBeenCalled();
+    expect(state.statements.filter((statement) => /\b(INSERT|UPDATE|DELETE)\b/.test(statement))).toEqual([]);
 
     expect((await runStockWatchdog({ now: NOW })).notification.sent).toBe(true);
   });
 
-  it('still runs the other checks, and still notifies, when one check fails', async () => {
+  it('still runs the other checks when one fails, and says which one did not run', async () => {
     await somethingInEveryCheck();
-    state.failStatement = 'city_totals';
-    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    state.failStatement = STATEMENT_OF.counterMismatch;
+    const logged = quietly();
 
     const result = await runStockWatchdog({ now: NOW });
 
     expect(result.ok).toBe(false);
+    expect(result.failedChecks).toEqual(['counterMismatch']);
     expect(result.checks.counterMismatch).toEqual({
       ok: false, count: 0, differing: 0, notInAnyCity: 0, examples: [], error: 'simulated query failure',
     });
     expect(result.totalFindings).toBe(4);
-    expect(result.notification).toMatchObject({ sent: true, title: 'Stock check: 4 things to look at' });
-    expect(await notifications()).toHaveLength(1);
+    expect(result.notification).toMatchObject({ sent: true, title: 'Stock check incomplete: 4 things to look at' });
+    expect(result.notification.body?.endsWith(` Not checked today: the stock numbers. ${CATCH_UP}`)).toBe(true);
+    const [saved] = await notifications();
+    expect(saved.metadata).toMatchObject({
+      failedChecks: ['counterMismatch'],
+      checksOk: { counterMismatch: false, failedAutoDeduction: true, doubleRecording: true, soldNotDeducted: true, newTyresToPrice: true },
+    });
     expect(logged).toHaveBeenCalled();
     logged.mockRestore();
   });
 
-  it('says so when the notification could not be saved', async () => {
+  it('tells the admins when a check could not run, even if nothing else was found', async () => {
+    await addTyre(1, { stock: 5 });
+    await addBalance(1, 5);
+    state.failStatement = STATEMENT_OF.soldNotDeducted;
+    state.failMessage = 'canceling statement due to statement timeout';
+    const logged = quietly();
+
+    const result = await runStockWatchdog({ now: NOW });
+    logged.mockRestore();
+
+    expect(result).toMatchObject({
+      ok: false, totalFindings: 0, failedChecks: ['soldNotDeducted'],
+      checks: { soldNotDeducted: { ok: false, error: 'canceling statement due to statement timeout' } },
+      notification: {
+        sent: true, severity: 'warning', push: 'sent',
+        title: 'Stock check could not finish',
+        body: `Not checked today: finished jobs. ${CATCH_UP}`,
+      },
+    });
+    expect(result.notification.reason).toBeUndefined();
+    expect(await notifications()).toHaveLength(1);
+    expect(state.push).toHaveBeenCalledTimes(1);
+  });
+
+  it('goes back, the next day, over what a failed check did not look at', async () => {
+    // Finished 20 hours before the first run, never taken off stock. That
+    // run's check times out. The next run is 44 hours after the job: outside
+    // the usual 26 hours, and both counters agree, so nothing else would
+    // ever notice it.
+    await addTyre(1, { stock: 5 });
+    await addBalance(1, 5);
+    await addBooking(1, [[1, 2]], { status: 'completed', completedAt: hoursAgo(20) });
+    state.failStatement = STATEMENT_OF.soldNotDeducted;
+    state.failMessage = 'canceling statement due to statement timeout';
+    const logged = quietly();
+    expect((await onDay(0)).failedChecks).toEqual(['soldNotDeducted']);
+    logged.mockRestore();
+    state.failStatement = null;
+
+    const nextDay = await onDay(1);
+
+    // Only the check that failed goes back; the others look at their usual day.
+    expect(nextDay.windows).toEqual({
+      failedAutoDeduction: USUAL(1), doubleRecording: USUAL(1), soldNotDeducted: USUAL(0), newTyresToPrice: USUAL(1),
+    });
+    expect(nextDay).toMatchObject({
+      ok: true, totalFindings: 1,
+      checks: { soldNotDeducted: { count: 1, examples: [{ bookingRef: 'TR-1001' }] } },
+      notification: { sent: true, title: 'Stock check: 1 thing to look at', severity: 'warning' },
+    });
+    expect((await runRecords()).map((run) => run.after_json.coveredUntil.soldNotDeducted)).toEqual([
+      hoursAgo(24), // the failed run leaves the check where it was
+      hoursAgo(-24),
+    ]);
+
+    // Reported once: a day later the check is back to its usual 26 hours.
+    expect(await onDay(2)).toMatchObject({
+      totalFindings: 0, windows: { soldNotDeducted: USUAL(2) }, notification: { sent: false, reason: 'nothing_found' },
+    });
+  });
+
+  it('makes up for a day the cron did not run', async () => {
+    await addTyre(1, { stock: 8 });
+    await addBalance(1, 8);
+    expect((await onDay(0)).notification.reason).toBe('nothing_found');
+    // Ten hours later a paid booking leaves the website total but not the
+    // city, and both are then set to the same number by hand. No run on day one.
+    await addBooking(1, [[1, 2]]);
+    await ledger(1, 1, 2, hoursAgo(-10));
+
+    const late = await onDay(2); // 38 hours after the sale
+
+    expect(late.windows.failedAutoDeduction).toBe(hoursAgo(2));
+    expect(late.checks.failedAutoDeduction).toMatchObject({ count: 1, examples: [{ bookingRef: 'TR-1001' }] });
+  });
+
+  it('a second run the same day does not count what it found as told', async () => {
+    await addTyre(1, { stock: 4 });
+    await addBalance(1, 6);
+    await addTyre(2, { stock: 8 });
+    await addBalance(2, 8);
+    await onDay(0); // tells the admins about the first tyre
+    // Half an hour later a paid booking does not come off the city. A second
+    // run that day finds it, but the day already has its notification.
+    await addBooking(1, [[2, 2]]);
+    await ledger(1, 2, 2, hoursAgo(-0.5));
+    const again = await runStockWatchdog({ now: new Date(NOW.getTime() + 3 * 3_600_000) });
+    expect(again).toMatchObject({
+      checks: { failedAutoDeduction: { count: 1 } }, notification: { sent: false, reason: 'already_notified_today' },
+    });
+
+    const late = await onDay(2); // day one is missed
+
+    expect(late.windows.failedAutoDeduction).toBe(hoursAgo(2));
+    expect(late.checks.failedAutoDeduction).toMatchObject({ count: 1, examples: [{ bookingRef: 'TR-1001' }] });
+    expect(late.notification).toMatchObject({ sent: true, severity: 'warning' });
+  });
+
+  it('never goes back further than seven days', async () => {
+    await addTyre(1, { stock: 5 });
+    await addBalance(1, 5);
+    await onDay(0);
+
+    const muchLater = await onDay(30);
+
+    expect(muchLater.windows.soldNotDeducted).toBe(hoursAgo(-23 * 24));
+    expect(muchLater.windowStart).toBe(USUAL(30));
+  });
+
+  it('runs over the usual 26 hours when the record of earlier runs cannot be read', async () => {
+    await addTyre(1, { stock: 5 });
+    await addBalance(1, 5);
+    await onDay(0);
+    await pg.exec("UPDATE audit_logs SET after_json = '\"not a record\"'::jsonb");
+
+    expect((await onDay(3)).windows.soldNotDeducted).toBe(USUAL(3));
+
+    state.failStatement = 'SELECT after_json';
+    const logged = quietly();
+    const blind = await onDay(6);
+
+    // The checks still run.
+    expect(blind).toMatchObject({ ok: true, windows: { soldNotDeducted: USUAL(6) } });
+    expect(logged).toHaveBeenCalledWith('[stock-watchdog] could not read the earlier runs:', 'simulated query failure');
+    logged.mockRestore();
+  });
+
+  it('reports that nothing ran when the database cannot be reached for the checks', async () => {
+    await somethingInEveryCheck();
+    state.failConnects = 1; // the checks' connection; the report gets its own
+    const logged = quietly();
+
+    const result = await runStockWatchdog({ now: NOW });
+    logged.mockRestore();
+
+    expect(result).toMatchObject({
+      ok: false, totalFindings: 0,
+      failedChecks: ['counterMismatch', 'failedAutoDeduction', 'doubleRecording', 'soldNotDeducted', 'newTyresToPrice'],
+      notification: {
+        sent: true, title: 'Stock check could not finish',
+        body: `Today's stock check did not run. ${CATCH_UP}`,
+      },
+    });
+    expect(JSON.stringify(result)).not.toContain('simulated connection failure');
+    // Nothing is marked as looked at.
+    expect((await runRecords())[0].after_json.coveredUntil).toEqual({
+      failedAutoDeduction: hoursAgo(24), doubleRecording: hoursAgo(24), soldNotDeducted: hoursAgo(24), newTyresToPrice: hoursAgo(24),
+    });
+  });
+
+  it('says so when the notification could not be saved, and marks nothing as told', async () => {
     await somethingInEveryCheck();
     await pg.exec("ALTER TABLE admin_notifications ADD CONSTRAINT refuse_watchdog CHECK (type <> 'stock.watchdog')");
-    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const logged = quietly();
 
     try {
       const result = await runStockWatchdog({ now: NOW });
 
-      expect(result).toMatchObject({ ok: false, totalFindings: 6, notification: { sent: false, reason: 'save_failed' } });
+      expect(result).toMatchObject({ ok: false, totalFindings: 6, notification: { sent: false, reason: 'save_failed', ...SIX_THINGS } });
       expect(await notifications()).toEqual([]);
+      expect(await runRecords()).toEqual([]);
+      expect(state.push).not.toHaveBeenCalled();
     } finally {
       await pg.exec('ALTER TABLE admin_notifications DROP CONSTRAINT refuse_watchdog');
       logged.mockRestore();
     }
   });
 
-  it('only reads: stock, bookings and ledgers are exactly as they were', async () => {
+  it('keeps the notification when only the record of the run cannot be saved', async () => {
+    await somethingInEveryCheck();
+    await pg.exec("ALTER TABLE audit_logs ADD CONSTRAINT refuse_run CHECK (action <> 'stock_watchdog_run')");
+    const logged = quietly();
+
+    try {
+      const result = await runStockWatchdog({ now: NOW });
+
+      expect(result).toMatchObject({ ok: true, notification: { sent: true, ...SIX_THINGS } });
+      expect(await notifications()).toHaveLength(1);
+      expect(await runRecords()).toEqual([]);
+      expect(logged).toHaveBeenCalledWith('[stock-watchdog] could not record the run:', expect.stringContaining('refuse_run'));
+    } finally {
+      await pg.exec('ALTER TABLE audit_logs DROP CONSTRAINT refuse_run');
+      logged.mockRestore();
+    }
+  });
+
+  it('never says a notification was saved when the transaction that held it was lost', async () => {
+    // The record of the run fails for real, and the transaction cannot be
+    // brought back to its savepoint. A COMMIT would then answer without an
+    // error and save nothing.
+    await somethingInEveryCheck();
+    await pg.exec("ALTER TABLE audit_logs ADD CONSTRAINT refuse_run CHECK (action <> 'stock_watchdog_run')");
+    state.failStatement = 'ROLLBACK TO SAVEPOINT';
+    const logged = quietly();
+
+    try {
+      const result = await runStockWatchdog({ now: NOW });
+
+      expect(await notifications()).toEqual([]);
+      expect(result).toMatchObject({ ok: false, notification: { sent: false, reason: 'save_failed' } });
+      expect(state.push).not.toHaveBeenCalled();
+    } finally {
+      state.failStatement = null;
+      await pg.exec('ROLLBACK').catch(() => {});
+      await pg.exec('ALTER TABLE audit_logs DROP CONSTRAINT refuse_run');
+      logged.mockRestore();
+    }
+  });
+
+  it('only reads stock: stock, bookings and ledgers are exactly as they were', async () => {
     await somethingInEveryCheck();
     const before = await stockSnapshot();
 
     await runStockWatchdog({ now: NOW });
 
     expect(await stockSnapshot()).toBe(before);
-    // Each of the five checks ran inside its own read-only transaction...
-    expect(state.statements.filter((statement) => statement === 'BEGIN TRANSACTION READ ONLY')).toHaveLength(5);
-    expect(state.statements.filter((statement) => statement === 'COMMIT')).toHaveLength(5);
-    // ...and the watchdog sent no statement that writes.
-    expect(state.statements.filter((statement) => /\b(INSERT|UPDATE|DELETE|TRUNCATE|ALTER|DROP)\b/.test(statement))).toEqual([]);
+    // The earlier runs and each of the five checks are read inside a
+    // read-only transaction of their own...
+    const report = state.statements.lastIndexOf('BEGIN');
+    const reading = state.statements.slice(0, report);
+    expect(reading.filter((statement) => statement === 'BEGIN TRANSACTION READ ONLY')).toHaveLength(6);
+    expect(reading.filter((statement) => statement === 'COMMIT')).toHaveLength(6);
+    expect(reading.filter((statement) => /\b(INSERT|UPDATE|DELETE|TRUNCATE|ALTER|DROP)\b/.test(statement))).toEqual([]);
+    // ...and all the watchdog ever writes is its own notification and the record of its run.
+    const written = state.statements.slice(report)
+      .filter((statement) => /\b(INSERT|UPDATE|DELETE|TRUNCATE|ALTER|DROP)\b/.test(statement))
+      .map((statement) => statement.trim().split('\n')[0].replace(/\s*\(.*$/, ''));
+    expect(written).toEqual(['INSERT INTO admin_notifications', 'INSERT INTO audit_logs']);
   });
 
   it('the database itself refuses a write made during a check', async () => {
@@ -1554,8 +2337,8 @@ describe('GET /api/cron/stock-watchdog', () => {
 
   it('answers 500 with what it did find when a check could not run', async () => {
     vi.stubEnv('CRON_SECRET', 'fixture-cron-secret');
-    state.failStatement = 'audit_logs';
-    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    state.failStatement = STATEMENT_OF.newTyresToPrice;
+    const logged = quietly();
 
     const response = await GET(request('fixture-cron-secret'));
     const body = await response.json();
@@ -1563,16 +2346,35 @@ describe('GET /api/cron/stock-watchdog', () => {
 
     expect(response.status).toBe(500);
     expect(body).toMatchObject({
-      ok: false, totalFindings: 1,
+      ok: false, totalFindings: 1, failedChecks: ['newTyresToPrice'],
       checks: { counterMismatch: { ok: true, count: 1 }, newTyresToPrice: { ok: false, count: 0 } },
-      notification: { sent: true },
+      notification: { sent: true, title: 'Stock check incomplete: 1 thing to look at' },
     });
+  });
+
+  it('answers 500 with the whole result when the database cannot be reached at all', async () => {
+    vi.stubEnv('CRON_SECRET', 'fixture-cron-secret');
+    state.failConnects = 2; // the checks, then the report
+    const logged = quietly();
+
+    const response = await GET(request('fixture-cron-secret'));
+    const body = await response.text();
+    logged.mockRestore();
+
+    expect(response.status).toBe(500);
+    expect(JSON.parse(body)).toMatchObject({
+      ok: false, totalFindings: 0,
+      failedChecks: ['counterMismatch', 'failedAutoDeduction', 'doubleRecording', 'soldNotDeducted', 'newTyresToPrice'],
+      notification: { sent: false, reason: 'save_failed', title: 'Stock check could not finish' },
+    });
+    expect(body).not.toContain('simulated connection failure');
+    expect(await notifications()).toEqual([]);
   });
 
   it('answers 500 without details when the run itself breaks', async () => {
     vi.stubEnv('CRON_SECRET', 'fixture-cron-secret');
-    state.failConnect = true;
-    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    state.failPool = true;
+    const logged = quietly();
 
     const response = await GET(request('fixture-cron-secret'));
     const body = await response.text();
@@ -1580,14 +2382,16 @@ describe('GET /api/cron/stock-watchdog', () => {
 
     expect(response.status).toBe(500);
     expect(JSON.parse(body)).toEqual({ ok: false, error: 'Stock watchdog failed' });
-    expect(body).not.toContain('simulated connection failure');
+    expect(body).not.toContain('simulated pool failure');
   });
 
-  it('is scheduled once a day, and only once', () => {
+  it('is scheduled once a day, and only once, when the shop is open', () => {
     const crons = JSON.parse(read('vercel.json')).crons as Array<{ path: string; schedule: string }>;
 
+    // 08:00 UTC is 08:00 in winter and 09:00 in summer in Glasgow: a push at
+    // this hour wakes nobody.
     expect(crons.filter((cron) => cron.path.includes('stock-watchdog'))).toEqual([
-      { path: '/api/cron/stock-watchdog', schedule: '30 6 * * *' },
+      { path: '/api/cron/stock-watchdog', schedule: '0 8 * * *' },
     ]);
   });
 });

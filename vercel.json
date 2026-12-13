@@ -62,7 +62,7 @@
     },
     {
       "path": "/api/cron/stock-watchdog",
-      "schedule": "30 6 * * *"
+      "schedule": "0 8 * * *"
     },
     {
       "path": "/api/cron/auto-plan-routes",
