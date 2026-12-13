@@ -2,6 +2,7 @@ import { and, asc, desc, eq, ilike, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db, stockInventoryBalances, tyreProducts } from '@/lib/db';
 import { isValidSeason, normalizeSeason } from '@/lib/inventory/normalize-season';
+import { addUnplacedTyresToPrimaryCity } from '@/lib/stock/city-catalogue-sync';
 import { computeCityStockSnapshot } from '@/lib/stock/city-stock-domain';
 import {
   getStockApiUser,
@@ -55,6 +56,10 @@ export async function GET(
     return stockJsonResponse(request, { error: 'Invalid season filter' }, { status: 400 });
   }
   const { page, perPage, offset } = parsePageParams(url);
+
+  // A tyre added outside the Stock app has no city balance yet and would be
+  // missing from this list. Give it one before reading.
+  await addUnplacedTyresToPrimaryCity();
 
   const searchFilter = search
     ? or(

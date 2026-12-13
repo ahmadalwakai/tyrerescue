@@ -3,6 +3,7 @@ import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { tyreProducts, auditLogs } from '@/lib/db/schema';
 import { eq } from 'drizzle-orm';
+import { clearCityStockBeforeTyreDelete, STOCK_APP_HISTORY_DELETE_ERROR } from '@/lib/stock/city-stock-delete';
 
 export async function DELETE(
   request: Request,
@@ -23,6 +24,12 @@ export async function DELETE(
 
   if (!product) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  }
+
+  // City stock rows point at the tyre. Keep them (and refuse) when staff
+  // recorded anything for it in the Stock app; otherwise clear them first.
+  if (!(await clearCityStockBeforeTyreDelete(product.id))) {
+    return NextResponse.json({ error: STOCK_APP_HISTORY_DELETE_ERROR }, { status: 409 });
   }
 
   await db.delete(tyreProducts).where(eq(tyreProducts.id, product.id));

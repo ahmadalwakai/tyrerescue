@@ -11,6 +11,11 @@
 import { Pool } from '@neondatabase/serverless';
 import { sanitizeInt } from './stock-domain';
 import { fireTyrerepairStockChanged } from '@/lib/integrations/tyrerepair-stock-notify';
+import {
+  lockCityBalancesForProduct,
+  mirrorStockTotalToPrimaryCity,
+  type StockQueryRunner,
+} from '@/lib/stock/city-stock-mirror';
 
 // ── Types ──────────────────────────────────────────────
 
@@ -157,6 +162,11 @@ export async function adjustStock(params: AdjustStockParams): Promise<StockResul
 
   try {
     await client.query('BEGIN');
+    await client.query("SET LOCAL statement_timeout = '8s'");
+
+    // City balance first (created here if the tyre has none), product second:
+    // the order the Stock app's movements take their locks in.
+    await lockCityBalancesForProduct(client as unknown as StockQueryRunner, productId);
 
     const { rows } = await client.query(
       `SELECT id, stock_new FROM tyre_products WHERE id = $1 FOR UPDATE`,
@@ -188,6 +198,24 @@ export async function adjustStock(params: AdjustStockParams): Promise<StockResul
        RETURNING id`,
       [productId, bookingId ?? null, movementType, delta, newStock, actorUserId ?? null, note ?? `${reason}: ${stockBefore} → ${newStock}`],
     );
+
+    // Show the same number in the Stock app. Without this the city balance
+    // keeps the old count and the next Stock-app movement overwrites this
+    // edit. A failure here is rolled back on its own and never loses the edit.
+    await client.query('SAVEPOINT city_stock_mirror');
+    try {
+      await mirrorStockTotalToPrimaryCity(client as unknown as StockQueryRunner, {
+        tyreProductId: productId,
+        newTotal: newStock,
+        actorUserId: actorUserId ?? null,
+        note: note ?? null,
+        source: `adjustStock:${reason}`,
+      });
+      await client.query('RELEASE SAVEPOINT city_stock_mirror');
+    } catch (mirrorErr) {
+      await client.query('ROLLBACK TO SAVEPOINT city_stock_mirror');
+      console.error('[adjustStock] city stock mirror failed:', mirrorErr);
+    }
 
     await client.query('COMMIT');
 

@@ -3,6 +3,7 @@ import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { tyreCatalogue, tyreProducts, bookingTyres, auditLogs } from '@/lib/db/schema';
 import { eq, and, isNotNull } from 'drizzle-orm';
+import { clearCityStockBeforeTyreDelete, STOCK_APP_HISTORY_DELETE_ERROR } from '@/lib/stock/city-stock-delete';
 
 /**
  * DELETE /api/admin/catalogue/[id]/delete
@@ -40,6 +41,12 @@ export async function DELETE(
         { error: 'Cannot delete: this tyre has existing booking references. Deactivate instead.' },
         { status: 409 }
       );
+    }
+
+    // City stock rows point at the tyre. Keep them (and refuse) when staff
+    // recorded anything for it in the Stock app; otherwise clear them first.
+    if (!(await clearCityStockBeforeTyreDelete(product.id))) {
+      return NextResponse.json({ error: STOCK_APP_HISTORY_DELETE_ERROR }, { status: 409 });
     }
 
     // Delete product row first (child)

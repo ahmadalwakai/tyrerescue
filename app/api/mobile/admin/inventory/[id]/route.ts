@@ -6,6 +6,7 @@ import { adjustStock } from '@/lib/inventory/stock-service';
 import { parseTyreSize } from '@/lib/inventory/tyre-size';
 import { isValidSeason, normalizeSeason } from '@/lib/inventory/normalize-season';
 import { getMobileAdminUser, unauthorizedResponse } from '@/app/api/mobile/admin/_lib';
+import { clearCityStockBeforeTyreDelete, STOCK_APP_HISTORY_DELETE_ERROR } from '@/lib/stock/city-stock-delete';
 
 interface Props {
   params: Promise<{ id: string }>;
@@ -105,6 +106,12 @@ export async function DELETE(request: Request, { params }: Props) {
       { error: 'Cannot delete product with active unreleased reservations' },
       { status: 409 },
     );
+  }
+
+  // City stock rows point at the tyre. Keep them (and refuse) when staff
+  // recorded anything for it in the Stock app; otherwise clear them first.
+  if (!(await clearCityStockBeforeTyreDelete(id))) {
+    return NextResponse.json({ error: STOCK_APP_HISTORY_DELETE_ERROR }, { status: 409 });
   }
 
   await db.update(bookingTyres).set({ tyreId: null }).where(eq(bookingTyres.tyreId, id));

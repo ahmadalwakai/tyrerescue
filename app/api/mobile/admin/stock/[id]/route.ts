@@ -13,6 +13,7 @@ import { getMobileAdminUser, unauthorizedResponse } from '@/app/api/mobile/admin
 import { parseTyreSize } from '@/lib/inventory/tyre-size';
 import { adjustStock } from '@/lib/inventory/stock-service';
 import { isValidSeason, normalizeSeason } from '@/lib/inventory/normalize-season';
+import { clearCityStockBeforeTyreDelete, STOCK_APP_HISTORY_DELETE_ERROR } from '@/lib/stock/city-stock-delete';
 
 const updateSchema = z.object({
   priceNew: z.union([z.string(), z.number()]).nullable().optional(),
@@ -120,6 +121,12 @@ export async function DELETE(
       { error: 'Cannot delete: active unreleased reservations exist. Release them first.' },
       { status: 409 },
     );
+  }
+
+  // City stock rows point at the tyre. Keep them (and refuse) when staff
+  // recorded anything for it in the Stock app; otherwise clear them first.
+  if (!(await clearCityStockBeforeTyreDelete(id))) {
+    return NextResponse.json({ error: STOCK_APP_HISTORY_DELETE_ERROR }, { status: 409 });
   }
 
   const pool = new Pool({ connectionString: process.env.DATABASE_URL });

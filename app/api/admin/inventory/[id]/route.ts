@@ -12,6 +12,7 @@ import {
   fireTyrerepairStockChanged,
   fireTyrerepairStockRemoved,
 } from '@/lib/integrations/tyrerepair-stock-notify';
+import { clearCityStockBeforeTyreDelete, STOCK_APP_HISTORY_DELETE_ERROR } from '@/lib/stock/city-stock-delete';
 
 const updateSchema = z.object({
   priceNew: z.union([z.string(), z.number()]).nullable().optional(),
@@ -138,6 +139,12 @@ export async function DELETE(
         { error: 'Cannot delete product with active unreleased reservations. Release or expire them first.' },
         { status: 409 },
       );
+    }
+
+    // City stock rows point at the tyre. Keep them (and refuse) when staff
+    // recorded anything for it in the Stock app; otherwise clear them first.
+    if (!(await clearCityStockBeforeTyreDelete(id))) {
+      return NextResponse.json({ error: STOCK_APP_HISTORY_DELETE_ERROR }, { status: 409 });
     }
 
     const pool = new Pool({ connectionString: process.env.DATABASE_URL });

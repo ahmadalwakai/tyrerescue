@@ -42,13 +42,15 @@ beforeAll(async () => {
   await pg.exec(`
     CREATE TABLE tyre_products (
       id uuid PRIMARY KEY, brand text, pattern text, size_display text, season text,
-      price_new numeric, available_new boolean
+      price_new numeric, available_new boolean, stock_new int DEFAULT 0
     );
     CREATE TABLE stock_inventory_balances (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(), city_id uuid, tyre_product_id uuid,
       current_stock int, reserved_stock int, ordered_stock int, min_stock int, target_stock int,
-      updated_at timestamptz DEFAULT NOW()
+      created_at timestamptz DEFAULT NOW(), updated_at timestamptz DEFAULT NOW()
     );
+    CREATE UNIQUE INDEX stock_inventory_balances_city_product_unique
+      ON stock_inventory_balances (city_id, tyre_product_id);
     CREATE TABLE stock_cities (
       id uuid PRIMARY KEY, slug text, name text, is_active boolean,
       created_at timestamptz DEFAULT NOW(), updated_at timestamptz DEFAULT NOW()
@@ -62,7 +64,8 @@ beforeAll(async () => {
       movement_type text, quantity_delta int, previous_balance int, resulting_balance int,
       actor_user_id uuid, shift_id uuid, booking_id uuid, sale_channel text,
       reverses_movement_id uuid, idempotency_key text, reason text, note text,
-      occurred_at timestamptz DEFAULT NOW()
+      metadata jsonb DEFAULT '{}'::jsonb,
+      occurred_at timestamptz DEFAULT NOW(), created_at timestamptz DEFAULT NOW()
     );
     INSERT INTO stock_cities (id,slug,name,is_active) VALUES ('${CITY_ID}','glasgow','Glasgow',true);
     INSERT INTO stock_user_city_access VALUES ('${USER_ID}','${CITY_ID}','manager',true);
@@ -146,6 +149,29 @@ describe('city inventory totals and pagination against isolated PostgreSQL', () 
       ]);
     } finally {
       await pg.exec('ROLLBACK');
+    }
+  });
+
+  it('lists a tyre that was added outside the Stock app, with its stock as the opening count', async () => {
+    const addedElsewhere = '50000000-0000-4000-8000-000000000001';
+    await pg.query(
+      "INSERT INTO tyre_products (id,brand,pattern,size_display,season,price_new,available_new,stock_new) VALUES ($1,'Goodyear','Road','205/50/R19','summer',90,true,4)",
+      [addedElsewhere],
+    );
+    try {
+      expect((await pg.query('SELECT 1 FROM stock_inventory_balances WHERE tyre_product_id=$1', [addedElsewhere])).rows).toHaveLength(0);
+
+      const found = await inventory('search=205/50/R19');
+
+      expect(found.totalCount).toBe(1);
+      expect(found.items[0]).toMatchObject({ tyreProductId: addedElsewhere, currentStock: 4 });
+      expect(found.summary.totalProducts).toBe(56);
+      // Loading the list again must not add it a second time.
+      expect((await inventory('search=205/50/R19')).totalCount).toBe(1);
+    } finally {
+      await pg.query('DELETE FROM stock_movements WHERE tyre_product_id=$1', [addedElsewhere]);
+      await pg.query('DELETE FROM stock_inventory_balances WHERE tyre_product_id=$1', [addedElsewhere]);
+      await pg.query('DELETE FROM tyre_products WHERE id=$1', [addedElsewhere]);
     }
   });
 
