@@ -7,6 +7,7 @@ import { quickBookings, adminQuoteDrafts } from '@/lib/db/schema';
 import { drizzle } from 'drizzle-orm/neon-serverless';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
+import { normalizeTyreSize } from '@/lib/inventory/tyre-size';
 import {
   calculateQuickBookPricing,
   extractQuickBookTyreLineSelections,
@@ -264,6 +265,17 @@ export async function PATCH(
     data.tyreSize !== undefined
       ? (data.tyreSize?.trim() || null)
       : (existing.tyreSize ?? null);
+  // The web screens change the size or quantity with these two fields alone. On
+  // a one-line draft they are that line; the stored line used to win, so the old
+  // price came back. A draft with more lines is changed with tyreLines.
+  const onlyLine = incomingTyreLines === null && existingTyreLineSelections.length === 1
+    ? existingTyreLineSelections[0]
+    : null;
+  const sizeChanged = Boolean(onlyLine && data.tyreSize?.trim())
+    && normalizeTyreSize(data.tyreSize!) !== normalizeTyreSize(
+      onlyLine!.normalizedSize ?? onlyLine!.sizeDisplay ?? onlyLine!.requestedSize ?? '',
+    );
+  const quantityChanged = Boolean(onlyLine) && data.tyreCount != null && data.tyreCount !== onlyLine!.quantity;
   const mergedTyreLines: QuickBookTyreLineInput[] = isServiceOnly
     ? []
     : incomingTyreLines !== null
@@ -283,11 +295,13 @@ export async function PATCH(
         source: line.source ?? null,
         price: line.price ?? null,
       }))
+    : sizeChanged
+    ? [{ id: onlyLine!.id || 'tyre-1', size: mergedTyreSize as string, quantity: mergedTyreCount }]
     : existingTyreLineSelections.length > 0
     ? existingTyreLineSelections.map((line, index) => ({
         id: line.id || `tyre-${index + 1}`,
         size: line.normalizedSize ?? line.sizeDisplay ?? line.requestedSize,
-        quantity: line.quantity,
+        quantity: quantityChanged ? mergedTyreCount : line.quantity,
         axle: line.axle ?? null,
         loadIndex: line.loadIndex ?? null,
         speedIndex: line.speedIndex ?? null,
@@ -307,7 +321,7 @@ export async function PATCH(
   const primaryTyreSize = isServiceOnly ? null : primaryTyreLine?.size ?? mergedTyreSize;
   const primaryTyreCount = isServiceOnly ? 1 : primaryTyreLine?.quantity ?? mergedTyreCount;
 
-  if (hasTyreLinesField || (isServiceOnly && hasField('serviceType'))) {
+  if (hasTyreLinesField || sizeChanged || quantityChanged || (isServiceOnly && hasField('serviceType'))) {
     updateData.tyreSize = primaryTyreSize;
     updateData.tyreCount = primaryTyreCount;
   }
@@ -444,7 +458,7 @@ export async function PATCH(
   ].some(hasField);
 
   if (shouldRecalculate) {
-    const baseSnapshot = (hasField('tyreSize') || hasTyreLinesField) && !primaryTyreSize
+    const baseSnapshot = sizeChanged || ((hasField('tyreSize') || hasTyreLinesField) && !primaryTyreSize)
       ? null
       : extractQuickBookTyreSnapshot({
           selectedTyreProductId: existing.selectedTyreProductId,
@@ -463,11 +477,11 @@ export async function PATCH(
         tyreLines: mergedTyreLines,
         distanceMiles: pricingDistanceMiles ?? (mergedDistanceKm ?? 5) * 0.621371,
         selectedTyreSnapshot: baseSnapshot,
-        selectedTyreSnapshots: hasTyreLinesField ? null : existingTyreLineSelections,
+        selectedTyreSnapshots: hasTyreLinesField || sizeChanged ? null : existingTyreLineSelections,
         // A draft that moves from Scheduled to Emergency is picked again. Its
         // stored tyre was the automatic pick for a later booking (any type);
         // an emergency is quoted budget first.
-        resolveTyreFromSize: hasTyreLinesField || existingTyreLineSelections.length === 0
+        resolveTyreFromSize: hasTyreLinesField || sizeChanged || existingTyreLineSelections.length === 0
           || (schedule.bookingType === 'emergency' && previousSchedule.bookingType === 'scheduled'),
         requireTyreForFit: mergedServiceType === 'fit' && Boolean(primaryTyreSize),
         adminAdjustmentAmount: mergedAdminAdjustmentAmount,

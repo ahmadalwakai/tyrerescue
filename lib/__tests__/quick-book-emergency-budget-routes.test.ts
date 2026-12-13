@@ -475,3 +475,42 @@ describe('a customer shares their location on a draft that is already priced', (
     expect(Number(booking.totalPrice)).toBeCloseTo(before + 5, 2);
   });
 });
+
+describe('the web screens change the size or quantity of a one-line draft', () => {
+  type Stored = { totalTyreCost?: number; tyreLines?: { productId: string; quantity: number; normalizedSize?: string }[] };
+  const breakdownOf = async () => (await drafts())[0].priceBreakdown as Stored;
+
+  async function draftFor(size: string, quantity: number) {
+    const response = await create(request('POST', {
+      ...quickEntry, tyreSize: size, tyreCount: quantity,
+      tyreLines: [{ id: 'tyre-1', size, quantity }], items: [{ id: 'tyre-1', size, quantity }],
+    }));
+    expect(response.status).toBe(201);
+    return (await drafts())[0].id;
+  }
+
+  it('prices the new size, not the stored one', async () => {
+    await addTyre('budget', '55.00', 4);
+    const other = await addTyre('budget', '80.00', 4, false, [225, 45, 17]);
+    const id = await draftFor(SIZE, 1);
+
+    const response = await patch(id, { tyreSize: '225/45/R17', tyreCount: 2 });
+
+    expect(response.status).toBe(200);
+    const stored = await breakdownOf();
+    expect(stored.totalTyreCost).toBe(160);
+    expect(stored.tyreLines).toMatchObject([{ productId: other, quantity: 2 }]);
+  });
+
+  it('a new quantity keeps the quoted tyre', async () => {
+    await addTyre('premium', '150.00', 9, true);
+    const budget = await addTyre('budget', '55.00', 4);
+    const id = await draftFor(SIZE, 1);
+
+    expect((await patch(id, { tyreSize: SIZE, tyreCount: 3 })).status).toBe(200);
+
+    const stored = await breakdownOf();
+    expect(stored.totalTyreCost).toBe(165);
+    expect(stored.tyreLines).toMatchObject([{ productId: budget, quantity: 3 }]);
+  });
+});
