@@ -21,6 +21,13 @@ const COUNTRY_HEADER = 'x-vercel-ip-country';
 const CITY_MAX_LENGTH = 100;
 const COUNTRY_MAX_LENGTH = 50;
 
+// What a place name is made of, in any script: letters, digits, spaces,
+// dashes and a little punctuation ("St. John's", "Stoke-on-Trent",
+// "Frankfurt (Oder)", "Biel/Bienne", "Westward Ho!"). U+2018 and U+2019 are
+// the curly apostrophes. A comma is left out on purpose: it is what a header
+// sent twice looks like once its values are joined ("Foo, Glasgow").
+const PLACE_NAME = /^(?=.*\p{L})[\p{L}\p{M}\p{Nd}\p{Pd} .'\u{2018}\u{2019}()\/!]+$/u;
+
 let regionNames: Intl.DisplayNames | undefined;
 
 /** "GB" -> "United Kingdom": staff read this value, and older rows hold names. */
@@ -52,14 +59,18 @@ function cityFromHeader(value: string | null): string | null {
   if (!value) return null;
 
   // Vercel percent-encodes the city ("Newton%20Mearns").
-  let decoded = value;
+  let decoded: string;
   try {
     decoded = decodeURIComponent(value);
   } catch {
-    // Keep original value when decoding fails
+    return null;
   }
 
-  return cleanText(decoded, CITY_MAX_LENGTH);
+  // The city is the one free-text part of the location, and Vercel does not
+  // document that it replaces a value the caller sent. So only a value that
+  // reads as one place name is stored; anything else is an unknown city.
+  const city = cleanText(decoded, CITY_MAX_LENGTH);
+  return city && PLACE_NAME.test(city) ? city : null;
 }
 
 function countryFromHeader(value: string | null): string | null {

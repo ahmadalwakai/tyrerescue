@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import net from 'node:net';
 import { resolve } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PGlite } from '@electric-sql/pglite';
@@ -11,16 +12,31 @@ vi.mock('@/lib/db', () => ({
   db: new Proxy({}, { get: (_target, property) => (state.db as Record<PropertyKey, unknown>)[property] }),
 }));
 
+// The staff screens that read the stored location sit behind an admin sign-in.
+vi.mock('@/lib/auth', () => ({ requireAdmin: async () => ({ user: { id: 'admin-1', role: 'admin' } }) }));
+vi.mock('@/app/api/mobile/admin/_lib', () => ({
+  getMobileAdminUser: async () => ({ id: 'admin-1', role: 'admin' }),
+  unauthorizedResponse: () => new Response(null, { status: 401 }),
+}));
+
 import { POST } from '@/app/api/visitors/track/route';
+import { GET as adminVisitors } from '@/app/api/admin/visitors/route';
+import { GET as mobileAdminVisitors } from '@/app/api/mobile/admin/visitors/route';
+import { getLocationDemandHeatmapData } from '@/lib/ai/admin-agent/ops-tools';
 import { visitorGeoFromHeaders } from '@/lib/analytics/visitor-geo';
 
 const pg = new PGlite();
 
 // Any network call from the route is a privacy leak, so every test below runs
-// with a fetch that refuses to work and is checked afterwards.
+// with a fetch that refuses to work. Underneath it, opening a connection is
+// refused too, which covers any other client (http, https, a websocket). Both
+// are checked after each test.
 const fetcher = vi.fn(async () => {
   throw new Error('Visitor tracking must never call an outside service.');
 });
+const refuseConnection = () => {
+  throw new Error('Visitor tracking must never open a network connection.');
+};
 
 let visitorNumber = 0;
 
@@ -97,6 +113,11 @@ beforeAll(async () => {
       "path" varchar(500),
       "timestamp" timestamp with time zone DEFAULT NOW()
     );
+    -- Only the two columns the admin assistant's location list reads.
+    CREATE TABLE "bookings" (
+      "address_line" text,
+      "created_at" timestamp with time zone DEFAULT NOW()
+    );
   `);
 }, 30_000);
 
@@ -107,11 +128,18 @@ afterAll(async () => {
 beforeEach(() => {
   fetcher.mockClear();
   vi.stubGlobal('fetch', fetcher);
+  vi.spyOn(net.Socket.prototype, 'connect').mockImplementation(refuseConnection);
 });
 
 afterEach(() => {
-  expect(fetcher).not.toHaveBeenCalled();
-  vi.unstubAllGlobals();
+  const connect = vi.mocked(net.Socket.prototype.connect);
+  try {
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(connect).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+    connect.mockRestore();
+  }
 });
 
 describe('reading the location the hosting platform sends', () => {
@@ -154,13 +182,56 @@ describe('reading the location the hosting platform sends', () => {
     });
   });
 
-  it.each(['GBR', 'G', '12', 'G1', 'United Kingdom', '<b>', 'ß'])('ignores the malformed country %s', (sent) => {
+  it.each(['GBR', 'G', '12', 'G1', 'United Kingdom', '<b>', 'ß', 'GB, GB'])('ignores the malformed country %s', (sent) => {
     expect(visitorGeoFromHeaders(new Headers({ 'x-vercel-ip-country': sent })).country).toBeNull();
   });
 
   it('never throws on a city that is not valid percent-encoding', () => {
-    expect(visitorGeoFromHeaders(new Headers({ 'x-vercel-ip-city': 'Glasgow%E0%A4%A' })).city).toBe('Glasgow%E0%A4%A');
-    expect(visitorGeoFromHeaders(new Headers({ 'x-vercel-ip-city': '100%' })).city).toBe('100%');
+    expect(visitorGeoFromHeaders(new Headers({ 'x-vercel-ip-city': 'Glasgow%E0%A4%A' })).city).toBeNull();
+    expect(visitorGeoFromHeaders(new Headers({ 'x-vercel-ip-city': '100%' })).city).toBeNull();
+  });
+
+  it.each([
+    'Stoke-on-Trent',
+    "Bishop's Stortford",
+    'Westward Ho!',
+    'Dún Laoghaire',
+    'Frankfurt (Oder)',
+    'Biel/Bienne',
+    "'s-Hertogenbosch",
+    'L’Aquila',
+    '6th of October City',
+    '東京',
+  ])('keeps the real place name %s', (name) => {
+    expect(visitorGeoFromHeaders(new Headers({ 'x-vercel-ip-city': encodeURIComponent(name) })).city).toBe(name);
+  });
+
+  // The city header is free text, so only something that reads as a place name is kept.
+  it.each([
+    '<b>Glasgow</b>',
+    'https://example.test/x',
+    'someone@example.test',
+    'Glasgow; DROP TABLE site_visitors',
+    '{"city":"Glasgow"}',
+    '=1+1',
+    '07123 456789',
+    '...',
+    'Foo, Glasgow',
+  ])('treats %s as an unknown city', (sent) => {
+    expect(visitorGeoFromHeaders(new Headers({ 'x-vercel-ip-city': sent })).city).toBeNull();
+    expect(visitorGeoFromHeaders(new Headers({ 'x-vercel-ip-city': encodeURIComponent(sent) })).city).toBeNull();
+  });
+
+  it('does not guess when a location header arrives twice', () => {
+    const headers = new Headers();
+    for (const [city, country] of [['Foo', 'XX'], ['Glasgow', 'GB']]) {
+      headers.append('x-vercel-ip-city', city);
+      headers.append('x-vercel-ip-country', country);
+    }
+
+    // The two values reach the route joined, as "Foo, Glasgow" and "XX, GB".
+    expect(headers.get('x-vercel-ip-city')).toBe('Foo, Glasgow');
+    expect(visitorGeoFromHeaders(headers)).toEqual({ city: null, country: null });
   });
 
   it('drops control characters and fits the value to the database column', () => {
@@ -223,6 +294,32 @@ describe('recording a visit', () => {
     expect(stored.country).toBeNull();
   });
 
+  it('stores an unknown city, and still records the visit, when the city is not a place name', async () => {
+    const visitor = newVisitor();
+
+    const response = await track(
+      { sessionId: visitor.sessionId, path: '/' },
+      { 'x-forwarded-for': visitor.ip, 'x-vercel-ip-city': '%3Cscript%3Ealert(1)%3C%2Fscript%3E', 'x-vercel-ip-country': 'GB' },
+    );
+
+    expect(response.status).toBe(200);
+    expect(await storedVisitor(visitor.sessionId)).toMatchObject({ city: null, country: 'United Kingdom' });
+  });
+
+  it('stores an unknown location, and still records the visit, when the headers arrive twice', async () => {
+    const visitor = newVisitor();
+    const headers = new Headers({ 'x-forwarded-for': visitor.ip });
+    for (const [city, country] of [['Foo', 'XX'], ['Glasgow', 'GB']]) {
+      headers.append('x-vercel-ip-city', city);
+      headers.append('x-vercel-ip-country', country);
+    }
+
+    const response = await track({ sessionId: visitor.sessionId, path: '/' }, Object.fromEntries(headers));
+
+    expect(response.status).toBe(200);
+    expect(await storedVisitor(visitor.sessionId)).toMatchObject({ city: null, country: null });
+  });
+
   it('keeps the first location for a session and goes on counting its pages and clicks', async () => {
     const visitor = newVisitor();
     const headers = { 'x-forwarded-for': visitor.ip, 'x-vercel-ip-city': 'Glasgow', 'x-vercel-ip-country': 'GB' };
@@ -275,6 +372,50 @@ describe('recording a visit', () => {
     }
 
     expect((await track({ sessionId: '' }, headers)).status).toBe(429);
+  });
+});
+
+describe('showing staff where visitors come from', () => {
+  beforeEach(async () => {
+    await pg.exec('DELETE FROM visitor_clicks; DELETE FROM visitor_page_views; DELETE FROM site_visitors;');
+    // Rows from before the change: the old lookup wrote these words when it found nothing.
+    await pg.exec(`
+      INSERT INTO site_visitors (session_id, city, country) VALUES
+        ('before-1', 'Unknown', 'UK'),
+        ('before-2', 'Unknown', 'UK'),
+        ('before-3', 'Glasgow', 'United Kingdom');
+    `);
+    // Rows written now: two visitors with no location, one in Glasgow.
+    const locations: Record<string, string>[] = [{}, {}, { 'x-vercel-ip-city': 'Glasgow', 'x-vercel-ip-country': 'GB' }];
+    for (const location of locations) {
+      const visitor = newVisitor();
+      await track({ sessionId: visitor.sessionId, path: '/' }, { 'x-forwarded-for': visitor.ip, ...location });
+    }
+  });
+
+  it.each([
+    ['the web admin', adminVisitors, '/api/admin/visitors'],
+    ['the Assisted Chat app', mobileAdminVisitors, '/api/mobile/admin/visitors'],
+  ])('gives %s one group for visitors with no known city, old rows and new', async (_reader, GET, path) => {
+    const response = await GET(new NextRequest(`https://example.test${path}?period=week`));
+
+    expect(response.status).toBe(200);
+    const { stats } = await response.json();
+    // Both screens label a null city "Unknown"; two groups would show that tile twice.
+    expect(stats.cityBreakdown).toEqual([
+      { city: null, count: 4 },
+      { city: 'Glasgow', count: 2 },
+    ]);
+  });
+
+  it('leaves visitors stored without a city out of the place list the admin assistant reads', async () => {
+    const result = await getLocationDemandHeatmapData({ days: 7 });
+
+    expect(result.success).toBe(true);
+    const { visitorLocations } = result.data as { visitorLocations: { city: string | null; visitorCount: number }[] };
+    expect(visitorLocations).toContainEqual({ city: 'Glasgow', visitorCount: 2 });
+    // The two new rows with a null city are not listed as a place with no name.
+    expect(visitorLocations.filter((place) => !place.city)).toEqual([]);
   });
 });
 

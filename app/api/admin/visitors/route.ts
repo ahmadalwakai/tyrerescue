@@ -135,12 +135,14 @@ export async function GET(request: NextRequest) {
     .groupBy(siteVisitors.referrer)
     .orderBy(desc(count()));
 
-  // City breakdown
+  // City breakdown. Older rows hold the word 'Unknown' where the city was not
+  // known; newer rows hold NULL. Count them as one group.
+  const cityExpr = sql<string | null>`NULLIF(${siteVisitors.city}, 'Unknown')`;
   const cityBreakdown = await db
-    .select({ city: siteVisitors.city, count: count() })
+    .select({ city: cityExpr, count: count() })
     .from(siteVisitors)
     .where(periodFilter)
-    .groupBy(siteVisitors.city)
+    .groupBy(cityExpr)
     .orderBy(desc(count()));
 
   // Demographics (consent-only)

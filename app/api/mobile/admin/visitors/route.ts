@@ -123,9 +123,12 @@ export async function GET(request: NextRequest) {
     .select({ referrer: siteVisitors.referrer, count: count() })
     .from(siteVisitors).where(periodFilter).groupBy(siteVisitors.referrer).orderBy(desc(count()));
 
+  // Older rows hold the word 'Unknown' where the city was not known; newer
+  // rows hold NULL. Count them as one group.
+  const cityExpr = sql<string | null>`NULLIF(${siteVisitors.city}, 'Unknown')`;
   const cityBreakdown = await db
-    .select({ city: siteVisitors.city, count: count() })
-    .from(siteVisitors).where(periodFilter).groupBy(siteVisitors.city).orderBy(desc(count()));
+    .select({ city: cityExpr, count: count() })
+    .from(siteVisitors).where(periodFilter).groupBy(cityExpr).orderBy(desc(count()));
 
   const ageBreakdown = await db
     .select({ ageGroup: siteVisitors.ageGroup, count: count() })
