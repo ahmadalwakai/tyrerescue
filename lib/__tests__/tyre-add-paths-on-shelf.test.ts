@@ -42,6 +42,7 @@ import { POST as importCsv } from '@/app/api/mobile/admin/stock/bulk/route';
 import { POST as addFromWebAdmin } from '@/app/api/admin/stock/route';
 import { classifyTyre, pickEmergencyTyre } from '@/lib/budget-inventory';
 import { getStockBadge } from '@/lib/inventory/stock-domain';
+import { addUnplacedTyresToPrimaryCity } from '@/lib/stock/city-catalogue-sync';
 
 const pg = new PGlite();
 const GLASGOW = '20000000-0000-4000-8000-000000000001';
@@ -264,14 +265,73 @@ describe('Assisted Chat CSV import over a size already in stock', () => {
     expect(asTheSiteSeesIt(tyre).badge).toBe('Available for fitting');
   });
 
-  it('empties both counts when the file says there are none', async () => {
+  it('keeps the counted stock when the file gives 0, which the app also sends for an empty cell', async () => {
     await importCsv(post({ rows: [{ size: '255/40/R17', brand: 'Budget', season: 'summer', stock: 3 }] }));
 
     await importCsv(post({ rows: [{ size: '255/40/R17', brand: 'Budget', season: 'summer', stock: 0 }] }));
 
-    const tyre = await saved('255/40/R17');
-    expect(tyre.stock_new).toBe(0);
-    expect(await inStockApp(tyre.id)).toBe(0);
+    expect((await saved('255/40/R17')).stock_new).toBe(3);
+  });
+});
+
+describe('Assisted Chat CSV import never turns one brand into another', () => {
+  const row = (brand: string | undefined, stock: number, price?: number) =>
+    ({ size: '205/55/R16', brand, season: 'summer', stock, price });
+  const tyres = async () => (await pg.query<{ brand: string; stock_new: number; price_new: string }>(
+    `SELECT brand, stock_new, price_new FROM tyre_products ORDER BY brand`,
+  )).rows.map((tyre) => [tyre.brand, Number(tyre.stock_new), Number(tyre.price_new)]);
+
+  it('adds a second brand beside the first and leaves the budget tyres counted', async () => {
+    await importCsv(post({ rows: [row('Budget', 4, 45)] }));
+    await importCsv(post({ rows: [row('Michelin', 2, 90)] }));
+
+    expect(await tyres()).toEqual([['Budget', 4, 45], ['Michelin', 2, 90]]);
+  });
+
+  it('updates the budget tyre however the budget brand is typed, keeping its price when none is given', async () => {
+    await importCsv(post({ rows: [row('Budget', 4, 45)] }));
+    const response = await importCsv(post({ rows: [row('Budg', 6)] }));
+
+    expect(await response.json()).toMatchObject({ imported: 0, updated: 1 });
+    expect(await tyres()).toEqual([['Budg', 6, 45]]);
+  });
+
+  it('a row with no brand updates the only tyre of that size without renaming it', async () => {
+    await importCsv(post({ rows: [row('Goodyear', 1, 70)] }));
+    await importCsv(post({ rows: [row(undefined, 3)] }));
+
+    expect(await tyres()).toEqual([['Goodyear', 3, 70]]);
+  });
+
+  it('a row with no brand for a size held in two brands is reported and changes nothing', async () => {
+    await importCsv(post({ rows: [row('Budget', 4, 45), row('Michelin', 2, 90)] }));
+    const response = await importCsv(post({ rows: [row(undefined, 9)] }));
+
+    expect((await response.json()).errors).toHaveLength(1);
+    expect(await tyres()).toEqual([['Budget', 4, 45], ['Michelin', 2, 90]]);
+  });
+
+  it('a price list with no quantities changes the price and leaves the counted stock alone', async () => {
+    await importCsv(post({ rows: [row('Budget', 4, 45)] }));
+    const { id } = await saved('205/55/R16');
+    // Opening the list in the Stock app gives a new tyre its city count.
+    await addUnplacedTyresToPrimaryCity();
+    expect(await inStockApp(id)).toBe(4);
+
+    const response = await importCsv(post({ rows: [row('Budget', 0, 50)] }));
+
+    const body = await response.json();
+    expect(body).toMatchObject({ updated: 1 });
+    expect(body.errors[0].message).toContain('left as it is');
+    expect(await tyres()).toEqual([['Budget', 4, 50]]);
+    expect(await inStockApp(id)).toBe(4);
+  });
+
+  it('"insert new only" still leaves a listed size alone', async () => {
+    await importCsv(post({ rows: [row('Budget', 4, 45)] }));
+    await importCsv(post({ rows: [row('Michelin', 2, 90)], mode: 'insert' }));
+
+    expect(await tyres()).toEqual([['Budget', 4, 45]]);
   });
 });
 

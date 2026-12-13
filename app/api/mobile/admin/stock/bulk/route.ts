@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { getMobileAdminUser, unauthorizedResponse } from '@/app/api/mobile/admin/_lib';
 import { getDefaultPriceString } from '@/lib/inventory/default-price-map';
 import { normalizeSeason } from '@/lib/inventory/normalize-season';
-import { tierForNewTyreBrand } from '@/lib/inventory/tyre-brand-tier';
+import { isBudgetBrand, tierForNewTyreBrand } from '@/lib/inventory/tyre-brand-tier';
 import { adjustStock } from '@/lib/inventory/stock-service';
 
 // ── Helpers (shared with /stock route) ───────────────────────────────────
@@ -36,6 +36,14 @@ function makeSlug(...parts: (string | number)[]): string {
     .replace(/^-|-$/g, '');
 }
 
+/** Same brand however it was typed; every spelling of the budget brand is one brand. */
+function sameBrand(a: string, b: string): boolean {
+  return a.trim().toLowerCase() === b.trim().toLowerCase() || (isBudgetBrand(a) && isBudgetBrand(b));
+}
+
+/** A large file updates one tyre at a time. */
+export const maxDuration = 300;
+
 // ── Validation ────────────────────────────────────────────────────────────
 
 const rowSchema = z.object({
@@ -60,7 +68,8 @@ const SIZE_RE = /^(\d{3})\/(\d{2,3})\/[Rr](\d{2})$/;
  * Accepts a JSON body:
  *   { rows: Array<{ size, brand?, pattern?, season?, price?, stock? }>, mode: 'upsert' | 'insert' }
  *
- * - mode='upsert' (default): insert new sizes, update price+stock on existing ones.
+ * - mode='upsert' (default): insert new tyres, update stock (and price, when given) on existing ones.
+ *   A tyre is matched on size, season and brand, so importing one brand never overwrites another.
  * - mode='insert': skip rows where the size+season already exists.
  *
  * Returns: { imported, updated, errors, total }
@@ -86,6 +95,8 @@ export async function POST(request: Request) {
 
   const { rows, mode } = parsed.data;
   let imported = 0;
+  /** Rows whose counted quantity was left alone because the row gave none. */
+  const quantityLeftRows: number[] = [];
   let updated = 0;
   const errors: { row: number; message: string }[] = [];
 
@@ -154,41 +165,66 @@ export async function POST(request: Request) {
       }
 
       // ── Check if product already exists ──────────────────────────────
-      const [existing] = await db
-        .select({ id: tyreProducts.id })
+      const sameSize = await db
+        .select({ id: tyreProducts.id, brand: tyreProducts.brand, stockNew: tyreProducts.stockNew })
         .from(tyreProducts)
-        .where(and(eq(tyreProducts.sizeDisplay, sizeDisplay), eq(tyreProducts.season, season)))
-        .limit(1);
+        .where(and(eq(tyreProducts.sizeDisplay, sizeDisplay), eq(tyreProducts.season, season)));
+      // Matching on size alone let one brand's row overwrite another's: the
+      // budget tyres on the shelf turned into whatever brand came next.
+      const rowBrand = row.brand?.trim();
+      const exact = rowBrand ? sameSize.filter((tyre) => tyre.brand.trim().toLowerCase() === rowBrand.toLowerCase()) : [];
+      const matches = exact.length > 0 ? exact : rowBrand ? sameSize.filter((tyre) => sameBrand(tyre.brand, rowBrand)) : sameSize;
+      const existing = matches[0];
 
-      if (existing && mode === 'upsert') {
+      if (mode === 'insert' && sameSize.length > 0) {
+        // "Insert new only" leaves a size that is already listed alone, with a note.
+        errors.push({
+          row: i + 1,
+          message: `"${sizeDisplay}" (${season}) already exists — skipped`,
+        });
+      } else if (matches.length > 1) {
+        errors.push({
+          row: i + 1,
+          message: `${sizeDisplay}: more than one tyre matches this row. Add the brand, or change it in the stock list.`,
+        });
+      } else if (existing) {
+        // The quantity goes through adjustStock: it writes the stock ledger and
+        // keeps the Stock app's city count in step. Writing stock_new directly
+        // left the Stock app on the old number. It goes first, so a row that
+        // fails leaves the tyre as it was.
+        // The released app sends 0 for an empty or missing stock cell, so 0
+        // cannot be told from "no quantity given". Wiping the count on a price
+        // list would lose it: a tyre is set to 0 from the stock list instead.
+        if (row.stock > 0) {
+          const quantity = await adjustStock({
+            productId: existing.id,
+            newStock: row.stock,
+            reason: 'import',
+            actor: 'admin',
+            actorUserId: user.id,
+            note: 'CSV import (Assisted Chat)',
+          });
+          if (!quantity.success) {
+            errors.push({ row: i + 1, message: quantity.error ?? 'The quantity could not be saved' });
+            continue;
+          }
+        } else if ((existing.stockNew ?? 0) > 0) {
+          quantityLeftRows.push(i + 1);
+        }
         await db
           .update(tyreProducts)
           .set({
-            brand,
+            ...(rowBrand ? { brand: rowBrand } : {}),
             ...(pattern ? { pattern } : {}),
-            priceNew: priceStr,
+            // A row without a price keeps the price the tyre has.
+            ...(row.price != null && row.price !== '' ? { priceNew: priceStr } : {}),
             // On the shelf when it comes with a quantity (see the single add route).
             ...(row.stock > 0 ? { isLocalStock: true } : {}),
             updatedAt: new Date(),
           })
           .where(eq(tyreProducts.id, existing.id));
-        // The quantity goes through adjustStock: it writes the stock ledger and
-        // keeps the Stock app's city count in step. Writing stock_new directly
-        // left the Stock app on the old number.
-        const quantity = await adjustStock({
-          productId: existing.id,
-          newStock: row.stock,
-          reason: 'import',
-          actor: 'admin',
-          actorUserId: user.id,
-          note: 'CSV import (Assisted Chat)',
-        });
-        if (!quantity.success) {
-          errors.push({ row: i + 1, message: quantity.error ?? 'The quantity could not be saved' });
-          continue;
-        }
         updated++;
-      } else if (!existing) {
+      } else {
         const productSlug = makeSlug(brand, sizeDisplay, season, Date.now());
         await db.insert(tyreProducts).values({
           catalogueId: catRow?.id ?? null,
@@ -215,12 +251,6 @@ export async function POST(request: Request) {
           slug: productSlug,
         });
         imported++;
-      } else {
-        // Exists but mode='insert' — skip with note
-        errors.push({
-          row: i + 1,
-          message: `"${sizeDisplay}" (${season}) already exists — skipped`,
-        });
       }
     } catch (e) {
       errors.push({
@@ -228,6 +258,13 @@ export async function POST(request: Request) {
         message: `Row ${i + 1}: ${e instanceof Error ? e.message : 'unknown error'}`,
       });
     }
+  }
+
+  if (quantityLeftRows.length > 0) {
+    errors.push({
+      row: quantityLeftRows[0],
+      message: `${quantityLeftRows.length} row(s) gave no quantity or 0, so the counted stock was left as it is. To set a tyre to 0, use the stock list.`,
+    });
   }
 
   return NextResponse.json({ imported, updated, errors, total: rows.length });

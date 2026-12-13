@@ -282,9 +282,12 @@ export async function POST(
 
         basePrice = priced.breakdown.subtotal;
         totalPrice = priced.breakdown.total;
+        const vehicle = (booking.priceBreakdown as { vehicle?: unknown } | null)?.vehicle;
         priceBreakdown = {
           ...priced.breakdown,
           ...(priced.tyreLineSelections.length > 0 ? { tyreLines: priced.tyreLineSelections } : {}),
+          // The customer's vehicle is kept on the quote; finalize copies it onto the booking.
+          ...(vehicle ? { vehicle } : {}),
           ...schedule,
           pricingContext,
           ...(adminDistanceLimitMiles != null ? { adminDistanceLimitMiles } : {}),

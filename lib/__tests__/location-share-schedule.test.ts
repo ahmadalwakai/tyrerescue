@@ -98,3 +98,10 @@ it('legacy emergency sharing retains its driver-distance and weather behavior', 
   expect(state.weather).toHaveBeenCalled();
   expect(state.patches[0].priceBreakdown).toMatchObject({ bookingType: 'emergency', scheduledAt: null, pricingContext: 'emergency_mobile_fitting' });
 });
+
+it('keeps the vehicle saved on the quote', async () => {
+  const vehicle = { registration: 'AB12CDE', make: 'Ford' };
+  state.booking.priceBreakdown = { ...timing, vehicle };
+  expect((await submit()).status).toBe(200);
+  expect(state.patches[0].priceBreakdown).toMatchObject({ vehicle });
+});
