@@ -9,6 +9,7 @@ export const NOTIFICATION_TYPES = {
   CONTACT_RECEIVED: "contact.received",
   STOCK_LOW: "stock.low",
   STOCK_DAILY_BUY_REPORT: "stock.daily_buy_report",
+  STOCK_WATCHDOG: "stock.watchdog",
   INVOICE_CREATED: "invoice.created",
   DRIVER_STATUS_CHANGED: "driver.status.changed",
   AVAILABILITY_UPDATED: "availability.updated",
