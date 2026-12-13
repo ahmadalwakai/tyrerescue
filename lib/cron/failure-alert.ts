@@ -1,6 +1,5 @@
 import 'server-only';
 import { and, desc, eq, gt } from 'drizzle-orm';
-import { after } from 'next/server';
 import { db } from '@/lib/db';
 import { adminNotifications } from '@/lib/db/schema';
 import { createAdminNotification } from '@/lib/notifications/create-admin-notification';
@@ -15,12 +14,12 @@ const MAX_DETAIL_LENGTH = 200;
 /** No more of an error's text than this is ever looked at. */
 const MAX_SCANNED_LENGTH = 2_000;
 const MAX_RESPONSE_BYTES = 4096;
-const PUSH_GRACE_MS = 3_000;
 
 export type CronRunFailure =
   | { kind: 'threw'; error: unknown }
   | { kind: 'response'; response: unknown };
 
+/** `already_alerted`: an alert for the job is on record, or another failed run is raising it right now. */
 export type CronAlertOutcome = 'sent' | 'already_alerted' | 'not_sent';
 
 /**
@@ -29,6 +28,20 @@ export type CronAlertOutcome = 'sent' | 'already_alerted' | 'not_sent';
  * row stays the record that every other instance checks.
  */
 const lastAlertAt = new Map<string, number>();
+
+/**
+ * Jobs whose alert this instance is looking up or saving right now, and since
+ * when. Two failed runs of one job that overlap (or that follow each other
+ * while the database is slow) would otherwise both find no earlier alert and
+ * both save one. The later run leaves it to the first.
+ *
+ * This holds within one server instance. Two instances can still each raise
+ * an alert for the same job in the same moment.
+ */
+const alertUnderWay = new Map<string, { since: number }>();
+
+/** An alert still under way after this long is taken for lost, so a stuck one cannot silence its job for good. */
+const ALERT_UNDER_WAY_MAX_MS = 5 * 60 * 1000;
 
 /** Text that must never reach a notification or a phone's lock screen. */
 const SECRET_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
@@ -51,10 +64,20 @@ export async function reportCronFailure(
   failure: CronRunFailure,
   now: Date = new Date(),
 ): Promise<CronAlertOutcome> {
+  let mine: { since: number } | undefined;
   try {
     const windowStart = now.getTime() - CRON_ALERT_WINDOW_MS;
     const remembered = lastAlertAt.get(name);
     if (remembered !== undefined && remembered > windowStart) return 'already_alerted';
+
+    const underWay = alertUnderWay.get(name);
+    if (underWay && now.getTime() - underWay.since < ALERT_UNDER_WAY_MAX_MS) return 'already_alerted';
+    mine = { since: now.getTime() };
+    alertUnderWay.set(name, mine);
+
+    // Read first: when the database is slow the response is sent before the
+    // lookup returns, and its body cannot be read any more after that.
+    const { detail, httpStatus } = await describeFailure(failure);
 
     // There is no table for cron state: the earlier notification is the record.
     const [earlier] = await db
@@ -74,7 +97,6 @@ export async function reportCronFailure(
       return 'already_alerted';
     }
 
-    const { detail, httpStatus } = await describeFailure(failure);
     const time = now.toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' });
     const day = now.toLocaleDateString('en-GB', {
       timeZone: 'Europe/London', weekday: 'short', day: 'numeric', month: 'short',
@@ -98,11 +120,13 @@ export async function reportCronFailure(
     if (!saved) return 'not_sent';
 
     lastAlertAt.set(name, now.getTime());
-    holdOpenForPush();
     return 'sent';
   } catch (error) {
     console.error(`[cron/${name}] failure alert not sent`, error);
     return 'not_sent';
+  } finally {
+    // Only this run's own mark: a later run may have taken over from one that was stuck.
+    if (mine && alertUnderWay.get(name) === mine) alertUnderWay.delete(name);
   }
 }
 
@@ -191,18 +215,4 @@ function safeDetail(message: string): string {
   const characters = [...text];
   if (characters.length <= MAX_DETAIL_LENGTH) return text;
   return `${characters.slice(0, MAX_DETAIL_LENGTH - 1).join('').trimEnd()}…`;
-}
-
-/**
- * createAdminNotification starts its browser push without waiting for it, and
- * a serverless instance can be frozen the moment the response has gone. Ask
- * the platform to stay up a little longer. Outside a request (tests, scripts)
- * `after` is not available and the push stays best effort.
- */
-function holdOpenForPush(): void {
-  try {
-    after(() => new Promise<void>((resolve) => setTimeout(resolve, PUSH_GRACE_MS)));
-  } catch {
-    // Not in a request scope.
-  }
 }

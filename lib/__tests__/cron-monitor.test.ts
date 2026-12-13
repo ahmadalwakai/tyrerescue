@@ -1,3 +1,5 @@
+// First, as the Next.js server does it: this is what gives after() a request to belong to.
+import 'next/dist/server/node-environment-baseline';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
@@ -9,21 +11,33 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, t
 
 const state = vi.hoisted(() => ({
   db: null as unknown,
+  /** Called each time the code under test starts a SELECT: here that is the lookup for an earlier alert. */
+  lookup: vi.fn(),
   webPush: vi.fn(),
   email: vi.fn(),
   after: vi.fn(),
+  /** Next's own after(), for the test that runs a route inside a real request. */
+  realAfter: null as unknown as (typeof import('next/server'))['after'],
 }));
 
-vi.mock('@/lib/db', () => ({
-  db: new Proxy({}, { get: (_target, property) => (state.db as Record<PropertyKey, unknown>)[property] }),
+vi.mock('@/lib/db', async () => ({
+  // The real module hands out the tables too, and some of the routes loaded below take them from it.
+  ...(await import('@/lib/db/schema')),
+  db: new Proxy({}, {
+    get: (_target, property) => {
+      if (property === 'select') state.lookup();
+      return (state.db as Record<PropertyKey, unknown>)[property];
+    },
+  }),
 }));
 // createAdminNotification is the real one. Only what leaves the server is replaced.
 vi.mock('@/lib/notifications/send-web-push', () => ({ sendWebPushToAll: state.webPush }));
 vi.mock('@/lib/email/sender', () => ({ sendWithFallback: state.email }));
-vi.mock('next/server', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('next/server')>()),
-  after: state.after,
-}));
+vi.mock('next/server', async (importOriginal) => {
+  const original = await importOriginal<typeof import('next/server')>();
+  state.realAfter = original.after;
+  return { ...original, after: state.after };
+});
 
 const root = path.resolve(__dirname, '../..');
 const read = (file: string) => readFileSync(path.join(root, file), 'utf8');
@@ -37,7 +51,66 @@ const pg = new PGlite();
 const realDb = drizzle(pg);
 /** A database that cannot be reached: any use of it throws. */
 const unreachable = new Proxy({}, { get: () => { throw new Error('connect ETIMEDOUT'); } });
+/** A database that never answers: the lookup for an earlier alert hangs for good. */
+const silent = new Proxy({}, {
+  get: () => () => ({ from: () => ({ where: () => ({ orderBy: () => ({ limit: () => new Promise(() => {}) }) }) }) }),
+});
 let errorLog: MockInstance<typeof console.error>;
+/** Set while the database is stalled, so a test that fails half way cannot leave it stalled for the next one. */
+let resumeDatabase: (() => Promise<void>) | undefined;
+
+/**
+ * The real database stops answering, as in a brown-out: every query waits in
+ * line until the returned function is called.
+ */
+async function stallDatabase(): Promise<() => Promise<void>> {
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  let stalled!: () => void;
+  const holding = new Promise<void>((resolve) => { stalled = resolve; });
+  // PGlite runs one thing at a time: while this transaction is open, every other query waits.
+  const held = pg.transaction(async () => { stalled(); await released; });
+  await holding;
+  resumeDatabase = async () => { resumeDatabase = undefined; release(); await held; };
+  return resumeDatabase;
+}
+
+/** Resolves once the alert code has asked the database whether the job was reported before. */
+async function lookedUp(): Promise<void> {
+  // setImmediate is never faked here, so this also works while a test holds the clock.
+  while (state.lookup.mock.calls.length === 0) await new Promise((resolve) => { setImmediate(resolve); });
+}
+
+/** Resolves once the alert's browser push has been started, which is right after its row is saved. */
+const pushStarted = () =>
+  new Promise<void>((resolve) => { state.webPush.mockImplementation(async () => { resolve(); }); });
+
+/**
+ * Runs a route handler inside a request as Next.js sets one up, with Next's
+ * own after(). `serverMayStop()` ends the request and resolves when the
+ * platform would be free to freeze the function: everything handed to after()
+ * has finished.
+ *
+ * Built from Next's own parts (16.x). If an upgrade moves them, check that
+ * after() still keeps the function alive, then repair this helper.
+ */
+async function inRealRequest(run: () => Promise<Response>) {
+  const { AfterRunner } = await import('next/dist/server/after/run-with-after');
+  const { AfterContext } = await import('next/dist/server/after/after-context');
+  const { workAsyncStorage } = await import('next/dist/server/app-render/work-async-storage.external');
+  const { workUnitAsyncStorage } = await import('next/dist/server/app-render/work-unit-async-storage.external');
+  type WorkStore = NonNullable<ReturnType<typeof workAsyncStorage.getStore>>;
+  type WorkUnitStore = NonNullable<ReturnType<typeof workUnitAsyncStorage.getStore>>;
+
+  const runner = new AfterRunner();
+  const workStore = { afterContext: new AfterContext(runner.context) } as unknown as WorkStore;
+  const workUnitStore = { type: 'request', phase: 'action' } as unknown as WorkUnitStore;
+  state.after.mockImplementation(state.realAfter);
+  return {
+    response: workAsyncStorage.run(workStore, () => workUnitAsyncStorage.run(workUnitStore, run)),
+    serverMayStop: () => runner.executeAfter(),
+  };
+}
 
 /** Saved alerts, by job name: two rows saved in the same millisecond still come back in a fixed order. */
 const alerts = async () =>
@@ -67,22 +140,29 @@ beforeAll(async () => {
 beforeEach(async () => {
   await pg.exec('TRUNCATE admin_notifications');
   state.db = realDb;
+  state.lookup.mockReset();
   state.webPush.mockReset().mockResolvedValue(undefined);
   state.email.mockReset().mockResolvedValue({ success: true });
   state.after.mockReset();
   vi.resetModules(); // a fresh server instance: nothing is remembered
   vi.stubEnv('NODE_ENV', 'production'); // only a production build raises alerts
+  vi.stubEnv('VERCEL_ENV', undefined); // whatever machine runs the tests, they start from "not on Vercel"
   vi.stubEnv('ZEPTOMAIL_API_KEY', 'test-key'); // so "no email" is a decision, not a missing key
   errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
-afterEach(() => {
+afterEach(async () => {
   for (const id of ['@/lib/cron/failure-alert', '@/lib/payments/payment-follow-up', '@/lib/availability-sync']) {
     vi.doUnmock(id);
   }
   vi.useRealTimers();
   vi.unstubAllEnvs();
   errorLog.mockRestore();
+  if (resumeDatabase) {
+    // Only after a test that failed half way: its alert is let through here, not into the next test.
+    await resumeDatabase();
+    await new Promise((resolve) => { setTimeout(resolve, 100); });
+  }
 });
 
 afterAll(async () => { await pg.close(); });
@@ -114,6 +194,20 @@ describe('withCronMonitoring: a healthy run is left alone', () => {
     const GET = await monitored('expire-unpaid-checkouts', async () => refused);
 
     expect(await GET(new Request('https://www.tyrerescue.uk/api/cron/expire-unpaid-checkouts'))).toBe(refused);
+
+    expect(await alerts()).toEqual([]);
+    expect(state.webPush).not.toHaveBeenCalled();
+    expect(errorLog).not.toHaveBeenCalled();
+  });
+
+  it('does not see a job that reports its failures inside a 200 answer', async () => {
+    // A known limit, pinned here so nobody takes it for covered. expire-unpaid-checkouts,
+    // reconcile-payments and booking-reminders catch each item's error, count it as
+    // `failed` and still answer 200. Only a throw or a 5xx answer is a failure here.
+    const nothingWorked = NextResponse.json({ checked: 40, expired: 0, recovered: 0, inFlight: 0, failed: 40 });
+    const GET = await monitored('expire-unpaid-checkouts', async () => nothingWorked);
+
+    expect(await GET(cronRequest())).toBe(nothingWorked);
 
     expect(await alerts()).toEqual([]);
     expect(state.webPush).not.toHaveBeenCalled();
@@ -290,6 +384,52 @@ describe('one alert per job every six hours', () => {
     expect(await reportCronFailure('upcoming-alerts', failure, later(361))).toBe('sent');
     expect(await alerts()).toHaveLength(2);
   });
+
+  it('raises one alert when two runs of the same job fail at the same moment', async () => {
+    const GET = await failing('customer-live-activities');
+
+    const answers = await Promise.all([GET(cronRequest()), GET(cronRequest())]);
+
+    expect(answers.map((response) => response.status)).toEqual([500, 500]);
+    expect(await alerts()).toHaveLength(1);
+    expect(state.webPush).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a run that fails while the first alert is still being saved to that alert', async () => {
+    const { reportCronFailure } = await import('@/lib/cron/failure-alert');
+    const failure = { kind: 'threw', error: new Error('boom') } as const;
+    const resume = await stallDatabase(); // queries now take longer than the job's schedule
+
+    const first = reportCronFailure('admin-booking-operations', failure);
+    // The next run fails a minute later. It gets its answer at once: no query of its own waits in line.
+    const second = await Promise.race([
+      reportCronFailure('admin-booking-operations', failure),
+      new Promise<'waiting for the database'>((resolve) => { setTimeout(() => resolve('waiting for the database'), 250); }),
+    ]);
+    await resume();
+
+    expect(second).toBe('already_alerted');
+    expect(await first).toBe('sent');
+    expect(await alerts()).toHaveLength(1);
+    expect(state.webPush).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not let an alert that never finishes silence its job for good', async () => {
+    const { reportCronFailure } = await import('@/lib/cron/failure-alert');
+    const failure = { kind: 'threw', error: new Error('boom') } as const;
+    const start = new Date();
+    const later = (minutes: number) => new Date(start.getTime() + minutes * 60_000);
+
+    state.db = silent;
+    void reportCronFailure('customer-push', failure, start);
+    await lookedUp(); // and that lookup hangs for good
+    state.db = realDb;
+
+    expect(await reportCronFailure('customer-push', failure, later(1))).toBe('already_alerted');
+    expect(await alerts()).toEqual([]);
+    expect(await reportCronFailure('customer-push', failure, later(6))).toBe('sent');
+    expect(await alerts()).toHaveLength(1);
+  });
 });
 
 describe('a broken alert never makes the run worse', () => {
@@ -346,9 +486,7 @@ describe('a broken alert never makes the run worse', () => {
   it('stops waiting for a hung alert and answers anyway', async () => {
     const { CRON_ALERT_TIMEOUT_MS } = await import('@/lib/cron/monitor');
     await import('@/lib/cron/failure-alert'); // loaded before the clock is taken over
-    const never = new Promise(() => {});
-    const hangs = { from: () => ({ where: () => ({ orderBy: () => ({ limit: () => never }) }) }) };
-    state.db = new Proxy({}, { get: () => () => hangs });
+    state.db = silent;
     const failed = NextResponse.json({ error: 'Internal error' }, { status: 500 });
     const GET = await monitored('upcoming-alerts', async () => failed);
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -361,7 +499,93 @@ describe('a broken alert never makes the run worse', () => {
     await pending;
 
     expect(answered).toBe(failed);
-    expect(errorLog).toHaveBeenCalledWith('[cron/upcoming-alerts] failure alert timed out');
+    expect(errorLog).toHaveBeenCalledWith('[cron/upcoming-alerts] failure alert is slow: answered without waiting for it');
+    // A run that fails close to its time limit must not be held up for long by its own alert.
+    expect(CRON_ALERT_TIMEOUT_MS).toBeLessThanOrEqual(3_000);
+  });
+
+  it('gets a slow alert saved behind the response, with the platform asked beforehand to stay up for it', async () => {
+    const { CRON_ALERT_TIMEOUT_MS } = await import('@/lib/cron/monitor');
+    await import('@/lib/cron/failure-alert'); // loaded before the clock is taken over
+    const failed = NextResponse.json({ error: 'Internal error' }, { status: 500 });
+    const GET = await monitored('upcoming-alerts', async () => failed);
+    const pushed = pushStarted();
+    const resume = await stallDatabase();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    const pending = GET(cronRequest());
+    await lookedUp(); // the alert is now waiting for the database
+    await vi.advanceTimersByTimeAsync(CRON_ALERT_TIMEOUT_MS);
+    expect(await pending).toBe(failed);
+    expect(await failed.json()).toEqual({ error: 'Internal error' }); // sent on its way, whole
+
+    // Asked while the request was still open. Asking once the response has gone is too late.
+    expect(state.after).toHaveBeenCalledTimes(1);
+    let mayStop = false;
+    const keptUp = (state.after.mock.calls[0][0] as () => Promise<unknown>)().then(() => { mayStop = true; });
+
+    await resume(); // the database answers again, after the response has gone
+    await pushed;
+    const rows = await alerts();
+    expect(rows).toHaveLength(1);
+    // What the job said was read before the response left: by now its body is gone.
+    expect(rows[0].body).toContain('(HTTP 500): Internal error.');
+    expect(mayStop).toBe(false); // a little longer, for the browser push that has only just started
+    await vi.runAllTimersAsync();
+    await keptUp;
+    expect(mayStop).toBe(true);
+    expect(state.after).toHaveBeenCalledTimes(1);
+  });
+
+  it('is kept alive for a slow alert by Next.js itself: the real after(), inside a real request', async () => {
+    const { CRON_ALERT_TIMEOUT_MS } = await import('@/lib/cron/monitor');
+    await import('@/lib/cron/failure-alert'); // loaded before the clock is taken over
+    const GET = await failing('reconcile-payments', new Error('Stripe is unreachable'));
+    const pushed = pushStarted();
+    const resume = await stallDatabase();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    const { response, serverMayStop } = await inRealRequest(() => GET(cronRequest()));
+    await vi.advanceTimersByTimeAsync(CRON_ALERT_TIMEOUT_MS);
+    expect((await response).status).toBe(500); // answered, with its alert still waiting for the database
+
+    let stopped = false;
+    const stopping = serverMayStop().then(() => { stopped = true; });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(stopped).toBe(false); // a minute on, the function is still up: the alert is not saved yet
+
+    await resume();
+    await pushed;
+    expect(await alerts()).toHaveLength(1);
+    await vi.runAllTimersAsync();
+    await stopping;
+    expect(stopped).toBe(true);
+    expect(errorLog.mock.calls.filter(([message]) => String(message).includes('after()'))).toEqual([]);
+  });
+
+  it('raises no alert from a preview deployment, where nothing is scheduled', async () => {
+    const alertCodeLoaded = vi.fn();
+    vi.doMock('@/lib/cron/failure-alert', () => { alertCodeLoaded(); return { reportCronFailure: vi.fn() }; });
+    const GET = await failing('expire-unpaid-checkouts');
+
+    // A preview is a production build, and it can share the live database.
+    vi.stubEnv('VERCEL_ENV', 'preview');
+    expect((await GET(cronRequest())).status).toBe(500);
+
+    // The failure is still logged; only the alert is held back.
+    expect(errorLog.mock.calls.map(([message]) => message)).toEqual(['[cron/expire-unpaid-checkouts] run failed with an error']);
+    expect(alertCodeLoaded).not.toHaveBeenCalled();
+    expect(state.after).not.toHaveBeenCalled();
+    expect(await alerts()).toEqual([]);
+  });
+
+  it('alerts from the live deployment, and from a production build that is not on Vercel at all', async () => {
+    vi.stubEnv('VERCEL_ENV', 'production');
+    await (await failing('expire-unpaid-checkouts'))(cronRequest());
+    vi.stubEnv('VERCEL_ENV', undefined);
+    await (await failing('reconcile-payments'))(cronRequest());
+
+    expect((await alerts()).map((row) => row.entity_id)).toEqual(['expire-unpaid-checkouts', 'reconcile-payments']);
   });
 
   it('raises no alert outside the deployed site: not from a test run, not from a local dev server', async () => {
@@ -505,16 +729,43 @@ describe('the scheduled routes themselves', () => {
     expect(rows[0].title).toBe('Automatic task failed: availability-sync');
     expect(rows[0].body).toContain('(HTTP 500): Failed to sync availability.');
   });
+
+  it('availability sync with no secret configured: quiet on a preview, reported on the live site', async () => {
+    // The one scheduled route that answers 5xx before it knows who is calling.
+    vi.stubEnv('CRON_SECRET', '');
+    const { GET } = await import('@/app/api/availability/sync/route');
+    const anyone = () => new Request('https://www.tyrerescue.uk/api/availability/sync');
+
+    vi.stubEnv('VERCEL_ENV', 'preview');
+    const onPreview = await GET(anyone());
+    expect(onPreview.status).toBe(500);
+    expect(await onPreview.json()).toEqual({ error: 'Availability sync is not configured.' });
+    expect(await alerts()).toEqual([]);
+    expect(state.webPush).not.toHaveBeenCalled();
+
+    // On the live site the hourly run gets this same answer, so the job really is down, and
+    // this is the only sign that the secret is missing: the other jobs answer 401, which is
+    // never a failure. Whoever sets it off, it is one alert in six hours.
+    vi.stubEnv('VERCEL_ENV', 'production');
+    expect((await GET(anyone())).status).toBe(500);
+    expect((await GET(anyone())).status).toBe(500);
+    const rows = await alerts();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].title).toBe('Automatic task failed: availability-sync');
+    expect(rows[0].body).toContain('(HTTP 500): Availability sync is not configured.');
+  });
 });
 
 describe('every scheduled job in vercel.json is monitored', () => {
-  // Being added on another branch, which does not have the wrapper yet. Once both
-  // are merged, wrap that route and delete this entry.
-  const NOT_WRAPPED_YET = new Set(['/api/cron/stock-watchdog']);
+  const routeFile = (cronPath: string) => `app${cronPath}/route.ts`;
+  // Being added on another branch, which does not have the wrapper yet. It is let
+  // off by name only while its route file is not here. Once that branch is merged
+  // the file exists, and this test fails until the route is wrapped like the rest.
+  const ADDED_ON_ANOTHER_BRANCH = '/api/cron/stock-watchdog';
 
   const scheduled = ((JSON.parse(read('vercel.json')).crons ?? []) as Array<{ path: string }>)
     .map((cron) => cron.path.split('?')[0])
-    .filter((cronPath) => !NOT_WRAPPED_YET.has(cronPath));
+    .filter((cronPath) => cronPath !== ADDED_ON_ANOTHER_BRANCH || existsSync(path.join(root, routeFile(cronPath))));
   /** /api/cron/expire-unpaid-checkouts -> expire-unpaid-checkouts, /api/availability/sync -> availability-sync */
   const jobName = (cronPath: string) => cronPath.replace(/^\/api\/(cron\/)?/, '').replace(/\//g, '-');
 
@@ -524,7 +775,7 @@ describe('every scheduled job in vercel.json is monitored', () => {
   });
 
   it.each(scheduled)('%s exports GET through withCronMonitoring', (cronPath) => {
-    const file = `app${cronPath}/route.ts`;
+    const file = routeFile(cronPath);
     expect(existsSync(path.join(root, file)), `vercel.json schedules ${cronPath}, but ${file} does not exist`).toBe(true);
     const source = read(file);
     expect(source, `${file} must import the wrapper`).toContain("from '@/lib/cron/monitor'");
@@ -534,4 +785,23 @@ describe('every scheduled job in vercel.json is monitored', () => {
     // Alerts are counted per name, so each job needs its own: the one its path gives.
     expect(wrapped?.[1], `${file} must name its job after its path`).toBe(jobName(cronPath));
   });
+
+  // Each wrapped route is loaded and called for real, not only read as text.
+  it.each(scheduled)('%s still turns away a call without the secret, and raises nothing for it', async (cronPath) => {
+    vi.stubEnv('CRON_SECRET', 'cron-secret');
+    // As in CI: nothing here can reach a real database or Stripe, even by mistake.
+    vi.stubEnv('DATABASE_URL', 'postgres://ci:ci@127.0.0.1:1/blocked');
+    vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_ci_blocked');
+    const routeModule = `@/app${cronPath}/route`;
+    const route = (await import(/* @vite-ignore */ routeModule)) as { GET: (request: Request) => Promise<Response> };
+    const url = `https://www.tyrerescue.uk${cronPath}`;
+
+    const noSecret = await route.GET(new Request(url));
+    const wrongSecret = await route.GET(new Request(url, { headers: { authorization: 'Bearer wrong-secret' } }));
+
+    expect([noSecret.status, wrongSecret.status]).toEqual([401, 401]);
+    expect(await alerts()).toEqual([]);
+    expect(state.webPush).not.toHaveBeenCalled();
+    expect(errorLog).not.toHaveBeenCalled();
+  }, 30_000);
 });

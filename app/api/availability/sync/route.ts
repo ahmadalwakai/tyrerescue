@@ -42,4 +42,6 @@ export async function POST(request: Request) {
 }
 
 // The hourly schedule (vercel.json) calls GET, so GET is the monitored one.
+// With no CRON_SECRET it answers 500 to every caller. On the live site that is
+// reported on purpose: the schedule gets the same answer, so the job is down.
 export const GET = withCronMonitoring('availability-sync', handleSync);
