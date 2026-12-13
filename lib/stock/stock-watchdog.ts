@@ -21,6 +21,7 @@ import { Pool } from '@neondatabase/serverless';
 
 import { getDefaultPriceString } from '@/lib/inventory/default-price-map';
 import { publishAdminEvent } from '@/lib/notifications/publish-admin-event';
+import { sendAdminOpsPush } from '@/lib/notifications/admin-ops-push';
 import { sendWebPushToAll } from '@/lib/notifications/send-web-push';
 import { NOTIFICATION_TYPES } from '@/lib/notifications/types';
 import {
@@ -197,6 +198,8 @@ export interface StockWatchdogResult {
      * device it reaches nobody.
      */
     push?: 'sent' | 'failed' | 'timed_out' | 'not_needed';
+    /** Staff iPhones the push relay accepted the alert for. */
+    phones?: number;
   };
 }
 
@@ -1281,6 +1284,27 @@ async function pushToAdmins(message: StockWatchdogMessage, waitMs: number): Prom
   }
 }
 
+/**
+ * The staff iPhones: no browser has push turned on and the inbox is rarely
+ * opened, so this is where the alert is actually seen. Waited for like the web
+ * push, with the same bound. A push that cannot be sent does not fail the run.
+ */
+async function pushToPhones(message: StockWatchdogMessage, waitMs: number): Promise<number> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const givingUp = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), Math.max(0, waitMs));
+  });
+  try {
+    const sent = await Promise.race([
+      sendAdminOpsPush({ kind: 'stock_watchdog', title: message.title, body: message.body }),
+      givingUp,
+    ]);
+    return sent?.accepted ?? 0;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // ── The daily run ──────────────────────────────────────
 
 export interface RunStockWatchdogOptions {
@@ -1377,7 +1401,10 @@ export async function runStockWatchdog(options: RunStockWatchdogOptions = {}): P
       }).catch(() => {});
       if (report.severity === 'warning') {
         const left = RUN_BUDGET_MS - (Date.now() - startedAt);
-        result.notification.push = await pushToAdmins(report.message, Math.min(options.pushWaitMs ?? PUSH_WAIT_MS, left));
+        const wait = Math.min(options.pushWaitMs ?? PUSH_WAIT_MS, left);
+        const [web, phones] = await Promise.all([pushToAdmins(report.message, wait), pushToPhones(report.message, wait)]);
+        result.notification.push = web;
+        result.notification.phones = phones;
       }
     }
     return result;

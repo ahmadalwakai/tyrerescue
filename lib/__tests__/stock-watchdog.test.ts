@@ -29,6 +29,8 @@ const state = vi.hoisted(() => ({
   /** The parameters of those statements. */
   parameters: [] as unknown[][],
   push: vi.fn<(payload: Record<string, unknown>) => Promise<void>>(async () => {}),
+  /** The alert to the staff iPhones. */
+  phonePush: vi.fn(async (): Promise<{ accepted: number }> => ({ accepted: 2 })),
   email: vi.fn<(message: Record<string, unknown>) => Promise<{ success: boolean }>>(async () => ({ success: true })),
 }));
 
@@ -43,6 +45,7 @@ vi.mock('@/lib/integrations/tyrerepair-stock-notify', () => ({
 // The notification itself is the real one, saved in the test database. Only
 // the channels that leave the machine are replaced.
 vi.mock('@/lib/notifications/send-web-push', () => ({ sendWebPushToAll: state.push }));
+vi.mock('@/lib/notifications/admin-ops-push', () => ({ sendAdminOpsPush: state.phonePush }));
 vi.mock('@/lib/email/sender', () => ({ sendWithFallback: state.email }));
 
 // The watchdog, the booking code and the Stock app each open their own pooled
@@ -536,6 +539,7 @@ beforeEach(async () => {
   state.parameters.length = 0;
   state.push.mockReset();
   state.push.mockImplementation(async () => {});
+  state.phonePush.mockClear();
   state.email.mockClear();
   await pg.exec(`
     DELETE FROM stock_movements; DELETE FROM inventory_movements; DELETE FROM inventory_reservations;
@@ -1683,8 +1687,12 @@ describe('the daily run', () => {
     vi.stubEnv('ZEPTOMAIL_API_KEY', 'fixture-key');
     await somethingInEveryCheck();
 
-    await runStockWatchdog({ now: NOW });
+    const result = await runStockWatchdog({ now: NOW });
 
+    // The staff iPhones get the same words, once.
+    expect(state.phonePush).toHaveBeenCalledTimes(1);
+    expect(state.phonePush).toHaveBeenCalledWith({ kind: 'stock_watchdog', ...SIX_THINGS });
+    expect(result.notification).toMatchObject({ phones: 2 });
     expect(state.push).toHaveBeenCalledTimes(1);
     expect(state.push.mock.calls[0][0]).toEqual({
       ...SIX_THINGS, url: '/admin/stock', tag: 'stock-watchdog', icon: '/icon.png', badge: '/icon.png',

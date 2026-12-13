@@ -865,14 +865,8 @@ describe('the scheduled routes themselves', () => {
 
 describe('every scheduled job in vercel.json is monitored', () => {
   const routeFile = (cronPath: string) => `app${cronPath}/route.ts`;
-  // Being added on another branch, which does not have the wrapper yet. It is let
-  // off by name only while its route file is not here. Once that branch is merged
-  // the file exists, and this test fails until the route is wrapped like the rest.
-  const ADDED_ON_ANOTHER_BRANCH = '/api/cron/stock-watchdog';
-
   const scheduled = ((JSON.parse(read('vercel.json')).crons ?? []) as Array<{ path: string }>)
-    .map((cron) => cron.path.split('?')[0])
-    .filter((cronPath) => cronPath !== ADDED_ON_ANOTHER_BRANCH || existsSync(path.join(root, routeFile(cronPath))));
+    .map((cron) => cron.path.split('?')[0]);
   /** /api/cron/expire-unpaid-checkouts -> expire-unpaid-checkouts, /api/availability/sync -> availability-sync */
   const jobName = (cronPath: string) => cronPath.replace(/^\/api\/(cron\/)?/, '').replace(/\//g, '-');
 

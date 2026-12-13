@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { withCronMonitoring } from '@/lib/cron/monitor';
 import { isAuthorizedCronRequest } from '@/lib/security/cron-auth';
 import { runStockWatchdog } from '@/lib/stock/stock-watchdog';
 
@@ -17,7 +18,7 @@ const headers = { 'Cache-Control': 'private, no-store' };
  * running when the function is frozen. The full result is returned either
  * way. `?dryRun=1` runs the checks without saving or notifying anything.
  */
-export async function GET(request: Request) {
+export const GET = withCronMonitoring('stock-watchdog', async (request: Request) => {
   if (!isAuthorizedCronRequest(request)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers });
   }
@@ -31,4 +32,4 @@ export async function GET(request: Request) {
     console.error('[cron/stock-watchdog] failed:', error instanceof Error ? error.message : error);
     return NextResponse.json({ ok: false, error: 'Stock watchdog failed' }, { status: 500, headers });
   }
-}
+});
