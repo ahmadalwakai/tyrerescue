@@ -35,6 +35,7 @@ import { resolveDistance } from '@/lib/mapbox';
 import { loadAvailableDriverDistanceCandidates } from '@/lib/driver-distance-candidates';
 import { GARAGE_ADDRESS } from '@/lib/garage';
 import { commitReservationsForBooking } from '@/lib/inventory/stock-service';
+import { settleBookingStock } from '@/lib/inventory/booking-stock-settlement';
 import { ensureTrackingSession } from '@/lib/tracking-session';
 import { getWeatherPricingContext, type WeatherPricingContext } from '@/lib/weather';
 import { validateRecipientEmail } from '@/lib/email/validate-recipient';
@@ -814,6 +815,8 @@ export async function POST(
         `[quick-book:finalize] stock commit failed for ${refNumber}:`,
         commitResult.error,
       );
+      // Tries once more and, when the stock is short, tells staff. Never throws.
+      await settleBookingStock({ bookingId, reason: 'cash to collect on arrival', actorUserId: session.user.id });
     }
   } else if (paymentMethod === 'stripe') {
     await recordPaymentEvent({

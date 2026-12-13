@@ -28,6 +28,8 @@ const state = vi.hoisted(() => ({
   queue: Promise.resolve() as Promise<void>,
   webPush: vi.fn(async () => {}),
   emailAlert: vi.fn(async () => {}),
+  /** The alert to the staff iPhones. */
+  phonePush: vi.fn(),
   customerPush: vi.fn(async () => true),
   /** `after` from next/server. Outside a request it throws, as the real one does here. */
   after: vi.fn<(task: () => unknown) => void>(() => { throw new Error('`after` was called outside a request scope.'); }),
@@ -37,6 +39,7 @@ const state = vi.hoisted(() => ({
   listRefunds: vi.fn(async () => ({ data: [] as unknown[] })),
 }));
 
+vi.mock('@/lib/notifications/admin-ops-push', () => ({ sendAdminOpsPushInBackground: state.phonePush }));
 vi.mock('next/server', async (original) => ({ ...await original<typeof import('next/server')>(), after: state.after }));
 
 vi.mock('@/lib/db', async () => {
@@ -446,6 +449,14 @@ describe('settleBookingStock', () => {
         tyres: [{ tyreId: tyre(16), quantity: 2, stockNew: 1 }],
       },
     }]);
+    // The staff iPhones get the same words.
+    expect(state.phonePush).toHaveBeenCalledTimes(1);
+    expect(state.phonePush).toHaveBeenCalledWith({
+      kind: 'booking_stock_alert',
+      title: 'Booking tyres short in stock',
+      body: (await stockAlerts())[0].body,
+      data: { refNumber: booking.refNumber },
+    });
     // A normal push, not the urgent one that stays on screen.
     expect(state.webPush).toHaveBeenCalledTimes(1);
     expect(state.webPush).toHaveBeenCalledWith(expect.objectContaining({ urgency: 'normal', requireInteraction: false }));

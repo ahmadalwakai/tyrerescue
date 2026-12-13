@@ -32,6 +32,7 @@ import {
   type CommitReservationsResult,
 } from '@/lib/inventory/stock-service';
 import { createAdminNotification } from '@/lib/notifications';
+import { sendAdminOpsPushInBackground } from '@/lib/notifications/admin-ops-push';
 
 /** A booking that reaches one of these statuses has sold its tyres. */
 const SOLD_STATUSES: ReadonlySet<string> = new Set(['paid', 'deposit_paid', 'completed']);
@@ -385,4 +386,7 @@ async function alertStockNotDeducted(params: {
       tyres: booking?.lines.map(({ tyreId, quantity, stockNew }) => ({ tyreId, quantity, stockNew })),
     },
   });
+  // The inbox above is rarely opened and no browser has push on: the staff
+  // iPhones are what gets read. The message holds no customer details.
+  sendAdminOpsPushInBackground({ kind: 'booking_stock_alert', ...message, data: { refNumber: ref } });
 }
