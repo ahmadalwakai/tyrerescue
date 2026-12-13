@@ -3,6 +3,7 @@ import { getDefaultPriceString } from '@/lib/inventory/default-price-map';
 import { normalizeSeason, type CanonicalSeason } from '@/lib/inventory/normalize-season';
 import { parseTyreSize, type ParsedTyreSize } from '@/lib/inventory/tyre-size';
 import { CATALOGUE_SYNC_REASON } from '@/lib/stock/city-catalogue-sync';
+import { tierForNewTyreBrand } from '@/lib/inventory/tyre-brand-tier';
 
 /**
  * Add a tyre size / brand that the system does not know yet, straight from
@@ -189,7 +190,7 @@ export async function createTyreInCity(params: CreateCityTyreParams): Promise<Cr
            RETURNING id`,
           [
             brand, pattern, size.width, size.aspect, size.rim, size.sizeDisplay, season, speedRating, loadIndex,
-            brand.toLowerCase() === 'budget' ? 'budget' : 'mid', price,
+            tierForNewTyreBrand(brand), price,
             slugFor(brand, pattern, size.width, size.aspect, `r${size.rim}`, stamp),
           ],
         );

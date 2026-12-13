@@ -152,6 +152,15 @@ describe('adding a new tyre from the Stock app', () => {
     expect(await rows("SELECT tier FROM tyre_catalogue WHERE brand = 'Goodyear'")).toEqual([{ tier: 'mid' }]);
   });
 
+  it('saves a shortened budget brand as a budget tyre, not mid-range', async () => {
+    // Staff type "B", "BU" or "Budg". As mid-range the tyre is a special
+    // order online and is never offered for an emergency.
+    const result = await createTyreInCity({ cityId: GLASGOW, size: '265/30/R20', brand: 'Budg' });
+
+    expect(result).toMatchObject({ success: true, created: true, brand: 'Budg' });
+    expect(await rows("SELECT tier FROM tyre_catalogue WHERE size_display = '265/30/R20'")).toEqual([{ tier: 'budget' }]);
+  });
+
   it('places a tyre that exists in the list but not in this city, without duplicating it', async () => {
     const [existing] = await rows<{ id: string }>(
       `INSERT INTO tyre_products (brand, pattern, width, aspect, rim, size_display, season, slug, stock_new)

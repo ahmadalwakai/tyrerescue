@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { getMobileAdminUser, unauthorizedResponse } from '@/app/api/mobile/admin/_lib';
 import { getDefaultPriceString } from '@/lib/inventory/default-price-map';
 import { normalizeSeason } from '@/lib/inventory/normalize-season';
+import { tierForNewTyreBrand } from '@/lib/inventory/tyre-brand-tier';
 
 // ── Helpers (shared with /stock route) ───────────────────────────────────
 
@@ -142,7 +143,7 @@ export async function POST(request: Request) {
             fuelEfficiency: 'C',
             noiseDb: 71,
             runFlat: false,
-            tier: 'mid',
+            tier: tierForNewTyreBrand(brand),
             suggestedPriceNew: getDefaultPriceString(rim),
             slug: catSlug,
           })

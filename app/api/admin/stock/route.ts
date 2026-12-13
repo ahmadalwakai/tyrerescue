@@ -6,6 +6,7 @@ import { eq, ilike, or, and, sql, asc, desc } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDefaultPriceString } from '@/lib/inventory/default-price-map';
 import { isValidSeason, normalizeSeason } from '@/lib/inventory/normalize-season';
+import { tierForNewTyreBrand } from '@/lib/inventory/tyre-brand-tier';
 
 /* ─── Helpers ──────────────────────────────────────────── */
 
@@ -207,7 +208,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const tier = brand.toLowerCase() === 'budget' ? 'budget' : 'mid';
+  const tier = tierForNewTyreBrand(brand);
 
   // Find or create catalogue entry
   let [catRow] = await db

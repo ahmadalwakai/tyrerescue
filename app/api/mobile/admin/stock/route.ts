@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { getMobileAdminUser, parsePageParams, unauthorizedResponse } from '@/app/api/mobile/admin/_lib';
 import { getDefaultPriceString } from '@/lib/inventory/default-price-map';
 import { isValidSeason, normalizeSeason } from '@/lib/inventory/normalize-season';
+import { tierForNewTyreBrand } from '@/lib/inventory/tyre-brand-tier';
 
 function speedRatingFor(rim: number): string {
   if (rim <= 15) return 'H';
@@ -192,7 +193,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: `${sizeDisplay} already exists in stock` }, { status: 409 });
   }
 
-  const tier = brand.toLowerCase() === 'budget' ? 'budget' : 'mid';
+  const tier = tierForNewTyreBrand(brand);
 
   let [catRow] = await db
     .select()
