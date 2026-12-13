@@ -33,8 +33,13 @@ export async function POST(request: Request, { params }: Props) {
     if (result.status === 'not_payable') return NextResponse.json({ error: result.reason }, { status: 409 });
     if (result.status === 'recorded') {
       // Paid outside Stripe, so no webhook will take the tyres off stock: do
-      // it here, whatever the booking's status. Best effort, never throws.
-      await settleBookingStock({ bookingId: result.bookingId, reason: 'payment recorded by staff', actorUserId: user.id });
+      // it here. Not for a job that was already completed: its tyres were
+      // settled when it completed (or, for a job completed before stock was
+      // settled automatically, never were), and a payment recorded afterwards
+      // must not move stock. Best effort, never throws.
+      if (result.previousStatus !== 'completed') {
+        await settleBookingStock({ bookingId: result.bookingId, reason: 'payment recorded by staff', actorUserId: user.id });
+      }
       try {
         await synchronizeBookingInvoices(result.bookingId, { actorUserId: user.id, reason: 'manual_payment_confirmed' });
       } catch (syncError) {

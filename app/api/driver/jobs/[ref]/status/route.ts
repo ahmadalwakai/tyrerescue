@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { getOutboundUrl } from '@/lib/config/site';
 import { requireDriverMobile } from '@/lib/auth';
 import { db, drivers, bookings, bookingStatusHistory, wheelNutConsents } from '@/lib/db';
@@ -19,6 +19,10 @@ import {
 interface Props {
   params: Promise<{ ref: string }>;
 }
+
+// Completing a job starts a stock step that can outlive the driver's answer
+// (see `after` below). Room for it to finish, as on the driver location route.
+export const maxDuration = 60;
 
 // Valid driver transitions for each status
 const DRIVER_TRANSITIONS: Record<string, string> = {
@@ -140,8 +144,19 @@ export async function PATCH(request: Request, { params }: Props) {
 
     // A finished job has used its tyres: take them off stock unless a payment
     // already did (a payment link left unpaid, cash handed to the driver).
-    // Best effort, never throws; the job is completed either way.
-    await settleBookingStockOnStatus({ bookingId: booking.id, status: newStatus, actorUserId: user.id });
+    // Best effort, never throws; the job is completed either way. It starts
+    // now and runs alongside the follow-ups below, and the driver's answer
+    // does not wait for it: a slow stock database must not hold up "Complete".
+    if (newStatus === 'completed') {
+      const stockSettled = settleBookingStockOnStatus({ bookingId: booking.id, status: 'completed', actorUserId: user.id });
+      try {
+        // Keeps this request's function alive until the stock step has finished.
+        after(() => stockSettled);
+      } catch {
+        // No request to outlive (a script or a test): wait for it here.
+        await stockSettled;
+      }
+    }
 
     // Notify admin of status change
     createAdminNotification({
