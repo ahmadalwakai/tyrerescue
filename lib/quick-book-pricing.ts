@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, isNotNull } from 'drizzle-orm';
 import { db } from '@/lib/db';
-import { bankHolidays, pricingRules, tyreProducts } from '@/lib/db/schema';
+import { bankHolidays, pricingRules, tyreCatalogue, tyreProducts } from '@/lib/db/schema';
 import {
   calculatePricing,
   parsePricingRules,
@@ -10,6 +10,7 @@ import {
   type TyreSelection,
 } from '@/lib/pricing-engine';
 import { normalizeTyreSize } from '@/lib/inventory/tyre-size';
+import { classifyTyre, pickEmergencyTyre } from '@/lib/budget-inventory';
 import type { WeatherPricingContext } from '@/lib/weather';
 import { calculateWeatherSurcharge } from '@/lib/pricing/weather-modifier';
 import { calculateTrafficSurcharge } from '@/lib/pricing/traffic-modifier';
@@ -173,6 +174,93 @@ async function resolveSellableTyreBySize(tyreSize: string): Promise<QuickBookTyr
     brand: product.brand,
     pattern: product.pattern,
     sizeDisplay: product.sizeDisplay,
+  };
+}
+
+/**
+ * The tyre an emergency job is quoted with when the admin gives only a size.
+ *
+ * Emergency callouts are budget first (owner's rule, 2026-12-01). When a
+ * budget tyre is on the shelf it is the one quoted: the cheapest that covers
+ * the whole job, or else the cheapest held at all. The rule is not repeated here: classifyTyre
+ * and pickEmergencyTyre in lib/budget-inventory.ts decide it, as they do for
+ * the public booking wizard. Before this, a size that also held a featured or
+ * better-stocked mid-range or premium tyre was quoted with that one.
+ *
+ * Stock is what is on the shelf, as the size search in the admin apps counts
+ * it. Live web-quote holds are not taken off, so a customer who started online
+ * and then phones is not turned down over their own quote.
+ *
+ * When no budget tyre qualifies the quote is not refused: the size is priced
+ * with the tyre the automatic pick has always used. The admin on the phone is
+ * the check the wizard does not have. The stock count is not reliable enough
+ * yet to turn a stranded caller away on, about one size in six holds no tyre
+ * marked budget at all (2026-12-13), and a refusal here would also stop an
+ * emergency location link from being created.
+ *
+ * Returns null only when the size is not sold at all, which the caller
+ * reports as before.
+ */
+async function resolveEmergencyTyreBySize(
+  tyreSize: string,
+  quantity: number,
+): Promise<QuickBookTyreSnapshot | null> {
+  const normalizedSize = normalizeTyreSize(tyreSize);
+
+  const products = await db
+    .select({
+      id: tyreProducts.id,
+      priceNew: tyreProducts.priceNew,
+      brand: tyreProducts.brand,
+      pattern: tyreProducts.pattern,
+      sizeDisplay: tyreProducts.sizeDisplay,
+      season: tyreProducts.season,
+      stockNew: tyreProducts.stockNew,
+      isLocalStock: tyreProducts.isLocalStock,
+      tier: tyreCatalogue.tier,
+    })
+    .from(tyreProducts)
+    .leftJoin(tyreCatalogue, eq(tyreCatalogue.id, tyreProducts.catalogueId))
+    .where(
+      and(
+        eq(tyreProducts.sizeDisplay, normalizedSize),
+        eq(tyreProducts.availableNew, true),
+        isNotNull(tyreProducts.priceNew),
+      ),
+    );
+
+  if (products.length === 0) return null;
+
+  const candidates = products.map((product) => {
+    const unitPrice = Number(product.priceNew);
+    const stockNew = product.stockNew ?? 0;
+    return {
+      ...product,
+      priceNew: Number.isFinite(unitPrice) ? unitPrice : null,
+      stockNew,
+      isOrderOnly: classifyTyre(product.sizeDisplay, stockNew, product.season, product.tier).isSpecialOrder,
+    };
+  });
+  // A budget tyre that covers the whole job first. Failing that, a budget tyre
+  // the shelf holds at all: the count may be behind, and one budget tyre short
+  // is no reason to quote a dearer type for the whole job.
+  const tyre = pickEmergencyTyre(candidates, quantity)
+    ?? (quantity > 1 ? pickEmergencyTyre(candidates, 1) : null);
+
+  if (!tyre) {
+    console.warn('[quick-book] emergency priced without a budget tyre in stock', {
+      size: normalizedSize,
+      quantity,
+    });
+    return resolveSellableTyreBySize(normalizedSize);
+  }
+
+  return {
+    productId: tyre.id,
+    unitPrice: tyre.priceNew,
+    brand: tyre.brand,
+    pattern: tyre.pattern,
+    sizeDisplay: tyre.sizeDisplay,
   };
 }
 
@@ -360,6 +448,15 @@ export async function calculateQuickBookPricing(
       }]
     : [];
 
+  // A budget tyre is only picked for an emergency when the shelf holds every
+  // tyre of that size the job needs, so lines that share a size are counted
+  // together.
+  const quantityBySize = new Map<string, number>();
+  for (const line of tyreLineInputs) {
+    const size = line.size?.trim() ? normalizeTyreSize(line.size) : null;
+    if (size) quantityBySize.set(size, (quantityBySize.get(size) ?? 0) + line.quantity);
+  }
+
   const tyreLineSelections: QuickBookTyreLineSelection[] = [];
   for (let index = 0; index < tyreLineInputs.length; index += 1) {
     const line = tyreLineInputs[index];
@@ -367,7 +464,11 @@ export async function calculateQuickBookPricing(
     let selectedTyreSnapshot: QuickBookTyreSnapshot | null = seededSelections[index] ?? null;
 
     if (resolveTyreFromSize && normalizedSize) {
-      const resolved = await resolveSellableTyreBySize(normalizedSize);
+      // Only this automatic pick is budget first for an emergency. A tyre the
+      // admin chose (passed in with resolveTyreFromSize off) is priced as given.
+      const resolved = bookingType === 'emergency'
+        ? await resolveEmergencyTyreBySize(normalizedSize, quantityBySize.get(normalizedSize) ?? line.quantity)
+        : await resolveSellableTyreBySize(normalizedSize);
       if (resolved) {
         selectedTyreSnapshot = resolved;
       } else if (input.serviceType === 'fit' && requireTyreForFit) {

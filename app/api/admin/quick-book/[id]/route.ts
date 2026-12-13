@@ -464,7 +464,11 @@ export async function PATCH(
         distanceMiles: pricingDistanceMiles ?? (mergedDistanceKm ?? 5) * 0.621371,
         selectedTyreSnapshot: baseSnapshot,
         selectedTyreSnapshots: hasTyreLinesField ? null : existingTyreLineSelections,
-        resolveTyreFromSize: hasTyreLinesField || existingTyreLineSelections.length === 0,
+        // A draft that moves from Scheduled to Emergency is picked again. Its
+        // stored tyre was the automatic pick for a later booking (any type);
+        // an emergency is quoted budget first.
+        resolveTyreFromSize: hasTyreLinesField || existingTyreLineSelections.length === 0
+          || (schedule.bookingType === 'emergency' && previousSchedule.bookingType === 'scheduled'),
         requireTyreForFit: mergedServiceType === 'fit' && Boolean(primaryTyreSize),
         adminAdjustmentAmount: mergedAdminAdjustmentAmount,
         adminAdjustmentReason: mergedAdminAdjustmentReason,
