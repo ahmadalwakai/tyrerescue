@@ -1,11 +1,12 @@
 import { NextResponse } from 'next/server';
 import { isAuthorizedCronRequest } from '@/lib/security/cron-auth';
+import { withCronMonitoring } from '@/lib/cron/monitor';
 import { db } from '@/lib/db';
 import { demandSnapshots, pricingConfig } from '@/lib/db/schema';
 import { eq, gte } from 'drizzle-orm';
 import { getPricingConfig, invalidatePricingConfigCache, isNightWindow } from '@/lib/pricing-config';
 
-export async function GET(request: Request) {
+export const GET = withCronMonitoring('demand-pricing', async (request: Request) => {
   if (!isAuthorizedCronRequest(request)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
@@ -69,4 +70,4 @@ export async function GET(request: Request) {
     console.error('[demand-pricing cron]', error);
     return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   }
-}
+});

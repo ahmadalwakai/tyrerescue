@@ -1,6 +1,7 @@
 import { buildCustomerBookingTrackingUrl } from '@/lib/customer-booking-access';
 import { NextResponse } from 'next/server';
 import { isAuthorizedCronRequest } from '@/lib/security/cron-auth';
+import { withCronMonitoring } from '@/lib/cron/monitor';
 import { getCustomerTrackingOrigin, getMessageBrand, getMessageSender } from '@/lib/config/message-brand';
 import { db } from '@/lib/db';
 import { bookings, notifications } from '@/lib/db/schema';
@@ -13,7 +14,7 @@ export const dynamic = 'force-dynamic';
 /** The job runs once a day; a second run inside this window is a repeat. */
 const REMINDER_REPEAT_WINDOW_MS = 20 * 60 * 60 * 1000;
 
-export async function GET(request: Request) {
+export const GET = withCronMonitoring('booking-reminders', async (request: Request) => {
   if (!isAuthorizedCronRequest(request)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
@@ -111,4 +112,4 @@ export async function GET(request: Request) {
   }
 
   return NextResponse.json({ reminders: sent, failed, alreadyReminded });
-}
+});

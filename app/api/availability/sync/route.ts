@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { syncAvailabilitySlots } from '@/lib/availability-sync';
+import { withCronMonitoring } from '@/lib/cron/monitor';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -40,6 +41,5 @@ export async function POST(request: Request) {
   return handleSync(request);
 }
 
-export async function GET(request: Request) {
-  return handleSync(request);
-}
+// The hourly schedule (vercel.json) calls GET, so GET is the monitored one.
+export const GET = withCronMonitoring('availability-sync', handleSync);

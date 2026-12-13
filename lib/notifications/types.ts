@@ -12,6 +12,7 @@ export const NOTIFICATION_TYPES = {
   INVOICE_CREATED: "invoice.created",
   DRIVER_STATUS_CHANGED: "driver.status.changed",
   AVAILABILITY_UPDATED: "availability.updated",
+  CRON_FAILED: "cron.failed",
   PAYMENT_RECEIVED: "payment.received",
   PAYMENT_FAILED: "payment.failed",
   PAYMENT_FOLLOW_UP: "payment.follow_up",
@@ -34,6 +35,7 @@ export type NotificationEntityType =
   | "invoice"
   | "driver"
   | "availability"
+  | "cron"
   | "payment"
   | "testimonial"
   | "virtual_landline"

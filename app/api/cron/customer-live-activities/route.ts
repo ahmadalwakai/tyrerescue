@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { isAuthorizedCronRequest } from '@/lib/security/cron-auth';
+import { withCronMonitoring } from '@/lib/cron/monitor';
 import { customerLiveActivitiesConfigured } from '@/lib/live-activities/apns';
 import { dispatchCustomerLiveActivity } from '@/lib/live-activities/dispatch';
 import { dueCustomerLiveActivityBookings } from '@/lib/live-activities/store';
@@ -8,7 +9,7 @@ export const runtime = 'nodejs';
 export const maxDuration = 300;
 export const dynamic = 'force-dynamic';
 
-export async function GET(request: Request) {
+export const GET = withCronMonitoring('customer-live-activities', async (request: Request) => {
   if (!isAuthorizedCronRequest(request)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   if (!customerLiveActivitiesConfigured()) return NextResponse.json({ enabled: false });
   try {
@@ -19,4 +20,4 @@ export async function GET(request: Request) {
     }
     return NextResponse.json({ processed: ids.length });
   } catch { return NextResponse.json({ error: 'Live Activity updates unavailable.' }, { status: 503 }); }
-}
+});

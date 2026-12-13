@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { isAuthorizedCronRequest } from '@/lib/security/cron-auth';
+import { withCronMonitoring } from '@/lib/cron/monitor';
 import { db, bookings, driverNotifications } from '@/lib/db';
 import { eq, and, isNotNull, gte, lte, notInArray } from 'drizzle-orm';
 import { notifyDriverUpcomingJob } from '@/lib/notifications/driver-push';
@@ -16,7 +17,7 @@ import { notifyDriverUpcomingJob } from '@/lib/notifications/driver-push';
 
 const REMINDER_WINDOW_MINUTES = 30;
 
-export async function GET(request: Request) {
+export const GET = withCronMonitoring('upcoming-alerts', async (request: Request) => {
   if (!isAuthorizedCronRequest(request)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
@@ -100,4 +101,4 @@ export async function GET(request: Request) {
     console.error('[cron/upcoming-alerts] Error:', err);
     return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   }
-}
+});

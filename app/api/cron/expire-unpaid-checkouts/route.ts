@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { Pool } from '@neondatabase/serverless';
 import { isAuthorizedCronRequest } from '@/lib/security/cron-auth';
+import { withCronMonitoring } from '@/lib/cron/monitor';
 import { lapsedPublicCheckoutSql, UNPAID_CHECKOUT_EXPIRE_AFTER_MINUTES } from '@/lib/bookings/unpaid-checkout';
 import { expireUnpaidCheckout, type UnpaidCheckout } from '@/lib/bookings/expire-unpaid-checkout';
 
@@ -18,7 +19,7 @@ const BATCH_SIZE = 40;
  * recorded (webhook missed, tab closed) is recovered and confirmed instead of
  * being cancelled.
  */
-export async function GET(request: Request) {
+export const GET = withCronMonitoring('expire-unpaid-checkouts', async (request: Request) => {
   if (!isAuthorizedCronRequest(request)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
@@ -66,4 +67,4 @@ export async function GET(request: Request) {
   }
 
   return NextResponse.json(counts);
-}
+});

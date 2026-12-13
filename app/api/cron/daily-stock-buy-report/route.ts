@@ -1,11 +1,12 @@
 import { NextResponse } from 'next/server';
 
 import { sendDailyStockBuyReport } from '@/lib/stock/daily-buy-report';
+import { withCronMonitoring } from '@/lib/cron/monitor';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-export async function GET(request: Request) {
+export const GET = withCronMonitoring('daily-stock-buy-report', async (request: Request) => {
   const cronSecret = process.env.CRON_SECRET;
   const authHeader = request.headers.get('authorization');
 
@@ -28,4 +29,4 @@ export async function GET(request: Request) {
       { status: 500 },
     );
   }
-}
+});

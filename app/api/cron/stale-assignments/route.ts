@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { isAuthorizedCronRequest } from '@/lib/security/cron-auth';
+import { withCronMonitoring } from '@/lib/cron/monitor';
 import { getOutboundUrl } from '@/lib/config/site';
 import { db } from '@/lib/db';
 import { bookings, bookingStatusHistory, drivers, users } from '@/lib/db/schema';
@@ -11,7 +12,7 @@ export const dynamic = 'force-dynamic';
 
 const STALE_THRESHOLD_MINUTES = 30;
 
-export async function GET(request: Request) {
+export const GET = withCronMonitoring('stale-assignments', async (request: Request) => {
   if (!isAuthorizedCronRequest(request)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
@@ -89,4 +90,4 @@ export async function GET(request: Request) {
   await sendEmail({ to: adminEmail, subject, html });
 
   return NextResponse.json({ stale: staleBookings.length, notified: true });
-}
+});

@@ -1,0 +1,208 @@
+import 'server-only';
+import { and, desc, eq, gt } from 'drizzle-orm';
+import { after } from 'next/server';
+import { db } from '@/lib/db';
+import { adminNotifications } from '@/lib/db/schema';
+import { createAdminNotification } from '@/lib/notifications/create-admin-notification';
+import { NOTIFICATION_TYPES } from '@/lib/notifications/types';
+
+const ALERT_WINDOW_HOURS = 6;
+
+/** One alert per job in this window, however often the job keeps failing. */
+export const CRON_ALERT_WINDOW_MS = ALERT_WINDOW_HOURS * 60 * 60 * 1000;
+
+const MAX_DETAIL_LENGTH = 200;
+/** No more of an error's text than this is ever looked at. */
+const MAX_SCANNED_LENGTH = 2_000;
+const MAX_RESPONSE_BYTES = 4096;
+const PUSH_GRACE_MS = 3_000;
+
+export type CronRunFailure =
+  | { kind: 'threw'; error: unknown }
+  | { kind: 'response'; response: unknown };
+
+export type CronAlertOutcome = 'sent' | 'already_alerted' | 'not_sent';
+
+/**
+ * When this server instance last knew of an alert for each job. A job that
+ * fails every minute is then answered from memory. The admin_notifications
+ * row stays the record that every other instance checks.
+ */
+const lastAlertAt = new Map<string, number>();
+
+/** Text that must never reach a notification or a phone's lock screen. */
+const SECRET_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
+  // user:password@ inside a URL, such as a database connection string.
+  [/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/:@]+:[^\s/@]+@/gi, '$1[hidden]@'],
+  [/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, '$1 [hidden]'],
+  // Stripe keys and webhook secrets.
+  [/\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{8,}/g, '[hidden]'],
+  [/\bwhsec_[A-Za-z0-9]{8,}/g, '[hidden]'],
+  [/\b(api[_-]?key|access[_-]?token|token|secret|password|passwd|pwd|signature|key)=[^\s&"']+/gi, '$1=[hidden]'],
+];
+
+/**
+ * Tell the admins that a scheduled job failed: one warning notification, at
+ * most once per job every six hours. Never throws; the caller's response does
+ * not depend on the outcome.
+ */
+export async function reportCronFailure(
+  name: string,
+  failure: CronRunFailure,
+  now: Date = new Date(),
+): Promise<CronAlertOutcome> {
+  try {
+    const windowStart = now.getTime() - CRON_ALERT_WINDOW_MS;
+    const remembered = lastAlertAt.get(name);
+    if (remembered !== undefined && remembered > windowStart) return 'already_alerted';
+
+    // There is no table for cron state: the earlier notification is the record.
+    const [earlier] = await db
+      .select({ createdAt: adminNotifications.createdAt })
+      .from(adminNotifications)
+      .where(
+        and(
+          eq(adminNotifications.type, NOTIFICATION_TYPES.CRON_FAILED),
+          eq(adminNotifications.entityId, name),
+          gt(adminNotifications.createdAt, new Date(windowStart)),
+        ),
+      )
+      .orderBy(desc(adminNotifications.createdAt))
+      .limit(1);
+    if (earlier) {
+      lastAlertAt.set(name, new Date(earlier.createdAt).getTime());
+      return 'already_alerted';
+    }
+
+    const { detail, httpStatus } = await describeFailure(failure);
+    const time = now.toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' });
+    const day = now.toLocaleDateString('en-GB', {
+      timeZone: 'Europe/London', weekday: 'short', day: 'numeric', month: 'short',
+    });
+    const happened = `Failed at ${time} on ${day}${httpStatus === null ? '' : ` (HTTP ${httpStatus})`}`
+      + (detail ? `: ${detail}` : '');
+
+    // Warning, not critical: it reaches the admins' browsers as a normal push
+    // and never rings like an emergency booking.
+    const saved = await createAdminNotification({
+      type: NOTIFICATION_TYPES.CRON_FAILED,
+      title: `Automatic task failed: ${name}`,
+      body: `${happened}${/[.!?…]$/.test(happened) ? '' : '.'} Not reported again for ${ALERT_WINDOW_HOURS} hours, even if it keeps failing.`,
+      entityType: 'cron',
+      entityId: name,
+      severity: 'warning',
+      link: '/admin/notifications',
+      createdBy: 'cron-monitor',
+      metadata: { job: name, failedAt: now.toISOString(), httpStatus, error: detail || null },
+    });
+    if (!saved) return 'not_sent';
+
+    lastAlertAt.set(name, now.getTime());
+    holdOpenForPush();
+    return 'sent';
+  } catch (error) {
+    console.error(`[cron/${name}] failure alert not sent`, error);
+    return 'not_sent';
+  }
+}
+
+async function describeFailure(failure: CronRunFailure): Promise<{ detail: string; httpStatus: number | null }> {
+  if (failure.kind === 'threw') return { detail: safeDetail(errorMessage(failure.error)), httpStatus: null };
+  const status = (failure.response as { status?: unknown } | null | undefined)?.status;
+  if (typeof status !== 'number') return { detail: 'no response was returned', httpStatus: null };
+  return { detail: safeDetail(await responseMessage(failure.response)), httpStatus: status };
+}
+
+/** What went wrong, with the causes behind it: "fetch failed: getaddrinfo ENOTFOUND host". */
+function errorMessage(error: unknown, depth = 0): string {
+  if (typeof error === 'string') return error;
+  if (typeof error !== 'object' || error === null) return '';
+  const { message, name, cause } = error as { message?: unknown; name?: unknown; cause?: unknown };
+  const own = hideQuery(typeof message === 'string' && message ? message : typeof name === 'string' ? name : '');
+  const deeper = depth < 2 ? errorMessage(cause, depth + 1) : '';
+  if (!deeper || own.includes(deeper)) return own;
+  return own ? `${own}: ${deeper}` : deeper;
+}
+
+/**
+ * Drizzle's message is the whole SQL text and its parameters, which can hold
+ * customer details. The cause says what actually went wrong.
+ */
+function hideQuery(message: string): string {
+  return message.replace(/Failed query:[\s\S]*/, 'Database query failed');
+}
+
+/** The handler's own `error` text from a JSON body, when it gave one. */
+async function responseMessage(response: unknown): Promise<string> {
+  if (!(response instanceof Response) || response.bodyUsed) return '';
+  // Only a JSON body is read: it is small and it ends.
+  if (!/\bjson\b/i.test(response.headers.get('content-type') ?? '')) return '';
+  try {
+    const parsed: unknown = JSON.parse(await readBodyStart(response));
+    if (typeof parsed === 'object' && parsed !== null) {
+      const { error, message } = parsed as Record<string, unknown>;
+      if (typeof error === 'string') return error;
+      if (typeof message === 'string') return message;
+    }
+  } catch {
+    // Unreadable or not JSON: the status code alone is reported.
+  }
+  return '';
+}
+
+/** Read from a copy, so the response itself is still sent whole. */
+async function readBodyStart(response: Response): Promise<string> {
+  const reader = response.clone().body?.getReader();
+  if (!reader) return '';
+  const decoder = new TextDecoder();
+  let text = '';
+  let bytes = 0;
+  try {
+    while (bytes < MAX_RESPONSE_BYTES) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      text += decoder.decode(value, { stream: true });
+    }
+  } finally {
+    void reader.cancel().catch(() => undefined);
+  }
+  return text;
+}
+
+/**
+ * A control character, or half of a character pair (cut text can end in one).
+ * Postgres refuses a NUL in text and half a pair in JSON, and the alert would be lost.
+ */
+function cannotBeStored(character: string): boolean {
+  return character < ' ' || character === '\u007f'
+    || (character.length === 1 && character >= '\ud800' && character <= '\udfff');
+}
+
+/** One line, no query text, no secrets, nothing the database refuses, and short. */
+function safeDetail(message: string): string {
+  let text = [...hideQuery(message).slice(0, MAX_SCANNED_LENGTH)]
+    .map((character) => (cannotBeStored(character) ? ' ' : character))
+    .join('')
+    .replace(/\s+/g, ' ')
+    .trim();
+  for (const [pattern, replacement] of SECRET_PATTERNS) text = text.replace(pattern, replacement);
+  // Counted in whole characters, so an emoji is never cut in half.
+  const characters = [...text];
+  if (characters.length <= MAX_DETAIL_LENGTH) return text;
+  return `${characters.slice(0, MAX_DETAIL_LENGTH - 1).join('').trimEnd()}…`;
+}
+
+/**
+ * createAdminNotification starts its browser push without waiting for it, and
+ * a serverless instance can be frozen the moment the response has gone. Ask
+ * the platform to stay up a little longer. Outside a request (tests, scripts)
+ * `after` is not available and the push stays best effort.
+ */
+function holdOpenForPush(): void {
+  try {
+    after(() => new Promise<void>((resolve) => setTimeout(resolve, PUSH_GRACE_MS)));
+  } catch {
+    // Not in a request scope.
+  }
+}
