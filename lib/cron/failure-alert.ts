@@ -128,7 +128,10 @@ export async function reportCronFailure(
     // the row alone is seen by nobody. The staff iPhones are what gets read.
     // No sound: a job can fail at any hour, and this can wait until morning.
     // Waited for, so the platform stays up until it has gone (see monitor.ts).
-    await sendAdminOpsPush({ kind: 'cron_failed', title, body, silent: true, data: { job: name } });
+    // The phone shows this on its lock screen, so it gets no error text: the
+    // saved notification, behind a login, keeps the detail.
+    const phoneBody = `Failed at ${time} on ${day}${httpStatus === null ? '' : ` (HTTP ${httpStatus})`}. Details are in Admin > Notifications.`;
+    await sendAdminOpsPush({ kind: 'cron_failed', title, body: phoneBody, silent: true, data: { job: name } });
     return 'sent';
   } catch (error) {
     console.error(`[cron/${name}] failure alert not sent`, error);

@@ -344,17 +344,19 @@ describe('withCronMonitoring: a failed run tells the admins', () => {
   });
 
   it('reaches the staff iPhones too, without a sound: the inbox alone is seen by nobody', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-13T14:05:00Z'));
     const GET = await failing('reconcile-payments', new Error('Stripe is unreachable'));
 
     await GET(cronRequest());
 
     const [row] = await alerts();
     expect(state.phonePush).toHaveBeenCalledTimes(1);
-    // The same words as the saved alert, so the phone and the inbox agree.
+    // The saved alert keeps the error. The lock screen never gets it.
     expect(state.phonePush).toHaveBeenCalledWith({
       kind: 'cron_failed',
       title: row.title,
-      body: row.body,
+      body: 'Failed at 14:05 on Sun 13 Dec. Details are in Admin > Notifications.',
       silent: true,
       data: { job: 'reconcile-payments' },
     });

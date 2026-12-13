@@ -19,7 +19,9 @@ import type { CronAlertOutcome, CronRunFailure } from '@/lib/cron/failure-alert'
  *   answer 200, so they raise nothing even when every item fails;
  * - a run the platform stops for taking too long: nothing here runs after that;
  * - a CRON_SECRET that does not match: the schedule itself then gets 401 from
- *   every job, and a 401 is never a failure.
+ *   every job, and a 401 is never a failure;
+ * - a database that cannot be used: the alert is saved there and the phones are
+ *   read from there, so nothing is sent.
  */
 
 /**
