@@ -1,7 +1,8 @@
 import { sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
+import { CATALOGUE_SYNC_REASON } from '@/lib/stock/city-stock-mirror';
 
-export const CATALOGUE_SYNC_REASON = 'catalogue_sync';
+export { CATALOGUE_SYNC_REASON };
 
 /**
  * Put every tyre that no city holds into the primary (oldest active) stock

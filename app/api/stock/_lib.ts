@@ -111,6 +111,7 @@ export function statusForCityStockError(code: CityStockErrorCode): number {
     case 'NO_ACTIVE_SHIFT':
       return 404;
     case 'ACTIVE_SHIFT_EXISTS':
+    case 'ALREADY_DEDUCTED':
     case 'INSUFFICIENT_STOCK':
     case 'SHIFT_CITY_MISMATCH':
     case 'INVALID_MOVEMENT':

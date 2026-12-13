@@ -30,13 +30,14 @@ vi.mock('@neondatabase/serverless', () => ({
   }),
 }));
 
-import { adjustStock } from '@/lib/inventory/stock-service';
+import { adjustStock, commitReservationsForBooking, restoreBookingStock } from '@/lib/inventory/stock-service';
 import {
   ADD_UNPLACED_TYRES_TO_PRIMARY_CITY_SQL,
   addUnplacedTyresToPrimaryCity,
 } from '@/lib/stock/city-catalogue-sync';
 import { mirrorStockTotalToPrimaryCity } from '@/lib/stock/city-stock-mirror';
 import { clearCityStockBeforeTyreDelete } from '@/lib/stock/city-stock-delete';
+import { recordCityStockMovement, reverseCityStockSale } from '@/lib/stock/city-stock-service';
 
 const GLASGOW = '20000000-0000-4000-8000-000000000001';
 const EDINBURGH = '20000000-0000-4000-8000-000000000002';
@@ -85,6 +86,7 @@ beforeAll(async () => {
     CREATE TABLE users (id uuid PRIMARY KEY);
     CREATE TABLE tyre_products (
       id uuid PRIMARY KEY, size_display text, stock_new int DEFAULT 0,
+      stock_ordered int DEFAULT 0, is_local_stock boolean DEFAULT false,
       updated_at timestamptz DEFAULT NOW()
     );
     CREATE TABLE stock_cities (
@@ -106,6 +108,10 @@ beforeAll(async () => {
     CREATE UNIQUE INDEX stock_inventory_balances_city_product_unique
       ON stock_inventory_balances (city_id, tyre_product_id);
     -- The real column is an enum: a looser text column would hide a missing cast.
+    CREATE TYPE stock_sale_channel AS ENUM ('GARAGE','EMERGENCY_CALL_OUT');
+    CREATE TABLE bookings (id uuid PRIMARY KEY);
+    CREATE TABLE booking_tyres (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), booking_id uuid REFERENCES bookings(id), tyre_id uuid, quantity int);
+    CREATE TABLE inventory_reservations (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), booking_id uuid, tyre_id uuid, released boolean DEFAULT false);
     CREATE TYPE stock_movement_type AS ENUM ('RECEIVED','SALE','SALE_REVERSAL','RETURN','DAMAGED','CORRECTION');
     CREATE TABLE stock_movements (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -116,6 +122,8 @@ beforeAll(async () => {
       previous_balance int NOT NULL CHECK (previous_balance >= 0),
       resulting_balance int NOT NULL CHECK (resulting_balance >= 0),
       actor_user_id uuid REFERENCES users(id),
+      shift_id uuid, booking_id uuid REFERENCES bookings(id), sale_channel stock_sale_channel,
+      reverses_movement_id uuid REFERENCES stock_movements(id), idempotency_key varchar(200) UNIQUE,
       reason text, note text,
       metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
       occurred_at timestamptz NOT NULL DEFAULT NOW(),
@@ -125,6 +133,7 @@ beforeAll(async () => {
       id uuid PRIMARY KEY, tyre_id uuid, booking_id uuid, movement_type text,
       quantity_delta int, stock_after int, actor_user_id uuid, note text
     );
+    CREATE UNIQUE INDEX stock_movements_reverses_unique_idx ON stock_movements (reverses_movement_id) WHERE reverses_movement_id IS NOT NULL;
     INSERT INTO users VALUES ('${USER_ID}');
   `);
 }, 30_000);
@@ -135,6 +144,7 @@ beforeEach(async () => {
   state.failMirror = false;
   await pg.exec(`
     DELETE FROM stock_movements; DELETE FROM inventory_movements;
+    DELETE FROM inventory_reservations; DELETE FROM booking_tyres; DELETE FROM bookings;
     DELETE FROM stock_inventory_balances; DELETE FROM tyre_products; DELETE FROM stock_cities;
     INSERT INTO stock_cities (id, name, is_active, created_at) VALUES
       ('${EDINBURGH}', 'Edinburgh', true, '2026-06-01'),
@@ -354,3 +364,237 @@ describe('deleting a tyre that has city stock rows', () => {
     await deleteTyre(1);
   });
 });
+
+describe('a paid booking comes off the city stock too', () => {
+  const booking = (n: number) => `60000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+  async function addBooking(n: number, tyres: Array<[number, number]>) {
+    await pg.query('INSERT INTO bookings (id) VALUES ($1)', [booking(n)]);
+    for (const [tyreNumber, quantity] of tyres) {
+      await pg.query('INSERT INTO booking_tyres (booking_id, tyre_id, quantity) VALUES ($1, $2, $3)', [booking(n), tyre(tyreNumber), quantity]);
+    }
+  }
+  const cityMovements = () => rows(
+    'SELECT movement_type, quantity_delta, previous_balance, resulting_balance, sale_channel, booking_id, reason FROM stock_movements ORDER BY created_at, movement_type',
+  );
+
+  it('takes the sold tyres off both counters, once', async () => {
+    await addTyre(1, 10);
+    await addBalance(1, GLASGOW, 10);
+    await addBooking(1, [[1, 2]]);
+
+    const first = await commitReservationsForBooking({ bookingId: booking(1), actor: 'webhook' });
+    const replay = await commitReservationsForBooking({ bookingId: booking(1), actor: 'webhook' });
+
+    expect(first).toMatchObject({ success: true, alreadyCommitted: false });
+    expect(replay).toMatchObject({ success: true, alreadyCommitted: true });
+    expect(await totalStock(tyre(1))).toBe(8);
+    expect(await cityStock(tyre(1))).toBe(8);
+    expect(await cityMovements()).toEqual([{
+      movement_type: 'SALE', quantity_delta: -2, previous_balance: 10, resulting_balance: 8,
+      sale_channel: 'EMERGENCY_CALL_OUT', booking_id: booking(1), reason: 'booking_sale',
+    }]);
+  });
+
+  it('handles several tyres in one booking', async () => {
+    await addTyre(1, 4);
+    await addTyre(2, 6);
+    await addBalance(1, GLASGOW, 4);
+    await addBalance(2, GLASGOW, 6);
+    await addBooking(1, [[1, 4], [2, 1]]);
+
+    await commitReservationsForBooking({ bookingId: booking(1), actor: 'webhook' });
+
+    expect(await cityStock(tyre(1))).toBe(0);
+    expect(await cityStock(tyre(2))).toBe(5);
+    expect(await rows('SELECT id FROM stock_movements')).toHaveLength(2);
+  });
+
+  it('places a tyre no city held with its total first, then deducts the sale', async () => {
+    await addTyre(1, 3);
+    await addBooking(1, [[1, 1]]);
+
+    await commitReservationsForBooking({ bookingId: booking(1), actor: 'webhook' });
+
+    expect(await totalStock(tyre(1))).toBe(2);
+    expect(await cityStock(tyre(1), GLASGOW)).toBe(2);
+    expect(await rows('SELECT movement_type, quantity_delta, reason FROM stock_movements ORDER BY movement_type')).toEqual([
+      { movement_type: 'SALE', quantity_delta: -1, reason: 'booking_sale' },
+      { movement_type: 'CORRECTION', quantity_delta: 3, reason: 'catalogue_sync' },
+    ]);
+  });
+
+  it('never takes the city below zero and records the shortfall', async () => {
+    await addTyre(1, 5);
+    await addBalance(1, GLASGOW, 1); // the city count is behind
+    await addBooking(1, [[1, 3]]);
+
+    const result = await commitReservationsForBooking({ bookingId: booking(1), actor: 'webhook' });
+
+    expect(result.success).toBe(true);
+    expect(await totalStock(tyre(1))).toBe(2);
+    expect(await cityStock(tyre(1))).toBe(0);
+    expect(await rows('SELECT quantity_delta, metadata FROM stock_movements')).toEqual([
+      { quantity_delta: -1, metadata: { source: 'booking_commit', sold: 3, shortfall: 2 } },
+    ]);
+  });
+
+  it('does not deduct again when staff already recorded this booking in the Stock app', async () => {
+    await addTyre(1, 10);
+    await addBalance(1, GLASGOW, 9); // staff already took 1 off for the booking
+    await addBooking(1, [[1, 1]]);
+    await pg.query(
+      `INSERT INTO stock_movements (city_id, tyre_product_id, movement_type, quantity_delta, previous_balance, resulting_balance, booking_id, sale_channel)
+       VALUES ($1, $2, 'SALE', -1, 10, 9, $3, 'EMERGENCY_CALL_OUT')`,
+      [GLASGOW, tyre(1), booking(1)],
+    );
+
+    await commitReservationsForBooking({ bookingId: booking(1), actor: 'webhook' });
+
+    expect(await totalStock(tyre(1))).toBe(9);
+    expect(await cityStock(tyre(1))).toBe(9);
+    expect(await rows('SELECT id FROM stock_movements')).toHaveLength(1);
+  });
+
+  it('still completes the paid booking when the city side fails', async () => {
+    await addTyre(1, 10);
+    await addBalance(1, GLASGOW, 10);
+    await addBooking(1, [[1, 2]]);
+    state.failMirror = true;
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const result = await commitReservationsForBooking({ bookingId: booking(1), actor: 'webhook' });
+
+    expect(result).toMatchObject({ success: true, alreadyCommitted: false });
+    expect(await totalStock(tyre(1))).toBe(8);
+    expect(await cityStock(tyre(1))).toBe(10);
+    expect(await rows("SELECT quantity_delta FROM inventory_movements WHERE movement_type = 'sale'")).toEqual([{ quantity_delta: -2 }]);
+    logged.mockRestore();
+  });
+
+  it('a refund or cancellation puts the tyres back in both counters, once', async () => {
+    await addTyre(1, 10);
+    await addBalance(1, GLASGOW, 10);
+    await addBooking(1, [[1, 2]]);
+    await commitReservationsForBooking({ bookingId: booking(1), actor: 'webhook' });
+
+    const restored = await restoreBookingStock({ bookingId: booking(1), reason: 'refund', actor: 'admin' });
+    await restoreBookingStock({ bookingId: booking(1), reason: 'refund', actor: 'admin' });
+
+    expect(restored).toMatchObject({ success: true, restoredProducts: [{ productId: tyre(1), quantityRestored: 2 }] });
+    expect(await totalStock(tyre(1))).toBe(10);
+    expect(await cityStock(tyre(1))).toBe(10);
+    expect(await rows('SELECT movement_type, quantity_delta, previous_balance, resulting_balance, reason, reverses_movement_id IS NOT NULL AS linked FROM stock_movements ORDER BY movement_type')).toEqual([
+      { movement_type: 'SALE', quantity_delta: -2, previous_balance: 10, resulting_balance: 8, reason: 'booking_sale', linked: false },
+      { movement_type: 'SALE_REVERSAL', quantity_delta: 2, previous_balance: 8, resulting_balance: 10, reason: 'booking_restore', linked: true },
+    ]);
+  });
+
+  it('a refund returns only what was actually taken from the city', async () => {
+    await addTyre(1, 5);
+    await addBalance(1, GLASGOW, 1);
+    await addBooking(1, [[1, 3]]);
+    await commitReservationsForBooking({ bookingId: booking(1), actor: 'webhook' });
+
+    await restoreBookingStock({ bookingId: booking(1), reason: 'cancel', actor: 'admin' });
+
+    expect(await totalStock(tyre(1))).toBe(5);
+    expect(await cityStock(tyre(1))).toBe(1);
+  });
+
+  it('a refund of a booking paid before this change leaves the city count alone', async () => {
+    await addTyre(1, 8);
+    await addBalance(1, GLASGOW, 9); // old booking: only the total was reduced
+    await addBooking(1, [[1, 1]]);
+    await pg.query(
+      "INSERT INTO inventory_movements (id, tyre_id, booking_id, movement_type, quantity_delta, stock_after) VALUES (gen_random_uuid(), $1, $2, 'sale', -1, 8)",
+      [tyre(1), booking(1)],
+    );
+
+    await restoreBookingStock({ bookingId: booking(1), reason: 'refund', actor: 'admin' });
+
+    expect(await totalStock(tyre(1))).toBe(9);
+    expect(await cityStock(tyre(1))).toBe(9);
+    expect(await rows('SELECT id FROM stock_movements')).toEqual([]);
+  });
+
+  it('keeps the paid booking when the city movement itself is refused by the database', async () => {
+    await addTyre(1, 10);
+    await addBalance(1, GLASGOW, 10);
+    await addBooking(1, [[1, 2]]);
+    // Another row already owns the key the automatic sale uses, so its INSERT
+    // fails inside Postgres after the balance was already changed.
+    await pg.query(
+      `INSERT INTO stock_movements (city_id, tyre_product_id, movement_type, quantity_delta, previous_balance, resulting_balance, idempotency_key, reason)
+       VALUES ($1, $2, 'CORRECTION', 1, 9, 10, $3, 'admin_stock_edit')`,
+      [GLASGOW, tyre(1), `booking-sale:${booking(1)}:${tyre(1)}`],
+    );
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const result = await commitReservationsForBooking({ bookingId: booking(1), actor: 'webhook' });
+
+    expect(result).toMatchObject({ success: true, alreadyCommitted: false });
+    expect(await totalStock(tyre(1))).toBe(8);
+    expect(await cityStock(tyre(1))).toBe(10); // the half-done city change was undone
+    expect(await rows("SELECT id FROM stock_movements WHERE movement_type = 'SALE'")).toEqual([]);
+    expect(logged).toHaveBeenCalled();
+    logged.mockRestore();
+  });
+
+  it('refuses a hand-recorded sale for a booking that was already deducted', async () => {
+    await addTyre(1, 10);
+    await addBalance(1, GLASGOW, 10);
+    await addBooking(1, [[1, 2]]);
+    await commitReservationsForBooking({ bookingId: booking(1), actor: 'webhook' });
+
+    const result = await recordCityStockMovement({
+      cityId: GLASGOW, tyreProductId: tyre(1), movementType: 'SALE', quantityDelta: -2,
+      bookingId: booking(1), saleChannel: 'EMERGENCY_CALL_OUT', actorUserId: USER_ID,
+    });
+
+    expect(result).toMatchObject({ success: false, code: 'ALREADY_DEDUCTED' });
+    expect(await cityStock(tyre(1))).toBe(8);
+    expect(await totalStock(tyre(1))).toBe(8);
+  });
+
+  it('still lets staff record a booking that was not deducted automatically', async () => {
+    await addTyre(1, 10);
+    await addBalance(1, GLASGOW, 10);
+    await addBooking(1, [[1, 1]]);
+
+    const result = await recordCityStockMovement({
+      cityId: GLASGOW, tyreProductId: tyre(1), movementType: 'SALE', quantityDelta: -1,
+      bookingId: booking(1), saleChannel: 'EMERGENCY_CALL_OUT', actorUserId: USER_ID,
+    });
+
+    expect(result.success).toBe(true);
+    expect(await cityStock(tyre(1))).toBe(9);
+  });
+
+  it('does not let staff undo an automatic booking sale', async () => {
+    await addTyre(1, 10);
+    await addBalance(1, GLASGOW, 10);
+    await addBooking(1, [[1, 2]]);
+    await commitReservationsForBooking({ bookingId: booking(1), actor: 'webhook' });
+    const [sale] = await rows<{ id: string }>("SELECT id FROM stock_movements WHERE movement_type = 'SALE'");
+
+    const result = await reverseCityStockSale({ movementId: sale.id, actorUserId: USER_ID });
+
+    expect(result).toMatchObject({ success: false, code: 'INVALID_MOVEMENT' });
+    expect(await cityStock(tyre(1))).toBe(8);
+    expect(await totalStock(tyre(1))).toBe(8);
+  });
+
+  it('a tyre whose only city history is automatic booking rows can still be deleted', async () => {
+    await addTyre(1, 10);
+    await addBalance(1, GLASGOW, 10);
+    await addBooking(1, [[1, 2]]);
+    await commitReservationsForBooking({ bookingId: booking(1), actor: 'webhook' });
+    await restoreBookingStock({ bookingId: booking(1), reason: 'refund', actor: 'admin' });
+
+    expect(await clearCityStockBeforeTyreDelete(tyre(1))).toBe(true);
+    expect(await rows('SELECT id FROM stock_movements')).toEqual([]);
+    expect(await cityStock(tyre(1))).toBeNull();
+  });
+});
+

@@ -12,8 +12,12 @@ import { Pool } from '@neondatabase/serverless';
 import { sanitizeInt } from './stock-domain';
 import { fireTyrerepairStockChanged } from '@/lib/integrations/tyrerepair-stock-notify';
 import {
+  lockCityBalancesForBookingRestore,
   lockCityBalancesForProduct,
+  mirrorBookingSaleToPrimaryCity,
   mirrorStockTotalToPrimaryCity,
+  prepareCityBalancesForBooking,
+  restoreBookingSaleInCity,
   type StockQueryRunner,
 } from '@/lib/stock/city-stock-mirror';
 
@@ -137,6 +141,29 @@ export interface LogMovementParams {
 }
 
 // ── Pool Helper ────────────────────────────────────────
+
+/**
+ * Run one city-stock step inside the caller's transaction without letting it
+ * break that transaction: a paid booking or a refund must go through even if
+ * the Stock-app side cannot be updated. Returns false when the step failed
+ * and was rolled back on its own.
+ */
+async function tryCityStockStep(
+  client: { query: (sql: string, params?: unknown[]) => Promise<unknown> },
+  label: string,
+  work: (runner: StockQueryRunner) => Promise<unknown>,
+): Promise<boolean> {
+  await client.query(`SAVEPOINT ${label}`);
+  try {
+    await work(client as unknown as StockQueryRunner);
+    await client.query(`RELEASE SAVEPOINT ${label}`);
+    return true;
+  } catch (err) {
+    console.error(`[stock-service] city stock step "${label}" failed:`, err);
+    await client.query(`ROLLBACK TO SAVEPOINT ${label}`);
+    return false;
+  }
+}
 
 function getPool(): Pool {
   return new Pool({
@@ -403,6 +430,11 @@ export async function commitReservationsForBooking(
 
     const committed: Array<{ tyreId: string; quantity: number; stockAfter: number }> = [];
 
+    // The same tyres also come off the city stock the Stock app shows. City
+    // balances are locked first, products second, like Stock-app movements.
+    const cityStockReady = await tryCityStockStep(client, 'city_stock_prepare', (runner) =>
+      prepareCityBalancesForBooking(runner, [...qtyByTyre.keys()]));
+
     // Deduct stock per tyre under a row-level lock.
     for (const [tyreId, qty] of qtyByTyre) {
       if (qty <= 0) continue;
@@ -452,6 +484,11 @@ export async function commitReservationsForBooking(
          VALUES (gen_random_uuid(), $1, $2, 'sale', $3, $4, $5, $6)`,
         [tyreId, bookingId, -qty, stockAfter, actorUserId ?? null, note ?? `Sold via booking ${bookingId}`],
       );
+
+      if (cityStockReady) {
+        await tryCityStockStep(client, 'city_stock_sale', (runner) =>
+          mirrorBookingSaleToPrimaryCity(runner, { bookingId, tyreProductId: tyreId, quantity: qty, actorUserId: actorUserId ?? null }));
+      }
     }
 
     // Mark all unreleased reservations for this booking as released —
@@ -602,6 +639,12 @@ export async function restoreBookingStock(params: RestoreBookingStockParams): Pr
   try {
     await client.query('BEGIN');
 
+    // One restore at a time per booking: the admin refund and the Stripe
+    // webhook can both get here, and without this both would read "not yet
+    // restored" and add the tyres back twice. NO KEY UPDATE still blocks a
+    // concurrent commit or restore, but not a foreign-key check on the row.
+    await client.query('SELECT id FROM bookings WHERE id = $1 FOR NO KEY UPDATE', [bookingId]);
+
     // Get booking tyres to know what to restore
     const { rows: bookingTyreRows } = await client.query(
       `SELECT bt.tyre_id, bt.quantity
@@ -658,6 +701,10 @@ export async function restoreBookingStock(params: RestoreBookingStockParams): Pr
     // Restore stock for each booking tyre under a row lock.
     const restoredProducts: Array<{ productId: string; quantityRestored: number }> = [];
 
+    // City balances first, products second (the Stock app's lock order).
+    const cityStockReady = await tryCityStockStep(client, 'city_stock_prepare', (runner) =>
+      lockCityBalancesForBookingRestore(runner, bookingTyreRows.map((bt: { tyre_id: string }) => bt.tyre_id)));
+
     for (const bt of bookingTyreRows) {
       const qty = sanitizeInt(bt.quantity);
       if (qty <= 0) continue;
@@ -681,6 +728,12 @@ export async function restoreBookingStock(params: RestoreBookingStockParams): Pr
            VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7)`,
           [bt.tyre_id, bookingId, mapReasonToMovementType(reason, qty), qty, prodRows[0].stock_new, actorUserId ?? null, note ?? `${reason}: restored ${qty}`],
         );
+
+        // Return to the city what the paid booking took from it automatically.
+        if (cityStockReady) {
+          await tryCityStockStep(client, 'city_stock_restore', (runner) =>
+            restoreBookingSaleInCity(runner, { bookingId, tyreProductId: bt.tyre_id, actorUserId: actorUserId ?? null }));
+        }
       }
     }
 

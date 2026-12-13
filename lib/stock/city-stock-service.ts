@@ -16,6 +16,7 @@ const MIN_DRIVER_SHIFT_END_AGE_MS = 60_000;
 
 export type CityStockErrorCode =
   | 'ACTIVE_SHIFT_EXISTS'
+  | 'ALREADY_DEDUCTED'
   | 'DB_ERROR'
   | 'FORBIDDEN'
   | 'INSUFFICIENT_STOCK'
@@ -287,6 +288,28 @@ async function applyMovementInTransaction(
     [params.cityId, params.tyreProductId],
   );
 
+  // A paid booking takes its tyres off the city stock by itself. Checked
+  // under the balance lock, which the booking's own deduction also takes, so
+  // the two can never both go through.
+  if (params.movementType === 'SALE' && params.bookingId) {
+    const automatic = await client.query(
+      `SELECT m.id
+         FROM stock_movements m
+        WHERE m.booking_id = $1 AND m.tyre_product_id = $2 AND m.movement_type = 'SALE'
+          AND m.reason = 'booking_sale'
+          AND NOT EXISTS (SELECT 1 FROM stock_movements r WHERE r.reverses_movement_id = m.id)
+        LIMIT 1`,
+      [params.bookingId, params.tyreProductId],
+    );
+    if (automatic.rows[0]) {
+      return {
+        success: false,
+        code: 'ALREADY_DEDUCTED',
+        error: 'This booking was already deducted from stock automatically. No sale needs recording.',
+      };
+    }
+  }
+
   let balanceId = text(balanceResult.rows[0]?.id);
   const previousBalance = integer(balanceResult.rows[0]?.current_stock);
 
@@ -534,7 +557,7 @@ export async function reverseCityStockSale(params: ReverseCityStockSaleParams): 
     }
 
     const originalResult = await client.query(
-      `SELECT id, city_id, tyre_product_id, movement_type, quantity_delta, booking_id, sale_channel
+      `SELECT id, city_id, tyre_product_id, movement_type, quantity_delta, booking_id, sale_channel, reason
          FROM stock_movements
         WHERE id = $1
         FOR UPDATE`,
@@ -548,6 +571,16 @@ export async function reverseCityStockSale(params: ReverseCityStockSaleParams): 
     if (original.movement_type !== 'SALE') {
       await client.query('ROLLBACK');
       return { success: false, code: 'INVALID_MOVEMENT', error: 'Only SALE movements can be reversed by undo' };
+    }
+    if (original.reason === 'booking_sale') {
+      // Undoing it here would put a paid tyre back on sale, and a later
+      // refund would then return it a second time.
+      await client.query('ROLLBACK');
+      return {
+        success: false,
+        code: 'INVALID_MOVEMENT',
+        error: 'This sale came from a paid booking. Cancel or refund the booking to return the tyres.',
+      };
     }
 
     const existingReversal = await client.query(

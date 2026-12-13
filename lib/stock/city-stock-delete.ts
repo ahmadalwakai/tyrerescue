@@ -1,7 +1,11 @@
 import { sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
-import { CATALOGUE_SYNC_REASON } from '@/lib/stock/city-catalogue-sync';
-import { ADMIN_STOCK_EDIT_REASON } from '@/lib/stock/city-stock-mirror';
+import {
+  ADMIN_STOCK_EDIT_REASON,
+  BOOKING_RESTORE_REASON,
+  BOOKING_SALE_REASON,
+  CATALOGUE_SYNC_REASON,
+} from '@/lib/stock/city-stock-mirror';
 
 export const STOCK_APP_HISTORY_DELETE_ERROR =
   'Cannot delete: this tyre has sales or deliveries recorded in the Stock app. Mark it unavailable instead.';
@@ -15,12 +19,14 @@ export const STOCK_APP_HISTORY_DELETE_ERROR =
  *     removed and `false` is returned: the caller must refuse the delete so
  *     that history is kept.
  *   - Otherwise the tyre's city balance and its automatic bookkeeping rows
- *     are removed, and `true` is returned: the tyre can be deleted.
+ *     (catalogue sync, admin edits, automatic booking sales and returns) are
+ *     removed, and `true` is returned: the tyre can be deleted, as it could
+ *     before bookings were mirrored to the city.
  *
  * Call it before touching anything else, so a refused delete changes nothing.
  */
 export async function clearCityStockBeforeTyreDelete(tyreProductId: string): Promise<boolean> {
-  const staffRecorded = sql`(reason IS NULL OR reason NOT IN (${CATALOGUE_SYNC_REASON}, ${ADMIN_STOCK_EDIT_REASON}))`;
+  const staffRecorded = sql`(reason IS NULL OR reason NOT IN (${CATALOGUE_SYNC_REASON}, ${ADMIN_STOCK_EDIT_REASON}, ${BOOKING_SALE_REASON}, ${BOOKING_RESTORE_REASON}))`;
 
   const history = await db.execute(sql`
     SELECT EXISTS (

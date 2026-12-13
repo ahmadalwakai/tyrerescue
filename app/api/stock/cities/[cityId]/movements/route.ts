@@ -119,7 +119,8 @@ export async function GET(
       previousBalance: row.previousBalance,
       resultingBalance: row.resultingBalance,
       actorUserId: row.actorUserId,
-      actorName: row.actorName,
+      // Automatic booking movements have no worker; say so instead of "Unknown worker".
+      actorName: row.actorName ?? (row.reason === 'booking_sale' || row.reason === 'booking_restore' ? 'Booking (automatic)' : null),
       shiftId: row.shiftId,
       bookingId: row.bookingId,
       saleChannel: row.saleChannel,
