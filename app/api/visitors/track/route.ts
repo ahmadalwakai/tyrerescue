@@ -4,6 +4,7 @@ import { siteVisitors, visitorPageViews, visitorClicks } from '@/lib/db/schema';
 import { eq, sql, and, ne } from 'drizzle-orm';
 import { createHash } from 'crypto';
 import { parseSearchReferrer } from '@/lib/analytics/parse-search-referrer';
+import { visitorGeoFromHeaders } from '@/lib/analytics/visitor-geo';
 
 // Simple in-memory rate limiter: max 60 requests per minute per IP
 const rateLimitMap = new Map<string, { count: number; resetAt: number }>();
@@ -17,39 +18,6 @@ function isRateLimited(ip: string): boolean {
   }
   entry.count++;
   return entry.count > 60;
-}
-
-// In-memory geo cache to avoid repeated lookups
-const geoCache = new Map<string, { city: string; country: string }>();
-
-async function geoLookup(ip: string): Promise<{ city: string; country: string }> {
-  if (geoCache.has(ip)) return geoCache.get(ip)!;
-
-  // Skip private/localhost IPs
-  if (ip === '127.0.0.1' || ip === '::1' || ip.startsWith('192.168.') || ip.startsWith('10.')) {
-    return { city: 'Local', country: 'UK' };
-  }
-
-  try {
-    const res = await fetch(`http://ip-api.com/json/${ip}?fields=city,country`, {
-      signal: AbortSignal.timeout(3000),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      const result = { city: data.city || 'Unknown', country: data.country || 'UK' };
-      geoCache.set(ip, result);
-      // Evict cache if too large
-      if (geoCache.size > 10_000) {
-        const firstKey = geoCache.keys().next().value;
-        if (firstKey) geoCache.delete(firstKey);
-      }
-      return result;
-    }
-  } catch {
-    // fallback
-  }
-
-  return { city: 'Unknown', country: 'UK' };
 }
 
 function hashIp(ip: string): string {
@@ -138,7 +106,9 @@ export async function POST(request: NextRequest) {
     const incomingSearchKeyword = normalizedKeywordFromReferrer ?? normalizedKeywordFromBody;
 
     const ipHash = hashIp(ip);
-    const geo = await geoLookup(ip);
+    // Location comes from the hosting platform's own request headers. The
+    // visitor's IP address must never be sent to an outside lookup service.
+    const geo = visitorGeoFromHeaders(request.headers);
 
     // Upsert visitor
     const existing = await db
