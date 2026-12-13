@@ -78,6 +78,20 @@ describe('operational alerts to the staff iPhones', () => {
     expect(payload.body.endsWith('🛞…')).toBe(true);
   });
 
+  it('leaves a line in the logs when no phone accepted the alert', async () => {
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    state.send.mockResolvedValue({ accepted: 0, failed: 0, unavailable: true });
+
+    await sendAdminOpsPush({ kind: 'cron_failed', title: 't', body: 'b' });
+
+    expect(warned).toHaveBeenCalledWith('[admin-ops-push] no phone accepted the alert', { kind: 'cron_failed', failed: 0 });
+
+    warned.mockClear();
+    state.send.mockResolvedValue(accepted);
+    await sendAdminOpsPush({ kind: 'cron_failed', title: 't', body: 'b' });
+    expect(warned).not.toHaveBeenCalled();
+  });
+
   it('never throws when the relay does', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     state.send.mockRejectedValue(new Error('relay down'));
@@ -89,17 +103,30 @@ describe('operational alerts to the staff iPhones', () => {
 
 describe('sending without making the caller wait', () => {
   it('asks the platform to keep the request alive until the push has gone', async () => {
-    state.send.mockResolvedValue(accepted);
-    let held: (() => Promise<unknown>) | undefined;
-    state.after.mockImplementation((work: () => Promise<unknown>) => { held = work; });
+    let relayAnswers: (result: typeof accepted) => void = () => undefined;
+    state.send.mockReturnValue(new Promise((resolve) => { relayAnswers = resolve; }));
+    let held: (() => unknown) | undefined;
+    state.after.mockImplementation((work: () => unknown) => { held = work; });
 
     sendAdminOpsPushInBackground({ kind: 'booking_stock_alert', title: 't', body: 'b' });
 
     // Nothing is sent until the platform runs the deferred work.
     expect(state.send).not.toHaveBeenCalled();
     expect(held).toBeTypeOf('function');
-    await held?.();
+
+    // What the platform waits on must stay open until the relay has answered:
+    // a callback that only starts the push would let the function be frozen.
+    const waitedOn = held!();
+    expect(waitedOn).toBeInstanceOf(Promise);
+    let released = false;
+    void (waitedOn as Promise<unknown>).then(() => { released = true; });
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(state.send).toHaveBeenCalledOnce();
+    expect(released).toBe(false);
+
+    relayAnswers(accepted);
+    await waitedOn;
+    expect(released).toBe(true);
   });
 
   it('still sends outside a request, where the platform hook is not available', async () => {

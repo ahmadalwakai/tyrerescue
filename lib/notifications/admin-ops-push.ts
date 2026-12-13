@@ -36,7 +36,7 @@ export interface AdminOpsPushInput {
 /** Best effort: never throws. Reports what the relay accepted. */
 export async function sendAdminOpsPush(input: AdminOpsPushInput): Promise<ExpoPushSendResult> {
   try {
-    return await sendAdminExpoPushWithResult({
+    const result = await sendAdminExpoPushWithResult({
       title: clip(input.title, MAX_TITLE_LENGTH),
       body: clip(input.body, MAX_BODY_LENGTH),
       data: { ...input.data, type: input.kind },
@@ -45,6 +45,12 @@ export async function sendAdminOpsPush(input: AdminOpsPushInput): Promise<ExpoPu
       ttl: OPS_PUSH_TTL_SECONDS,
       ...(input.silent ? { sound: null } : {}),
     });
+    // The relay is silent when no phone is signed in. An alert that reached
+    // nobody must at least leave a line in the logs.
+    if (result.accepted === 0) {
+      console.warn('[admin-ops-push] no phone accepted the alert', { kind: input.kind, failed: result.failed });
+    }
+    return result;
   } catch {
     console.error('[admin-ops-push] send failed', { kind: input.kind });
     return { accepted: 0, failed: 0, unavailable: true };
