@@ -11,10 +11,18 @@
 
 export type NewTyreTier = 'budget' | 'mid';
 
-/** True for "Budget" and anything staff shorten it to. A longer name ("BFGoodrich", "Budget Plus") is not. */
+/**
+ * True for "Budget" and anything staff shorten it to ("B", "Bu", "Budg", "B.").
+ *
+ * A longer name is not ("BFGoodrich", "Budget Plus"), and nor is one with a
+ * number, a plus sign or any other character in it ("B+", "Budget 2"): that
+ * reads as a different product, and a tyre wrongly saved as budget can be
+ * picked for an emergency. When in doubt the tyre stays mid-range, as before.
+ */
 export function isBudgetBrand(brand: string | null | undefined): boolean {
-  const letters = (brand ?? '').toLowerCase().replace(/[^a-z]/g, '');
-  return letters.length > 0 && 'budget'.startsWith(letters);
+  // Spaces and the marks people type by habit do not count: "B.", "Bu-dget", " BUDGET ".
+  const compact = (brand ?? '').toLowerCase().replace(/[\s.\-_/]/g, '');
+  return /^[a-z]+$/.test(compact) && 'budget'.startsWith(compact);
 }
 
 /** Budget for every spelling of the budget brand; mid-range for any other brand, as before. */

@@ -260,7 +260,10 @@ export async function POST(request: Request) {
       priceNew: resolvedPrice,
       stockNew,
       stockOrdered: 0,
-      isLocalStock: false,
+      // A tyre added with a quantity is on the shelf. Saved as "ordered in" it
+      // showed as out of stock on the site, was quoted as a pre-order and was
+      // never offered for an emergency, until its first movement in the Stock app.
+      isLocalStock: stockNew > 0,
       availableNew: true,
       featured: false,
       slug: productSlug,

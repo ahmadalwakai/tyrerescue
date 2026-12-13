@@ -7,6 +7,7 @@ import { getMobileAdminUser, unauthorizedResponse } from '@/app/api/mobile/admin
 import { getDefaultPriceString } from '@/lib/inventory/default-price-map';
 import { normalizeSeason } from '@/lib/inventory/normalize-season';
 import { tierForNewTyreBrand } from '@/lib/inventory/tyre-brand-tier';
+import { adjustStock } from '@/lib/inventory/stock-service';
 
 // ── Helpers (shared with /stock route) ───────────────────────────────────
 
@@ -166,10 +167,26 @@ export async function POST(request: Request) {
             brand,
             ...(pattern ? { pattern } : {}),
             priceNew: priceStr,
-            stockNew: row.stock,
+            // On the shelf when it comes with a quantity (see the single add route).
+            ...(row.stock > 0 ? { isLocalStock: true } : {}),
             updatedAt: new Date(),
           })
           .where(eq(tyreProducts.id, existing.id));
+        // The quantity goes through adjustStock: it writes the stock ledger and
+        // keeps the Stock app's city count in step. Writing stock_new directly
+        // left the Stock app on the old number.
+        const quantity = await adjustStock({
+          productId: existing.id,
+          newStock: row.stock,
+          reason: 'import',
+          actor: 'admin',
+          actorUserId: user.id,
+          note: 'CSV import (Assisted Chat)',
+        });
+        if (!quantity.success) {
+          errors.push({ row: i + 1, message: quantity.error ?? 'The quantity could not be saved' });
+          continue;
+        }
         updated++;
       } else if (!existing) {
         const productSlug = makeSlug(brand, sizeDisplay, season, Date.now());
@@ -191,7 +208,8 @@ export async function POST(request: Request) {
           priceNew: priceStr,
           stockNew: row.stock,
           stockOrdered: 0,
-          isLocalStock: false,
+          // On the shelf when it comes with a quantity (see the single add route).
+          isLocalStock: row.stock > 0,
           availableNew: true,
           featured: false,
           slug: productSlug,
