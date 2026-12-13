@@ -198,7 +198,7 @@ describe('Google Ads website call tracking', () => {
       await loadWebsiteCalls();
 
     expect(getGoogleAdsWebsiteCallConfig(' 0333   015   2519 ')).toEqual({
-      conversionId: ADS_ACTUAL_WEBSITE_CALL_CONVERSION,
+      conversionIds: [ADS_ACTUAL_WEBSITE_CALL_CONVERSION, 'AW-18601270933/fX1YCM7Ro8sdEJW946VF'],
       phoneConversionNumber: ADS_ACTUAL_WEBSITE_CALL_DISPLAY_PHONE,
     });
     expect(renderGoogleAdsWebsiteCallConfig('0333 015 2519')).toContain(
@@ -207,6 +207,11 @@ describe('Google Ads website call tracking', () => {
     expect(renderGoogleAdsWebsiteCallConfig('0333 015 2519')).toContain(
       'AW-18255235286/jSyqCMuSnvAcENaR44BE',
     );
+    // Account 313-440-0807 runs the live call campaigns; its website-call action must be configured too.
+    expect(renderGoogleAdsWebsiteCallConfig('0333 015 2519')).toContain(
+      'AW-18601270933/fX1YCM7Ro8sdEJW946VF',
+    );
+    expect(renderGoogleAdsWebsiteCallConfig('0333 015 2519').match(/gtag\('config'/g)).toHaveLength(2);
   });
 
   it('keeps actual website calls independent from ADS_PHONE_CONVERSION collisions', async () => {
@@ -217,7 +222,7 @@ describe('Google Ads website call tracking', () => {
       });
 
     expect(getGoogleAdsWebsiteCallConfig('0333 015 2519')).toEqual({
-      conversionId: 'AW-18255235286/jSyqCMuSnvAcENaR44BE',
+      conversionIds: ['AW-18255235286/jSyqCMuSnvAcENaR44BE', 'AW-18601270933/fX1YCM7Ro8sdEJW946VF'],
       phoneConversionNumber: '0333 015 2519',
     });
   });
@@ -301,6 +306,29 @@ describe('Google Ads website call tracking', () => {
         phone_conversion_callback: callback,
       }),
     );
+    expect(gtag).toHaveBeenCalledWith(
+      'config',
+      'AW-18601270933/fX1YCM7Ro8sdEJW946VF',
+      expect.objectContaining({
+        phone_conversion_number: '0333 015 2519',
+        phone_conversion_callback: callback,
+      }),
+    );
+    expect(gtag).toHaveBeenCalledTimes(2);
+  });
+
+  it('does nothing for a config without conversion ids', async () => {
+    const { configureGoogleAdsWebsiteCall } = await loadWebsiteCalls();
+    const gtag = vi.fn();
+    vi.stubGlobal('window', { gtag });
+
+    expect(
+      configureGoogleAdsWebsiteCall(
+        { phoneConversionNumber: '0333 015 2519' } as never,
+        vi.fn(),
+      ),
+    ).toBe(false);
+    expect(gtag).not.toHaveBeenCalled();
   });
 
   it('registers only the explicit Google callback hook', async () => {

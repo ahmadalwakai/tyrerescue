@@ -11,6 +11,18 @@
 
 export const ADS_ACTUAL_WEBSITE_CALL_CONVERSION =
   'AW-18255235286/jSyqCMuSnvAcENaR44BE';
+/** "Call (0333 015 2519)" in Google Ads account 313-440-0807 (the live call campaigns). */
+export const ADS_313_WEBSITE_CALL_CONVERSION =
+  'AW-18601270933/fX1YCM7Ro8sdEJW946VF';
+/**
+ * Every account that measures calls to the site number. Google only swaps in a
+ * forwarding number for visitors who clicked that account's ad, so configuring
+ * both is safe; a callback carrying the real number is ignored.
+ */
+export const ADS_ACTUAL_WEBSITE_CALL_CONVERSIONS: readonly string[] = [
+  ADS_ACTUAL_WEBSITE_CALL_CONVERSION,
+  ADS_313_WEBSITE_CALL_CONVERSION,
+];
 export const ADS_ACTUAL_WEBSITE_CALL_DISPLAY_PHONE = '0333 015 2519';
 export const GOOGLE_ADS_PHONE_CONVERSION_CALLBACK_NAME =
   '__TR_GOOGLE_ADS_PHONE_CONVERSION_CALLBACK__';
@@ -37,7 +49,7 @@ export const WEBSITE_CALL_SYNCED_HREF_ATTR = 'data-tr-website-call-synced-href';
 export const WEBSITE_CALL_ORIGINAL_TEXT_ATTR = 'data-tr-website-call-original-text';
 
 export interface GoogleAdsWebsiteCallConfig {
-  conversionId: string;
+  conversionIds: readonly string[];
   phoneConversionNumber: string;
 }
 
@@ -197,7 +209,7 @@ export function getGoogleAdsWebsiteCallConfig(
   if (!phoneConversionNumber || !isActualWebsiteCallPhone(phoneConversionNumber)) return null;
 
   return {
-    conversionId: ADS_ACTUAL_WEBSITE_CALL_CONVERSION,
+    conversionIds: [...ADS_ACTUAL_WEBSITE_CALL_CONVERSIONS],
     phoneConversionNumber: ADS_ACTUAL_WEBSITE_CALL_DISPLAY_PHONE,
   };
 }
@@ -247,13 +259,17 @@ export function configureGoogleAdsWebsiteCall(
   callback = getWindowGoogleAdsWebsiteCallCallback(),
 ): boolean {
   if (!config || typeof window === 'undefined' || typeof window.gtag !== 'function') return false;
+  const conversionIds = Array.isArray(config.conversionIds) ? config.conversionIds : [];
+  if (conversionIds.length === 0) return false;
 
   try {
-    window.gtag(
-      'config',
-      config.conversionId,
-      buildGoogleAdsWebsiteCallConfigPayload(callback, config.phoneConversionNumber),
-    );
+    for (const conversionId of conversionIds) {
+      window.gtag(
+        'config',
+        conversionId,
+        buildGoogleAdsWebsiteCallConfigPayload(callback, config.phoneConversionNumber),
+      );
+    }
     return true;
   } catch {
     return false;
@@ -268,9 +284,14 @@ export function renderGoogleAdsWebsiteCallConfig(defaultPhone?: string): string 
     `function(phoneNumber){var cb=window.${GOOGLE_ADS_PHONE_CONVERSION_CALLBACK_NAME};` +
     'if(typeof cb==="function"){cb(phoneNumber);}}';
 
-  return `gtag('config',${JSON.stringify(config.conversionId)},{"phone_conversion_number":${JSON.stringify(
-    config.phoneConversionNumber,
-  )},"phone_conversion_callback":${callbackScript}});`;
+  return config.conversionIds
+    .map(
+      (conversionId) =>
+        `gtag('config',${JSON.stringify(conversionId)},{"phone_conversion_number":${JSON.stringify(
+          config.phoneConversionNumber,
+        )},"phone_conversion_callback":${callbackScript}});`,
+    )
+    .join('');
 }
 
 function getDefaultRoot(root?: ParentNode): ParentNode | null {
