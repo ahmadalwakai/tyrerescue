@@ -4,6 +4,7 @@ import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollVie
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ApiError, stockApi } from '@/api/client';
 import { useAuth } from '@/auth/context';
+import { AddTyreForm } from '@/components/AddTyreForm';
 import { SaleCard } from '@/components/SaleCard';
 import { StockInventory } from '@/components/StockInventory';
 import { StockLogin } from '@/components/StockLogin';
@@ -16,7 +17,7 @@ import { useStockInventory } from '@/hooks/useStockInventory';
 import { createMovementPayload, operationKey, stockError } from '@/stock-domain';
 import { clearPendingMovement, readPendingMovement, savePendingMovement } from '@/pending-movement';
 import { colors, radius, spacing } from '@/theme';
-import type { InventoryItem, MovementDraft, MovementPayload, StockCity, StockMovement, StockSeasonFilter, StockShift, StockSortOption, StockWorker } from '@/types';
+import type { InventoryItem, MovementDraft, MovementPayload, NewTyreInput, StockCity, StockMovement, StockSeasonFilter, StockShift, StockSortOption, StockWorker } from '@/types';
 
 type Tab = 'inventory' | 'movements' | 'shifts';
 const tabs: ReadonlyArray<{ key: Tab; label: string; icon: 'tire' | 'swap-vertical' | 'account-clock-outline' }> = [
@@ -59,6 +60,9 @@ function StockWorkspace() {
   const [revision, setRevision] = useState(0);
   const [saving, setSaving] = useState(false);
   const [missingSaving, setMissingSaving] = useState(false);
+  // The size the add-tyre form was opened for; null while the form is closed.
+  const [addTyreSize, setAddTyreSize] = useState<string | null>(null);
+  const [receiveRequest, setReceiveRequest] = useState(0);
   const [saleError, setSaleError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -163,17 +167,17 @@ function StockWorkspace() {
     setCityId(nextCity.id); setCityPickerOpen(false); setSelection(null);
     setSearch(''); setSaleSearch(''); setSeason('all'); setSelectedWorkerId(null);
     setInventoryScan(undefined); setSaleScan(undefined); setSaleWide(false);
-    setSaleError(null); setNotice(null); setActionError(null);
+    setSaleError(null); setNotice(null); setActionError(null); setAddTyreSize(null);
   };
   const selectItem = (nextItem: InventoryItem) => {
     if (pending.current) { setSaleOpen(true); return; }
     if (writing.current || restoringPending || recoveryError || nextItem.cityId !== cityRef.current) return;
-    setSaleScan(undefined); setSaleWide(false);
+    setSaleScan(undefined); setSaleWide(false); setAddTyreSize(null);
     setSelection(nextItem); setSaleSearch(nextItem.product.sizeDisplay); setSaleError(null); setSaleOpen(true);
   };
   const changeSaleSearch = (value: string, scannedSize?: string, wide = false) => {
     if (pending.current || writing.current) return;
-    setSaleSearch(value); setSaleScan(scannedSize); setSaleWide(wide); setSelection(null); setSaleError(null);
+    setSaleSearch(value); setSaleScan(scannedSize); setSaleWide(wide); setSelection(null); setSaleError(null); setAddTyreSize(null);
   };
   const submitMovement = async (draft: MovementDraft) => {
     if (writing.current) throw new Error('Please wait for the current operation.');
@@ -244,6 +248,36 @@ function StockWorkspace() {
     } catch (error) { setActionError(stockError(error)); throw error; }
     finally { writing.current = false; setMissingSaving(false); }
   };
+  // Hard stops close the add-tyre form; soft ones only pause it, so a refresh
+  // or a connection blip does not throw away what was typed.
+  const addTyreUnavailable = !city || !canManage || restoringPending || Boolean(recoveryError) || uncertain;
+  const addTyrePaused = coreLoading ? 'Checking city access…' : coreError ? 'Refresh city access before adding a tyre.' : connectionError ? 'Reconnect before adding a tyre.' : null;
+  const addTyreBlocked = addTyreUnavailable || Boolean(addTyrePaused);
+  const openAddTyre = (size: string) => {
+    if (addTyreBlocked || writing.current || pending.current) return;
+    setSaleScan(undefined); setSaleWide(false); setSelection(null); setSaleError(null);
+    setSaleSearch(size.trim()); setAddTyreSize(size.trim()); setSaleOpen(true);
+  };
+  const addTyre = async (input: NewTyreInput) => {
+    if (!city || !canManage) throw new Error('Manager access is required to add a new tyre.');
+    if (writing.current || pending.current || restoringPending || recoveryError || connectionError || coreLoading || coreError) throw new Error('Resolve the pending operation or reconnect before adding a tyre.');
+    const targetCityId = city.id;
+    writing.current = true; setSaving(true); setActionError(null);
+    try {
+      const added = await stockApi.addTyre(targetCityId, input);
+      // The tyre exists from here on, even if reading it back fails.
+      const addedItem = await stockApi.inventoryItem(targetCityId, added.tyreProductId).catch(() => null);
+      if (cityRef.current !== targetCityId) return;
+      setAddTyreSize(null); setSaleScan(undefined); setSaleWide(false); setSaleError(null);
+      setSaleSearch(added.sizeDisplay); setSelection(addedItem); setSaleOpen(true);
+      if (addedItem) setReceiveRequest((value) => value + 1);
+      const label = added.sizeDisplay + ' ' + added.brand;
+      setNotice(!added.created ? label + ' is already in the tyre list.'
+        : addedItem ? 'Added ' + label + '. Enter the quantity to receive.'
+          : 'Added ' + label + '. Select it and choose Receive to add stock.');
+      setRevision((value) => value + 1);
+    } finally { writing.current = false; setSaving(false); }
+  };
   const editSeason = async (product: InventoryItem, nextSeason: 'summer' | 'winter' | 'allseason') => {
     if (!canManage || product.cityId !== cityRef.current || saleInventory.loading || saleInventory.error || writing.current || pending.current || restoringPending || recoveryError || connectionError) throw new Error('Refresh stock and resolve any pending operation before editing this tyre.');
     writing.current = true; setSaving(true); setActionError(null);
@@ -287,6 +321,10 @@ function StockWorkspace() {
               uncertain={uncertain} recoveryDraft={recoveryDraft}
               onCancelRetry={() => { setTab('movements'); setSaleOpen(false); }}
               onSeasonEdit={editSeason} maxHeight={Math.max(180, (workspaceHeight - 126) * 0.58)}
+              receiveRequest={receiveRequest}
+              noMatchAction={!addTyreBlocked && saleSearch.trim().length >= 3 ? <Button title="Add new tyre" icon="plus" tone="primary" onPress={() => openAddTyre(saleSearch)} /> : undefined}
+              resultsAction={!addTyreBlocked && saleSearch.trim().length >= 3 ? <Pressable accessibilityRole="button" accessibilityLabel="Add another brand or size" onPress={() => openAddTyre(saleSearch)} style={styles.addLink}><MaterialCommunityIcons name="plus" size={16} color={colors.primary} /><Text style={styles.addLinkText}>Add another brand or size</Text></Pressable> : undefined}
+              panel={addTyreSize !== null && !addTyreUnavailable ? <AddTyreForm key={addTyreSize} initialSize={addTyreSize} saving={saving} blockedReason={addTyrePaused} onSubmit={addTyre} onCancel={() => setAddTyreSize(null)} /> : undefined}
             />
           </View>
         </View>
@@ -304,7 +342,7 @@ function StockWorkspace() {
               scanner={<StockTyreSizeScanner key={JSON.stringify([city.id, search])} onConfirm={({ search: size, partial }) => {
                 setSearch(size); setInventoryScan(partial ? undefined : size); setSeason('all');
               }} />}
-              season={season} onSeasonChange={setSeason} sort={sort} onSortChange={setSort} loading={inventory.loading} loadingMore={inventory.loadingMore} error={inventory.error} hasLoaded={inventory.hasLoaded} totalCount={inventory.totalCount} hasMore={inventory.hasMore} onLoadMore={inventory.loadMore} onRetry={inventory.reload} onSelect={selectItem} onMissing={recordMissing} canRecordMissing={city.roleInCity !== 'viewer' && !pending.current && !coreError && !coreLoading} missingSaving={missingSaving} onSeasonEdit={editSeason} canManage={canManage && !saving && !uncertain} />
+              season={season} onSeasonChange={setSeason} sort={sort} onSortChange={setSort} loading={inventory.loading} loadingMore={inventory.loadingMore} error={inventory.error} hasLoaded={inventory.hasLoaded} totalCount={inventory.totalCount} hasMore={inventory.hasMore} onLoadMore={inventory.loadMore} onRetry={inventory.reload} onSelect={selectItem} onMissing={recordMissing} canRecordMissing={city.roleInCity !== 'viewer' && !pending.current && !coreError && !coreLoading} missingSaving={missingSaving} onAddTyre={!addTyreBlocked && !saving ? openAddTyre : undefined} onSeasonEdit={editSeason} canManage={canManage && !saving && !uncertain} />
               : tab === 'movements' ? <ScrollView keyboardShouldPersistTaps="handled"><StockMovements items={movements.items} loading={movements.loading} error={movements.error} onRetry={movements.reload} /></ScrollView>
                 : <ScrollView keyboardShouldPersistTaps="handled"><StockShifts city={city} activeShift={activeShift} workers={workers.items} selectedWorkerId={selectedWorkerId} sharedWorkerMode={sharedWorkerMode} loading={workers.loading || coreLoading} saving={saving || uncertain || restoringPending || Boolean(recoveryError) || Boolean(connectionError)} error={workers.error ?? actionError} onSelectWorker={(id) => { if (!writing.current && !pending.current) setSelectedWorkerId(id); }} onStart={() => { if (cityId) void runShiftAction(() => stockApi.startShift(cityId), 'Shift started'); }} onEnd={() => { if (activeShift) void runShiftAction(() => stockApi.endShift(activeShift.id), 'Shift ended'); }} onStartWorker={(worker) => { if (cityId && !writing.current && !pending.current) { setSelectedWorkerId(worker.userId); void runShiftAction(() => stockApi.startWorkerShift(cityId, worker.userId), worker.name + ' shift started'); } }} onEndWorker={(worker) => { if (worker.activeShift) void runShiftAction(() => stockApi.endWorkerShift(worker.activeShift!.id), worker.name + ' shift ended'); }} onRetry={refresh} /></ScrollView>}
         </View>
@@ -327,5 +365,6 @@ const styles = StyleSheet.create({
   shiftStrip: { minHeight: 44, marginHorizontal: spacing.md, flexDirection: 'row', alignItems: 'center', gap: spacing.sm }, shiftLabel: { color: colors.muted, fontSize: 13, flex: 1 },
   status: { marginHorizontal: spacing.md, marginBottom: spacing.xs, gap: spacing.xs }, page: { flex: 1, minHeight: 0 },
   tabBar: { flexDirection: 'row', borderTopWidth: 1, borderColor: colors.border, backgroundColor: colors.panel, paddingVertical: spacing.xs }, tab: { flex: 1, minHeight: 54, alignItems: 'center', justifyContent: 'center', gap: 2 }, tabText: { fontSize: 12, fontWeight: '700', color: colors.muted }, activeTabText: { color: colors.primary },
+  addLink: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start' }, addLinkText: { color: colors.primary, fontSize: 13, fontWeight: '700' },
   noCity: { padding: spacing.xl, gap: spacing.md }, noCityTitle: { fontSize: 19, fontWeight: '700', color: colors.text },
 });

@@ -348,3 +348,28 @@ test('a C separated from the rim is read but flagged', () => {
 test('lists different sizes once each', () => {
   assert.deepEqual(searches('205/55 R16\n205/55R16\n225/40 R18'), ['205/55/R16', '225/40/R18']);
 });
+
+// ── Add new tyre form ───────────────────────────────────────────────
+const { cleanNewTyreBrand, normalizeNewTyreSize } = await import('../src/new-tyre.ts');
+
+test('new tyre: reads the ways staff type a size', () => {
+  for (const [typed, stored] of [
+    ['225/40/R17', '225/40/R17'], ['225/40R17', '225/40/R17'], ['225/40/17', '225/40/R17'],
+    ['225 40 17', '225/40/R17'], ['2254017', '225/40/R17'], [' 225/40 zr17 ', '225/40/R17'],
+    ['195/75/r16c', '195/75/R16C'], ['195 75 16 C', '195/75/R16C'], ['155/R13', '155/R13'], ['195 R14C', '195/R14C'],
+  ]) assert.equal(normalizeNewTyreSize(typed), stored, typed);
+});
+
+test('new tyre: rejects incomplete or impossible sizes', () => {
+  for (const typed of ['225/40', '225', 'budget', '', '999/40/R17', '225/40/R99', '22/40/R17', '22540170', null, 17]) {
+    assert.equal(normalizeNewTyreSize(typed), null, String(typed));
+  }
+});
+
+test('new tyre: cleans the brand', () => {
+  assert.equal(cleanNewTyreBrand('  Good   year '), 'Good year');
+  assert.equal(cleanNewTyreBrand(''), 'Budget');
+  assert.equal(cleanNewTyreBrand('---'), null);
+  assert.equal(cleanNewTyreBrand('x'.repeat(61)), null);
+  assert.equal(cleanNewTyreBrand(5), null);
+});

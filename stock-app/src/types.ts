@@ -130,3 +130,17 @@ export interface MovementPayload {
   reason?: string | null;
   idempotencyKey: string;
 }
+
+export interface NewTyreInput {
+  size: string;
+  brand: string;
+  season: TyreSeason;
+}
+
+export interface NewTyreResult {
+  tyreProductId: string;
+  sizeDisplay: string;
+  brand: string;
+  created: boolean;
+  addedToCity: boolean;
+}
