@@ -4,6 +4,7 @@ import { db, stockInventoryBalances, tyreProducts } from '@/lib/db';
 import { isValidSeason, normalizeSeason } from '@/lib/inventory/normalize-season';
 import { addUnplacedTyresToPrimaryCity } from '@/lib/stock/city-catalogue-sync';
 import { computeCityStockSnapshot } from '@/lib/stock/city-stock-domain';
+import { parseNewTyreSize } from '@/lib/stock/create-city-tyre';
 import {
   getStockApiUser,
   getStockCityAccess,
@@ -61,11 +62,14 @@ export async function GET(
   // missing from this list. Give it one before reading.
   await addUnplacedTyresToPrimaryCity();
 
+  // "225 40 17" or "2254017" should still find the stored "225/40/R17".
+  const typedSize = search ? parseNewTyreSize(search)?.sizeDisplay : undefined;
   const searchFilter = search
     ? or(
         ilike(tyreProducts.brand, `%${search}%`),
         ilike(tyreProducts.pattern, `%${search}%`),
         ilike(tyreProducts.sizeDisplay, `%${search}%`),
+        ...(typedSize && typedSize !== search ? [eq(tyreProducts.sizeDisplay, typedSize)] : []),
       )
     : undefined;
   const where = and(

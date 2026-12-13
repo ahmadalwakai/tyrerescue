@@ -175,6 +175,23 @@ describe('city inventory totals and pagination against isolated PostgreSQL', () 
     }
   });
 
+  it('finds a stored size when it is typed without the usual separators', async () => {
+    const tyreId = '50000000-0000-4000-8000-000000000002';
+    await pg.query("INSERT INTO tyre_products (id,brand,pattern,size_display,season,price_new,available_new,stock_new) VALUES ($1,'Goodyear','Road','225/40/R17','summer',90,true,2)", [tyreId]);
+    await pg.query('INSERT INTO stock_inventory_balances (id,city_id,tyre_product_id,current_stock,reserved_stock,ordered_stock,min_stock,target_stock) VALUES (gen_random_uuid(),$1,$2,2,0,0,0,0)', [CITY_ID, tyreId]);
+    try {
+      for (const typed of ['225/40/R17', '225 40 17', '2254017', '225/40R17', '225/40 zr17']) {
+        const found = await inventory('search=' + encodeURIComponent(typed));
+        expect(found.items.map((item: { tyreProductId: string }) => item.tyreProductId), typed).toEqual([tyreId]);
+      }
+      // A partial size is still a plain text search.
+      expect((await inventory('search=' + encodeURIComponent('225/40'))).totalCount).toBe(1);
+    } finally {
+      await pg.query('DELETE FROM stock_inventory_balances WHERE tyre_product_id=$1', [tyreId]);
+      await pg.query('DELETE FROM tyre_products WHERE id=$1', [tyreId]);
+    }
+  });
+
   it('normalizes invalid pagination and returns zero totals for an empty city', async () => {
     expect((await inventory('page=invalid')).page).toBe(1);
     await pg.query('DELETE FROM stock_inventory_balances WHERE city_id=$1', [CITY_ID]);
