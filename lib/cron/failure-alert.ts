@@ -2,6 +2,7 @@ import 'server-only';
 import { and, desc, eq, gt } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { adminNotifications } from '@/lib/db/schema';
+import { sendAdminOpsPush } from '@/lib/notifications/admin-ops-push';
 import { createAdminNotification } from '@/lib/notifications/create-admin-notification';
 import { NOTIFICATION_TYPES } from '@/lib/notifications/types';
 
@@ -104,12 +105,15 @@ export async function reportCronFailure(
     const happened = `Failed at ${time} on ${day}${httpStatus === null ? '' : ` (HTTP ${httpStatus})`}`
       + (detail ? `: ${detail}` : '');
 
+    const title = `Automatic task failed: ${name}`;
+    const body = `${happened}${/[.!?…]$/.test(happened) ? '' : '.'} Not reported again for ${ALERT_WINDOW_HOURS} hours, even if it keeps failing.`;
+
     // Warning, not critical: it reaches the admins' browsers as a normal push
     // and never rings like an emergency booking.
     const saved = await createAdminNotification({
       type: NOTIFICATION_TYPES.CRON_FAILED,
-      title: `Automatic task failed: ${name}`,
-      body: `${happened}${/[.!?…]$/.test(happened) ? '' : '.'} Not reported again for ${ALERT_WINDOW_HOURS} hours, even if it keeps failing.`,
+      title,
+      body,
       entityType: 'cron',
       entityId: name,
       severity: 'warning',
@@ -120,6 +124,11 @@ export async function reportCronFailure(
     if (!saved) return 'not_sent';
 
     lastAlertAt.set(name, now.getTime());
+    // The admin inbox is rarely opened and no browser has push turned on, so
+    // the row alone is seen by nobody. The staff iPhones are what gets read.
+    // No sound: a job can fail at any hour, and this can wait until morning.
+    // Waited for, so the platform stays up until it has gone (see monitor.ts).
+    await sendAdminOpsPush({ kind: 'cron_failed', title, body, silent: true, data: { job: name } });
     return 'sent';
   } catch (error) {
     console.error(`[cron/${name}] failure alert not sent`, error);

@@ -14,6 +14,8 @@ const state = vi.hoisted(() => ({
   /** Called each time the code under test starts a SELECT: here that is the lookup for an earlier alert. */
   lookup: vi.fn(),
   webPush: vi.fn(),
+  /** The alert to the staff iPhones. */
+  phonePush: vi.fn(),
   email: vi.fn(),
   after: vi.fn(),
   /** Next's own after(), for the test that runs a route inside a real request. */
@@ -32,6 +34,7 @@ vi.mock('@/lib/db', async () => ({
 }));
 // createAdminNotification is the real one. Only what leaves the server is replaced.
 vi.mock('@/lib/notifications/send-web-push', () => ({ sendWebPushToAll: state.webPush }));
+vi.mock('@/lib/notifications/admin-ops-push', () => ({ sendAdminOpsPush: state.phonePush }));
 vi.mock('@/lib/email/sender', () => ({ sendWithFallback: state.email }));
 vi.mock('next/server', async (importOriginal) => {
   const original = await importOriginal<typeof import('next/server')>();
@@ -142,6 +145,7 @@ beforeEach(async () => {
   state.db = realDb;
   state.lookup.mockReset();
   state.webPush.mockReset().mockResolvedValue(undefined);
+  state.phonePush.mockReset().mockResolvedValue({ accepted: 2, failed: 0, unavailable: false });
   state.email.mockReset().mockResolvedValue({ success: true });
   state.after.mockReset();
   vi.resetModules(); // a fresh server instance: nothing is remembered
@@ -326,6 +330,36 @@ describe('withCronMonitoring: a failed run tells the admins', () => {
     });
     await vi.waitFor(() => expect(state.email).toHaveBeenCalledTimes(1));
   });
+
+  it('reaches the staff iPhones too, without a sound: the inbox alone is seen by nobody', async () => {
+    const GET = await failing('reconcile-payments', new Error('Stripe is unreachable'));
+
+    await GET(cronRequest());
+
+    const [row] = await alerts();
+    expect(state.phonePush).toHaveBeenCalledTimes(1);
+    // The same words as the saved alert, so the phone and the inbox agree.
+    expect(state.phonePush).toHaveBeenCalledWith({
+      kind: 'cron_failed',
+      title: row.title,
+      body: row.body,
+      silent: true,
+      data: { job: 'reconcile-payments' },
+    });
+    expect(row.title).toBe('Automatic task failed: reconcile-payments');
+    expect(row.body).toContain('Stripe is unreachable');
+  });
+
+  it('sends nothing to the phones for a healthy run or an unauthorised call', async () => {
+    const healthy = await monitored('booking-reminders', async () => NextResponse.json({ ok: true }));
+    const refused = await monitored('booking-reminders', async () => NextResponse.json({ error: 'Unauthorized' }, { status: 401 }));
+
+    expect((await healthy(cronRequest())).status).toBe(200);
+    expect((await refused(cronRequest())).status).toBe(401);
+
+    expect(state.phonePush).not.toHaveBeenCalled();
+    expect(await alerts()).toEqual([]);
+  });
 });
 
 describe('one alert per job every six hours', () => {
@@ -340,6 +374,7 @@ describe('one alert per job every six hours', () => {
     expect((await elsewhere(cronRequest())).status).toBe(500);
     expect(await alerts()).toHaveLength(1);
     expect(state.webPush).toHaveBeenCalledTimes(1);
+    expect(state.phonePush).toHaveBeenCalledTimes(1); // the phones are not buzzed again either
     expect(errorLog.mock.calls.filter(([message]) => String(message).includes('failure alert'))).toEqual([]);
 
     // Another job is counted on its own.
@@ -471,11 +506,27 @@ describe('a broken alert never makes the run worse', () => {
     expect((await GET(cronRequest())).status).toBe(500);
     expect(await alerts()).toEqual([]);
     expect(state.webPush).not.toHaveBeenCalled();
+    expect(state.phonePush).not.toHaveBeenCalled(); // nothing on record, nothing on the phones
 
     state.db = realDb; // the database is back for the next run
     expect((await GET(cronRequest())).status).toBe(500);
     expect(await alerts()).toHaveLength(1);
     expect(state.webPush).toHaveBeenCalledTimes(1);
+    expect(state.phonePush).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the saved alert and does not repeat it when the phone alert breaks', async () => {
+    state.phonePush.mockRejectedValue(new Error('relay down'));
+    const GET = await failing('booking-reminders');
+
+    expect((await GET(cronRequest())).status).toBe(500);
+    expect((await GET(cronRequest())).status).toBe(500); // the next run, same server
+
+    vi.resetModules(); // and on another server instance
+    expect((await (await failing('booking-reminders'))(cronRequest())).status).toBe(500);
+
+    expect(await alerts()).toHaveLength(1);
+    expect(state.phonePush).toHaveBeenCalledTimes(1);
   });
 
   it('still returns the response when the push or the keep-alive request fails', async () => {
@@ -576,6 +627,33 @@ describe('a broken alert never makes the run worse', () => {
     await stopping;
     expect(stopped).toBe(true);
     expect(errorLog.mock.calls.filter(([message]) => String(message).includes('after()'))).toEqual([]);
+  });
+
+  it('keeps the function up until the alert has gone to the phones', async () => {
+    let phonesAnswer: () => void = () => undefined;
+    state.phonePush.mockReturnValue(new Promise((resolve) => {
+      phonesAnswer = () => resolve({ accepted: 2, failed: 0, unavailable: false });
+    }));
+    const { CRON_ALERT_TIMEOUT_MS } = await import('@/lib/cron/monitor');
+    await import('@/lib/cron/failure-alert'); // loaded before the clock is taken over
+    const GET = await failing('reconcile-payments', new Error('Stripe is unreachable'));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    const { response, serverMayStop } = await inRealRequest(() => GET(cronRequest()));
+    await vi.waitFor(() => expect(state.phonePush).toHaveBeenCalledTimes(1)); // saved, and now on its way to the phones
+    await vi.advanceTimersByTimeAsync(CRON_ALERT_TIMEOUT_MS);
+    expect((await response).status).toBe(500); // the run is answered without waiting for the relay
+
+    let stopped = false;
+    const stopping = serverMayStop().then(() => { stopped = true; });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(stopped).toBe(false); // the relay has not answered: the function must still be up
+
+    phonesAnswer();
+    await vi.runAllTimersAsync();
+    await stopping;
+    expect(stopped).toBe(true);
+    expect(await alerts()).toHaveLength(1);
   });
 
   it('raises no alert from a preview deployment, where nothing is scheduled', async () => {
