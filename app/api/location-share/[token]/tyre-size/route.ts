@@ -22,6 +22,7 @@ import {
   type CustomerTyreReport,
 } from '@/lib/location-share/customer-tyre-size';
 import { MAX_TYRE_SIZE_INPUT_LENGTH, parseTyreSizeInput } from '@/lib/tyre-size-input';
+import { customerPriceStep } from '@/lib/location-share/customer-price';
 
 const answerSchema = z.discriminatedUnion('answer', [
   z.object({ answer: z.literal('size'), size: z.string().max(MAX_TYRE_SIZE_INPUT_LENGTH) }),
@@ -34,7 +35,8 @@ const INVALID_SIZE = 'That does not look like a tyre size. Check the side of the
 
 /**
  * The customer's tyre size, sent from the location link after their location.
- * It is kept on the quote for the admin and never changes the quote's price.
+ * It is kept on the quote for the admin. It changes nothing else here: the
+ * customer's "Get price" (../quote) chooses the tyre for it.
  */
 export async function POST(
   request: Request,
@@ -125,9 +127,10 @@ export async function POST(
 
       // updatedAt is left alone: the answer does not change the quote, and a
       // newer updatedAt marks a saved scheduled quote for review (lib/admin-quotes.ts).
+      const savedBreakdown = recordCustomerTyreReport(booking.priceBreakdown, report);
       await db
         .update(quickBookings)
-        .set({ priceBreakdown: recordCustomerTyreReport(booking.priceBreakdown, report) })
+        .set({ priceBreakdown: savedBreakdown })
         .where(eq(quickBookings.id, booking.id));
 
       sendAdminOpsPushInBackground({
@@ -136,7 +139,9 @@ export async function POST(
         data: { quickBookingId: booking.id },
       });
 
-      return NextResponse.json({ success: true, answer: parsed.data.answer });
+      // A size the page can price goes on to "Get price".
+      const priceStep = customerPriceStep({ ...booking, priceBreakdown: savedBreakdown }, now);
+      return NextResponse.json({ success: true, answer: parsed.data.answer, priceStep: { offer: priceStep.offer } });
     });
   } catch (error) {
     console.error('[location-share:tyre-size] update failed', error);

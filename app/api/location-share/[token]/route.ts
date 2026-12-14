@@ -25,6 +25,8 @@ import {
   rateLimitedResponse,
 } from '@/lib/security';
 import { sendAdminOpsPushInBackground } from '@/lib/notifications/admin-ops-push';
+import { customerPriceStep } from '@/lib/location-share/customer-price';
+import { customerPricePageState } from '@/lib/location-share/customer-price-state';
 import { normalizePostcode, validateUkPostcode } from '@/lib/postcode';
 import { customerTyreStep, withCustomerTyreReport } from '@/lib/location-share/customer-tyre-size';
 
@@ -137,6 +139,7 @@ export async function GET(
       bookingId: quickBookings.bookingId,
       status: quickBookings.status,
       tyreSize: quickBookings.tyreSize,
+      tyreCount: quickBookings.tyreCount,
       priceBreakdown: quickBookings.priceBreakdown,
     })
     .from(quickBookings)
@@ -148,12 +151,14 @@ export async function GET(
   }
 
   // A customer who shared their location and comes back is asked for the tyre
-  // size if they have not given it yet. Otherwise a used link says nothing
-  // about the customer.
+  // size if they have not given it yet, then shown the price step. Once the
+  // link is over, a used link says nothing about the customer.
   if (booking.locationLinkUsed) {
     const tyreStep = customerTyreStep(booking);
-    return NextResponse.json(tyreStep.ask
-      ? { status: 'already_shared', customerName: booking.customerName, tyreStep }
+    if (tyreStep.ask) return NextResponse.json({ status: 'already_shared', customerName: booking.customerName, tyreStep });
+    const priceStep = await customerPricePageState(booking);
+    return NextResponse.json(priceStep
+      ? { status: 'already_shared', customerName: booking.customerName, priceStep }
       : { status: 'already_shared' });
   }
 
@@ -416,9 +421,18 @@ export async function POST(
         data: { quickBookingId: booking.id },
       });
 
-      // The page goes on to ask for the tyre size when the job needs it.
-      const tyreStep = customerTyreStep({ ...booking, priceBreakdown: savedBreakdown });
-      return NextResponse.json({ success: true, distanceKm, ...schedule, tyreStep });
+      // The page goes on to ask for the tyre size when the job needs it, or
+      // straight to the price for a job without a tyre.
+      const saved = {
+        ...booking,
+        priceBreakdown: savedBreakdown,
+        locationLinkUsed: true,
+        locationLat: String(parsed.data.lat),
+        locationLng: String(parsed.data.lng),
+      };
+      const tyreStep = customerTyreStep(saved);
+      const priceStep = tyreStep.ask ? null : customerPriceStep(saved);
+      return NextResponse.json({ success: true, distanceKm, ...schedule, tyreStep, priceStep: { offer: priceStep?.offer === true } });
     });
   } catch (error) {
     if (error instanceof QuickBookScheduleError) return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });

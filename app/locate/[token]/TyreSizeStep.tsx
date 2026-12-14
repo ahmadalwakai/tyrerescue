@@ -8,7 +8,8 @@ export type TyreSizeAnswer = 'size' | 'confirm' | 'unknown';
 
 /** How the step ended: answered, or closed on the server (the message says why). */
 export type TyreSizeOutcome =
-  | { kind: 'answered'; answer: TyreSizeAnswer }
+  /** `priceOffer`: the page can go on to "Get price". */
+  | { kind: 'answered'; answer: TyreSizeAnswer; priceOffer: boolean }
   | { kind: 'closed'; message: string | null };
 
 interface TyreSizeStepProps {
@@ -44,7 +45,8 @@ export function TyreSizeStep({ token, quoteSizes, justShared, onFinish }: TyreSi
       });
       const payload: unknown = await res.json().catch(() => null);
       if (res.ok) {
-        onFinish({ kind: 'answered', answer: body.answer });
+        const priceStep = payload && typeof payload === 'object' ? (payload as { priceStep?: { offer?: unknown } }).priceStep : null;
+        onFinish({ kind: 'answered', answer: body.answer, priceOffer: priceStep?.offer === true });
         return;
       }
       if (res.status === 400) {

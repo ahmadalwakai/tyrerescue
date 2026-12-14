@@ -177,7 +177,7 @@ describe('every invoice creator uses the shared allocator', () => {
 
   it('no creator numbers invoices by counting rows', () => {
     for (const path of [
-      'app/api/admin/quick-book/[id]/finalize/route.ts',
+      'lib/quick-book-finalize.ts',
       'app/api/admin/invoices/route.ts',
       'app/api/mobile/admin/invoices/route.ts',
       'lib/ai/admin-agent/invoice-parser.ts',

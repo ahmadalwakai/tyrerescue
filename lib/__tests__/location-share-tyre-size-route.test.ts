@@ -47,7 +47,8 @@ afterEach(() => vi.useRealTimers());
 it('keeps a typed size on the quote and tells staff, without touching the tyres or the price', async () => {
   const response = await answer({ answer: 'size', size: '2055516' });
   expect(response.status).toBe(200);
-  expect(await response.json()).toEqual({ success: true, answer: 'size' });
+  // No location on this quote yet, so no "Get price".
+  expect(await response.json()).toEqual({ success: true, answer: 'size', priceStep: { offer: false } });
   expect(state.locks).toEqual(['quick-book:quick-1']);
   expect(state.patches).toHaveLength(1);
   // Not updatedAt either: a newer one marks a saved scheduled quote for review.
@@ -84,14 +85,14 @@ it('confirms what the customer saw, and warns staff when the quote changed meanw
   state.booking!.tyreSize = '205/55R16';
   const same = await answer({ answer: 'confirm', sizes: ['205/55 R16'] });
   expect(same.status).toBe(200);
-  expect(await same.json()).toEqual({ success: true, answer: 'confirm' });
+  expect(await same.json()).toEqual({ success: true, answer: 'confirm', priceStep: { offer: false } });
   expect(state.patches[0].priceBreakdown).toMatchObject({ customerTyreReport: { answer: 'confirm', sizes: ['205/55/R16'] } });
 
   state.booking!.priceBreakdown = { total: 120 };
   state.booking!.tyreSize = '225/45R17';
   const changed = await answer({ answer: 'confirm', sizes: ['205/55 R16'] });
   expect(changed.status).toBe(200);
-  expect(await changed.json()).toEqual({ success: true, answer: 'confirm' });
+  expect(await changed.json()).toEqual({ success: true, answer: 'confirm', priceStep: { offer: false } });
   expect(state.patches[1].priceBreakdown).toMatchObject({ customerTyreReport: { answer: 'size', sizes: ['205/55/R16'] } });
   expect(state.opsPush.mock.calls[1][0]).toMatchObject({
     title: 'Customer tyre size differs',
@@ -200,4 +201,11 @@ it('sends no alert when the answer could not be saved', async () => {
   state.failUpdate = true;
   expect((await answer({ answer: 'size', size: '205/55 R16' })).status).toBe(503);
   expect(state.opsPush).not.toHaveBeenCalled();
+});
+
+it('offers "Get price" after a single size on a shared location, and not after "I can\'t find it"', async () => {
+  state.booking = { ...state.booking!, locationLat: '55.86', locationLng: '-4.25' };
+  expect(await (await answer({ answer: 'size', size: '2055516' })).json()).toMatchObject({ priceStep: { offer: true } });
+  state.booking!.priceBreakdown = { total: 120 };
+  expect(await (await answer({ answer: 'unknown' })).json()).toMatchObject({ priceStep: { offer: false } });
 });

@@ -2,11 +2,10 @@ import { NextResponse } from 'next/server';
 import { getAppOrigin } from '@/lib/config/site';
 import { requireAdminMobile } from '@/lib/auth';
 import { db } from '@/lib/db';
-import { quickBookings, bookings, payments } from '@/lib/db/schema';
+import { quickBookings, bookings } from '@/lib/db/schema';
 import { eq } from 'drizzle-orm';
-import { v4 as uuidv4 } from 'uuid';
-import { createCheckoutSession, getStripePaymentSource, StripePaymentConflict } from '@/lib/stripe';
-import { recordPaymentEvent } from '@/lib/payments/payment-summary';
+import { getStripePaymentSource, StripePaymentConflict } from '@/lib/stripe';
+import { refreshBookingCheckout } from '@/lib/payments/booking-checkout-refresh';
 import { withStripePaymentLock } from '@/lib/payments/stripe-payment-lock';
 
 /**
@@ -51,88 +50,23 @@ export async function POST(
   [booking] = await db.select().from(bookings).where(eq(bookings.id, booking.id)).limit(1);
   if (!booking) return NextResponse.json({ error: 'Booking not found' }, { status: 404 });
 
-  if (booking.paymentType !== 'full' && booking.paymentType !== 'stripe') {
-    return NextResponse.json(
-      { error: `Booking is not configured for full Stripe payment (paymentType: ${booking.paymentType})` },
-      { status: 400 }
-    );
-  }
-
-  if (!['awaiting_payment', 'payment_failed'].includes(booking.status)) {
-    return NextResponse.json(
-      { error: `Cannot retry payment in status: ${booking.status}` },
-      { status: 409 }
-    );
-  }
-
   const baseUrl = getAppOrigin();
-  const customerEmail = booking.customerEmail || 'phone-booking@tyrerescue.uk';
-
-  const checkout = await createCheckoutSession(
-    Number(booking.totalAmount),
-    {
-      bookingId: booking.id,
-      refNumber: booking.refNumber,
-      customerEmail,
-      source: getStripePaymentSource(request),
-    },
-    {
-      existingStripeRef: booking.stripePiId,
-      successUrl: `${baseUrl}/admin/bookings/${booking.refNumber}?stripe=success`,
-      cancelUrl: `${baseUrl}/admin/bookings/${booking.refNumber}?stripe=cancelled`,
-    }
-  );
-  const expectedAmountPence = Math.round(Number(booking.totalAmount) * 100);
-  if (checkout.amountInPence !== expectedAmountPence) {
+  const refreshed = await refreshBookingCheckout(booking, {
+    successUrl: `${baseUrl}/admin/bookings/${booking.refNumber}?stripe=success`,
+    cancelUrl: `${baseUrl}/admin/bookings/${booking.refNumber}?stripe=cancelled`,
+    source: getStripePaymentSource(request),
+    kind: 'quick_book_checkout_retry',
+  });
+  if (!refreshed.ok) {
     return NextResponse.json(
-      {
-        error: 'Payment amount mismatch',
-        code: 'PAYMENT_AMOUNT_MISMATCH',
-      },
-      { status: 500 },
+      { error: refreshed.error, ...(refreshed.code ? { code: refreshed.code } : {}) },
+      { status: refreshed.status },
     );
   }
-
-  await db
-    .update(bookings)
-    .set({ stripePiId: checkout.paymentIntentId || checkout.sessionId })
-    .where(eq(bookings.id, booking.id));
-
-  await db.insert(payments).values({
-    id: uuidv4(),
-    bookingId: booking.id,
-    stripePiId: checkout.paymentIntentId || checkout.sessionId,
-    amount: Number(booking.totalAmount).toFixed(2),
-    currency: 'gbp',
-    status: 'pending',
-    stripePayload: {
-      kind: 'quick_book_checkout_retry',
-      sessionId: checkout.sessionId,
-      checkoutUrl: checkout.checkoutUrl,
-      amountPence: checkout.amountInPence,
-    },
-  }).onConflictDoNothing();
-
-  await recordPaymentEvent({
-    bookingId: booking.id,
-    bookingRef: booking.refNumber,
-    eventType: 'link_sent',
-    paymentMethod: 'card_link',
-    linkStatus: 'sent',
-    amountPence: checkout.amountInPence,
-    currency: 'gbp',
-    stripeSessionId: checkout.sessionId,
-    stripePaymentIntentId: checkout.paymentIntentId,
-    stripeCheckoutUrl: checkout.checkoutUrl,
-    source: 'quick_book',
-    status: 'pending',
-    expiresAt: checkout.expiresAt,
-    metadata: { kind: 'quick_book_checkout_retry' },
-  });
 
   return NextResponse.json({
-    checkoutUrl: checkout.checkoutUrl,
-    sessionId: checkout.sessionId,
+    checkoutUrl: refreshed.checkoutUrl,
+    sessionId: refreshed.sessionId,
   });
   }).catch((error: unknown) => {
     if (error instanceof StripePaymentConflict) {

@@ -5,10 +5,11 @@
  * type it, confirm the size already on the quote, or say they cannot find it.
  * The answer is kept on the quote and the staff iPhones are told.
  *
- * The answer never changes the quote's tyres or price. Assisted Chat prices
- * the quote from the draft on the admin's phone, and a price changed here
- * would differ from the one the admin sees and sends. The admin adds the size
- * to the draft and asks for a price as usual.
+ * Saving the answer changes nothing else on the quote. Two things use it:
+ * Assisted Chat fills the size into the admin's draft, and the customer's own
+ * "Get price" on the link (lib/location-share/customer-price.ts) chooses the
+ * tyre for it. A customer who pays is charged the price they were shown, and
+ * a price that changed since is shown to them again before they pay.
  */
 import { extractQuickBookTyreLineSelections } from '@/lib/quick-book-pricing';
 import { displayTyreSize, parseTyreSizeInput } from '@/lib/tyre-size-input';

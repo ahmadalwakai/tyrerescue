@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { Box, Text, VStack, Spinner, Input, Button, Link } from '@chakra-ui/react';
 import { useParams } from 'next/navigation';
 import { TyreSizeStep, type TyreSizeOutcome } from './TyreSizeStep';
+import { PriceStep, readPriceStart, type PriceStart } from './PriceStep';
 
 type PageStatus =
   | 'LOADING'
@@ -21,7 +22,8 @@ type PageStatus =
   | 'TYRE_SIZE'
   | 'SIZE_DONE'
   | 'SIZE_UNKNOWN'
-  | 'SIZE_CLOSED';
+  | 'SIZE_CLOSED'
+  | 'PRICE';
 
 type TokenStatus = 'pending' | 'expired' | 'already_shared';
 
@@ -29,7 +31,14 @@ interface LocationShareGetResponse {
   status?: TokenStatus;
   customerName?: string;
   tyreStep?: unknown;
+  priceStep?: unknown;
   error?: unknown;
+}
+
+/** The location (and size) answer says whether "Get price" comes next. */
+function offersPrice(payload: unknown): boolean {
+  const step = asRecord(asRecord(payload)?.priceStep);
+  return step?.offer === true;
 }
 
 /** The server asks for the tyre size after the location when the job needs it. */
@@ -116,7 +125,16 @@ export default function LocatePage() {
   const [tyreStep, setTyreStep] = useState<TyreStep | null>(null);
   const [justShared, setJustShared] = useState(true);
   const [closedMessage, setClosedMessage] = useState<string | null>(null);
+  const [priceStart, setPriceStart] = useState<PriceStart | null>(null);
+  const [priceIntro, setPriceIntro] = useState('');
+  const [paymentCancelled, setPaymentCancelled] = useState(false);
   const shareInFlight = useRef(false);
+
+  const showPrice = useCallback((start: PriceStart, intro: string) => {
+    setPriceStart(start);
+    setPriceIntro(intro);
+    setStatus('PRICE');
+  }, []);
 
   // After the location is saved: the tyre size if the job needs it, otherwise
   // done. A retry whose first try was saved but lost on the way back is
@@ -134,10 +152,12 @@ export default function LocatePage() {
       setTyreStep(step);
       setJustShared(true);
       setStatus('TYRE_SIZE');
+    } else if (!alreadyShared && offersPrice(data)) {
+      showPrice({ state: 'offer', price: null }, 'Location received');
     } else {
       setStatus(alreadyShared ? 'ALREADY_SHARED' : 'SUCCESS');
     }
-  }, []);
+  }, [showPrice]);
 
   const finishTyreSize = useCallback((outcome: TyreSizeOutcome) => {
     if (outcome.kind === 'closed') {
@@ -145,11 +165,17 @@ export default function LocatePage() {
       setStatus('SIZE_CLOSED');
       return;
     }
+    if (outcome.priceOffer) {
+      showPrice({ state: 'offer', price: null }, 'Location and tyre size received');
+      return;
+    }
     setStatus(outcome.answer === 'unknown' ? 'SIZE_UNKNOWN' : 'SIZE_DONE');
-  }, []);
+  }, [showPrice]);
 
   useEffect(() => {
     async function checkToken() {
+      // Back from the payment page without paying.
+      setPaymentCancelled(new URLSearchParams(window.location.search).get('payment') === 'cancelled');
       try {
         const res = await fetch(`/api/location-share/${token}`);
         const data = (await readJson(res)) as LocationShareGetResponse | null;
@@ -161,10 +187,13 @@ export default function LocatePage() {
         setCustomerName(typeof data?.customerName === 'string' ? data.customerName : '');
         if (data?.status === 'already_shared') {
           const step = readTyreStep(data);
+          const price = readPriceStart(data?.priceStep);
           if (step) {
             setTyreStep(step);
             setJustShared(false);
             setStatus('TYRE_SIZE');
+          } else if (price) {
+            showPrice(price, 'Location received');
           } else {
             setStatus('ALREADY_SHARED');
           }
@@ -177,7 +206,7 @@ export default function LocatePage() {
       }
     }
     if (token) void checkToken();
-  }, [token]);
+  }, [showPrice, token]);
 
   const submitLocation = useCallback(async (lat: number, lng: number, address?: string) => {
     setStatus('SENDING_LOCATION');
@@ -413,6 +442,18 @@ export default function LocatePage() {
             title="Location shared"
             detail={closedMessage ?? 'Location shared. You can close this page now.'}
           />
+        )}
+
+        {status === 'PRICE' && priceStart && (
+          <VStack gap={5} w="100%">
+            <Box display="flex" alignItems="center" justifyContent="center" gap={2}>
+              <Box aria-hidden="true" w="18px" h="18px" borderRadius="full" bg="#22C55E" display="flex" alignItems="center" justifyContent="center">
+                <Box w="5px" h="9px" borderRight="2px solid #09090B" borderBottom="2px solid #09090B" transform="rotate(45deg)" mt="-2px" />
+              </Box>
+              <Text color="#A1A1AA" fontSize="sm">{priceIntro}</Text>
+            </Box>
+            <PriceStep token={token} start={priceStart} paymentCancelled={paymentCancelled} />
+          </VStack>
         )}
 
         {status === 'DENIED' && (

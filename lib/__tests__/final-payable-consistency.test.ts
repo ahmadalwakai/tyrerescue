@@ -168,7 +168,7 @@ describe('assisted chat final payable consistency', () => {
     expect(invoiceDomainSource).toContain('paidPence');
     expect(invoiceDomainSource).not.toContain('lineItems');
 
-    const finalizeSource = readSource('app/api/admin/quick-book/[id]/finalize/route.ts');
+    const finalizeSource = readSource('lib/quick-book-finalize.ts');
     expect(finalizeSource).toContain('totalAmount: breakdown.total.toFixed(2)');
     expect(finalizeSource).toContain('priceSnapshot: breakdown');
 
