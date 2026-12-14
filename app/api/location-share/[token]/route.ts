@@ -24,6 +24,8 @@ import {
   RATE_LIMITS,
   rateLimitedResponse,
 } from '@/lib/security';
+import { sendAdminOpsPushInBackground } from '@/lib/notifications/admin-ops-push';
+import { normalizePostcode, validateUkPostcode } from '@/lib/postcode';
 
 const submitSchema = z.object({
   lat: z.number().min(-90).max(90),
@@ -65,6 +67,39 @@ function resolvePricingContext(
   }
 
   return 'admin_quick_book';
+}
+
+const UK_POSTCODE_IN_TEXT = /\b([A-Z]{1,2}[0-9][A-Z0-9]?)\s*([0-9][A-Z]{2})\b/gi;
+
+/**
+ * The postcode inside an address, if it has one. An address ends with its
+ * postcode, and text before it can look like one ("A82 1st lay-by"), so the
+ * last valid match wins.
+ */
+function postcodeIn(text: string | null | undefined): string | null {
+  let found: string | null = null;
+  for (const match of text?.matchAll(UK_POSTCODE_IN_TEXT) ?? []) {
+    const postcode = `${match[1]} ${match[2]}`;
+    if (validateUkPostcode(postcode)) found = normalizePostcode(postcode);
+  }
+  return found;
+}
+
+/**
+ * What staff see on the lock screen: the customer, and the postcode that
+ * tells them which job it is. A lock screen can be read by anyone nearby, so
+ * the street address is never shown.
+ *
+ * A GPS share sends no address. The postcode on the quote is then the one the
+ * admin typed, which can be far from where the customer is now, so it is
+ * labelled as the quote's and never as "near".
+ */
+function locationSharedBody(customerName: string | null, sharedPostcode: string | null, quotePostcode: string | null): string {
+  const who = customerName?.trim() || 'The customer';
+  const where = sharedPostcode
+    ? ` near ${sharedPostcode}`
+    : quotePostcode ? ` (quote postcode ${quotePostcode})` : '';
+  return `${who} shared their location${where}. Open Assisted Chat to continue.`;
 }
 
 function getStoredDurationMinutes(breakdown: Record<string, unknown> | null): number | null {
@@ -350,6 +385,15 @@ export async function POST(
           updatedAt: new Date(),
         })
         .where(eq(quickBookings.id, booking.id));
+
+      // The admin who sent the link is waiting for this; tell the staff iPhones.
+      // A link is used once, so one share makes one alert.
+      sendAdminOpsPushInBackground({
+        kind: 'location_shared',
+        title: 'Customer location received',
+        body: locationSharedBody(booking.customerName, postcodeIn(parsed.data.address), postcodeIn(booking.locationPostcode)),
+        data: { quickBookingId: booking.id },
+      });
 
       return NextResponse.json({ success: true, distanceKm, ...schedule });
     });

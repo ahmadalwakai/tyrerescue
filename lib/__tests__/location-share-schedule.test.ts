@@ -9,10 +9,17 @@ const state = vi.hoisted(() => ({
   garageDistance: vi.fn(),
   driverDistance: vi.fn(),
   weather: vi.fn(),
+  opsPush: vi.fn(),
+  saved: vi.fn(),
+  failUpdate: false,
 }));
+vi.mock('@/lib/notifications/admin-ops-push', () => ({ sendAdminOpsPushInBackground: (...args: unknown[]) => state.opsPush(...args) }));
 vi.mock('@/lib/db', () => ({ db: {
   select: () => ({ from: () => ({ where: () => ({ limit: async () => [state.booking] }) }) }),
-  update: () => ({ set: (patch: Record<string, unknown>) => ({ where: async () => { state.patches.push(patch); } }) }),
+  update: () => ({ set: (patch: Record<string, unknown>) => ({ where: async () => {
+    if (state.failUpdate) throw new Error('database unavailable');
+    state.patches.push(patch); state.saved();
+  } }) }),
 } }));
 vi.mock('@/lib/payments/stripe-payment-lock', () => ({ withStripePaymentLock: async (key: string, work: () => Promise<unknown>) => { state.locks.push(key); return work(); } }));
 vi.mock('@/lib/security', () => ({
@@ -57,6 +64,9 @@ beforeEach(() => {
   state.garageDistance.mockReset().mockResolvedValue(distance);
   state.driverDistance.mockReset().mockResolvedValue(distance);
   state.weather.mockReset().mockResolvedValue({ current: true });
+  state.opsPush.mockReset();
+  state.saved.mockReset();
+  state.failUpdate = false;
 });
 afterEach(() => vi.useRealTimers());
 
@@ -104,4 +114,70 @@ it('keeps the vehicle saved on the quote', async () => {
   state.booking.priceBreakdown = { ...timing, vehicle };
   expect((await submit()).status).toBe(200);
   expect(state.patches[0].priceBreakdown).toMatchObject({ vehicle });
+});
+
+const share = (body: Record<string, unknown>) => POST(new Request('https://example.test/api/location-share/' + token, {
+  method: 'POST', body: JSON.stringify({ lat: 55.86, lng: -4.25, ...body }),
+}), { params: Promise.resolve({ token }) });
+
+it('tells the staff iPhones once the customer has shared their location', async () => {
+  state.booking.customerName = 'Sam Driver';
+  state.booking.locationPostcode = 'G2 2BB';
+  expect((await share({ address: '12 High Street, Glasgow g11aa, UK' })).status).toBe(200);
+  expect(state.opsPush).toHaveBeenCalledOnce();
+  expect(state.opsPush).toHaveBeenCalledWith({
+    kind: 'location_shared',
+    title: 'Customer location received',
+    // The postcode the customer typed, never their street address.
+    body: 'Sam Driver shared their location near G1 1AA. Open Assisted Chat to continue.',
+    data: { quickBookingId: 'quick-1' },
+  });
+  // The alert follows the saved location, never precedes it.
+  expect(state.saved).toHaveBeenCalledOnce();
+  expect(state.saved.mock.invocationCallOrder[0]).toBeLessThan(state.opsPush.mock.invocationCallOrder[0]);
+});
+
+it('labels the postcode as the quote\'s when the share came from GPS, and copes without a name', async () => {
+  // The locate page sends coordinates only, with no address.
+  state.booking.customerName = '  ';
+  state.booking.locationPostcode = 'g311pd';
+  expect((await share({})).status).toBe(200);
+  expect(state.opsPush.mock.calls[0][0].body).toBe('The customer shared their location (quote postcode G31 1PD). Open Assisted Chat to continue.');
+});
+
+it('leaves the place out when neither the address nor the quote has a postcode', async () => {
+  state.booking.customerName = 'Sam';
+  expect((await share({ address: 'Unit 4, Somewhere Lane' })).status).toBe(200);
+  expect(state.opsPush.mock.calls[0][0].body).toBe('Sam shared their location. Open Assisted Chat to continue.');
+});
+
+it.each([
+  ['M8 2nd exit, near G51 4BN', 'G51 4BN'],
+  ['B4 2nd floor, Glasgow G2 1AA', 'G2 1AA'],
+  ['On the A82 1st lay-by', 'A82 1ST'],
+  ['Flat 3/2, 10 Argyle St, Glasgow G2 8AG', 'G2 8AG'],
+])('takes the last postcode in a typed address: %s', async (address, postcode) => {
+  state.booking.customerName = 'Sam';
+  expect((await share({ address })).status).toBe(200);
+  expect(state.opsPush.mock.calls[0][0].body).toBe(`Sam shared their location near ${postcode}. Open Assisted Chat to continue.`);
+});
+
+it('sends no alert when the location was not saved', async () => {
+  state.booking.locationLinkUsed = true;
+  expect((await submit()).status).toBe(409);
+  state.booking.locationLinkUsed = false;
+  state.booking.locationLinkExpiry = new Date('2026-07-21T08:00:00Z');
+  expect((await submit()).status).toBe(410);
+  state.booking.locationLinkExpiry = new Date('2026-07-21T11:00:00Z');
+  state.booking.bookingId = 'confirmed-booking';
+  expect((await submit()).status).toBe(409);
+  state.booking.bookingId = null;
+  state.available = false;
+  expect((await submit()).status).toBe(409);
+  state.available = true;
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  state.failUpdate = true;
+  expect((await submit()).status).toBe(503);
+  expect(state.patches).toHaveLength(0);
+  expect(state.opsPush).not.toHaveBeenCalled();
 });

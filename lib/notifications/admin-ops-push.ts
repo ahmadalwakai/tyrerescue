@@ -1,4 +1,5 @@
 import { after } from 'next/server';
+import { ASSISTED_CHAT_IOS_LOCATION_SHARED_SOUND } from './admin-notification-sound';
 import { sendAdminExpoPushWithResult, type ExpoPushSendResult } from './expo-admin-push';
 
 /**
@@ -9,7 +10,8 @@ import { sendAdminExpoPushWithResult, type ExpoPushSendResult } from './expo-adm
  * so an alert sent only that way is not seen by anyone. The staff phones do
  * receive pushes, through the relay the booking alerts use. The few alerts
  * that ask someone to act (a scheduled job failed, the daily stock check, a
- * booking whose tyres did not come off stock) go there as well.
+ * booking whose tyres did not come off stock, a customer who has just shared
+ * their location) go there as well.
  *
  * The released Assisted Chat app shows a push of a type it does not know as an
  * ordinary banner, and a tap on it just opens the app.
@@ -21,7 +23,12 @@ const MAX_TITLE_LENGTH = 80;
 /** A lock screen shows about four lines; the rest is in the admin inbox. */
 const MAX_BODY_LENGTH = 320;
 
-export type AdminOpsPushKind = 'cron_failed' | 'stock_watchdog' | 'booking_stock_alert';
+export type AdminOpsPushKind = 'cron_failed' | 'stock_watchdog' | 'booking_stock_alert' | 'location_shared';
+
+/** An alert kind with a sound of its own, so staff know what it is without looking. */
+const KIND_SOUNDS: Partial<Record<AdminOpsPushKind, string>> = {
+  location_shared: ASSISTED_CHAT_IOS_LOCATION_SHARED_SOUND,
+};
 
 export interface AdminOpsPushInput {
   kind: AdminOpsPushKind;
@@ -43,7 +50,7 @@ export async function sendAdminOpsPush(input: AdminOpsPushInput): Promise<ExpoPu
       platforms: ['ios'],
       channelId: 'booking_updates',
       ttl: OPS_PUSH_TTL_SECONDS,
-      ...(input.silent ? { sound: null } : {}),
+      ...(input.silent ? { sound: null } : KIND_SOUNDS[input.kind] ? { sound: KIND_SOUNDS[input.kind] } : {}),
     });
     // The relay is silent when no phone is signed in. An alert that reached
     // nobody must at least leave a line in the logs.

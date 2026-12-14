@@ -51,6 +51,20 @@ describe('operational alerts to the staff iPhones', () => {
     expect(state.send.mock.calls[0][0].sound).toBeNull();
   });
 
+  it('rings a shared location with its own sound, unless the alert is silent', async () => {
+    state.send.mockResolvedValue(accepted);
+
+    await sendAdminOpsPush({ kind: 'location_shared', title: 'Customer location received', body: 'b', data: { quickBookingId: 'q-1' } });
+    expect(state.send.mock.calls[0][0]).toMatchObject({
+      sound: 'location_shared.wav',
+      data: { quickBookingId: 'q-1', type: 'location_shared' },
+      platforms: ['ios'],
+    });
+
+    await sendAdminOpsPush({ kind: 'location_shared', title: 't', body: 'b', silent: true });
+    expect(state.send.mock.calls[1][0].sound).toBeNull();
+  });
+
   it('keeps extra data but never lets it replace the kind', async () => {
     state.send.mockResolvedValue(accepted);
 
