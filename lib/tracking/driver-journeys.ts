@@ -35,7 +35,8 @@ function stateOf(row: Observation): ObservationState {
 function candidateOf(row: typeof bookings.$inferSelect): CandidateBooking {
   return { id: row.id, refNumber: row.refNumber, lat: Number(row.lat), lng: Number(row.lng),
     status: row.status, scheduledAt: row.scheduledAt?.toISOString() ?? null,
-    createdAt: row.createdAt?.toISOString() ?? '', bookingType: row.bookingType, driverId: row.driverId ?? null };
+    createdAt: row.createdAt?.toISOString() ?? '', bookingType: row.bookingType, driverId: row.driverId ?? null,
+    assignedAt: row.assignedAt?.toISOString() ?? null, enRouteAt: row.enRouteAt?.toISOString() ?? null };
 }
 
 /**
@@ -53,16 +54,21 @@ function seededMonitor(fixes: GeoFix[], booking: { lat: unknown; lng: unknown },
 
 // Recheck in the mutating statement, so cancellation/rescheduling/offline or an
 // assignment change that races a preceding SELECT cannot confirm a journey or
-// create/send an update. A booking with no driver is fine for a question and for
-// a journey an admin confirmed; a journey the assignment started needs the
-// booking to still be this driver's.
-function currentEligibility(now: number) {
+// create/send an update. A question is only for a booking with no driver; a
+// journey an admin confirmed may also have none; a journey the assignment
+// started needs the booking to still be this driver's. Promoting a question
+// because he was assigned needs the booking to be his.
+function currentEligibility(now: number, purpose: 'current' | 'promote' = 'current') {
+  const assignment = purpose === 'promote'
+    ? sql`current_booking.driver_id = driver_journey_observations.driver_id`
+    : sql`((driver_journey_observations.status = 'pending' AND current_booking.driver_id IS NULL)
+        OR (driver_journey_observations.status <> 'pending'
+          AND (current_booking.driver_id = driver_journey_observations.driver_id
+            OR (current_booking.driver_id IS NULL AND driver_journey_observations.responded_by IS NOT NULL))))`;
   return sql`EXISTS (
     SELECT 1 FROM bookings current_booking JOIN drivers current_driver ON current_driver.id = driver_journey_observations.driver_id
     WHERE current_booking.id = driver_journey_observations.booking_id AND current_driver.is_online = true
-      AND (current_booking.driver_id = driver_journey_observations.driver_id
-        OR (current_booking.driver_id IS NULL
-          AND (driver_journey_observations.status = 'pending' OR driver_journey_observations.responded_by IS NOT NULL)))
+      AND ${assignment}
       AND current_booking.status IN ('awaiting_payment','payment_failed','paid','deposit_paid','driver_assigned','en_route')
       AND to_char(COALESCE(current_booking.scheduled_at,current_booking.created_at) AT TIME ZONE 'Europe/London','YYYY-MM-DD') = ${ukServiceDay(now)}
       AND driver_journey_observations.service_day = ${ukServiceDay(now)}
@@ -157,8 +163,7 @@ export async function processDriverJourneyFix(driverId: string, fix: GeoFix): Pr
             ...(matchingEvidence ? { distanceMeters: matchingEvidence.distanceMeters } : {}) },
           revision: active.revision + 1 })
           .where(and(eq(driverJourneyObservations.id, active.id), eq(driverJourneyObservations.revision, active.revision),
-            eq(driverJourneyObservations.status, 'pending'), currentEligibility(now),
-            sql`EXISTS (SELECT 1 FROM bookings assigned WHERE assigned.id = ${driverJourneyObservations.bookingId} AND assigned.driver_id = ${driverId}::uuid)`))
+            eq(driverJourneyObservations.status, 'pending'), currentEligibility(now, 'promote')))
           .returning({ id: driverJourneyObservations.id });
         if (confirmed) {
           await db.update(driverJourneyEvents).set({ readAt: new Date(now) })
@@ -259,8 +264,11 @@ async function updateConfirmedObservation(row: Observation, fix: GeoFix, booking
   const driftedAway = row.respondedBy === null && hasDriftedAway(state.closestMeters, state.distanceMeters);
   // Stop and ETA episodes are claimed in the same SQL statement as state.
   // A conflicting administrator decision / GPS request cannot emit a phantom event.
+  // "Near" is said once per driver, job and day, even if a watch ends and a new
+  // one starts (he drove away and came back).
   const events = driftedAway ? [] : evaluation.events.map((kind) => ({ kind,
-    key: `${row.id}:${kind}:${kind === 'near' ? 'once' : evaluation.state.stationarySince ?? fix.at}` }));
+    key: kind === 'near' ? `${row.driverId}:${row.bookingId}:${row.serviceDay}:near`
+      : `${row.id}:${kind}:${evaluation.state.stationarySince ?? fix.at}` }));
   await db.execute(sql`
     WITH changed AS (
       UPDATE driver_journey_observations SET state = ${JSON.stringify(state)}::jsonb,

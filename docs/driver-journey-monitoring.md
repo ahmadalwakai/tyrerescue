@@ -12,8 +12,10 @@ payment, price, stock, booking status, assignment, or customer tracking.
 2. Repeated location evidence suggests a driver is approaching a booking or is
    already nearby. What happens next depends on the booking's assignment:
    - **Assigned to this driver:** assigning him already answers the question, so
-     the journey is monitored at once, with no question and no push. This needs
-     the job to be his *target*: the job he marked en route in the driver app,
+     the journey is monitored at once, with no question to answer (the near and
+     stopped alerts below still come). This needs
+     the job to be his *target*: the job he marked en route in the driver app
+     after it was assigned to him (a job handed over already en route does not count),
      or else his only job that is due now. A job is due when it is ASAP, marked
      en route, or its slot is no more than 90 minutes away. With two due jobs
      and neither marked en route, nothing is monitored until he marks one.
@@ -55,7 +57,9 @@ an event ID; it never authorises a decision or supplies trusted booking details.
   are needed. A missing route never becomes a straight-line ETA estimate.
 - Stops require previous travel, continuous samples no more than 60 seconds
   apart, a stable 25 m area and low/unknown speed. Arrival within 75 m suppresses
-  stop alerts. Missing GPS is never evidence that a driver has stopped.
+  stop alerts, and no stop alert is sent within 300 m of the pin (a pin from a
+  postcode alone can sit well away from the car). The near alert is sent once
+  per driver, job and day. Missing GPS is never evidence that a driver has stopped.
 - Native requests ask for stationary updates every 20 seconds. iOS/Android
   control actual background delivery. Force quit, missing permissions, battery
   restrictions or connectivity may interrupt evidence and delay/miss an alert.

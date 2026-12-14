@@ -206,6 +206,23 @@ describe('confirmed journey continuous stop monitor', () => {
     expect(result.state.stationarySince).toBe(now + 20_000);
     expect(step(result.state, fix(100, 170, { speed: 0 })).events).toEqual([]);
   });
+  it('sends no stop alert within 300 m of the pin, where a postcode-only pin can be off the car', () => {
+    const parkAt = (east: number) => {
+      let state = step(initialJourneyMonitorState(), fix(east - 200, 0)).state;
+      state = step(state, fix(east - 100, 10)).state;
+      state = step(state, fix(east, 20, { speed: 0 })).state;
+      const events: string[] = [];
+      for (const seconds of [50, 80, 110, 140, 141]) {
+        const result = step(state, fix(east, seconds, { speed: 0 }));
+        events.push(...result.events);
+        state = result.state;
+      }
+      return { events, arrived: state.arrived };
+    };
+    expect(parkAt(1_900)).toEqual({ events: [], arrived: false }); // 100 m short of the pin, working on the car
+    expect(parkAt(1_720)).toEqual({ events: [], arrived: false });
+    expect(parkAt(1_650)).toEqual({ events: ['stopped'], arrived: false }); // 350 m short: a real stop on the way
+  });
   it('does not interpret a stationary parked driver before travel as a stopped journey', () => {
     let state = initialJourneyMonitorState();
     for (const seconds of [0, 30, 60, 90, 120, 150, 180]) {
@@ -296,13 +313,20 @@ describe('an assigned driver is not asked about', () => {
   });
 
   it('does not count a job booked for later in the day until its slot is near', () => {
-    const target = (...items: Array<Pick<CandidateBooking, 'id' | 'driverId' | 'status' | 'scheduledAt'>>) =>
+    const target = (...items: Array<Pick<CandidateBooking, 'id' | 'driverId' | 'status' | 'scheduledAt' | 'assignedAt' | 'enRouteAt'>>) =>
       driverAssignments(items, 'driver-a', at).target;
     expect(target(job('later', 'driver_assigned', { scheduledAt: inMinutes(180) }))).toBeNull();
     expect(target(job('soon', 'driver_assigned', { scheduledAt: inMinutes(60) }))).toBe('soon');
     expect(target(job('late', 'driver_assigned', { scheduledAt: inMinutes(-30) }))).toBe('late');
     // Marked en route, it counts whatever the slot says.
     expect(target(job('later', 'en_route', { scheduledAt: inMinutes(180) }))).toBe('later');
+    // A job the office handed him already en route (another driver marked it) is
+    // not one he marked: it is due, but does not say where he is going.
+    const handedOver = job('handed', 'en_route', { assignedAt: inMinutes(-5), enRouteAt: inMinutes(-40) });
+    expect(target(handedOver)).toBe('handed');
+    expect(target(job('mine', 'driver_assigned'), handedOver)).toBeNull();
+    expect(driverAssignments([job('mine', 'driver_assigned'), handedOver], 'driver-a', at).enRoute.size).toBe(0);
+    expect(target(job('mine', 'driver_assigned'), { ...handedOver, enRouteAt: inMinutes(-1) })).toBe('handed');
     // An ASAP job now and a booked job this evening: the ASAP one is where he is going.
     expect(target(job('asap', 'driver_assigned'), job('evening', 'driver_assigned', { scheduledAt: inMinutes(300) }))).toBe('asap');
   });

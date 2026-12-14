@@ -40,6 +40,7 @@ vi.mock('@/lib/notifications/create-admin-notification', () => ({ createAdminNot
 const push = vi.hoisted(() => vi.fn(async (input: { title: string }) => ({ accepted: input.title ? 1 : 0, failed: 0, unavailable: false })));
 vi.mock('@/lib/notifications/admin-status-push', () => ({ sendAdminStatusUpdatePushWithResult: push }));
 
+import { getDirections } from '@/lib/mapbox';
 import { decideDriverJourney, processDriverJourneyFix } from '@/lib/tracking/driver-journeys';
 
 const driverA = '30000000-0000-4000-8000-00000000000a';
@@ -79,6 +80,7 @@ beforeEach(async () => {
   position = 0;
   state.beforeExecute = null;
   push.mockClear();
+  vi.mocked(getDirections).mockResolvedValue(null);
   await pg.exec(`TRUNCATE driver_journey_events, driver_journey_observations, driver_journey_states, bookings, drivers, users CASCADE;
     INSERT INTO users (id, name) VALUES ('${admin}', 'Admin'), ('20000000-0000-4000-8000-00000000000a', 'Driver A'), ('20000000-0000-4000-8000-00000000000b', 'Driver B');
     INSERT INTO drivers (id, user_id, is_online) VALUES ('${driverA}', '20000000-0000-4000-8000-00000000000a', TRUE), ('${driverB}', '20000000-0000-4000-8000-00000000000b', TRUE);`);
@@ -183,6 +185,46 @@ describe('assigned drivers are watched, not asked about (real PostgreSQL)', () =
     await drive(1);
     expect((await journeys()).map((row) => [row.booking_id, row.status]))
       .toEqual([[first, 'ended'], [second, 'confirmed']]);
+  });
+
+  it('keeps watching his job when the office hands him another driver\'s job that was already en route', async () => {
+    const own = await job(2_000, driverA);
+    await drive(5);
+    const handed = await job(-4_000, driverA, 'en_route');
+    await pg.query('UPDATE bookings SET en_route_at = $1, assigned_at = $2 WHERE id = $3',
+      [new Date(start - 1_800_000), new Date(start), handed]);
+    await drive(2);
+    expect((await journeys()).map((row) => [row.booking_id, row.status])).toEqual([[own, 'confirmed']]);
+  });
+
+  it('sends no stopped alert while he works 100 m short of a rough pin', async () => {
+    await job(2_000, driverA);
+    await drive(20); // stops 100 m short of the pin
+    await drive(14, 0);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it('says "near" once per driver, job and day, even when the watch restarts', async () => {
+    vi.mocked(getDirections).mockResolvedValue({ duration: 200, distance: 1_500 } as Awaited<ReturnType<typeof getDirections>>);
+    const own = await job(2_000, driverA);
+    await drive(5);
+    await drive(14); // two road ETA checks under five minutes
+    const nearPushes = () => push.mock.calls.filter(([input]) => input.title === 'Driver within 5 minutes').length;
+    expect(nearPushes()).toBe(1);
+    await drive(25, -300); // drives well away: the watch ends
+    await drive(20, 300); // and comes back: a new watch starts
+    expect((await journeys()).map((row) => [row.booking_id, row.status])).toEqual([[own, 'ended'], [own, 'confirmed']]);
+    await drive(14);
+    expect(nearPushes()).toBe(1);
+  });
+
+  it('does not take a No for a question whose job has just been assigned to that driver', async () => {
+    const open = await job(2_000, null);
+    await drive(5);
+    const [question] = await journeys();
+    await pg.query('UPDATE bookings SET driver_id = $1 WHERE id = $2', [driverA, open]);
+    vi.setSystemTime(Date.now() + 1_000);
+    expect(await decideDriverJourney(question.id, 'no', admin)).toBeNull();
   });
 
   it('does not watch a job booked for this evening, but does one whose slot is near', async () => {

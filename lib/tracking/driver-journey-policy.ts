@@ -22,6 +22,9 @@ export interface CandidateBooking {
   bookingType: string;
   /** The driver an admin assigned to the booking, if any. */
   driverId?: string | null;
+  /** When the current driver was assigned, and when the job was marked en route. */
+  assignedAt?: string | null;
+  enRouteAt?: string | null;
 }
 
 export interface JourneyDestination { lat: number; lng: number }
@@ -56,6 +59,8 @@ const NEARBY_RADIUS_METERS = 500;
 const STATIONARY_NEARBY_RADIUS_METERS = 150;
 const ARRIVAL_RADIUS_METERS = 75;
 const STOP_DURATION_MS = 120_000;
+/** No stop alert this close to the pin: a postcode-only pin can sit well off the car. */
+const STOP_SUPPRESS_RADIUS_METERS = 300;
 const ROAD_ETA_THRESHOLD_SECONDS = 300;
 const MIN_ETA_CHECK_INTERVAL_MS = 20_000;
 const MAX_ETA_CHECK_GAP_MS = 120_000;
@@ -209,6 +214,17 @@ export interface DriverAssignments {
   enRoute: ReadonlySet<string>;
 }
 
+/**
+ * En route because he marked it, not because the office handed him a job another
+ * driver had already marked en route (a reassignment keeps the status).
+ */
+function markedEnRouteByHim(booking: Pick<CandidateBooking, 'status' | 'assignedAt' | 'enRouteAt'>): boolean {
+  if (booking.status !== 'en_route') return false;
+  const assigned = booking.assignedAt ? Date.parse(booking.assignedAt) : NaN;
+  const enRoute = booking.enRouteAt ? Date.parse(booking.enRouteAt) : NaN;
+  return !(Number.isFinite(assigned) && Number.isFinite(enRoute) && assigned > enRoute);
+}
+
 function isDue(booking: Pick<CandidateBooking, 'status' | 'scheduledAt'>, now: number): boolean {
   if (booking.status === 'en_route' || !booking.scheduledAt) return true;
   const slot = Date.parse(booking.scheduledAt);
@@ -224,12 +240,12 @@ function isDue(booking: Pick<CandidateBooking, 'status' | 'scheduledAt'>, now: n
  * past it in the morning starts nothing.
  */
 export function driverAssignments(
-  bookings: ReadonlyArray<Pick<CandidateBooking, 'id' | 'driverId' | 'status' | 'scheduledAt'>>,
+  bookings: ReadonlyArray<Pick<CandidateBooking, 'id' | 'driverId' | 'status' | 'scheduledAt' | 'assignedAt' | 'enRouteAt'>>,
   driverId: string,
   now: number,
 ): DriverAssignments {
   const open = bookings.filter((booking) => booking.driverId === driverId && OPEN_JOURNEY_STATUSES.has(booking.status));
-  const enRoute = open.filter((booking) => booking.status === 'en_route');
+  const enRoute = open.filter(markedEnRouteByHim);
   const due = open.filter((booking) => isDue(booking, now));
   const target = enRoute.length === 1 ? enRoute[0].id : enRoute.length === 0 && due.length === 1 ? due[0].id : null;
   return { target, due: new Set(due.map((booking) => booking.id)), enRoute: new Set(enRoute.map((booking) => booking.id)) };
@@ -382,7 +398,8 @@ export function advanceJourneyMonitor(
     next.stationaryAnchor = { ...fix };
     next.stationarySince = fix.at;
   }
-  if (next.stationarySince !== null && fix.at - next.stationarySince > STOP_DURATION_MS && !next.stopSent) {
+  if (next.stationarySince !== null && fix.at - next.stationarySince > STOP_DURATION_MS && !next.stopSent
+    && distance(fix, destination) > STOP_SUPPRESS_RADIUS_METERS) {
     next.stopSent = true;
     events.push('stopped');
   }
