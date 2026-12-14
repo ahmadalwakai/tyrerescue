@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { QuickBookWorkspaceError, resolveQuickBookWorkspace, withQuickBookWorkspace } from '@/lib/quick-book-workspace';
+import { withCustomerTyreReport } from '@/lib/location-share/customer-tyre-size';
 import { QuickBookScheduleError, readQuickBookSchedule, resolveQuickBookSchedule, resolveQuickBookPricingContext, validateQuickBookSchedule, withQuickBookSchedule } from '@/lib/quick-book-schedule';
 import { requireAdminMobile } from '@/lib/auth';
 import { db } from '@/lib/db';
@@ -546,9 +547,10 @@ export async function PATCH(
     );
   }
 
-  updateData.priceBreakdown = withQuickBookWorkspace(withQuickBookSchedule(
+  // The customer's answer from the location link is kept through a reprice.
+  updateData.priceBreakdown = withCustomerTyreReport(withQuickBookWorkspace(withQuickBookSchedule(
     (updateData.priceBreakdown ?? existingBreakdown ?? {}) as Record<string, unknown>, schedule,
-  ), workspace);
+  ), workspace), existingBreakdown);
   if (timingChanged) {
     await drizzle(lockClient).transaction(async (tx) => {
       await tx.update(quickBookings).set(updateData).where(eq(quickBookings.id, id));

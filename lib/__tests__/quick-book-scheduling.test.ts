@@ -127,6 +127,23 @@ describe('scheduled quick booking route lifecycle', () => {
     expect(history).toMatchObject({ actorUserId: adminId, actorRole: 'admin' });
     expect(invoice).toMatchObject({ createdBy: adminId, updatedBy: adminId });
   });
+  it('keeps the customer\'s tyre size answer when the admin reprices the draft', async () => {
+    const customerTyreReport = { answer: 'size', sizes: ['205/55/R16'], at: '2026-06-01T07:59:00.000Z' };
+    await seedQuick({ ...schedule, customerTyreReport });
+    const repriced = await PATCH(request('PATCH', { adminAdjustmentAmount: 5 }), context);
+    expect(repriced.status).toBe(200);
+    expect(state.pricing).toHaveBeenCalled();
+    expect((await repriced.json()).booking.priceBreakdown).toMatchObject({ customerTyreReport });
+  });
+  it('keeps the customer\'s tyre size answer through finalize, so a cancelled finalize does not ask again', async () => {
+    const customerTyreReport = { answer: 'confirm', sizes: ['205/55/R16'], at: '2026-06-01T07:59:00.000Z' };
+    await seedQuick({ ...schedule, customerTyreReport });
+    const response = await finalize(request('POST', { paymentMethod: 'cash', ...schedule }), context);
+    expect(response.status).toBe(200);
+    const [quick] = await state.db.select().from(schema.quickBookings);
+    expect(quick.bookingId).not.toBeNull();
+    expect(quick.priceBreakdown).toMatchObject({ customerTyreReport });
+  });
   it('rejects an unknown workspace and prevents another workspace from relabeling a saved draft', async () => {
     const invalid = await create(request('POST', baseBody, 'untrusted-workspace'));
     expect(invalid.status).toBe(400); expect((await invalid.json()).code).toBe('INVALID_WORKSPACE');

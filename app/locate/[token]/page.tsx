@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Box, Text, VStack, Spinner, Input, Button, Link } from '@chakra-ui/react';
 import { useParams } from 'next/navigation';
+import { TyreSizeStep, type TyreSizeOutcome } from './TyreSizeStep';
 
 type PageStatus =
   | 'LOADING'
@@ -16,19 +17,33 @@ type PageStatus =
   | 'INVALID'
   | 'ALREADY_SHARED'
   | 'FAILED'
-  | 'DENIED';
+  | 'DENIED'
+  | 'TYRE_SIZE'
+  | 'SIZE_DONE'
+  | 'SIZE_UNKNOWN'
+  | 'SIZE_CLOSED';
 
 type TokenStatus = 'pending' | 'expired' | 'already_shared';
 
 interface LocationShareGetResponse {
   status?: TokenStatus;
   customerName?: string;
+  tyreStep?: unknown;
   error?: unknown;
 }
 
-interface LocationSharePostResponse {
-  success?: boolean;
-  error?: unknown;
+/** The server asks for the tyre size after the location when the job needs it. */
+interface TyreStep {
+  quoteSizes: string[];
+}
+
+function readTyreStep(payload: unknown): TyreStep | null {
+  const step = asRecord(asRecord(payload)?.tyreStep);
+  if (!step || step.ask !== true) return null;
+  const quoteSizes = Array.isArray(step.quoteSizes)
+    ? step.quoteSizes.filter((size): size is string => typeof size === 'string' && size.trim() !== '')
+    : [];
+  return { quoteSizes };
 }
 
 interface MapboxGeocodeResponse {
@@ -94,11 +109,44 @@ export default function LocatePage() {
   const params = useParams();
   const tokenParam = params.token;
   const token = typeof tokenParam === 'string' ? tokenParam : Array.isArray(tokenParam) ? tokenParam[0] ?? '' : '';
-  const [status, setStatus] = useState<PageStatus>('LOADING');
+  const [status, setStatus] = useState<PageStatus>(token ? 'LOADING' : 'INVALID');
   const [customerName, setCustomerName] = useState('');
   const [manualAddress, setManualAddress] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [tyreStep, setTyreStep] = useState<TyreStep | null>(null);
+  const [justShared, setJustShared] = useState(true);
+  const [closedMessage, setClosedMessage] = useState<string | null>(null);
   const shareInFlight = useRef(false);
+
+  // After the location is saved: the tyre size if the job needs it, otherwise
+  // done. A retry whose first try was saved but lost on the way back is
+  // answered "already shared", and carries on the same way.
+  const handleLocationResponse = useCallback(async (res: Response, fallbackError: string) => {
+    const data = await readJson(res);
+    const alreadyShared = res.status === 409 && asRecord(data)?.code === 'ALREADY_SHARED';
+    if (!res.ok && !alreadyShared) {
+      setErrorMsg(errorMessageFromPayload(data, fallbackError));
+      setStatus('FAILED');
+      return;
+    }
+    const step = readTyreStep(data);
+    if (step) {
+      setTyreStep(step);
+      setJustShared(true);
+      setStatus('TYRE_SIZE');
+    } else {
+      setStatus(alreadyShared ? 'ALREADY_SHARED' : 'SUCCESS');
+    }
+  }, []);
+
+  const finishTyreSize = useCallback((outcome: TyreSizeOutcome) => {
+    if (outcome.kind === 'closed') {
+      setClosedMessage(outcome.message);
+      setStatus('SIZE_CLOSED');
+      return;
+    }
+    setStatus(outcome.answer === 'unknown' ? 'SIZE_UNKNOWN' : 'SIZE_DONE');
+  }, []);
 
   useEffect(() => {
     async function checkToken() {
@@ -110,8 +158,18 @@ export default function LocatePage() {
           return;
         }
         if (data?.status === 'expired') { setStatus('EXPIRED'); return; }
-        if (data?.status === 'already_shared') { setStatus('ALREADY_SHARED'); return; }
         setCustomerName(typeof data?.customerName === 'string' ? data.customerName : '');
+        if (data?.status === 'already_shared') {
+          const step = readTyreStep(data);
+          if (step) {
+            setTyreStep(step);
+            setJustShared(false);
+            setStatus('TYRE_SIZE');
+          } else {
+            setStatus('ALREADY_SHARED');
+          }
+          return;
+        }
         setStatus('PENDING');
       } catch {
         setErrorMsg('We could not load this location request. Please try again.');
@@ -119,7 +177,6 @@ export default function LocatePage() {
       }
     }
     if (token) void checkToken();
-    else setStatus('INVALID');
   }, [token]);
 
   const submitLocation = useCallback(async (lat: number, lng: number, address?: string) => {
@@ -131,20 +188,14 @@ export default function LocatePage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ lat, lng, ...(address?.trim() ? { address: address.trim() } : {}) }),
       });
-      if (res.ok) {
-        setStatus('SUCCESS');
-      } else {
-        const data = (await readJson(res)) as LocationSharePostResponse | null;
-        setErrorMsg(errorMessageFromPayload(data, 'We could not share your location.'));
-        setStatus('FAILED');
-      }
+      await handleLocationResponse(res, 'We could not share your location.');
     } catch {
       setErrorMsg('Network error. Please try again.');
       setStatus('FAILED');
     } finally {
       shareInFlight.current = false;
     }
-  }, [token]);
+  }, [handleLocationResponse, token]);
 
   const handleShare = useCallback(async () => {
     if (shareInFlight.current || isShareInProgress(status)) return;
@@ -209,20 +260,14 @@ export default function LocatePage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ lat: 55.8642, lng: -4.2518, address: manualAddress }),
       });
-      if (res.ok) {
-        setStatus('SUCCESS');
-      } else {
-        const data = await readJson(res);
-        setErrorMsg(errorMessageFromPayload(data, 'We could not share your address.'));
-        setStatus('FAILED');
-      }
+      await handleLocationResponse(res, 'We could not share your address.');
     } catch {
       setErrorMsg('Failed to submit address. Please try again.');
       setStatus('FAILED');
     } finally {
       shareInFlight.current = false;
     }
-  }, [manualAddress, submitLocation, token]);
+  }, [handleLocationResponse, manualAddress, submitLocation, token]);
 
   const sharing = isShareInProgress(status);
   const progressCopy = sharing ? PROGRESS_COPY[status] : null;
@@ -346,6 +391,30 @@ export default function LocatePage() {
           </VStack>
         )}
 
+        {status === 'TYRE_SIZE' && tyreStep && (
+          <TyreSizeStep
+            token={token}
+            quoteSizes={tyreStep.quoteSizes}
+            justShared={justShared}
+            onFinish={finishTyreSize}
+          />
+        )}
+
+        {status === 'SIZE_DONE' && (
+          <Done title="Thank you" detail="We have your location and tyre size. You can close this page now." />
+        )}
+
+        {status === 'SIZE_UNKNOWN' && (
+          <Done title="No problem" detail="We'll call you to check the tyre size. You can close this page now." />
+        )}
+
+        {status === 'SIZE_CLOSED' && (
+          <Done
+            title="Location shared"
+            detail={closedMessage ?? 'Location shared. You can close this page now.'}
+          />
+        )}
+
         {status === 'DENIED' && (
           <VStack gap={4}>
             <Text color="#FAFAFA" fontSize="lg">
@@ -442,6 +511,38 @@ export default function LocatePage() {
         )}
       </Box>
     </Box>
+  );
+}
+
+function Done({ title, detail }: { title: string; detail: string }) {
+  return (
+    <VStack gap={4}>
+      <Box
+        aria-hidden="true"
+        w="56px"
+        h="56px"
+        borderRadius="full"
+        border="2px solid #22C55E"
+        display="flex"
+        alignItems="center"
+        justifyContent="center"
+      >
+        <Box
+          w="16px"
+          h="28px"
+          borderRight="4px solid #22C55E"
+          borderBottom="4px solid #22C55E"
+          transform="rotate(45deg)"
+          mt="-6px"
+        />
+      </Box>
+      <Text color="#FAFAFA" fontSize="lg" fontWeight="600">
+        {title}
+      </Text>
+      <Text color="#A1A1AA" fontSize="sm">
+        {detail}
+      </Text>
+    </VStack>
   );
 }
 

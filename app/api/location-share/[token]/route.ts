@@ -26,6 +26,7 @@ import {
 } from '@/lib/security';
 import { sendAdminOpsPushInBackground } from '@/lib/notifications/admin-ops-push';
 import { normalizePostcode, validateUkPostcode } from '@/lib/postcode';
+import { customerTyreStep, withCustomerTyreReport } from '@/lib/location-share/customer-tyre-size';
 
 const submitSchema = z.object({
   lat: z.number().min(-90).max(90),
@@ -132,6 +133,11 @@ export async function GET(
       locationLinkUsed: quickBookings.locationLinkUsed,
       locationLat: quickBookings.locationLat,
       locationLng: quickBookings.locationLng,
+      serviceType: quickBookings.serviceType,
+      bookingId: quickBookings.bookingId,
+      status: quickBookings.status,
+      tyreSize: quickBookings.tyreSize,
+      priceBreakdown: quickBookings.priceBreakdown,
     })
     .from(quickBookings)
     .where(eq(quickBookings.locationLinkToken, token))
@@ -141,8 +147,14 @@ export async function GET(
     return NextResponse.json({ error: 'Invalid link' }, { status: 404 });
   }
 
+  // A customer who shared their location and comes back is asked for the tyre
+  // size if they have not given it yet. Otherwise a used link says nothing
+  // about the customer.
   if (booking.locationLinkUsed) {
-    return NextResponse.json({ status: 'already_shared' });
+    const tyreStep = customerTyreStep(booking);
+    return NextResponse.json(tyreStep.ask
+      ? { status: 'already_shared', customerName: booking.customerName, tyreStep }
+      : { status: 'already_shared' });
   }
 
   if (booking.locationLinkExpiry && new Date() > new Date(booking.locationLinkExpiry)) {
@@ -200,11 +212,16 @@ export async function POST(
       const [booking] = await db.select().from(quickBookings).where(eq(quickBookings.id, initialBooking.id)).limit(1);
       if (!booking || booking.locationLinkToken !== token) return NextResponse.json({ error: 'Invalid link' }, { status: 404 });
       if (booking.bookingId || booking.status === 'dispatched') return NextResponse.json({ error: 'This booking has already been created.' }, { status: 409 });
+      if (booking.locationLinkUsed) {
+        // A retry after a lost response lands here, before the appointment is
+        // checked again: the location is saved, and the page goes on to the tyre size.
+        return NextResponse.json(
+          { error: 'Location already shared', code: 'ALREADY_SHARED', tyreStep: customerTyreStep(booking) },
+          { status: 409 },
+        );
+      }
       const schedule = readQuickBookSchedule(booking.priceBreakdown);
       await validateQuickBookSchedule(schedule);
-      if (booking.locationLinkUsed) {
-        return NextResponse.json({ error: 'Location already shared' }, { status: 409 });
-      }
 
       if (booking.locationLinkExpiry && new Date() > new Date(booking.locationLinkExpiry)) {
         return NextResponse.json({ error: 'Link expired' }, { status: 410 });
@@ -370,6 +387,10 @@ export async function POST(
         }
       }
 
+      const savedBreakdown = withCustomerTyreReport(
+        withQuickBookWorkspace(priceBreakdown ?? {}, readQuickBookWorkspace(booking.priceBreakdown)),
+        booking.priceBreakdown,
+      );
       await db
         .update(quickBookings)
         .set({
@@ -380,7 +401,7 @@ export async function POST(
           distanceKm: distanceKm != null ? String(distanceKm) : null,
           basePrice: basePrice != null ? basePrice.toFixed(2) : booking.basePrice,
           totalPrice: totalPrice != null ? totalPrice.toFixed(2) : booking.totalPrice,
-          priceBreakdown: withQuickBookWorkspace(priceBreakdown ?? {}, readQuickBookWorkspace(booking.priceBreakdown)),
+          priceBreakdown: savedBreakdown,
           status: 'location_received',
           updatedAt: new Date(),
         })
@@ -395,7 +416,9 @@ export async function POST(
         data: { quickBookingId: booking.id },
       });
 
-      return NextResponse.json({ success: true, distanceKm, ...schedule });
+      // The page goes on to ask for the tyre size when the job needs it.
+      const tyreStep = customerTyreStep({ ...booking, priceBreakdown: savedBreakdown });
+      return NextResponse.json({ success: true, distanceKm, ...schedule, tyreStep });
     });
   } catch (error) {
     if (error instanceof QuickBookScheduleError) return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });

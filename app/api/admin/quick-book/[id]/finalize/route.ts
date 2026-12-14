@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { QuickBookWorkspaceError, resolveQuickBookWorkspace, withQuickBookWorkspace } from '@/lib/quick-book-workspace';
+import { withCustomerTyreReport } from '@/lib/location-share/customer-tyre-size';
 import { buildCustomerBookingTrackingUrl } from '@/lib/customer-booking-access';
 import { getAppOrigin, getOutboundUrl } from '@/lib/config/site';
 import { requireAdminMobile } from '@/lib/auth';
@@ -482,7 +483,8 @@ export async function POST(
     }
   }
 
-  const breakdown = withQuickBookWorkspace({
+  // The customer's tyre answer stays on the quote: a cancelled finalize reopens it.
+  const breakdown = withCustomerTyreReport(withQuickBookWorkspace({
     ...priced.breakdown,
     ...schedule,
     pricingContext,
@@ -495,7 +497,7 @@ export async function POST(
     garageDistanceMiles: resolvedGarageDistanceMiles,
     pricingDistanceSource: resolvedPricingDistanceSource,
     distanceFloorApplied: resolvedDistanceFloorApplied,
-  }, workspace);
+  }, workspace), qb.priceBreakdown);
   const tyreSummaryLines = priced.tyreLineSelections.length > 0
     ? priced.tyreLineSelections.map((line) => {
         const size = line.sizeDisplay ?? line.normalizedSize ?? line.requestedSize ?? 'Tyre';

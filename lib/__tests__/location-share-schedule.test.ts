@@ -41,7 +41,7 @@ vi.mock('@/lib/quick-book-distance', () => ({
 vi.mock('@/lib/mapbox', () => ({ resolveDistance: (...args: unknown[]) => state.garageDistance(...args) }));
 vi.mock('@/lib/weather', () => ({ getWeatherPricingContext: (...args: unknown[]) => state.weather(...args) }));
 
-import { POST } from '@/app/api/location-share/[token]/route';
+import { GET, POST } from '@/app/api/location-share/[token]/route';
 const token = 'x'.repeat(64);
 const timing = { bookingType: 'scheduled', scheduledAt: '2026-07-22T10:00:00.000Z' };
 const submit = () => POST(new Request('https://example.test/api/location-share/' + token, {
@@ -178,6 +178,49 @@ it('sends no alert when the location was not saved', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   state.failUpdate = true;
   expect((await submit()).status).toBe(503);
+  expect(state.patches).toHaveLength(0);
+  expect(state.opsPush).not.toHaveBeenCalled();
+});
+
+const read = () => GET(new Request('https://example.test/api/location-share/' + token), { params: Promise.resolve({ token }) });
+
+it('goes on to the tyre size after the location, offering the size on the quote', async () => {
+  const response = await submit();
+  expect(response.status).toBe(200);
+  expect((await response.json()).tyreStep).toEqual({ ask: true, quoteSizes: ['205/55 R16'] });
+});
+
+it('does not ask for a tyre size on a job without a tyre', async () => {
+  state.booking.serviceType = 'assess';
+  expect((await (await submit()).json()).tyreStep).toEqual({ ask: false, quoteSizes: [] });
+});
+
+it('keeps the customer\'s tyre answer when the location reprices the quote', async () => {
+  const customerTyreReport = { answer: 'unknown', sizes: [], at: '2026-07-21T08:59:00.000Z' };
+  state.booking.priceBreakdown = { ...timing, customerTyreReport };
+  expect((await submit()).status).toBe(200);
+  expect(state.patches[0].priceBreakdown).toMatchObject({ customerTyreReport });
+});
+
+it('asks a returning customer for the tyre size until it has been given', async () => {
+  state.booking.customerName = 'Sam';
+  state.booking.locationLinkUsed = true;
+  expect(await (await read()).json()).toEqual({
+    status: 'already_shared', customerName: 'Sam', tyreStep: { ask: true, quoteSizes: ['205/55 R16'] },
+  });
+  state.booking.priceBreakdown = { ...timing, customerTyreReport: { answer: 'confirm', sizes: ['205/55/R16'], at: '2026-07-21T08:59:00.000Z' } };
+  // Once answered, a used link says nothing about the customer or the quote.
+  expect(await (await read()).json()).toEqual({ status: 'already_shared' });
+});
+
+it('takes a retry whose first try was saved on to the tyre size', async () => {
+  state.booking.locationLinkUsed = true;
+  const response = await submit();
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({ code: 'ALREADY_SHARED', tyreStep: { ask: true, quoteSizes: ['205/55 R16'] } });
+  // Even when the appointment has filled up since: the location is already saved.
+  state.available = false;
+  expect(await (await submit()).json()).toMatchObject({ code: 'ALREADY_SHARED' });
   expect(state.patches).toHaveLength(0);
   expect(state.opsPush).not.toHaveBeenCalled();
 });

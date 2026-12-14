@@ -23,11 +23,13 @@ const MAX_TITLE_LENGTH = 80;
 /** A lock screen shows about four lines; the rest is in the admin inbox. */
 const MAX_BODY_LENGTH = 320;
 
-export type AdminOpsPushKind = 'cron_failed' | 'stock_watchdog' | 'booking_stock_alert' | 'location_shared';
+export type AdminOpsPushKind = 'cron_failed' | 'stock_watchdog' | 'booking_stock_alert' | 'location_shared' | 'customer_tyre_size';
 
 /** An alert kind with a sound of its own, so staff know what it is without looking. */
 const KIND_SOUNDS: Partial<Record<AdminOpsPushKind, string>> = {
   location_shared: ASSISTED_CHAT_IOS_LOCATION_SHARED_SOUND,
+  // The second answer from the same customer link.
+  customer_tyre_size: ASSISTED_CHAT_IOS_LOCATION_SHARED_SOUND,
 };
 
 export interface AdminOpsPushInput {
