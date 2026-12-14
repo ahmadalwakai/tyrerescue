@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   advanceJourneyMonitor,
+  chooseJourneyProposal,
+  driverAssignments,
+  hasDriftedAway,
   initialJourneyMonitorState,
   isEligibleJourneyBooking,
   isUsableJourneyFix,
+  journeyAssignment,
   selectJourneyCandidates,
+  settleActiveJourney,
   ukServiceDay,
   type CandidateBooking,
   type GeoFix,
@@ -255,5 +260,177 @@ describe('confirmed journey continuous stop monitor', () => {
     expect(JSON.stringify({ state, sample })).toBe(before);
     const restored = JSON.parse(JSON.stringify(result.state)) as JourneyMonitorState;
     expect(step(restored, fix(120, 50, { speed: 0 })).state.lastFix?.at).toBe(now + 50_000);
+  });
+});
+
+describe('an assigned driver is not asked about', () => {
+  const heading = [fix(0, 0), fix(100, 10), fix(200, 20), fix(300, 30)];
+  const at = now + 30_000;
+  const noSkip = { own: new Set<string>(), unassigned: new Set<string>() };
+  const byIdOf = (...items: CandidateBooking[]) => new Map(items.map((item) => [item.id, item]));
+  const assigned = (...items: CandidateBooking[]) => driverAssignments(items, 'driver-a', at);
+  const job = (id: string, status: string, changes: Partial<CandidateBooking> = {}) =>
+    ({ id, status, driverId: 'driver-a', scheduledAt: null, ...changes });
+  const inMinutes = (minutes: number) => new Date(at + minutes * 60_000).toISOString();
+
+  it('reads the assignment from this driver\'s side', () => {
+    expect(journeyAssignment({ driverId: 'driver-a' }, 'driver-a')).toBe('this_driver');
+    expect(journeyAssignment({ driverId: 'driver-b' }, 'driver-a')).toBe('other_driver');
+    expect(journeyAssignment({ driverId: null }, 'driver-a')).toBe('unassigned');
+    expect(journeyAssignment({}, 'driver-a')).toBe('unassigned');
+  });
+
+  it('takes the target from the assignments only when they say which job', () => {
+    const target = (...items: Array<Pick<CandidateBooking, 'id' | 'driverId' | 'status' | 'scheduledAt'>>) =>
+      driverAssignments(items, 'driver-a', at).target;
+    expect(target(job('a', 'driver_assigned'))).toBe('a');
+    // Two jobs due and neither marked en route: the assignments do not say which.
+    expect(target(job('a', 'driver_assigned'), job('b', 'paid'))).toBeNull();
+    expect(target(job('a', 'en_route'), job('b', 'driver_assigned'))).toBe('a');
+    expect(target(job('a', 'en_route'), job('b', 'en_route'))).toBeNull();
+    // Jobs he reached or finished, and other drivers' jobs, do not count.
+    expect(target(job('a', 'in_progress'), job('b', 'arrived'), job('c', 'completed'), job('d', 'driver_assigned'))).toBe('d');
+    expect(target(job('a', 'driver_assigned', { driverId: 'driver-b' }), job('b', 'driver_assigned', { driverId: null }), job('c', 'driver_assigned'))).toBe('c');
+    expect(target(job('a', 'in_progress'))).toBeNull();
+    expect(target()).toBeNull();
+  });
+
+  it('does not count a job booked for later in the day until its slot is near', () => {
+    const target = (...items: Array<Pick<CandidateBooking, 'id' | 'driverId' | 'status' | 'scheduledAt'>>) =>
+      driverAssignments(items, 'driver-a', at).target;
+    expect(target(job('later', 'driver_assigned', { scheduledAt: inMinutes(180) }))).toBeNull();
+    expect(target(job('soon', 'driver_assigned', { scheduledAt: inMinutes(60) }))).toBe('soon');
+    expect(target(job('late', 'driver_assigned', { scheduledAt: inMinutes(-30) }))).toBe('late');
+    // Marked en route, it counts whatever the slot says.
+    expect(target(job('later', 'en_route', { scheduledAt: inMinutes(180) }))).toBe('later');
+    // An ASAP job now and a booked job this evening: the ASAP one is where he is going.
+    expect(target(job('asap', 'driver_assigned'), job('evening', 'driver_assigned', { scheduledAt: inMinutes(300) }))).toBe('asap');
+  });
+
+  it('watches the driver\'s only job at once instead of asking', () => {
+    const own = booking(2000, { id: 'own', driverId: 'driver-a', status: 'driver_assigned' });
+    const candidates = selectJourneyCandidates([own], heading, at);
+    expect(candidates.map((item) => [item.bookingId, item.confidence])).toEqual([['own', 'approaching']]);
+    expect(chooseJourneyProposal(candidates, byIdOf(own), 'driver-a', assigned(own), noSkip))
+      .toEqual({ candidate: candidates[0], monitorAtOnce: true });
+  });
+
+  it('does not watch a job booked for this evening when he drives towards it in the morning', () => {
+    const evening = booking(2000, { id: 'evening', driverId: 'driver-a', status: 'driver_assigned', scheduledAt: inMinutes(240) });
+    const candidates = selectJourneyCandidates([evening], heading, at);
+    expect(candidates).toHaveLength(1);
+    expect(chooseJourneyProposal(candidates, byIdOf(evening), 'driver-a', assigned(evening), noSkip)).toBeNull();
+  });
+
+  it('with two jobs down the same road, watches neither until he marks one en route, then that one', () => {
+    const nearer = booking(3_000, { id: 'nearer', driverId: 'driver-a', status: 'driver_assigned' });
+    const farther = booking(10_000, { id: 'farther', driverId: 'driver-a', status: 'driver_assigned' });
+    const candidates = selectJourneyCandidates([farther, nearer], heading, at);
+    // Both look approached, and the nearer one sorts first.
+    expect(candidates.map((item) => [item.bookingId, item.confidence])).toEqual([['nearer', 'approaching'], ['farther', 'approaching']]);
+    expect(chooseJourneyProposal(candidates, byIdOf(nearer, farther), 'driver-a', assigned(nearer, farther), noSkip)).toBeNull();
+
+    const marked = { ...farther, status: 'en_route' };
+    expect(chooseJourneyProposal(candidates, byIdOf(nearer, marked), 'driver-a', assigned(nearer, marked), noSkip))
+      .toEqual({ candidate: candidates[1], monitorAtOnce: true });
+  });
+
+  it('does not start watching his job when he only passes near it, and asks about an open job he approaches', () => {
+    // His job is 300 m off the road: he passes it without closing in.
+    const own = booking(150, { id: 'own', driverId: 'driver-a', status: 'driver_assigned', lat: point(150, 300).lat });
+    const open = booking(2000, { id: 'open', driverId: null });
+    const candidates = selectJourneyCandidates([own, open], heading, at);
+    expect(candidates.map((item) => [item.bookingId, item.confidence])).toEqual([['open', 'approaching'], ['own', 'nearby']]);
+    expect(chooseJourneyProposal(candidates, byIdOf(own, open), 'driver-a', assigned(own, open), noSkip))
+      .toEqual({ candidate: candidates[0], monitorAtOnce: false });
+  });
+
+  it('does not ask about an open job while he is en route to one of his own', () => {
+    const own = booking(-5000, { id: 'own', driverId: 'driver-a', status: 'en_route' }); // behind him: he turns round later
+    const open = booking(2000, { id: 'open', driverId: null });
+    const candidates = selectJourneyCandidates([own, open], heading, at);
+    expect(candidates.map((item) => item.bookingId)).toEqual(['open']);
+    expect(chooseJourneyProposal(candidates, byIdOf(own, open), 'driver-a', assigned(own, open), noSkip)).toBeNull();
+  });
+
+  it('never suggests a booking assigned to another driver, even on the same road', () => {
+    const theirs = booking(2000, { id: 'theirs', driverId: 'driver-b', status: 'driver_assigned' });
+    const candidates = selectJourneyCandidates([theirs], heading, at);
+    expect(candidates).toHaveLength(1);
+    expect(chooseJourneyProposal(candidates, byIdOf(theirs), 'driver-a', assigned(theirs), noSkip)).toBeNull();
+  });
+
+  it('still asks about a booking with no driver assigned, unless it is already being worked on', () => {
+    const open = booking(2000, { id: 'open', driverId: null });
+    const candidates = selectJourneyCandidates([open], heading, at);
+    expect(chooseJourneyProposal(candidates, byIdOf(open), 'driver-a', assigned(open), noSkip))
+      .toEqual({ candidate: candidates[0], monitorAtOnce: false });
+    const started = { ...open, status: 'in_progress' };
+    expect(chooseJourneyProposal(candidates, byIdOf(started), 'driver-a', assigned(started), noSkip)).toBeNull();
+  });
+
+  it('keeps the two skip lists apart', () => {
+    const own = booking(2000, { id: 'own', driverId: 'driver-a', status: 'driver_assigned' });
+    const open = booking(2500, { id: 'open', driverId: null });
+    const candidates = selectJourneyCandidates([own, open], heading, at);
+    const byId = byIdOf(own, open);
+    const mine = assigned(own, open);
+    // An earlier No or timeout on the job (asked before he was assigned) does not stop the watch.
+    expect(chooseJourneyProposal(candidates, byId, 'driver-a', mine, { own: new Set(), unassigned: new Set(['own', 'open']) }))
+      .toMatchObject({ candidate: { bookingId: 'own' }, monitorAtOnce: true });
+    // Once he reached his job today, the open one is asked about.
+    expect(chooseJourneyProposal(candidates, byId, 'driver-a', mine, { own: new Set(['own']), unassigned: new Set() }))
+      .toMatchObject({ candidate: { bookingId: 'open' }, monitorAtOnce: false });
+    expect(chooseJourneyProposal(candidates, byId, 'driver-a', mine, { own: new Set(['own']), unassigned: new Set(['open']) })).toBeNull();
+  });
+
+  it('ignores a candidate whose booking is no longer in today\'s list', () => {
+    const gone = { bookingId: 'gone', confidence: 'approaching' as const, distanceMeters: 1000, progressMeters: 300 };
+    expect(chooseJourneyProposal([gone], new Map(), 'driver-a', assigned(), noSkip)).toBeNull();
+  });
+});
+
+describe('what an assignment change does to an open question or watched journey', () => {
+  const mine = { driverId: 'driver-a' };
+  const theirs = { driverId: 'driver-b' };
+  const nobody = { driverId: null };
+  const question = { bookingId: 'job', status: 'pending' as const, confirmedByAdmin: false };
+  const byAssignment = { bookingId: 'job', status: 'confirmed' as const, confirmedByAdmin: false };
+  const byAdmin = { bookingId: 'job', status: 'confirmed' as const, confirmedByAdmin: true };
+  const assignments = (due: string[] = [], enRoute: string[] = []) =>
+    ({ target: null, due: new Set(due), enRoute: new Set(enRoute) });
+
+  it('an open question stays open while nobody is assigned, and the assignment answers it once the job is due', () => {
+    expect(settleActiveJourney(question, nobody, 'driver-a', assignments())).toBe('keep');
+    expect(settleActiveJourney(question, mine, 'driver-a', assignments(['job']))).toBe('promote');
+    // Even with another job queued for him: he was seen heading to this one.
+    expect(settleActiveJourney(question, mine, 'driver-a', assignments(['job', 'other']))).toBe('promote');
+    // Assigned for this evening: no question, and no watch yet.
+    expect(settleActiveJourney(question, mine, 'driver-a', assignments([]))).toBe('close');
+    // He marked another job en route.
+    expect(settleActiveJourney(question, mine, 'driver-a', assignments(['job', 'other'], ['other']))).toBe('close');
+    expect(settleActiveJourney(question, nobody, 'driver-a', assignments(['other'], ['other']))).toBe('close');
+    expect(settleActiveJourney(question, theirs, 'driver-a', assignments())).toBe('close');
+  });
+
+  it('a journey watched because of the assignment survives a second job, not a move elsewhere', () => {
+    expect(settleActiveJourney(byAssignment, mine, 'driver-a', assignments(['job']))).toBe('keep');
+    expect(settleActiveJourney(byAssignment, mine, 'driver-a', assignments(['job', 'next']))).toBe('keep'); // another job queued
+    expect(settleActiveJourney(byAssignment, mine, 'driver-a', assignments(['job'], ['job']))).toBe('keep');
+    expect(settleActiveJourney(byAssignment, mine, 'driver-a', assignments(['job', 'next'], ['next']))).toBe('close'); // he marked the other en route
+    expect(settleActiveJourney(byAssignment, nobody, 'driver-a', assignments())).toBe('close'); // he declined, or was unassigned
+    expect(settleActiveJourney(byAssignment, theirs, 'driver-a', assignments())).toBe('close');
+  });
+
+  it('a journey the admin confirmed stands until another driver gets it or he heads to another job', () => {
+    expect(settleActiveJourney(byAdmin, nobody, 'driver-a', assignments())).toBe('keep');
+    expect(settleActiveJourney(byAdmin, mine, 'driver-a', assignments(['job', 'next']))).toBe('keep');
+    expect(settleActiveJourney(byAdmin, nobody, 'driver-a', assignments(['own'], ['own']))).toBe('close');
+    expect(settleActiveJourney(byAdmin, theirs, 'driver-a', assignments())).toBe('close');
+  });
+
+  it('a watch the assignment started ends once he is well past being on his way', () => {
+    expect(hasDriftedAway(1_600, 6_000)).toBe(false);
+    expect(hasDriftedAway(1_600, 6_700)).toBe(true);
   });
 });

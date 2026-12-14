@@ -1,4 +1,7 @@
-/** Pure GPS evidence rules. A candidate is a proposal; it never assigns a driver. */
+/**
+ * Pure GPS evidence rules. A candidate is a proposal; it never assigns a driver.
+ * An existing assignment does settle the proposal (see chooseJourneyProposal).
+ */
 export interface GeoFix {
   lat: number;
   lng: number;
@@ -17,6 +20,8 @@ export interface CandidateBooking {
   scheduledAt: string | null;
   createdAt: string;
   bookingType: string;
+  /** The driver an admin assigned to the booking, if any. */
+  driverId?: string | null;
 }
 
 export interface JourneyDestination { lat: number; lng: number }
@@ -177,13 +182,144 @@ export function selectJourneyCandidates(bookings: CandidateBooking[], fixes: Geo
     || a.distanceMeters - b.distanceMeters || b.progressMeters - a.progressMeters || a.bookingId.localeCompare(b.bookingId));
 }
 
+export type JourneyAssignment = 'this_driver' | 'other_driver' | 'unassigned';
+
+/** Who the admin assigned to the booking, seen from this driver. */
+export function journeyAssignment(booking: Pick<CandidateBooking, 'driverId'>, driverId: string): JourneyAssignment {
+  if (!booking.driverId) return 'unassigned';
+  return booking.driverId === driverId ? 'this_driver' : 'other_driver';
+}
+
+/** Bookings a driver can still be on his way to: not reached, not finished. */
+const OPEN_JOURNEY_STATUSES = new Set([
+  'awaiting_payment', 'payment_failed', 'paid', 'deposit_paid', 'driver_assigned', 'en_route',
+]);
+/** A scheduled job is due from this long before its slot; an ASAP job at once. */
+const ASSIGNED_DUE_WINDOW_MS = 90 * 60_000;
+/** A watch the assignment started ends once the driver is this much farther away than his closest approach. */
+const ASSIGNED_DRIFT_MAX_METERS = 5_000;
+
+/** What this driver's assignments say about where he is going now. */
+export interface DriverAssignments {
+  /** The one job the assignments say he is on his way to now, or null when they do not say. */
+  target: string | null;
+  /** His open jobs that are due now: marked en route, ASAP, or the slot is near. */
+  due: ReadonlySet<string>;
+  /** His open jobs he marked en route in the driver app. */
+  enRoute: ReadonlySet<string>;
+}
+
+function isDue(booking: Pick<CandidateBooking, 'status' | 'scheduledAt'>, now: number): boolean {
+  if (booking.status === 'en_route' || !booking.scheduledAt) return true;
+  const slot = Date.parse(booking.scheduledAt);
+  return Number.isFinite(slot) && slot - now <= ASSIGNED_DUE_WINDOW_MS;
+}
+
+/**
+ * Read this driver's assignments. The target is the job he marked en route, or
+ * else his only job that is due now. With two due jobs and neither marked, the
+ * assignments do not say which, and nothing is watched on their behalf: picking
+ * the nearer of two jobs down the same road would watch the wrong one. A job
+ * booked for later in the day is not watched until its slot is near, so driving
+ * past it in the morning starts nothing.
+ */
+export function driverAssignments(
+  bookings: ReadonlyArray<Pick<CandidateBooking, 'id' | 'driverId' | 'status' | 'scheduledAt'>>,
+  driverId: string,
+  now: number,
+): DriverAssignments {
+  const open = bookings.filter((booking) => booking.driverId === driverId && OPEN_JOURNEY_STATUSES.has(booking.status));
+  const enRoute = open.filter((booking) => booking.status === 'en_route');
+  const due = open.filter((booking) => isDue(booking, now));
+  const target = enRoute.length === 1 ? enRoute[0].id : enRoute.length === 0 && due.length === 1 ? due[0].id : null;
+  return { target, due: new Set(due.map((booking) => booking.id)), enRoute: new Set(enRoute.map((booking) => booking.id)) };
+}
+
+export interface JourneyProposal {
+  candidate: JourneyCandidate;
+  /** The admin already assigned this driver, so there is nothing to ask. */
+  monitorAtOnce: boolean;
+}
+
+/**
+ * The one journey the GPS suggests that is worth acting on.
+ *
+ * Assigning a driver already answers "is this driver heading to this customer?",
+ * so the driver's target (see driverAssignments) is watched straight away once
+ * he is seen approaching it; passing near it is not enough. A booking assigned
+ * to anyone, this driver included, is never asked about. An open booking with no
+ * driver (dispatched by phone, say) is asked about, unless he has marked one of
+ * his own jobs en route: he has said where he is going.
+ */
+export function chooseJourneyProposal(
+  candidates: JourneyCandidate[],
+  bookingsById: ReadonlyMap<string, Pick<CandidateBooking, 'driverId' | 'status'>>,
+  driverId: string,
+  assignments: DriverAssignments,
+  skip: { own: ReadonlySet<string>; unassigned: ReadonlySet<string> },
+): JourneyProposal | null {
+  const { target } = assignments;
+  const own = target !== null && !skip.own.has(target)
+    ? candidates.find((candidate) => candidate.bookingId === target && candidate.confidence === 'approaching')
+    : undefined;
+  if (own) return { candidate: own, monitorAtOnce: true };
+  if (assignments.enRoute.size > 0) return null;
+  const unassigned = candidates.find((candidate) => {
+    const booking = bookingsById.get(candidate.bookingId);
+    return booking !== undefined && !skip.unassigned.has(candidate.bookingId)
+      && journeyAssignment(booking, driverId) === 'unassigned' && OPEN_JOURNEY_STATUSES.has(booking.status);
+  });
+  return unassigned ? { candidate: unassigned, monitorAtOnce: false } : null;
+}
+
+export type ActiveJourneySettlement = 'keep' | 'close' | 'promote';
+
+/**
+ * What the current assignments mean for a driver's open question or watched
+ * journey. 'close' expires the question or ends the journey; 'promote' turns
+ * the question into a watched journey, because the admin has since assigned
+ * this driver to the booking and it is due.
+ *
+ * Giving him another job does not end a journey under way; marking another job
+ * en route does, because he has said he is going there instead.
+ */
+export function settleActiveJourney(
+  active: { bookingId: string; status: 'pending' | 'confirmed'; confirmedByAdmin: boolean },
+  booking: Pick<CandidateBooking, 'driverId'>,
+  driverId: string,
+  assignments: DriverAssignments,
+): ActiveJourneySettlement {
+  const assignment = journeyAssignment(booking, driverId);
+  if (assignment === 'other_driver') return 'close';
+  if (assignments.enRoute.size > 0 && !assignments.enRoute.has(active.bookingId)) return 'close';
+  if (active.status === 'pending') {
+    if (assignment === 'unassigned') return 'keep';
+    return assignments.due.has(active.bookingId) ? 'promote' : 'close';
+  }
+  // A journey the admin confirmed stands; one the assignment confirmed stands
+  // while the booking is still his.
+  return active.confirmedByAdmin || assignment === 'this_driver' ? 'keep' : 'close';
+}
+
+/**
+ * A watch the assignment started ends once the driver is well past being on his
+ * way: farther from the job than his closest approach by ASSIGNED_DRIFT_MAX_METERS.
+ * Otherwise every later stop (depot, fuel, lunch) would raise "stopped on the way".
+ */
+export function hasDriftedAway(closestMeters: number, currentMeters: number): boolean {
+  return currentMeters - closestMeters > ASSIGNED_DRIFT_MAX_METERS;
+}
+
 export function initialJourneyMonitorState(): JourneyMonitorState {
   return { lastFix: null, travelAnchor: null, hasTravelled: false,
     stationaryAnchor: null, stationarySince: null, nearSampleCount: 0, lastNearAt: null,
     nearSent: false, stopSent: false, arrived: false };
 }
 
-/** Call only after explicit admin confirmation of this driver ↔ booking journey. */
+/**
+ * Call only for a confirmed driver ↔ booking journey: the admin answered yes,
+ * or assigned this driver to the booking.
+ */
 export function advanceJourneyMonitor(
   state: JourneyMonitorState,
   fix: GeoFix,

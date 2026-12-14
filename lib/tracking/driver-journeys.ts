@@ -6,8 +6,8 @@ import { getDirections, haversineDistanceMiles } from '@/lib/mapbox';
 import { createAdminNotification } from '@/lib/notifications/create-admin-notification';
 import { sendAdminStatusUpdatePushWithResult } from '@/lib/notifications/admin-status-push';
 import {
-  advanceJourneyMonitor, initialJourneyMonitorState, isEligibleJourneyBooking,
-  isUsableJourneyFix, selectJourneyCandidates, ukServiceDay,
+  advanceJourneyMonitor, chooseJourneyProposal, driverAssignments, hasDriftedAway, initialJourneyMonitorState,
+  isEligibleJourneyBooking, isUsableJourneyFix, selectJourneyCandidates, settleActiveJourney, ukServiceDay,
   type CandidateBooking, type GeoFix, type JourneyMonitorState,
 } from './driver-journey-policy';
 
@@ -23,6 +23,8 @@ type ObservationState = {
   routeCheckedAt: number;
   lastLocationAt: number;
   confidence?: string;
+  /** Closest distance to the job seen while it was watched. */
+  closestMeters?: number;
 };
 
 function stateOf(row: Observation): ObservationState {
@@ -33,15 +35,34 @@ function stateOf(row: Observation): ObservationState {
 function candidateOf(row: typeof bookings.$inferSelect): CandidateBooking {
   return { id: row.id, refNumber: row.refNumber, lat: Number(row.lat), lng: Number(row.lng),
     status: row.status, scheduledAt: row.scheduledAt?.toISOString() ?? null,
-    createdAt: row.createdAt?.toISOString() ?? '', bookingType: row.bookingType };
+    createdAt: row.createdAt?.toISOString() ?? '', bookingType: row.bookingType, driverId: row.driverId ?? null };
 }
 
-// Recheck in the mutating statement, so cancellation/rescheduling/offline that
-// races a preceding SELECT cannot confirm a journey or create/send an update.
+/**
+ * Replay the driver's recent GPS toward the booking, so a journey confirmed now
+ * starts from where he is. Approach and stop events from the replay are dropped:
+ * nothing is announced for movement before the confirmation.
+ */
+function seededMonitor(fixes: GeoFix[], booking: { lat: unknown; lng: unknown }, now: number): JourneyMonitorState {
+  let monitor = initialJourneyMonitorState();
+  for (const fix of fixes) {
+    monitor = advanceJourneyMonitor(monitor, fix, { lat: Number(booking.lat), lng: Number(booking.lng) }, null, now).state;
+  }
+  return monitor;
+}
+
+// Recheck in the mutating statement, so cancellation/rescheduling/offline or an
+// assignment change that races a preceding SELECT cannot confirm a journey or
+// create/send an update. A booking with no driver is fine for a question and for
+// a journey an admin confirmed; a journey the assignment started needs the
+// booking to still be this driver's.
 function currentEligibility(now: number) {
   return sql`EXISTS (
     SELECT 1 FROM bookings current_booking JOIN drivers current_driver ON current_driver.id = driver_journey_observations.driver_id
     WHERE current_booking.id = driver_journey_observations.booking_id AND current_driver.is_online = true
+      AND (current_booking.driver_id = driver_journey_observations.driver_id
+        OR (current_booking.driver_id IS NULL
+          AND (driver_journey_observations.status = 'pending' OR driver_journey_observations.responded_by IS NOT NULL)))
       AND current_booking.status IN ('awaiting_payment','payment_failed','paid','deposit_paid','driver_assigned','en_route')
       AND to_char(COALESCE(current_booking.scheduled_at,current_booking.created_at) AT TIME ZONE 'Europe/London','YYYY-MM-DD') = ${ukServiceDay(now)}
       AND driver_journey_observations.service_day = ${ukServiceDay(now)}
@@ -88,7 +109,8 @@ export async function processDriverJourneyFix(driverId: string, fix: GeoFix): Pr
     fixes = [...fixes.filter((point) => point.at >= fix.at - 4 * 60_000), fix].slice(-30);
     const day = ukServiceDay(now);
     // Every origin and booking type participates. Payment, pricing and driver
-    // assignment are not changed by an observation or an administrator's answer.
+    // assignment are not changed by an observation or an administrator's answer;
+    // an existing assignment does settle what would otherwise be asked.
     const todaysBookings = await db.select().from(bookings).where(sql`
       to_char(COALESCE(${bookings.scheduledAt}, ${bookings.createdAt}) AT TIME ZONE 'Europe/London', 'YYYY-MM-DD') = ${day}
       AND ${bookings.status} NOT IN ('draft','pricing_ready','completed','cancelled','cancelled_refund_pending','refunded','refunded_partial')
@@ -97,8 +119,18 @@ export async function processDriverJourneyFix(driverId: string, fix: GeoFix): Pr
     const observations = await db.select().from(driverJourneyObservations)
       .where(and(eq(driverJourneyObservations.driverId, driverId), sql`(${driverJourneyObservations.serviceDay} = ${day} OR ${driverJourneyObservations.status} IN ('pending','confirmed'))`));
     let active = observations.find((row) => row.status === 'pending' || row.status === 'confirmed');
-    if (active && (!byId.has(active.bookingId) || ['arrived', 'in_progress'].includes(byId.get(active.bookingId)!.status)
-      || !isEligibleJourneyBooking(candidateOf(byId.get(active.bookingId)!), now)
+    // Where this driver's assignments say he is going, if they say.
+    const assignments = driverAssignments(todaysBookings.map(candidateOf), driverId, now);
+    const activeBooking = active ? byId.get(active.bookingId) : undefined;
+    const settlement = active && activeBooking
+      ? settleActiveJourney({ bookingId: active.bookingId, status: active.status === 'pending' ? 'pending' : 'confirmed',
+        confirmedByAdmin: active.respondedBy !== null }, candidateOf(activeBooking), driverId, assignments)
+      : 'keep';
+    if (active && (!activeBooking || ['arrived', 'in_progress'].includes(activeBooking.status)
+      || !isEligibleJourneyBooking(candidateOf(activeBooking), now)
+      // Another driver has the booking, he marked another job en route, or he
+      // no longer has the job this watch was started for.
+      || settlement === 'close'
       || active.serviceDay !== day || (active.status === 'pending' && active.expiresAt.getTime() <= now))) {
       await db.update(driverJourneyObservations).set({ status: active.status === 'pending' ? 'expired' : 'ended', revision: active.revision + 1 })
         .where(and(eq(driverJourneyObservations.id, active.id), eq(driverJourneyObservations.revision, active.revision)));
@@ -114,8 +146,25 @@ export async function processDriverJourneyFix(driverId: string, fix: GeoFix): Pr
         await updateConfirmedObservation(active, fix, candidateOf(booking), now);
       }
     } else if (active) {
+      const booking = byId.get(active.bookingId)!;
       const matchingEvidence = candidates.find((candidate) => candidate.bookingId === active!.bookingId);
-      if (matchingEvidence) {
+      if (settlement === 'promote') {
+        // The admin assigned this driver while the question was open, and the
+        // job is due: the assignment is the answer. Close the question and
+        // start monitoring. The assignment is rechecked in the statement.
+        const [confirmed] = await db.update(driverJourneyObservations).set({ status: 'confirmed', respondedAt: new Date(now),
+          state: { ...stateOf(active), monitor: seededMonitor(fixes, booking, now), lastLocationAt: fix.at,
+            ...(matchingEvidence ? { distanceMeters: matchingEvidence.distanceMeters } : {}) },
+          revision: active.revision + 1 })
+          .where(and(eq(driverJourneyObservations.id, active.id), eq(driverJourneyObservations.revision, active.revision),
+            eq(driverJourneyObservations.status, 'pending'), currentEligibility(now),
+            sql`EXISTS (SELECT 1 FROM bookings assigned WHERE assigned.id = ${driverJourneyObservations.bookingId} AND assigned.driver_id = ${driverId}::uuid)`))
+          .returning({ id: driverJourneyObservations.id });
+        if (confirmed) {
+          await db.update(driverJourneyEvents).set({ readAt: new Date(now) })
+            .where(and(eq(driverJourneyEvents.observationId, active.id), sql`${driverJourneyEvents.readAt} IS NULL`));
+        }
+      } else if (matchingEvidence) {
         await db.update(driverJourneyObservations).set({ lastEvidenceAt: new Date(fix.at),
           state: { ...stateOf(active), distanceMeters: matchingEvidence.distanceMeters, lastLocationAt: fix.at }, revision: active.revision + 1 })
           .where(and(eq(driverJourneyObservations.id, active.id), eq(driverJourneyObservations.revision, active.revision), eq(driverJourneyObservations.status, 'pending')));
@@ -124,14 +173,42 @@ export async function processDriverJourneyFix(driverId: string, fix: GeoFix): Pr
           .where(and(eq(driverJourneyObservations.id, active.id), eq(driverJourneyObservations.revision, active.revision)));
       }
     } else {
-      // No suppresses the pair for the London service day. A timed-out
-      // suggestion may be proposed again after a cooldown with a new event ID.
-      // When several jobs fit the same direction we ask about one, never bind
-      // a destination or publish customer tracking from proximity alone.
-      const seen = new Set(observations.filter((row) => row.serviceDay === day && (row.status !== 'expired'
-        || now < row.expiresAt.getTime() + PROPOSAL_RETRY_COOLDOWN_MS)).map((row) => row.bookingId));
-      const candidate = candidates.find((item) => !seen.has(item.bookingId));
-      if (candidate) {
+      // For a booking nobody is assigned to, No suppresses the pair for the
+      // London service day, and a timed-out suggestion may be proposed again
+      // after a cooldown with a new event ID. When several jobs fit the same
+      // direction we ask about one, never bind a destination or publish
+      // customer tracking from proximity alone.
+      // The driver's own target is watched again after a No or a timeout (the
+      // admin has since assigned him), but not once he has reached it today.
+      const today = observations.filter((row) => row.serviceDay === day);
+      const skip = {
+        own: new Set(today.filter((row) => row.status === 'ended' && stateOf(row).monitor.arrived).map((row) => row.bookingId)),
+        unassigned: new Set(today.filter((row) => row.status !== 'expired'
+          || now < row.expiresAt.getTime() + PROPOSAL_RETRY_COOLDOWN_MS).map((row) => row.bookingId)),
+      };
+      const proposal = chooseJourneyProposal(candidates, new Map(todaysBookings.map((row) => [row.id, candidateOf(row)])),
+        driverId, assignments, skip);
+      if (proposal?.monitorAtOnce) {
+        // The admin assigned this driver and he is seen approaching that job.
+        // Nothing to ask: monitor the journey straight away. The assignment
+        // is rechecked in the statement, so a reassignment that races the
+        // SELECT above confirms nothing.
+        const { candidate } = proposal;
+        const state: ObservationState = { monitor: seededMonitor(fixes, byId.get(candidate.bookingId)!, now),
+          distanceMeters: candidate.distanceMeters, etaSeconds: null, routeCheckedAt: 0, lastLocationAt: fix.at,
+          confidence: candidate.confidence, closestMeters: candidate.distanceMeters };
+        await db.execute(sql`
+          INSERT INTO driver_journey_observations (id,driver_id,booking_id,service_day,status,state,expires_at,last_evidence_at,responded_at)
+          SELECT ${randomUUID()}::uuid,${driverId}::uuid,${candidate.bookingId}::uuid,${day},'confirmed',${JSON.stringify(state)}::jsonb,${new Date(now + PROPOSAL_LIFETIME_MS)}::timestamptz,${new Date(fix.at)}::timestamptz,${new Date(now)}::timestamptz
+          FROM bookings b JOIN drivers d ON d.id = ${driverId}::uuid
+          WHERE b.id = ${candidate.bookingId}::uuid AND d.is_online = true AND b.driver_id = ${driverId}::uuid
+            AND b.status IN ('awaiting_payment','payment_failed','paid','deposit_paid','driver_assigned','en_route')
+            AND to_char(COALESCE(b.scheduled_at,b.created_at) AT TIME ZONE 'Europe/London','YYYY-MM-DD') = ${day}
+          ON CONFLICT DO NOTHING
+        `);
+      } else if (proposal) {
+        // No driver is assigned to this booking: ask the admin.
+        const { candidate } = proposal;
         const observationId = randomUUID();
         const state: ObservationState = { monitor: initialJourneyMonitorState(), distanceMeters: candidate.distanceMeters,
           etaSeconds: null, routeCheckedAt: 0, lastLocationAt: fix.at, confidence: candidate.confidence };
@@ -140,7 +217,7 @@ export async function processDriverJourneyFix(driverId: string, fix: GeoFix): Pr
             INSERT INTO driver_journey_observations (id,driver_id,booking_id,service_day,state,expires_at,last_evidence_at)
             SELECT ${observationId}::uuid,${driverId}::uuid,${candidate.bookingId}::uuid,${day},${JSON.stringify(state)}::jsonb,${new Date(now + PROPOSAL_LIFETIME_MS)}::timestamptz,${new Date(fix.at)}::timestamptz
             FROM bookings b JOIN drivers d ON d.id = ${driverId}::uuid
-            WHERE b.id = ${candidate.bookingId}::uuid AND d.is_online = true
+            WHERE b.id = ${candidate.bookingId}::uuid AND d.is_online = true AND b.driver_id IS NULL
               AND b.status IN ('awaiting_payment','payment_failed','paid','deposit_paid','driver_assigned','en_route')
               AND to_char(COALESCE(b.scheduled_at,b.created_at) AT TIME ZONE 'Europe/London','YYYY-MM-DD') = ${day}
             ON CONFLICT DO NOTHING RETURNING id
@@ -176,15 +253,19 @@ async function updateConfirmedObservation(row: Observation, fix: GeoFix, booking
   state.monitor = evaluation.state;
   state.lastLocationAt = fix.at;
   state.distanceMeters = haversineDistanceMiles({ lat: fix.lat, lng: fix.lng }, { lat: booking.lat, lng: booking.lng }) * 1609.344;
+  state.closestMeters = Math.min(old.closestMeters ?? old.distanceMeters ?? state.distanceMeters, state.distanceMeters);
+  // A watch the assignment started ends quietly once he is clearly not on his
+  // way any more; it starts again if he heads back towards the job.
+  const driftedAway = row.respondedBy === null && hasDriftedAway(state.closestMeters, state.distanceMeters);
   // Stop and ETA episodes are claimed in the same SQL statement as state.
   // A conflicting administrator decision / GPS request cannot emit a phantom event.
-  const events = evaluation.events.map((kind) => ({ kind,
+  const events = driftedAway ? [] : evaluation.events.map((kind) => ({ kind,
     key: `${row.id}:${kind}:${kind === 'near' ? 'once' : evaluation.state.stationarySince ?? fix.at}` }));
   await db.execute(sql`
     WITH changed AS (
       UPDATE driver_journey_observations SET state = ${JSON.stringify(state)}::jsonb,
         last_evidence_at = ${new Date(fix.at)}, revision = revision + 1,
-        status = ${evaluation.state.arrived ? 'ended' : 'confirmed'}
+        status = ${evaluation.state.arrived || driftedAway ? 'ended' : 'confirmed'}
       WHERE id = ${row.id} AND status = 'confirmed' AND revision = ${row.revision} AND ${currentEligibility(now)}
       RETURNING id
     )
@@ -237,12 +318,9 @@ export async function decideDriverJourney(id: string, decision: 'yes' | 'no', ad
   const status = decision === 'yes' ? 'confirmed' : 'rejected';
   // Seed movement evidence, but never emit an approach/stop event before Yes.
   const [tracking] = await db.select().from(driverJourneyStates).where(eq(driverJourneyStates.driverId, row.driver.id)).limit(1);
-  let monitor = initialJourneyMonitorState();
-  if (decision === 'yes' && Array.isArray(tracking?.fixes)) {
-    for (const fix of tracking.fixes as GeoFix[]) {
-      monitor = advanceJourneyMonitor(monitor, fix, { lat: Number(row.booking.lat), lng: Number(row.booking.lng) }, null, now).state;
-    }
-  }
+  const monitor = decision === 'yes' && Array.isArray(tracking?.fixes)
+    ? seededMonitor(tracking.fixes as GeoFix[], row.booking, now)
+    : initialJourneyMonitorState();
   const [updated] = await db.update(driverJourneyObservations).set({ status, respondedAt: new Date(now), respondedBy: adminId,
     state: { ...stateOf(row.observation), monitor }, revision: row.observation.revision + 1 })
     .where(and(eq(driverJourneyObservations.id, id), eq(driverJourneyObservations.status, 'pending'), eq(driverJourneyObservations.revision, row.observation.revision),

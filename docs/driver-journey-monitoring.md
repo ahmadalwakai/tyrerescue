@@ -10,16 +10,34 @@ payment, price, stock, booking status, assignment, or customer tracking.
 1. The driver remains Online and permits location sharing. A booking reference
    is not required for native background uploads.
 2. Repeated location evidence suggests a driver is approaching a booking or is
-   already nearby. The server stores a proposal and sends an iPhone push.
+   already nearby. What happens next depends on the booking's assignment:
+   - **Assigned to this driver:** assigning him already answers the question, so
+     the journey is monitored at once, with no question and no push. This needs
+     the job to be his *target*: the job he marked en route in the driver app,
+     or else his only job that is due now. A job is due when it is ASAP, marked
+     en route, or its slot is no more than 90 minutes away. With two due jobs
+     and neither marked en route, nothing is monitored until he marks one.
+     He must be seen approaching it; passing within 500 m is not enough.
+   - **Assigned to another driver:** never asked about, never monitored for him.
+   - **No driver assigned** (dispatched by phone, say): the server stores a
+     proposal and sends an iPhone push, as below. Not while the driver has
+     marked one of his own jobs en route: he has said where he is going.
 3. Opening the notification fetches the authenticated current event and opens
    Assisted Chat's **Driver journeys** popup. The admin answers **Yes** or **No**.
 4. Yes enables admin-only journey monitoring. No suppresses that driver/booking
-   pair for the rest of the London service day. Multiple admins cannot save
-   conflicting answers. Old, stale or cancelled proposals cannot be confirmed.
+   pair for the rest of the London service day, unless the admin later assigns
+   him the booking. Assigning him while the question is open answers it.
+   Multiple admins cannot save conflicting answers. Old, stale or cancelled
+   proposals cannot be confirmed, nor can a booking another driver now has.
 5. A confirmed journey can produce a push when road ETA is five minutes or less
    and when a continuous stop exceeds two minutes. The feed retains the event
    and displays current GPS/ETA information. Monitoring ends on arrival, work
-   starting, cancellation, completion or the next London service day.
+   starting, cancellation, completion or the next London service day. It also
+   ends when another driver gets the booking or the driver marks a different job
+   en route. Monitoring started by the assignment also ends when he no longer
+   has the job (declined or unassigned) or is 5 km farther from it than his
+   closest approach; it starts again if he heads back towards it, but not once
+   he has reached it that day. Giving him a second job does not end it.
 
 The feed is separate from existing booking alerts. Notification content selects
 an event ID; it never authorises a decision or supplies trusted booking details.
@@ -43,7 +61,11 @@ an event ID; it never authorises a decision or supplies trusted booking details.
   restrictions or connectivity may interrupt evidence and delay/miss an alert.
 - Suggestions expire after ten minutes. Unanswered expired suggestions can be
   proposed again after a 15-minute cooldown, using a new immutable event ID.
-  An explicit No remains suppressed for that day.
+  An explicit No remains suppressed for that day while the booking has no
+  driver.
+- Every write rechecks the assignment in SQL, so a reassignment that lands
+  between reading the bookings and writing cannot start, confirm or update a
+  journey for the wrong driver.
 - Durable driver leases, observation revisions and unique event keys prevent
   duplicate inference/events across server instances. External sends have
   durable claims, bounded transport waits and up to three attempts when no
