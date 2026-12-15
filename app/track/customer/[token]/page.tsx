@@ -36,7 +36,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const { token } = await params;
   const appArgument = await trackingAppArgument(token);
   return {
-    title: 'Live Tracking | Tyre Rescue',
+    title: 'Live Tracking',
     robots: { index: false, follow: false },
     referrer: 'no-referrer',
     other: {

@@ -1,4 +1,5 @@
-import { Metadata } from 'next';
+import type { Metadata } from 'next';
+import { cache } from 'react';
 import { notFound } from 'next/navigation';
 import { db } from '@/lib/db';
 import { tyreProducts, tyreCatalogue } from '@/lib/db/schema';
@@ -6,12 +7,14 @@ import { eq, and, ne, or } from 'drizzle-orm';
 import { TyreDetailClient } from './TyreDetailClient';
 import { classifyTyre } from '@/lib/budget-inventory';
 import { JsonLd } from '@/components/seo/JsonLd';
+import { absoluteUrl, buildPageMetadata, DEFAULT_OG_IMAGE } from '@/lib/seo/metadata';
+import { getBusinessReference } from '@/lib/seo/schemas';
 
 interface Props {
   params: Promise<{ slug: string }>;
 }
 
-async function getTyre(slug: string) {
+const getTyre = cache(async function getTyre(slug: string) {
   const [tyre] = await db
     .select({
       id: tyreProducts.id,
@@ -43,7 +46,7 @@ async function getTyre(slug: string) {
     .limit(1);
 
   return tyre || null;
-}
+});
 
 async function getRelatedTyres(tyre: NonNullable<Awaited<ReturnType<typeof getTyre>>>) {
   const related = await db
@@ -71,44 +74,23 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const tyre = await getTyre(slug);
 
   if (!tyre) {
-    return {
-      title: 'Tyre Not Found | Tyre Rescue',
-    };
+    return { title: 'Tyre Not Found', robots: { index: false, follow: true } };
   }
 
-  const title = `${tyre.brand} ${tyre.pattern} ${tyre.sizeDisplay} | Tyre Rescue`;
-  const description = `Buy ${tyre.brand} ${tyre.pattern} ${tyre.sizeDisplay} ${tyre.season} tyres online. ${
-    tyre.runFlat ? 'Run-flat technology. ' : ''
-  }${tyre.wetGrip ? `Wet grip: ${tyre.wetGrip}. ` : ''}Mobile fitting service across all of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness and beyond. 24/7 emergency callout available.`;
+  const name = `${tyre.brand} ${tyre.pattern} ${tyre.sizeDisplay}`;
+  const facts = [
+    `${tyre.season} tyre`,
+    tyre.runFlat ? 'run-flat' : null,
+    tyre.wetGrip ? `wet grip ${tyre.wetGrip}` : null,
+  ].filter(Boolean).join(', ');
+  const description = `${name} — ${facts}. Buy online and have it fitted at your home, work or roadside across Scotland by Tyre Rescue mobile fitters.`;
 
-  return {
-    title,
+  return buildPageMetadata({
+    title: name,
     description,
-    keywords: [
-      tyre.brand,
-      tyre.pattern,
-      tyre.sizeDisplay,
-      `${tyre.season} tyres`,
-      'mobile tyre fitting',
-      'Glasgow tyres',
-      'Edinburgh tyres',
-      '24/7 tyre service',
-    ],
-    openGraph: {
-      title,
-      description,
-      type: 'website',
-      url: `https://www.tyrerescue.uk/tyres/${slug}`,
-    },
-    twitter: {
-      card: 'summary_large_image',
-      title,
-      description,
-    },
-    alternates: {
-      canonical: `https://www.tyrerescue.uk/tyres/${slug}`,
-    },
-  };
+    path: `/tyres/${slug}`,
+    image: { ...DEFAULT_OG_IMAGE, alt: `${name} — mobile tyre fitting by Tyre Rescue` },
+  });
 }
 
 export default async function TyreDetailPage({ params }: Props) {
@@ -152,7 +134,8 @@ export default async function TyreDetailPage({ params }: Props) {
       priceCurrency: 'GBP',
       availability,
       itemCondition: 'https://schema.org/NewCondition',
-      url: `https://www.tyrerescue.uk/tyres/${slug}`,
+      url: absoluteUrl(`/tyres/${slug}`),
+      seller: getBusinessReference(),
     });
   }
 
@@ -166,7 +149,6 @@ export default async function TyreDetailPage({ params }: Props) {
       name: tyre.brand,
     },
     sku: tyre.slug,
-    mpn: tyre.slug,
     category: 'Tyres',
     additionalProperty: [
       { '@type': 'PropertyValue', name: 'Tyre Size', value: tyre.sizeDisplay },

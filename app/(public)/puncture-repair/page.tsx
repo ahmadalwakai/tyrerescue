@@ -7,37 +7,24 @@ import { JsonLd } from '@/components/seo/JsonLd';
 import { SEO_RESPONSE_TIME_LABEL } from '@/lib/seo/response-time';
 import { PUBLIC_PRICES as P, gbp } from '@/lib/pricing';
 import {
-  getLocalBusinessSchema,
+  getServiceSchema,
   getBreadcrumbSchema,
   getFAQSchema,
 } from '@/lib/seo/schemas';
+import { buildPageMetadata, DEFAULT_OG_IMAGE } from '@/lib/seo/metadata';
 
 const SITE_URL = 'https://www.tyrerescue.uk';
 
-export const metadata: Metadata = {
-  title: 'Puncture Repair Scotland | Mobile Roadside Repair | Tyre Rescue',
+export const metadata: Metadata = buildPageMetadata({
+  title: 'Puncture Repair Scotland | Mobile Roadside Repair',
   description:
-    `Mobile puncture repair across all of Scotland. We come to you — roadside, home, or car park. Repair visit from ${gbp(P.mobileRepairFrom)} where safe and legal. Can't be repaired? We'll fit a replacement. Call 0333 015 2519.`,
-  keywords: [
-    'puncture repair scotland',
-    'mobile puncture repair',
-    'puncture repair near me',
-    'roadside puncture repair scotland',
-    'puncture repair glasgow',
-    'puncture repair edinburgh',
-    'tyre repair near me',
-    'flat tyre repair scotland',
-  ].join(', '),
-  alternates: { canonical: `${SITE_URL}/puncture-repair` },
-  openGraph: {
-    title: 'Puncture Repair Scotland | Mobile | Tyre Rescue',
-    description:
-      `Mobile puncture repair across Scotland. We come to you. Repair visit from ${gbp(P.mobileRepairFrom)}. Available 24/7. Call 0333 015 2519.`,
-    url: `${SITE_URL}/puncture-repair`,
-    type: 'website',
-    images: [{ url: `${SITE_URL}/images/home/slide-1.webp`, width: 1200, height: 630, alt: 'Puncture repair Scotland — Tyre Rescue' }],
-  },
-};
+    `Mobile puncture repair across Scotland — roadside, home or car park. Repair visit from ${gbp(P.mobileRepairFrom)} where safe and legal, or a replacement tyre fitted. Call 0333 015 2519.`,
+  path: '/puncture-repair',
+  socialTitle: 'Puncture Repair Scotland | Mobile | Tyre Rescue',
+  socialDescription:
+    `Mobile puncture repair across Scotland. We come to you. Repair visit from ${gbp(P.mobileRepairFrom)}. Available 24/7. Call 0333 015 2519.`,
+  image: { ...DEFAULT_OG_IMAGE, alt: 'Puncture repair Scotland — Tyre Rescue' },
+});
 
 const faqs = [
   {
@@ -116,7 +103,13 @@ export default function PunctureRepairPage() {
   return (
     <div style={s.page}>
       <JsonLd data={[
-        getLocalBusinessSchema(),
+        getServiceSchema({
+          serviceName: 'Puncture Repair in Scotland',
+          areaName: 'Scotland',
+          areaType: 'Region',
+          serviceSlug: 'puncture-repair',
+          url: `${SITE_URL}/puncture-repair`,
+        }),
         getBreadcrumbSchema([
           { name: 'Home', path: '/' },
           { name: 'Puncture Repair Scotland', path: '/puncture-repair' },

@@ -1,24 +1,15 @@
 import type { Metadata } from 'next';
 import { CompareIndexContent } from './CompareIndexContent';
 import { JsonLd } from '@/components/seo/JsonLd';
+import { buildPageMetadata } from '@/lib/seo/metadata';
 
-export const metadata: Metadata = {
-  title: 'Compare Tyre Rescue vs Kwik Fit, RAC, AA, Black Circles & More | Scotland',
+export const metadata: Metadata = buildPageMetadata({
+  title: 'Tyre Rescue vs Kwik Fit, RAC, AA, Black Circles & More | Scotland',
+  absoluteTitle: true,
   description:
-    'How does Tyre Rescue compare to Kwik Fit, RAC, AA, Black Circles, Tyres on the Drive, Arnold Clark & Protyre for mobile tyre fitting across Scotland? Emergency availability, coverage, and pricing compared.',
-  alternates: { canonical: 'https://www.tyrerescue.uk/compare' },
-  keywords: [
-    'tyre fitting comparison scotland',
-    'best mobile tyre fitting scotland',
-    'kwik fit alternative scotland',
-    'black circles alternative',
-    'tyres on the drive alternative',
-    'rac vs mobile tyre fitting scotland',
-    'aa vs tyre rescue scotland',
-    'mobile tyre fitter vs garage scotland',
-    'tyre rescue reviews scotland',
-  ],
-};
+    'How Tyre Rescue compares with Kwik Fit, RAC, AA, Black Circles, Tyres on the Drive, Arnold Clark and Protyre for mobile tyre fitting across Scotland.',
+  path: '/compare',
+});
 
 export default function ComparePage() {
   const jsonLd = {

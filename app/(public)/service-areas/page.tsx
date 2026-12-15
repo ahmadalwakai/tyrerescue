@@ -4,40 +4,21 @@ import Link from 'next/link';
 import { Nav } from '@/components/ui/Nav';
 import { Footer } from '@/components/ui/Footer';
 import { JsonLd } from '@/components/seo/JsonLd';
-import { getBreadcrumbSchema, getFAQSchema, getLocalBusinessSchema } from '@/lib/seo/schemas';
+import { getBreadcrumbSchema, getFAQSchema } from '@/lib/seo/schemas';
+import { buildPageMetadata, DEFAULT_OG_IMAGE } from '@/lib/seo/metadata';
 import { SEO_RESPONSE_TIME_LABEL } from '@/lib/seo/response-time';
 import { PUBLIC_PRICES as P, gbp } from '@/lib/pricing';
 
-const SITE_URL = 'https://www.tyrerescue.uk';
-
-export const metadata: Metadata = {
-  title: 'Mobile Tyre Fitting Service Areas Scotland | Tyre Rescue',
+export const metadata: Metadata = buildPageMetadata({
+  title: 'Mobile Tyre Fitting Service Areas Scotland',
   description:
-    'Mobile tyre fitting across all of Scotland. We cover Glasgow, Edinburgh, Aberdeen, Inverness, Dundee, Perth, Stirling, the Highlands, Islands and every postcode in between. Find your area.',
-  keywords: [
-    'mobile tyre fitting scotland',
-    'tyre fitting service areas scotland',
-    'mobile tyre fitter near me scotland',
-    'tyre rescue coverage scotland',
-    'mobile tyre fitting glasgow edinburgh aberdeen inverness',
-    'tyre fitting highlands islands scotland',
-    'emergency tyre scotland postcode',
-  ],
-  alternates: { canonical: `${SITE_URL}/service-areas` },
-  openGraph: {
-    title: 'Mobile Tyre Fitting Service Areas — All of Scotland | Tyre Rescue',
-    description:
-      'Tyre Rescue covers every Scottish postcode from G to ZE. Find mobile tyre fitting in your area — Central Belt, Highlands, Islands and everywhere in between.',
-    url: `${SITE_URL}/service-areas`,
-    type: 'website',
-  },
-  twitter: {
-    card: 'summary_large_image',
-    title: 'Mobile Tyre Fitting Service Areas Scotland | Tyre Rescue',
-    description:
-      'Find mobile tyre fitting in your area — we cover all of Scotland including Glasgow, Edinburgh, Aberdeen, Inverness, Highlands and Islands.',
-  },
-};
+    'Find mobile tyre fitting in your area — Glasgow, Edinburgh, Aberdeen, Inverness, Dundee, Perth, Stirling, the Highlands and Islands. Call 0333 015 2519.',
+  path: '/service-areas',
+  socialTitle: 'Mobile Tyre Fitting Service Areas — All of Scotland | Tyre Rescue',
+  socialDescription:
+    'Tyre Rescue covers every Scottish postcode from G to ZE. Find mobile tyre fitting in your area — Central Belt, Highlands, Islands and everywhere in between.',
+  image: { ...DEFAULT_OG_IMAGE, alt: 'Tyre Rescue mobile tyre fitting service areas in Scotland' },
+});
 
 const regions = [
   {
@@ -154,7 +135,6 @@ const jsonLd = [
     { name: 'Service Areas', path: '/service-areas' },
   ]),
   getFAQSchema(coverageFaqs),
-  getLocalBusinessSchema(),
 ];
 
 const s: Record<string, CSSProperties> = {

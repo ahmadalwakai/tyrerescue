@@ -7,46 +7,25 @@ import { JsonLd } from '@/components/seo/JsonLd';
 import { SEO_RESPONSE_TIME_LABEL } from '@/lib/seo/response-time';
 import { PUBLIC_PRICES as P, gbp } from '@/lib/pricing';
 import {
-  getLocalBusinessSchema,
+  getServiceSchema,
   getBreadcrumbSchema,
   getFAQSchema,
   getHowToSchema,
 } from '@/lib/seo/schemas';
+import { buildPageMetadata, DEFAULT_OG_IMAGE } from '@/lib/seo/metadata';
 
 const SITE_URL = 'https://www.tyrerescue.uk';
 
-export const metadata: Metadata = {
-  title: 'Mobile Tyre Fitting Scotland | All Cities | 24/7 | Tyre Rescue',
+export const metadata: Metadata = buildPageMetadata({
+  title: 'Mobile Tyre Fitting Scotland | All Cities | 24/7',
   description:
-    `Mobile tyre fitting across all of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Dundee, Perth, Highlands, Borders and Islands. We come to you. Fitting visit from ${gbp(P.mobileJobFrom)} + tyre. Emergency callout from ${gbp(P.emergencyJobFrom)} + tyre. Call 0333 015 2519.`,
-  keywords: [
-    'mobile tyre fitting scotland',
-    'mobile tyre fitter scotland',
-    'mobile tyre fitting near me',
-    'tyre fitting at home scotland',
-    'tyre fitting at roadside scotland',
-    'mobile tyre fitting glasgow',
-    'mobile tyre fitting edinburgh',
-    'mobile tyre fitting aberdeen',
-    'mobile tyre fitting inverness',
-    '24 hour tyre fitting scotland',
-  ].join(', '),
-  alternates: { canonical: `${SITE_URL}/mobile-tyre-fitting` },
-  openGraph: {
-    title: 'Mobile Tyre Fitting Scotland | All Cities | Tyre Rescue',
-    description:
-      `Mobile tyre fitting across all of Scotland — from Glasgow to Shetland. We come to your exact location. Fitting visit from ${gbp(P.mobileJobFrom)} + tyre. Emergency callout from ${gbp(P.emergencyJobFrom)} + tyre.`,
-    url: `${SITE_URL}/mobile-tyre-fitting`,
-    type: 'website',
-    images: [{ url: `${SITE_URL}/images/home/slide-1.webp`, width: 1200, height: 630, alt: 'Mobile tyre fitting Scotland — Tyre Rescue' }],
-  },
-  twitter: {
-    card: 'summary_large_image',
-    title: 'Mobile Tyre Fitting Scotland | Tyre Rescue',
-    description: `We come to your exact location across all of Scotland. Fitting visit from ${gbp(P.mobileJobFrom)} + tyre. Emergency callout from ${gbp(P.emergencyJobFrom)} + tyre. Call 0333 015 2519.`,
-    images: [`${SITE_URL}/images/home/slide-1.webp`],
-  },
-};
+    `Mobile tyre fitting across Scotland — Glasgow, Edinburgh, Aberdeen, Inverness and beyond. Visits from ${gbp(P.mobileJobFrom)} + tyre, emergencies from ${gbp(P.emergencyJobFrom)} + tyre.`,
+  path: '/mobile-tyre-fitting',
+  socialTitle: 'Mobile Tyre Fitting Scotland | All Cities | Tyre Rescue',
+  socialDescription:
+    `Mobile tyre fitting across all of Scotland — from Glasgow to Shetland. We come to your exact location. Fitting visit from ${gbp(P.mobileJobFrom)} + tyre. Emergency callout from ${gbp(P.emergencyJobFrom)} + tyre.`,
+  image: { ...DEFAULT_OG_IMAGE, alt: 'Mobile tyre fitting Scotland — Tyre Rescue' },
+});
 
 const cities = [
   { name: 'Glasgow', slug: 'glasgow', postcode: 'G', response: SEO_RESPONSE_TIME_LABEL },
@@ -158,7 +137,13 @@ export default function MobileTyreFittingPage() {
   return (
     <div style={s.page}>
       <JsonLd data={[
-        getLocalBusinessSchema(),
+        getServiceSchema({
+          serviceName: 'Mobile Tyre Fitting in Scotland',
+          areaName: 'Scotland',
+          areaType: 'Region',
+          serviceSlug: 'mobile-tyre-fitting',
+          url: `${SITE_URL}/mobile-tyre-fitting`,
+        }),
         getBreadcrumbSchema([
           { name: 'Home', path: '/' },
           { name: 'Mobile Tyre Fitting Scotland', path: '/mobile-tyre-fitting' },

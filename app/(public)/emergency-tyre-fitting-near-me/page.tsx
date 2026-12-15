@@ -8,48 +8,45 @@ import {
 import { EmergencyTyreLanding } from '@/components/marketing/EmergencyTyreLanding';
 import { EMERGENCY_PAGE_FAQS } from '@/components/marketing/emergency-faq-data';
 import type { ServiceArea } from '@/components/marketing/EmergencyServiceAreas';
+import { buildPageMetadata, DEFAULT_OG_IMAGE } from '@/lib/seo/metadata';
 
 const PHONE_DISPLAY =
   process.env.NEXT_PUBLIC_PHONE_NUMBER ?? '0333 015 2519';
 const PHONE_HREF = `tel:${PHONE_DISPLAY.replace(/\s/g, '')}`;
 
 const SERVICE_AREAS: ServiceArea[] = [
-  { name: 'Glasgow', href: '/services/glasgow' },
-  { name: 'Edinburgh', href: '/services/edinburgh' },
-  { name: 'Aberdeen', href: '/services/aberdeen' },
-  { name: 'Inverness', href: '/services/inverness' },
-  { name: 'Dundee', href: '/services/dundee' },
-  { name: 'Stirling', href: '/services/stirling' },
-  { name: 'Falkirk', href: '/services/falkirk' },
-  { name: 'Perth', href: '/services/perth' },
-  { name: 'Paisley', href: '/services/paisley' },
-  { name: 'Hamilton', href: '/services/hamilton' },
-  { name: 'Motherwell', href: '/services/motherwell' },
-  { name: 'Kilmarnock', href: '/services/kilmarnock' },
-  { name: 'Ayr', href: '/services/ayr' },
-  { name: 'Kirkcaldy', href: '/services/kirkcaldy' },
-  { name: 'Dunfermline', href: '/services/dunfermline' },
-  { name: 'Elgin', href: '/services/elgin' },
-  { name: 'Fort William', href: '/services/fort-william' },
-  { name: 'Galashiels', href: '/services/galashiels' },
-  { name: 'Isle of Skye', href: '/services/isle-of-skye' },
-  { name: 'Oban', href: '/services/oban' },
+  { name: 'Glasgow', href: '/emergency-tyre-fitting/glasgow' },
+  { name: 'Edinburgh', href: '/emergency-tyre-fitting/edinburgh' },
+  { name: 'Aberdeen', href: '/emergency-tyre-fitting/aberdeen' },
+  { name: 'Inverness', href: '/emergency-tyre-fitting/inverness' },
+  { name: 'Dundee', href: '/emergency-tyre-fitting/dundee' },
+  { name: 'Stirling', href: '/emergency-tyre-fitting/stirling' },
+  { name: 'Falkirk', href: '/emergency-tyre-fitting/falkirk' },
+  { name: 'Perth', href: '/emergency-tyre-fitting/perth' },
+  { name: 'Paisley', href: '/emergency-tyre-fitting/paisley' },
+  { name: 'Hamilton', href: '/emergency-tyre-fitting/hamilton' },
+  { name: 'Motherwell', href: '/emergency-tyre-fitting/motherwell' },
+  { name: 'Kilmarnock', href: '/emergency-tyre-fitting/kilmarnock' },
+  { name: 'Ayr', href: '/emergency-tyre-fitting/ayr' },
+  { name: 'Kirkcaldy', href: '/emergency-tyre-fitting/kirkcaldy' },
+  { name: 'Dunfermline', href: '/emergency-tyre-fitting/dunfermline' },
+  { name: 'Elgin', href: '/emergency-tyre-fitting/elgin' },
+  { name: 'Fort William', href: '/emergency-tyre-fitting/fort-william' },
+  { name: 'Galashiels', href: '/emergency-tyre-fitting/galashiels' },
+  { name: 'Isle of Skye', href: '/emergency-tyre-fitting/isle-of-skye' },
+  { name: 'Oban', href: '/emergency-tyre-fitting/oban' },
 ];
 
-export const metadata: Metadata = {
-  title: 'Emergency Mobile Tyre Fitting Near Me | All of Scotland | Tyre Rescue',
+export const metadata: Metadata = buildPageMetadata({
+  title: 'Emergency Mobile Tyre Fitting Near Me | Scotland',
   description:
-    'Need urgent tyre help? Our mobile fitters come to your exact location for flat tyres and tyre replacement across all of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Highlands, Borders and Islands. 24/7. Call 0333 015 2519.',
-  alternates: {
-    canonical: 'https://www.tyrerescue.uk/emergency-tyre-fitting-near-me',
-  },
-  openGraph: {
-    title: 'Emergency Mobile Tyre Fitting Near Me | All of Scotland | Tyre Rescue',
-    description:
-      'Flat tyre or roadside emergency? Tyre Rescue mobile fitters cover all of Scotland 24/7 — Glasgow to Shetland, Borders to Western Isles.',
-    images: [{ url: 'https://www.tyrerescue.uk/images/home/slide-1.webp', width: 1200, height: 630 }],
-  },
-};
+    'Flat tyre? Our mobile fitters come to your exact location, 24/7, across Scotland — Glasgow, Edinburgh, Aberdeen, Inverness and beyond. Call 0333 015 2519.',
+  path: '/emergency-tyre-fitting-near-me',
+  socialTitle: 'Emergency Mobile Tyre Fitting Near Me | All of Scotland | Tyre Rescue',
+  socialDescription:
+    'Flat tyre or roadside emergency? Tyre Rescue mobile fitters cover all of Scotland 24/7 — Glasgow to Shetland, Borders to Western Isles.',
+  image: { ...DEFAULT_OG_IMAGE, alt: 'Tyre Rescue emergency mobile tyre fitting near you' },
+});
 
 export default function EmergencyTyreFittingNearMePage() {
   return (

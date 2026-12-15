@@ -9,6 +9,7 @@ import { getFAQSchema } from '@/lib/seo/schemas';
 import { homepageFAQItems } from '@/lib/content/faq';
 import { resolveBrandFromHeaders } from '@/lib/config/site';
 import { PUBLIC_PRICES as P, gbp } from '@/lib/pricing';
+import { absoluteUrl, buildPageMetadata } from '@/lib/seo/metadata';
 
 export async function generateMetadata(): Promise<Metadata> {
   const brand = resolveBrandFromHeaders(await headers());
@@ -62,69 +63,18 @@ export async function generateMetadata(): Promise<Metadata> {
     };
   }
 
-  // Fetch first active hero image for OG
-  const [firstSlide] = await db
-    .select({ src: homepageMedia.src, alt: homepageMedia.alt })
-    .from(homepageMedia)
-    .where(eq(homepageMedia.isActive, true))
-    .orderBy(asc(homepageMedia.sortOrder))
-    .limit(1);
-
-  const ogImage = firstSlide?.src || '/og-image.svg';
-
-  return {
-    title: {
-      absolute: 'Mobile Tyre Fitting Scotland | Glasgow, Edinburgh, Highlands & Islands | Tyre Rescue',
-    },
+  // No database work here: this page renders per request (brand by host), so
+  // slow metadata would be streamed after <head> instead of sitting in it.
+  return buildPageMetadata({
+    title: 'Mobile Tyre Fitting Scotland | Glasgow & Edinburgh | Tyre Rescue',
+    absoluteTitle: true,
     description:
-      `Mobile tyre fitting across all of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Highlands, Islands and everywhere in between. Flat tyre? We come to you. Fitting visit from ${gbp(P.mobileJobFrom)} + tyre. Call 0333 015 2519.`,
-    keywords: [
-      'mobile tyre fitting scotland',
-      'mobile tyre fitting glasgow',
-      'mobile tyre fitting edinburgh',
-      'mobile tyre fitting aberdeen',
-      'mobile tyre fitting inverness',
-      'mobile tyre fitting dundee',
-      'mobile tyre fitting perth',
-      'mobile tyre fitting stirling',
-      'mobile tyre fitting paisley',
-      'mobile tyre fitting ayr',
-      'mobile tyre fitting kirkcaldy',
-      'mobile tyre fitting dunfermline',
-      'mobile tyre fitting motherwell',
-      'mobile tyre fitting near me',
-      'emergency tyre fitting glasgow',
-      'emergency tyre fitting scotland',
-      'emergency tyre fitting edinburgh',
-      'emergency tyre fitting aberdeen',
-      'tyre repair near me',
-      'mobile tyres glasgow',
-      'mobile tyre fitters scotland',
-      'puncture repair near me',
-      'mobile tyre fitter glasgow',
-      '24 hour tyre fitting scotland',
-      'roadside tyre fitting scotland',
-      'flat tyre scotland',
-      'tyre fitting at home scotland',
-      'mobile tyre fitting highlands',
-      'mobile tyre fitting scottish borders',
-      'mobile tyre fitting isle of skye',
-      'tyre fitter near me scotland',
-    ].join(', '),
-    alternates: {
-      canonical: 'https://www.tyrerescue.uk',
-    },
-    openGraph: {
-      title: 'Mobile Tyre Fitting Scotland | Tyre Rescue',
-      description: `Flat tyre anywhere in Scotland? We come to you — Glasgow, Edinburgh, Aberdeen, Inverness, Highlands and Islands. Fitting visit from ${gbp(P.mobileJobFrom)} + tyre. Call 0333 015 2519.`,
-      images: [{ url: ogImage, width: 1200, height: 630, alt: firstSlide?.alt || 'Tyre Rescue — Mobile Tyre Fitting Scotland' }],
-    },
-    twitter: {
-      card: 'summary_large_image' as const,
-      title: 'Mobile Tyre Fitting Scotland | Tyre Rescue',
-      description: 'Flat tyre anywhere in Scotland? We come to you. Glasgow, Edinburgh, Aberdeen, Inverness, Highlands and Islands. Call 0333 015 2519.',
-    },
-  };
+      `Mobile tyre fitting across Scotland — Glasgow, Edinburgh, Aberdeen, Inverness and beyond. Flat tyre? We come to you. Visits from ${gbp(P.mobileJobFrom)} + tyre. Call 0333 015 2519.`,
+    path: '/',
+    socialTitle: 'Mobile Tyre Fitting Scotland | Tyre Rescue',
+    socialDescription:
+      `Flat tyre anywhere in Scotland? We come to you — Glasgow, Edinburgh, Aberdeen, Inverness, Highlands and Islands. Fitting visit from ${gbp(P.mobileJobFrom)} + tyre. Call 0333 015 2519.`,
+  });
 }
 
 
@@ -175,7 +125,7 @@ export default async function Page() {
             description: 'Professional mobile tyre fitting service images showcasing our team, equipment, and service quality.',
             image: dbSlides.map((s) => ({
               '@type': 'ImageObject',
-              url: s.src,
+              url: absoluteUrl(s.src),
               name: s.title,
               description: s.alt,
               caption: s.caption ?? s.alt,
