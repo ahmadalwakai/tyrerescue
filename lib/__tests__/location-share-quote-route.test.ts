@@ -82,9 +82,11 @@ it('chooses the tyre for the customer\'s size, then prices it with the finalize 
   expect(response.status).toBe(200);
   expect(state.locks).toEqual(['quick-book:quick-1']);
 
-  // The tyre is chosen the way the admin's "Get price" chooses it.
+  // The tyre is chosen the way the admin's "Get price" chooses it, by the
+  // catalogue's own size form: "205/55 R16" matched no tyre in production.
   expect(state.pricing).toHaveBeenCalledWith(expect.objectContaining({
-    serviceType: 'fit', tyreSize: '205/55 R16', tyreCount: 1, resolveTyreFromSize: true, requireTyreForFit: true, pricingContext: 'assisted_chat',
+    serviceType: 'fit', tyreSize: '205/55/R16', tyreLines: [{ id: 'tyre-1', size: '205/55/R16', quantity: 1 }],
+    tyreCount: 1, resolveTyreFromSize: true, requireTyreForFit: true, pricingContext: 'assisted_chat',
   }));
   expect(state.patches[0]).toMatchObject({
     tyreSize: '205/55/R16', tyreCount: 1, selectedTyreProductId: 'p1', selectedTyreUnitPrice: '55.00', selectedTyreBrand: 'Budget',

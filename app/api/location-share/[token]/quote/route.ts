@@ -18,7 +18,7 @@ import {
 } from '@/lib/quick-book-pricing';
 import { readQuickBookSchedule, resolveQuickBookPricingContext } from '@/lib/quick-book-schedule';
 import type { PricingContext } from '@/lib/pricing-engine';
-import { displayTyreSize } from '@/lib/tyre-size-input';
+import { normalizeTyreSize } from '@/lib/inventory/tyre-size';
 import { finalizeQuickBookingLocked } from '@/lib/quick-book-finalize';
 import { customerPricePageState } from '@/lib/location-share/customer-price-state';
 import {
@@ -127,7 +127,9 @@ export async function POST(
         // The customer's size on a quote with no tyres yet: choose its tyre the
         // way the admin's "Get price" does (budget first for an emergency).
         const quantity = Math.max(1, booking.tyreCount ?? 1);
-        const size = displayTyreSize(step.size);
+        // The catalogue's own form (205/55/R16): the tyre lookup matches it exactly,
+        // and a display form such as "205/55 R16" finds nothing.
+        const size = normalizeTyreSize(step.size);
         const pricingContext = resolveQuickBookPricingContext(schedule,
           typeof current.pricingContext === 'string' ? current.pricingContext as PricingContext : undefined);
         let chosen: Awaited<ReturnType<typeof calculateQuickBookPricing>>;
