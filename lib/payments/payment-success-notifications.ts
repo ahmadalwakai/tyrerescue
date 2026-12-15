@@ -8,7 +8,7 @@ import { bookingConfirmed, paymentReceipt, adminNewBooking } from '@/lib/email/t
 import { createAdminNotification } from '@/lib/notifications';
 import { ensureTrackingSession } from '@/lib/tracking-session';
 import { sendAdminExpoPush } from '@/lib/notifications/expo-admin-push';
-import { sendAdminOpsPushInBackground } from '@/lib/notifications/admin-ops-push';
+import { sendAdminOpsPush, sendAdminOpsPushInBackground } from '@/lib/notifications/admin-ops-push';
 import { notifyDriverPaymentReceived } from '@/lib/notifications/driver-push';
 import type { StripePaymentIdentity } from '@/lib/payments/stripe-webhook';
 import { formatTyreDisplayLine, resolveBookingTyreDisplay, totalTyreLineQuantity } from '@/lib/bookings/tyre-line-display';
@@ -292,11 +292,19 @@ export async function alertPaymentNeedsReview(params: {
   const why = params.reason ? PAYMENT_REVIEW_REASONS[params.reason] : undefined;
   if (!why) return;
   const ref = params.refNumber ?? params.bookingId;
+  const title = 'Payment needs a decision';
+  const body = `£${(params.amountPence / 100).toFixed(2)} was paid for ${ref}, but ${why}. Refund it or reopen the booking.`;
+  // The staff iPhones: the admin inbox alone reaches nobody.
+  try {
+    await sendAdminOpsPush({ kind: 'payment_needs_review', title, body, data: { refNumber: params.refNumber ?? '' } });
+  } catch {
+    // Best effort, as the inbox entry below.
+  }
   try {
     await createAdminNotification({
       type: 'payment.received',
-      title: 'Payment needs a decision',
-      body: `£${(params.amountPence / 100).toFixed(2)} was paid for ${ref}, but ${why}. Refund it or reopen the booking.`,
+      title,
+      body,
       entityType: 'booking',
       entityId: params.bookingId,
       link: params.refNumber ? `/admin/bookings/${params.refNumber}` : undefined,

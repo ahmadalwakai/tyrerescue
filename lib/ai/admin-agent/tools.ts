@@ -488,7 +488,7 @@ const updateBookingStatus: ToolDefinition = {
     if (!manualStatus.ok) return { success: false, error: manualStatus.error };
     if (toStatus === 'cancelled') {
       const [full] = await db
-        .select({ id: bookings.id, status: bookings.status, stripePiId: bookings.stripePiId })
+        .select({ id: bookings.id, status: bookings.status, stripePiId: bookings.stripePiId, stripeDepositPiId: bookings.stripeDepositPiId })
         .from(bookings).where(eq(bookings.id, booking.id)).limit(1);
       const guard = full ? await guardAdminCancellation(full) : { ok: false as const, status: 404, error: 'Booking not found' };
       if (!guard.ok) return { success: false, error: guard.error };

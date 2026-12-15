@@ -13,6 +13,8 @@ import { Pool, type PoolClient } from '@neondatabase/serverless';
  */
 
 export type ManualPaymentKind = 'full' | 'deposit';
+/** How a full payment was taken: 'cash' is kept as a cash receipt; anything else as manual. */
+export type ManualPaymentMethod = 'cash' | 'other';
 
 export type ManualPaymentResult =
   | { status: 'recorded'; kind: ManualPaymentKind; amountPence: number; bookingId: string; previousStatus: string; bookingStatus: string }
@@ -56,7 +58,7 @@ async function withTransaction<T>(work: (client: QueryClient) => Promise<T>): Pr
 
 export async function recordManualPayment(
   client: QueryClient,
-  input: { refNumber: string; kind: ManualPaymentKind; actorUserId: string; note?: string | null },
+  input: { refNumber: string; kind: ManualPaymentKind; actorUserId: string; note?: string | null; method?: ManualPaymentMethod },
 ): Promise<ManualPaymentResult> {
   const locked = await client.query(
     `SELECT id, ref_number, status, total_amount, payment_type, deposit_paid_at, deposit_amount_pence
@@ -77,7 +79,7 @@ export async function recordManualPayment(
   const depositRecorded = Boolean(booking.deposit_paid_at) || rows.some((row) => row.event_type === 'deposit_succeeded');
 
   let amountPence: number;
-  let eventType: 'deposit_succeeded' | 'manual_paid';
+  let eventType: 'deposit_succeeded' | 'manual_paid' | 'cash_confirmed';
   let nextStatus = booking.status;
   if (input.kind === 'deposit') {
     if (depositRecorded || paidPence >= totalPence) return { status: 'already_recorded', kind: 'deposit' };
@@ -88,18 +90,19 @@ export async function recordManualPayment(
   } else {
     amountPence = totalPence - paidPence;
     if (amountPence <= 0) return { status: 'already_recorded', kind: 'full' };
-    eventType = 'manual_paid';
+    eventType = input.method === 'cash' ? 'cash_confirmed' : 'manual_paid';
     if (PRE_PAYMENT_STATUSES.has(booking.status) || booking.status === 'deposit_paid') nextStatus = 'paid';
   }
+  const cash = eventType === 'cash_confirmed';
 
   await client.query(
     `INSERT INTO payment_events
        (booking_id, booking_ref, event_type, payment_method, paid_via, link_status, amount_pence, currency, source, status, metadata, occurred_at)
-     VALUES ($1, $2, $3, 'manual', 'manual', NULL, $4, 'gbp', 'admin', 'succeeded', $5::jsonb, NOW())`,
+     VALUES ($1, $2, $3, $6, $6, NULL, $4, 'gbp', 'admin', 'succeeded', $5::jsonb, NOW())`,
     [booking.id, booking.ref_number, eventType, amountPence, JSON.stringify({
       confirmedBy: input.actorUserId, via: 'assisted_chat_manual_payment', kind: input.kind,
       note: input.note ?? null, previousStatus: booking.status,
-    })]);
+    }), cash ? 'cash' : 'manual']);
 
   if (input.kind === 'deposit') {
     await client.query(
@@ -116,7 +119,8 @@ export async function recordManualPayment(
       `INSERT INTO booking_status_history (booking_id, from_status, to_status, actor_user_id, actor_role, note)
        VALUES ($1, $2, $3, $4, 'admin', $5)`,
       [booking.id, booking.status, nextStatus, input.actorUserId,
-        input.kind === 'deposit' ? 'Deposit confirmed manually by staff (paid outside Stripe)' : 'Payment confirmed manually by staff (paid outside Stripe)']);
+        input.kind === 'deposit' ? 'Deposit confirmed manually by staff (paid outside Stripe)'
+          : cash ? 'Cash payment confirmed by staff' : 'Payment confirmed manually by staff (paid outside Stripe)']);
   }
   return { status: 'recorded', kind: input.kind, amountPence, bookingId: booking.id, previousStatus: booking.status, bookingStatus: nextStatus };
 }

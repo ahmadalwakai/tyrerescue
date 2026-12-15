@@ -11,7 +11,8 @@ import { sendAdminExpoPushWithResult, type ExpoPushSendResult } from './expo-adm
  * receive pushes, through the relay the booking alerts use. The few alerts
  * that ask someone to act (a scheduled job failed, the daily stock check, a
  * booking whose tyres did not come off stock, a customer who has just shared
- * their location) go there as well.
+ * their location, money taken for a cancelled booking, a job completed with no
+ * payment recorded) go there as well.
  *
  * The released Assisted Chat app shows a push of a type it does not know as an
  * ordinary banner, and a tap on it just opens the app.
@@ -25,7 +26,8 @@ const MAX_BODY_LENGTH = 320;
 
 export type AdminOpsPushKind =
   | 'cron_failed' | 'stock_watchdog' | 'booking_stock_alert'
-  | 'location_shared' | 'customer_tyre_size' | 'customer_paying' | 'customer_needs_price';
+  | 'location_shared' | 'customer_tyre_size' | 'customer_paying' | 'customer_needs_price'
+  | 'payment_needs_review' | 'job_completed_unpaid';
 
 /** An alert kind with a sound of its own, so staff know what it is without looking. */
 const KIND_SOUNDS: Partial<Record<AdminOpsPushKind, string>> = {

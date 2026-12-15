@@ -25,6 +25,7 @@ import {
   recordPaymentEvent,
 } from '@/lib/payments/payment-summary';
 import { notifyCustomerBookingStatus } from '@/lib/notifications/customer-push';
+import { sendAdminOpsPushInBackground } from '@/lib/notifications/admin-ops-push';
 import { notifyBookingCancelled, notifyIfRescheduled } from '@/lib/bookings/job-change-notifications';
 import { restoreBookingStock } from '@/lib/inventory/stock-service';
 import { restoreStockForClosedBooking } from '@/lib/inventory/booking-stock-settlement';
@@ -409,6 +410,31 @@ export async function PUT(request: Request, { params }: Props) {
   return NextResponse.json({ success: true });
 }
 
+/**
+ * What is still owed on a booking, in pence, or null when it is paid (or its
+ * total is unknown).
+ */
+async function unpaidAmountPence(booking: typeof bookings.$inferSelect): Promise<number | null> {
+  const summary = await getBookingPaymentSummary({
+    id: booking.id,
+    refNumber: booking.refNumber,
+    status: booking.status,
+    paymentType: booking.paymentType,
+    totalAmount: booking.totalAmount.toString(),
+    subtotal: booking.subtotal.toString(),
+    vatAmount: booking.vatAmount.toString(),
+    depositAmountPence: booking.depositAmountPence,
+    remainingBalancePence: booking.remainingBalancePence,
+    depositPaidAt: booking.depositPaidAt,
+    stripePiId: booking.stripePiId,
+    stripeDepositPiId: booking.stripeDepositPiId,
+  });
+  if (isPaymentFullySettledForInvoice(summary)) return null;
+  const due = summary.amountToCollectPence
+    ?? (summary.totalPence != null ? summary.totalPence - (summary.paidPence ?? 0) : null);
+  return due != null && due > 1 ? due : null;
+}
+
 export async function PATCH(request: Request, { params }: Props) {
   const user = await getMobileAdminUser(request);
   if (!user) return unauthorizedResponse();
@@ -463,12 +489,22 @@ export async function PATCH(request: Request, { params }: Props) {
     if (!guard.ok) return NextResponse.json({ error: guard.error }, { status: guard.status });
   }
 
+  // A job completed with no payment recorded left the books showing a finished
+  // job and no money (five in a month, found 2026-12-15). The history says so,
+  // and staff are told at once, unless the app has just asked how the customer
+  // paid and they answered "not paid yet".
+  const unpaidDue = nextStatus === 'completed' ? await unpaidAmountPence(booking) : null;
+  const saidNotPaid = body?.unpaidAtCompletion === true;
+  const statusNote = unpaidDue == null
+    ? note || 'Status changed by mobile admin app'
+    : `${note || 'Status changed by mobile admin app'} (${saidNotPaid ? 'customer has not paid yet' : 'no payment recorded'}: £${(unpaidDue / 100).toFixed(2)} due)`;
+
   if (isValidTransition(currentStatus, nextStatus)) {
     const result = await executeTransition(
       booking.id,
       nextStatus,
       { userId: user.id, role: 'admin' },
-      note || 'Status changed by mobile admin app',
+      statusNote,
     );
 
     if (!result.success) {
@@ -483,7 +519,7 @@ export async function PATCH(request: Request, { params }: Props) {
       fromStatus: currentStatus,
       toStatus: nextStatus,
       actorUserId: user.id,
-      note: note || 'Status changed by mobile admin app',
+      note: statusNote,
       extra: nextStatus === 'completed' ? { completedAt: new Date() } : undefined,
     });
     if (!changed) {
@@ -492,6 +528,15 @@ export async function PATCH(request: Request, { params }: Props) {
         { status: 409 },
       );
     }
+  }
+
+  if (unpaidDue != null && !saidNotPaid) {
+    sendAdminOpsPushInBackground({
+      kind: 'job_completed_unpaid',
+      title: 'Job completed with no payment',
+      body: `${booking.refNumber} was marked completed, but no payment is recorded (£${(unpaidDue / 100).toFixed(2)} due). Record how the customer paid.`,
+      data: { refNumber: booking.refNumber },
+    });
   }
 
   if (nextStatus === 'cancelled') {

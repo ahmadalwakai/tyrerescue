@@ -6,19 +6,103 @@ import { settleBookingStockOnStatus } from '@/lib/inventory/booking-stock-settle
 
 export type GuardResult = { ok: true } | { ok: false; status: number; error: string };
 
+// Also when the payment was taken but not recorded (the webhook set it aside):
+// refreshing never clears that, the refund flow does.
+const PAID_JUST_NOW = 'A card payment for this booking has been taken. Refresh; if it still shows as unpaid, cancel it with a refund so the customer gets their money back.';
+const PAYMENT_PROCESSING = 'A card payment for this booking is being processed. Try again in a few minutes.';
+const PAYMENT_NOT_STOPPED = 'The pending card payment could not be stopped. Refresh and try again.';
+const refuse = (error: string): GuardResult => ({ ok: false, status: 409, error });
+/** Stripe has no such object (another account or mode): nobody can pay it. */
+const isMissing = (error: unknown) => (error as { code?: unknown } | null)?.code === 'resource_missing';
+
+/** An unpaid PaymentIntent of its own (the website checkout): cancelled so it cannot charge. */
+async function stopUnpaidIntent(id: string): Promise<GuardResult> {
+  let intent;
+  try {
+    intent = await stripe.paymentIntents.retrieve(id);
+  } catch (error) {
+    if (isMissing(error)) return { ok: true };
+    throw error;
+  }
+  if (intent.status === 'succeeded') return refuse(PAID_JUST_NOW);
+  if (intent.status === 'processing') return refuse(PAYMENT_PROCESSING);
+  if (intent.status !== 'canceled') {
+    try {
+      intent = await stripe.paymentIntents.cancel(intent.id, { cancellation_reason: 'requested_by_customer' });
+    } catch {
+      intent = await stripe.paymentIntents.retrieve(id);
+    }
+    if (intent.status !== 'canceled') return refuse(PAYMENT_NOT_STOPPED);
+  }
+  return { ok: true };
+}
+
+/**
+ * A Stripe payment page sent to the customer as a link (a quick booking, or
+ * the customer's own location link). It stays open for 24 hours, so a
+ * cancelled booking could still be paid: it is closed (expired) first.
+ */
+async function stopUnpaidCheckout(id: string): Promise<GuardResult> {
+  let session;
+  try {
+    session = await stripe.checkout.sessions.retrieve(id);
+  } catch (error) {
+    if (isMissing(error)) return { ok: true };
+    throw error;
+  }
+  if (session.status === 'open') {
+    try {
+      session = await stripe.checkout.sessions.expire(id);
+    } catch {
+      session = await stripe.checkout.sessions.retrieve(id);
+    }
+  }
+  // Complete and unpaid: a bank payment Stripe is still waiting on.
+  if (session.status === 'complete') return refuse(session.payment_status === 'paid' ? PAID_JUST_NOW : PAYMENT_PROCESSING);
+  if (session.status !== 'expired') return refuse(PAYMENT_NOT_STOPPED);
+  return { ok: true };
+}
+
+/**
+ * Stops whatever can still take a payment through a saved Stripe reference: a
+ * payment page (`cs_`) is closed, a PaymentIntent (`pi_`) cancelled. A
+ * PaymentIntent that belongs to a payment page (saved when an open page was
+ * sent again) is stopped by closing its page: Stripe refuses to cancel it
+ * on its own. Refused while a payment is in progress or has been taken.
+ */
+export async function stopUnpaidStripePayment(reference: string | null | undefined): Promise<GuardResult> {
+  if (reference?.startsWith('cs_')) return stopUnpaidCheckout(reference);
+  if (!reference?.startsWith('pi_')) return { ok: true };
+  let pages;
+  try {
+    pages = (await stripe.checkout.sessions.list({ payment_intent: reference, limit: 3 })).data;
+  } catch (error) {
+    if (isMissing(error)) return { ok: true };
+    throw error;
+  }
+  for (const page of pages) {
+    const stopped = await stopUnpaidCheckout(page.id);
+    if (!stopped.ok) return stopped;
+  }
+  return pages.length > 0 ? { ok: true } : stopUnpaidIntent(reference);
+}
+
 /**
  * Checks before staff cancel a booking.
  *
  * - A booking that has taken a card payment must be cancelled through the
  *   refund flow, or the customer keeps paying for a job that will never come.
- * - An unpaid website checkout still has a live PaymentIntent. It is cancelled
- *   first so the customer cannot pay for a cancelled booking; if Stripe says
- *   the payment has just succeeded or is in progress, the cancel is refused.
+ * - An unpaid booking may still have a way to pay: a website checkout's
+ *   PaymentIntent, or a payment page sent as a link (also for a job already
+ *   dispatched unpaid). Each is stopped first so the customer cannot pay for a
+ *   cancelled booking; if Stripe says a payment has just succeeded or is in
+ *   progress, the cancel is refused.
  */
 export async function guardAdminCancellation(booking: {
   id: string;
   status: string;
   stripePiId: string | null;
+  stripeDepositPiId?: string | null;
 }): Promise<GuardResult> {
   const [paid] = await db
     .select({ id: payments.id })
@@ -33,24 +117,9 @@ export async function guardAdminCancellation(booking: {
     };
   }
 
-  if (booking.status !== 'awaiting_payment' || !booking.stripePiId?.startsWith('pi_')) return { ok: true };
-
-  let intent = await stripe.paymentIntents.retrieve(booking.stripePiId);
-  if (intent.status === 'succeeded') {
-    return { ok: false, status: 409, error: 'A card payment for this booking has just succeeded. Refresh before cancelling.' };
-  }
-  if (intent.status === 'processing') {
-    return { ok: false, status: 409, error: 'A card payment for this booking is being processed. Try again in a few minutes.' };
-  }
-  if (intent.status !== 'canceled') {
-    try {
-      intent = await stripe.paymentIntents.cancel(intent.id, { cancellation_reason: 'requested_by_customer' });
-    } catch {
-      intent = await stripe.paymentIntents.retrieve(booking.stripePiId);
-    }
-    if (intent.status !== 'canceled') {
-      return { ok: false, status: 409, error: 'The pending card payment could not be stopped. Refresh and try again.' };
-    }
+  for (const reference of [booking.stripePiId, booking.stripeDepositPiId ?? null]) {
+    const stopped = await stopUnpaidStripePayment(reference);
+    if (!stopped.ok) return stopped;
   }
   return { ok: true };
 }

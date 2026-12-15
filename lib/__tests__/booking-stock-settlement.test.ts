@@ -99,7 +99,10 @@ vi.mock('@/lib/stripe', () => ({
   stripe: {
     paymentIntents: { retrieve: state.retrieveIntent, cancel: vi.fn() },
     refunds: { list: state.listRefunds },
-    checkout: { sessions: { retrieve: vi.fn(async () => { throw new Error('no such checkout session'); }) } },
+    checkout: { sessions: {
+      retrieve: vi.fn(async () => { throw Object.assign(new Error('no such checkout session'), { code: 'resource_missing' }); }),
+      list: vi.fn(async () => ({ data: [] })),
+    } },
   },
 }));
 vi.mock('@/lib/integrations/tyrerepair-stock-notify', () => ({ fireTyrerepairStockChanged: vi.fn() }));
@@ -1235,6 +1238,74 @@ describe('staff screens and the admin assistant', () => {
     expect(await totalStock(16)).toBe(5);
     expect(await cityStock(16)).toBe(5);
     expect(await movements(booking.id)).toEqual([['sale', -2], ['cancel-restore', 2]]);
+  });
+
+  // Production, 2026-12-15: five jobs in a month were completed with no payment
+  // recorded, so the books showed finished jobs and no money.
+  describe('Complete Job on a job with no payment recorded', () => {
+    const note = async (bookingId: string) => (await rows<{ note: string }>(
+      `SELECT note FROM booking_status_history WHERE booking_id = $1 AND to_status = 'completed'`, [bookingId]))[0]?.note;
+    const unpaidAlerts = () => state.phonePush.mock.calls.map(([alert]) => alert as { kind: string; body: string })
+      .filter((alert) => alert.kind === 'job_completed_unpaid');
+    const pay = (ref: string, body: Record<string, unknown>) => manualPayment(
+      new Request('https://isolated.invalid/api/mobile/admin/bookings/x/manual-payment', { method: 'POST', body: JSON.stringify(body) }),
+      { params: Promise.resolve({ ref }) },
+    );
+
+    it('says so in the history and tells the staff iPhones at once', async () => {
+      const booking = await seedBooking({ status: 'driver_assigned', driverId: DRIVER });
+      expect((await mobileAdmin(booking.refNumber, { status: 'completed', note: 'Marked completed in one step by mobile admin app' })).status).toBe(200);
+      expect(await statusOf(booking.id)).toBe('completed');
+      expect(await note(booking.id)).toBe('Marked completed in one step by mobile admin app (no payment recorded: £120.00 due)');
+      expect(unpaidAlerts()).toEqual([expect.objectContaining({
+        kind: 'job_completed_unpaid',
+        body: `${booking.refNumber} was marked completed, but no payment is recorded (£120.00 due). Record how the customer paid.`,
+      })]);
+    });
+
+    it('when staff answer "not paid yet", the history says so and no alert is sent', async () => {
+      const booking = await seedBooking({ status: 'driver_assigned', driverId: DRIVER });
+      expect((await mobileAdmin(booking.refNumber, { status: 'completed', note: 'Done', unpaidAtCompletion: true })).status).toBe(200);
+      expect(await note(booking.id)).toBe('Done (customer has not paid yet: £120.00 due)');
+      expect(unpaidAlerts()).toEqual([]);
+    });
+
+    it('cash paid on site is recorded as cash, and the job then completes quietly', async () => {
+      const booking = await seedBooking({ status: 'driver_assigned', driverId: DRIVER });
+      expect(await (await pay(booking.refNumber, { kind: 'full', method: 'cash', note: 'Paid in cash on site' })).json())
+        .toMatchObject({ status: 'recorded', kind: 'full', amountPence: 12000 });
+      expect(await rows('SELECT event_type, payment_method, paid_via, amount_pence FROM payment_events WHERE booking_id = $1', [booking.id]))
+        .toEqual([{ event_type: 'cash_confirmed', payment_method: 'cash', paid_via: 'cash', amount_pence: 12000 }]);
+
+      expect((await mobileAdmin(booking.refNumber, { status: 'completed', note: 'Done' })).status).toBe(200);
+      expect(await note(booking.id)).toBe('Done');
+      expect(unpaidAlerts()).toEqual([]);
+    });
+
+    it('a payment recorded by hand closes the card link, so the customer cannot pay twice', async () => {
+      const booking = await seedBooking({ status: 'driver_assigned', driverId: DRIVER, stripePiId: 'cs_live_isolated_still_open' });
+      const sessions = (await import('@/lib/stripe')).stripe.checkout.sessions as unknown as {
+        retrieve: ReturnType<typeof vi.fn>; expire?: ReturnType<typeof vi.fn>;
+      };
+      sessions.retrieve.mockResolvedValueOnce({ id: 'cs_live_isolated_still_open', status: 'open', payment_status: 'unpaid' });
+      sessions.expire = vi.fn(async () => ({ id: 'cs_live_isolated_still_open', status: 'expired', payment_status: 'unpaid' }));
+      try {
+        expect(await (await pay(booking.refNumber, { kind: 'full', method: 'cash' })).json()).toMatchObject({ status: 'recorded' });
+        expect(sessions.expire).toHaveBeenCalledWith('cs_live_isolated_still_open');
+      } finally {
+        delete sessions.expire;
+      }
+    });
+
+    it('card or transfer is recorded as a manual payment, as before', async () => {
+      const booking = await seedBooking({ status: 'driver_assigned', driverId: DRIVER });
+      await pay(booking.refNumber, { kind: 'full', method: 'other' });
+      await pay(booking.refNumber, { kind: 'full' });
+      expect(await rows('SELECT event_type, payment_method, paid_via FROM payment_events WHERE booking_id = $1', [booking.id]))
+        .toEqual([{ event_type: 'manual_paid', payment_method: 'manual', paid_via: 'manual' }]);
+      expect((await mobileAdmin(booking.refNumber, { status: 'completed', note: 'Done' })).status).toBe(200);
+      expect(await note(booking.id)).toBe('Done');
+    });
   });
 
   it('admin assistant: a status that closes nothing leaves stock alone', async () => {

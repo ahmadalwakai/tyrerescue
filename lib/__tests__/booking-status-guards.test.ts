@@ -11,6 +11,10 @@ const state = vi.hoisted(() => ({
   db: null as unknown as PgliteDatabase<typeof schema>,
   retrieve: vi.fn(),
   cancel: vi.fn(),
+  sessionRetrieve: vi.fn(),
+  sessionExpire: vi.fn(),
+  // No payment page owns the PaymentIntent unless a test says so.
+  sessionList: vi.fn<(query: unknown) => Promise<{ data: Array<{ id: string }> }>>(async () => ({ data: [] })),
 }));
 vi.mock('@/lib/db', async () => {
   const real = await import('../db/schema');
@@ -22,7 +26,10 @@ vi.mock('@/lib/db', async () => {
     } }),
   };
 });
-vi.mock('@/lib/stripe', () => ({ stripe: { paymentIntents: { retrieve: state.retrieve, cancel: state.cancel } } }));
+vi.mock('@/lib/stripe', () => ({ stripe: {
+  paymentIntents: { retrieve: state.retrieve, cancel: state.cancel },
+  checkout: { sessions: { retrieve: state.sessionRetrieve, expire: state.sessionExpire, list: state.sessionList } },
+} }));
 
 import { executeTransition } from '@/lib/state-machine';
 import { guardAdminCancellation, overrideBookingStatus } from '@/lib/bookings/admin-status-guards';
@@ -107,5 +114,84 @@ describe('admin cancellation guard', () => {
   it('allows cancelling a booking with no card payment at all', async () => {
     const booking = await seed('driver_assigned');
     expect(await guardAdminCancellation(booking)).toEqual({ ok: true });
+    expect(state.sessionRetrieve).not.toHaveBeenCalled();
+    expect(state.retrieve).not.toHaveBeenCalled();
+  });
+
+  // Production, 2026-12-15: a booking sent a payment link was cancelled and
+  // its Stripe page stayed payable for 24 hours.
+  it('closes a payment page sent as a link, also on a job dispatched unpaid', async () => {
+    for (const status of ['awaiting_payment', 'driver_assigned']) {
+      state.sessionRetrieve.mockReset();
+      state.sessionExpire.mockReset();
+      const booking = await seed(status, 'cs_live_isolated_open');
+      state.sessionRetrieve.mockResolvedValue({ id: 'cs_live_isolated_open', status: 'open', payment_status: 'unpaid' });
+      state.sessionExpire.mockResolvedValue({ id: 'cs_live_isolated_open', status: 'expired', payment_status: 'unpaid' });
+      expect(await guardAdminCancellation(booking)).toEqual({ ok: true });
+      expect(state.sessionExpire).toHaveBeenCalledWith('cs_live_isolated_open');
+    }
+  });
+
+  it('cancels a payment page that has already closed without touching it', async () => {
+    const booking = await seed('awaiting_payment', 'cs_live_isolated_gone');
+    state.sessionRetrieve.mockResolvedValue({ id: 'cs_live_isolated_gone', status: 'expired', payment_status: 'unpaid' });
+    expect(await guardAdminCancellation(booking)).toEqual({ ok: true });
+    expect(state.sessionExpire).not.toHaveBeenCalled();
+  });
+
+  it('refuses to cancel when the payment page was just paid, is still being paid, or would not close', async () => {
+    const booking = await seed('awaiting_payment', 'cs_live_isolated_race');
+    state.sessionRetrieve.mockResolvedValueOnce({ id: 'cs_live_isolated_race', status: 'complete', payment_status: 'paid' });
+    expect(await guardAdminCancellation(booking)).toMatchObject({ ok: false, status: 409, error: expect.stringContaining('cancel it with a refund') });
+    state.sessionRetrieve.mockResolvedValueOnce({ id: 'cs_live_isolated_race', status: 'complete', payment_status: 'unpaid' });
+    expect(await guardAdminCancellation(booking)).toMatchObject({ ok: false, status: 409, error: expect.stringContaining('being processed') });
+    expect(state.sessionExpire).not.toHaveBeenCalled();
+
+    // Paid in the moment between the check and the close: Stripe refuses to expire it.
+    state.sessionRetrieve
+      .mockResolvedValueOnce({ id: 'cs_live_isolated_race', status: 'open', payment_status: 'unpaid' })
+      .mockResolvedValueOnce({ id: 'cs_live_isolated_race', status: 'complete', payment_status: 'paid' });
+    state.sessionExpire.mockRejectedValueOnce(new Error('Only open sessions can be expired'));
+    expect(await guardAdminCancellation(booking)).toMatchObject({ ok: false, status: 409, error: expect.stringContaining('cancel it with a refund') });
+
+    state.sessionRetrieve
+      .mockResolvedValueOnce({ id: 'cs_live_isolated_race', status: 'open', payment_status: 'unpaid' })
+      .mockResolvedValueOnce({ id: 'cs_live_isolated_race', status: 'open', payment_status: 'unpaid' });
+    state.sessionExpire.mockRejectedValueOnce(new Error('Stripe is down'));
+    expect(await guardAdminCancellation(booking)).toMatchObject({ ok: false, status: 409, error: expect.stringContaining('could not be stopped') });
+  });
+
+  it('cancels when Stripe has no such payment page, and stops on any other Stripe error', async () => {
+    const booking = await seed('awaiting_payment', 'cs_live_isolated_missing');
+    state.sessionRetrieve.mockRejectedValueOnce(Object.assign(new Error('No such checkout.session'), { code: 'resource_missing' }));
+    expect(await guardAdminCancellation(booking)).toEqual({ ok: true });
+    state.sessionRetrieve.mockRejectedValueOnce(new Error('Stripe is down'));
+    await expect(guardAdminCancellation(booking)).rejects.toThrow('Stripe is down');
+  });
+
+  it('closes the payment page that owns a saved PaymentIntent, as Stripe will not cancel that intent alone', async () => {
+    const booking = await seed('driver_assigned', 'pi_isolated_of_page');
+    state.sessionList.mockResolvedValueOnce({ data: [{ id: 'cs_live_isolated_owner' }] });
+    state.sessionRetrieve.mockResolvedValueOnce({ id: 'cs_live_isolated_owner', status: 'open', payment_status: 'unpaid' });
+    state.sessionExpire.mockResolvedValueOnce({ id: 'cs_live_isolated_owner', status: 'expired', payment_status: 'unpaid' });
+    expect(await guardAdminCancellation(booking)).toEqual({ ok: true });
+    expect(state.sessionList).toHaveBeenCalledWith({ payment_intent: 'pi_isolated_of_page', limit: 3 });
+    expect(state.sessionExpire).toHaveBeenCalledWith('cs_live_isolated_owner');
+    expect(state.cancel).not.toHaveBeenCalled();
+  });
+
+  it('cancels when Stripe has no such PaymentIntent', async () => {
+    const booking = await seed('awaiting_payment', 'pi_isolated_unknown');
+    state.sessionList.mockResolvedValueOnce({ data: [] });
+    state.retrieve.mockRejectedValueOnce(Object.assign(new Error('No such payment_intent'), { code: 'resource_missing' }));
+    expect(await guardAdminCancellation(booking)).toEqual({ ok: true });
+  });
+
+  it('also stops the deposit link', async () => {
+    const booking = await seed('awaiting_payment', 'cs_live_isolated_full');
+    state.sessionRetrieve.mockImplementation(async (id: string) => ({ id, status: 'open', payment_status: 'unpaid' }));
+    state.sessionExpire.mockImplementation(async (id: string) => ({ id, status: 'expired', payment_status: 'unpaid' }));
+    expect(await guardAdminCancellation({ ...booking, stripeDepositPiId: 'cs_live_isolated_deposit' })).toEqual({ ok: true });
+    expect(state.sessionExpire.mock.calls.map(([id]) => id)).toEqual(['cs_live_isolated_full', 'cs_live_isolated_deposit']);
   });
 });

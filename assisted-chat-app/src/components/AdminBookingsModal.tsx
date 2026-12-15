@@ -28,6 +28,7 @@ import { InvoicePresentationEditor, type InvoicePresentationEditorHandle } from 
 import { ModalSafeAreaView } from './layout/ModalSafeAreaView';
 import { BookingTypeTag, bookingTypeEdge, isLiveBookingStatus } from './ui/BookingTypeTag';
 import { londonToday, shiftDate } from '@/lib/routes';
+import { amountDueAtCompletion, completionPaymentRequest, type CompletionPaymentAnswer } from '@/lib/complete-job-payment';
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -634,13 +635,18 @@ function BookingDetailView({
     }
   }
 
-  async function handleStatusChange(newStatus: string, noteOverride?: string): Promise<boolean> {
+  async function handleStatusChange(
+    newStatus: string,
+    noteOverride?: string,
+    extra?: { unpaidAtCompletion?: true },
+  ): Promise<boolean> {
     setActionLoading(true);
     setActionError(null);
     try {
       await api.patch(`/api/mobile/admin/bookings/${encodeURIComponent(refNumber)}`, {
         status: newStatus,
         note: noteOverride ?? (statusNote.trim() || undefined),
+        ...extra,
       });
       setStatusNote('');
       setActionSuccess(`Status changed to "${STATUS_LABELS[newStatus] ?? newStatus}"`);
@@ -654,8 +660,47 @@ function BookingDetailView({
     }
   }
 
+  /** Records how the customer paid (or that they have not), then completes the job. */
+  async function completeWithPayment(answer: CompletionPaymentAnswer) {
+    if (!data) return;
+    const ref = data.booking.refNumber;
+    const request = completionPaymentRequest(answer);
+    if (request) {
+      setActionLoading(true);
+      setActionError(null);
+      try {
+        await api.post(`/api/mobile/admin/bookings/${encodeURIComponent(ref)}/manual-payment`, request);
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : 'Could not record the payment. The job is not completed.');
+        setActionLoading(false);
+        return;
+      }
+      setActionLoading(false);
+    }
+    const ok = await handleStatusChange(
+      'completed',
+      'Marked completed in one step by mobile admin app',
+      request ? undefined : { unpaidAtCompletion: true },
+    );
+    if (ok) Alert.alert('Job Completed', `${ref} is now completed.`);
+  }
+
   function handleCompleteOneStep() {
     if (!data || actionLoading) return;
+    const due = amountDueAtCompletion(data.paymentSummary);
+    if (due != null) {
+      Alert.alert(
+        'How did the customer pay?',
+        `${data.booking.refNumber} has no payment recorded (£${(due / 100).toFixed(2)} due). Choose before completing the job.`,
+        [
+          { text: 'Cash', onPress: () => { void completeWithPayment('cash'); } },
+          { text: 'Card or bank transfer', onPress: () => { void completeWithPayment('other'); } },
+          { text: 'Not paid yet', style: 'destructive', onPress: () => { void completeWithPayment('not_paid'); } },
+          { text: 'Cancel', style: 'cancel' },
+        ],
+      );
+      return;
+    }
     Alert.alert(
       'Complete Job',
       `Mark ${data.booking.refNumber} as completed now?`,

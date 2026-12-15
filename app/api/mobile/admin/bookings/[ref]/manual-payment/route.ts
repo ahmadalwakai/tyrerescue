@@ -5,12 +5,35 @@ import { synchronizeBookingInvoices } from '@/lib/invoices/booking-invoice-sync'
 import { notifyCustomerBookingStatus } from '@/lib/notifications/customer-push';
 import { recordManualPaymentForBooking } from '@/lib/payments/manual-payment';
 import { settleBookingStock } from '@/lib/inventory/booking-stock-settlement';
+import { eq } from 'drizzle-orm';
+import { db, bookings } from '@/lib/db';
+import { stopUnpaidStripePayment } from '@/lib/bookings/admin-status-guards';
+
+/**
+ * Paid another way: a card link still open could take the money a second
+ * time, so it is closed. Best effort, never throws; a payment taken through it
+ * meanwhile reaches staff as more than the balance due.
+ */
+async function closeOpenPaymentLinks(bookingId: string): Promise<void> {
+  try {
+    const [row] = await db.select({ stripePiId: bookings.stripePiId, stripeDepositPiId: bookings.stripeDepositPiId })
+      .from(bookings).where(eq(bookings.id, bookingId)).limit(1);
+    for (const reference of [row?.stripePiId, row?.stripeDepositPiId]) {
+      const stopped = await stopUnpaidStripePayment(reference);
+      if (!stopped.ok) console.warn('[manual-payment] card link left open', { bookingId, reason: stopped.error });
+    }
+  } catch {
+    console.error('[manual-payment] could not close the card link', { bookingId });
+  }
+}
 
 interface Props { params: Promise<{ ref: string }> }
 
 const bodySchema = z.object({
   kind: z.enum(['full', 'deposit']),
   note: z.string().trim().max(500).optional(),
+  /** How a full payment was taken. Older apps send none: recorded as manual. */
+  method: z.enum(['cash', 'other']).optional(),
 });
 
 /**
@@ -28,10 +51,12 @@ export async function POST(request: Request, { params }: Props) {
   try {
     const result = await recordManualPaymentForBooking({
       refNumber: ref.trim().toUpperCase(), kind: parsed.data.kind, actorUserId: user.id, note: parsed.data.note ?? null,
+      ...(parsed.data.kind === 'full' && parsed.data.method ? { method: parsed.data.method } : {}),
     });
     if (result.status === 'not_found') return NextResponse.json({ error: 'Booking not found' }, { status: 404 });
     if (result.status === 'not_payable') return NextResponse.json({ error: result.reason }, { status: 409 });
     if (result.status === 'recorded') {
+      await closeOpenPaymentLinks(result.bookingId);
       // Paid outside Stripe, so no webhook will take the tyres off stock: do
       // it here. Not for a job that was already completed: its tyres were
       // settled when it completed (or, for a job completed before stock was
