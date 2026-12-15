@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({
   booking: null as Record<string, unknown> | null,
@@ -8,6 +8,12 @@ const state = vi.hoisted(() => ({
   opsPush: vi.fn(),
   pricing: vi.fn(),
   finalize: vi.fn(),
+  confirmReady: false,
+  pageSeen: vi.fn(),
+}));
+vi.mock('@/lib/location-share/price-confirmation-store', () => ({
+  adminPriceConfirmationReady: async () => state.confirmReady,
+  markCustomerPageSeen: (...args: unknown[]) => state.pageSeen(...args),
 }));
 vi.mock('@/lib/notifications/admin-ops-push', () => ({ sendAdminOpsPushInBackground: (...args: unknown[]) => state.opsPush(...args) }));
 vi.mock('@/lib/db', async () => {
@@ -29,7 +35,7 @@ vi.mock('@/lib/security', () => ({
 vi.mock('@/lib/quick-book-pricing', async (importOriginal) => ({ ...(await importOriginal<object>()), calculateQuickBookPricing: state.pricing }));
 vi.mock('@/lib/quick-book-finalize', () => ({ finalizeQuickBookingLocked: state.finalize }));
 
-import { POST } from '@/app/api/location-share/[token]/quote/route';
+import { GET, POST } from '@/app/api/location-share/[token]/quote/route';
 import { QuickBookPricingError } from '@/lib/quick-book-pricing';
 
 const token = 'q'.repeat(64);
@@ -65,6 +71,8 @@ beforeEach(() => {
   };
   state.patches = [];
   state.locks = [];
+  state.confirmReady = false;
+  state.pageSeen.mockReset();
   state.opsPush.mockReset();
   state.pricing.mockReset().mockResolvedValue({
     tyreLineSelections: [line], normalizedTyreSize: '205/55/R16',
@@ -308,4 +316,121 @@ it('rejects a bad or unknown link', async () => {
   state.booking = null;
   expect((await getPrice()).status).toBe(404);
   expect(state.locks).toHaveLength(0);
+});
+
+describe('once staff confirm prices from Assisted Chat', () => {
+  beforeEach(() => { state.confirmReady = true; });
+
+  it('keeps the price for staff, tells their iPhones, and shows the customer nothing of it', async () => {
+    const response = await getPrice();
+    expect(await response.json()).toEqual({ priced: false, reason: 'confirming', overdue: false });
+
+    const saved = state.patches[1];
+    expect(saved).toMatchObject({ totalPrice: '94.80', basePrice: '79.00', distanceKm: '11.91', selectedTyreProductId: 'p1' });
+    expect(saved.priceBreakdown).toMatchObject({
+      pricingDistanceMiles: 7.4,
+      customerPriceProposal: { totalPence: 9480, proposedAt: '2026-12-14T16:00:00.000Z', etaMinutes: 19, remindedAt: null },
+    });
+    expect(saved.priceBreakdown).not.toHaveProperty('customerQuote');
+    expect(state.opsPush).toHaveBeenCalledTimes(1);
+    expect(state.opsPush).toHaveBeenCalledWith({
+      kind: 'price_needs_confirm',
+      title: 'Confirm the price',
+      body: 'Sam: £94.80 for 1 x 205/55 R16 Budget. Open to confirm or change it.',
+      data: { quickBookingId: 'quick-1' },
+    });
+    expect(state.pageSeen).toHaveBeenCalledWith('quick-1', saved.priceBreakdown, new Date('2026-12-14T16:00:00Z'));
+  });
+
+  it('drops an old price the customer could have paid, so only the confirmed one is shown', async () => {
+    state.booking!.priceBreakdown = {
+      ...pricedBreakdown,
+      customerQuote: { totalPence: 9000, quotedAt: '2026-12-14T15:30:00.000Z', expiresAt: '2026-12-14T15:45:00.000Z', etaMinutes: 19 },
+    };
+    await getPrice();
+    const saved = state.patches.at(-1)!;
+    expect(saved.priceBreakdown).not.toHaveProperty('customerQuote');
+    expect(saved.priceBreakdown).toHaveProperty('customerPriceProposal.totalPence', 9480);
+  });
+
+  it('keeps the customer waiting on a price already with staff, without pricing or alerting again', async () => {
+    state.booking!.priceBreakdown = {
+      ...pricedBreakdown,
+      customerPriceProposal: { totalPence: 9480, proposedAt: '2026-12-14T15:55:00.000Z', etaMinutes: 19, remindedAt: null },
+    };
+    expect(await (await getPrice()).json()).toEqual({ priced: false, reason: 'confirming', overdue: false });
+    expect(state.finalize).not.toHaveBeenCalled();
+    expect(state.pricing).not.toHaveBeenCalled();
+    expect(state.patches).toHaveLength(0);
+    expect(state.opsPush).not.toHaveBeenCalled();
+    expect(state.pageSeen).toHaveBeenCalledTimes(1);
+  });
+
+  it('says it is overdue after ten minutes, and prices it again after an hour', async () => {
+    state.booking!.priceBreakdown = {
+      ...pricedBreakdown,
+      customerPriceProposal: { totalPence: 9480, proposedAt: '2026-12-14T15:49:00.000Z', etaMinutes: 19, remindedAt: null },
+    };
+    expect(await (await getPrice()).json()).toEqual({ priced: false, reason: 'confirming', overdue: true });
+
+    state.booking!.priceBreakdown = {
+      ...pricedBreakdown,
+      customerPriceProposal: { totalPence: 9000, proposedAt: '2026-12-14T14:59:00.000Z', etaMinutes: 19, remindedAt: '2026-12-14T15:02:00.000Z' },
+    };
+    expect(await (await getPrice()).json()).toEqual({ priced: false, reason: 'confirming', overdue: false });
+    expect(state.finalize).toHaveBeenCalledTimes(1);
+    expect(state.patches.at(-1)!.priceBreakdown).toHaveProperty('customerPriceProposal', {
+      totalPence: 9480, proposedAt: '2026-12-14T16:00:00.000Z', etaMinutes: 19, remindedAt: null,
+    });
+    expect(state.opsPush).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a confirmed price straight away while it can be paid', async () => {
+    state.booking!.priceBreakdown = {
+      ...pricedBreakdown,
+      customerQuote: { totalPence: 9480, quotedAt: '2026-12-14T15:55:00.000Z', expiresAt: '2026-12-14T16:55:00.000Z', etaMinutes: 19 },
+    };
+    expect(await (await getPrice()).json()).toMatchObject({ priced: true, price: { totalPence: 9480 } });
+    expect(state.finalize).not.toHaveBeenCalled();
+  });
+
+  it('a job it cannot price still goes to staff to call, as before', async () => {
+    state.finalize.mockResolvedValue({ status: 422, body: { error: 'Weather needs a manual quote' } });
+    expect(await (await getPrice()).json()).toEqual({ priced: false, reason: 'manual' });
+    expect(state.opsPush).toHaveBeenCalledWith(expect.objectContaining({ kind: 'customer_needs_price' }));
+  });
+});
+
+describe('the page asking whether its price is confirmed', () => {
+  const ask = (useToken = token) => GET(
+    new Request(`https://example.test/api/location-share/${useToken}/quote`),
+    { params: Promise.resolve({ token: useToken }) },
+  );
+
+  it('says it is still being confirmed, and notes the page is open', async () => {
+    state.booking!.priceBreakdown = {
+      ...pricedBreakdown,
+      customerPriceProposal: { totalPence: 9480, proposedAt: '2026-12-14T15:58:00.000Z', etaMinutes: 19, remindedAt: null },
+    };
+    const response = await ask();
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await response.json()).toEqual({ priceStep: { state: 'confirming', overdue: false } });
+    expect(state.pageSeen).toHaveBeenCalledTimes(1);
+    expect(state.patches).toHaveLength(0);
+  });
+
+  it('gives the confirmed price once there is one', async () => {
+    state.booking!.priceBreakdown = {
+      ...pricedBreakdown,
+      customerQuote: { totalPence: 9480, quotedAt: '2026-12-14T15:59:00.000Z', expiresAt: '2026-12-14T16:59:00.000Z', etaMinutes: 19 },
+    };
+    expect(await (await ask()).json()).toMatchObject({ priceStep: { state: 'offer', price: { totalPence: 9480, expiresAt: '2026-12-14T16:59:00.000Z' } } });
+    expect(state.pageSeen).not.toHaveBeenCalled();
+  });
+
+  it('tells nothing about a link not used, or an unknown one', async () => {
+    state.booking!.locationLinkUsed = false;
+    expect((await ask()).status).toBe(404);
+    expect((await ask('x'.repeat(10))).status).toBe(400);
+  });
 });

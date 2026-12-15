@@ -9,7 +9,8 @@
  * changed, shows the customer the new price before charging.
  *
  * The owner decided on 2026-12-14 that the customer pays this price without
- * the admin approving it first.
+ * the admin approving it first, and on 2026-12-15 that staff confirm every
+ * price before the customer sees it, once the app can (price-confirmation.ts).
  */
 import { customerSizesMatchQuote, readCustomerTyreReport, quoteTyreSizes, TYRE_SIZE_GRACE_MS, vanTyreSize, type TyreStepBooking } from '@/lib/location-share/customer-tyre-size';
 import { extractQuickBookTyreLineSelections } from '@/lib/quick-book-pricing';
@@ -140,6 +141,12 @@ export function readCustomerQuote(breakdown: unknown): CustomerQuote | null {
 
 export function withCustomerQuote<T extends object>(breakdown: T, quote: CustomerQuote): T {
   return { ...breakdown, [QUOTE_KEY]: quote };
+}
+
+export function withoutCustomerQuote<T extends object>(breakdown: T): T {
+  const next = { ...breakdown } as Record<string, unknown>;
+  delete next[QUOTE_KEY];
+  return next as T;
 }
 
 /** A price the customer may still pay as shown. */

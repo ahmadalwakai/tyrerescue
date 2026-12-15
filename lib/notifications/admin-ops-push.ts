@@ -1,5 +1,5 @@
 import { after } from 'next/server';
-import { ASSISTED_CHAT_IOS_LOCATION_SHARED_SOUND } from './admin-notification-sound';
+import { ASSISTED_CHAT_IOS_LOCATION_SHARED_SOUND, ASSISTED_CHAT_IOS_PRICE_CONFIRM_SOUND } from './admin-notification-sound';
 import { sendAdminExpoPushWithResult, type ExpoPushSendResult } from './expo-admin-push';
 
 /**
@@ -11,8 +11,8 @@ import { sendAdminExpoPushWithResult, type ExpoPushSendResult } from './expo-adm
  * receive pushes, through the relay the booking alerts use. The few alerts
  * that ask someone to act (a scheduled job failed, the daily stock check, a
  * booking whose tyres did not come off stock, a customer who has just shared
- * their location, money taken for a cancelled booking, a job completed with no
- * payment recorded) go there as well.
+ * their location, a customer's price waiting to be confirmed, money taken for
+ * a cancelled booking, a job completed with no payment recorded) go there as well.
  *
  * The released Assisted Chat app shows a push of a type it does not know as an
  * ordinary banner, and a tap on it just opens the app.
@@ -27,7 +27,8 @@ const MAX_BODY_LENGTH = 320;
 export type AdminOpsPushKind =
   | 'cron_failed' | 'stock_watchdog' | 'booking_stock_alert'
   | 'location_shared' | 'customer_tyre_size' | 'customer_paying' | 'customer_needs_price'
-  | 'payment_needs_review' | 'job_completed_unpaid';
+  | 'payment_needs_review' | 'job_completed_unpaid'
+  | 'price_needs_confirm' | 'price_confirm_reminder';
 
 /** An alert kind with a sound of its own, so staff know what it is without looking. */
 const KIND_SOUNDS: Partial<Record<AdminOpsPushKind, string>> = {
@@ -37,6 +38,9 @@ const KIND_SOUNDS: Partial<Record<AdminOpsPushKind, string>> = {
   // The price step after it.
   customer_paying: ASSISTED_CHAT_IOS_LOCATION_SHARED_SOUND,
   customer_needs_price: ASSISTED_CHAT_IOS_LOCATION_SHARED_SOUND,
+  // A price for staff to confirm before the customer sees it.
+  price_needs_confirm: ASSISTED_CHAT_IOS_PRICE_CONFIRM_SOUND,
+  price_confirm_reminder: ASSISTED_CHAT_IOS_PRICE_CONFIRM_SOUND,
 };
 
 export interface AdminOpsPushInput {

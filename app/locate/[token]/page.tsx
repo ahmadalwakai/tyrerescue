@@ -384,7 +384,7 @@ export default function LocatePage() {
               Hi{customerName ? ` ${customerName}` : ''}!
             </Text>
             <Text color="#A1A1AA" fontSize="sm">
-              Book in about a minute: share your location{needsSize ? ', send your tyre size' : ''} and see your price straight away.
+              Book in a few minutes: share your location{needsSize ? ', send your tyre size' : ''} and get your price.
             </Text>
             <Button
               w="100%"

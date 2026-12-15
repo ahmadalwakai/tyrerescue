@@ -233,6 +233,8 @@ export const RATE_LIMITS = {
   quoteCalculate:   { limit: 30, windowMs: 60_000 },
   vehicleLookup:    { limit: 30, windowMs: 60_000 },
   locationShare:    { limit: 10, windowMs: 10 * 60_000 },
+  // The link's page asks every few seconds while staff confirm its price.
+  locationSharePoll: { limit: 240, windowMs: 10 * 60_000 },
   sms:              { limit: 3,  windowMs: 15 * 60_000 },
   coverageCheck:    { limit: 20, windowMs: 60_000 },
   analyticsEvent:   { limit: 60, windowMs: 60_000 },

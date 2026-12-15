@@ -41,6 +41,7 @@ export function JourneyStyles() {
       @keyframes tr-burst { 0% { transform: translate(0,0) scale(1); opacity: 1; } 100% { transform: var(--tr-to) scale(.2); opacity: 0; } }
       @keyframes tr-step-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
       @keyframes tr-pulse { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+      @keyframes tr-pop-in { from { opacity: 0; transform: translateY(18px) scale(.92); } to { opacity: 1; transform: none; } }
       .tr-stage { animation: tr-stage-in .45s cubic-bezier(.2,.8,.2,1) both; }
       .tr-fade-in { animation: tr-fade-in .4s ease-out both; }
       @media (prefers-reduced-motion: reduce) {

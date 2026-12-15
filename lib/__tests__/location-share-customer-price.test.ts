@@ -189,6 +189,26 @@ describe('customerPricePageState', () => {
     expect(await customerPricePageState(priced, now)).toMatchObject({ state: 'offer', price: { totalPence: 9480 } });
   });
 
+  it('keeps the customer waiting while staff confirm the price, then shows the confirmed one', async () => {
+    const waiting = (minutes: number, extra: Record<string, unknown> = {}) => quote({ priceBreakdown: {
+      ...report('size', ['205/55/R16']), subtotal: 79, vatAmount: 15.8, total: 94.8, lineItems: [],
+      customerPriceProposal: { totalPence: 9480, proposedAt: new Date(now.getTime() - minutes * 60_000).toISOString(), etaMinutes: 19 },
+      ...extra,
+    } });
+    expect(await customerPricePageState(waiting(2), now)).toEqual({ state: 'confirming', overdue: false });
+    expect(await customerPricePageState(waiting(10), now)).toEqual({ state: 'confirming', overdue: true });
+    // Waiting over an hour: the page asks for it again.
+    expect(await customerPricePageState(waiting(61), now)).toEqual({ state: 'offer', price: null });
+    // A price the customer could pay is shown, never the one being confirmed.
+    expect(await customerPricePageState(waiting(2, {
+      customerQuote: { totalPence: 9480, quotedAt: now.toISOString(), expiresAt: '2026-12-14T17:00:00.000Z', etaMinutes: 19 },
+    }), now)).toMatchObject({ state: 'offer', price: { totalPence: 9480 } });
+    // An expired one is not.
+    expect(await customerPricePageState(waiting(2, {
+      customerQuote: { totalPence: 9000, quotedAt: '2026-12-14T15:00:00.000Z', expiresAt: '2026-12-14T15:15:00.000Z', etaMinutes: 19 },
+    }), now)).toEqual({ state: 'confirming', overdue: false });
+  });
+
   it('tells the customer staff will call when the page cannot price it', async () => {
     expect(await customerPricePageState(quote({ priceBreakdown: report('unknown') }), now)).toEqual({ state: 'manual' });
     expect(await customerPricePageState(quote({ tyreSize: '225/45R17', priceBreakdown: { tyreLines: [line('225/45/R17')], ...report('size', ['205/55/R16']) } }), now)).toEqual({ state: 'manual' });

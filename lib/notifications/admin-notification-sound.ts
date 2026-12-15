@@ -8,8 +8,15 @@ export const ASSISTED_CHAT_IOS_NOTIFICATION_SOUND = 'assisted_notification.wav';
  */
 export const ASSISTED_CHAT_IOS_LOCATION_SHARED_SOUND = 'location_shared.wav';
 
+/**
+ * Played when a customer's price waits for staff to confirm it (sound 3 of the
+ * ten the owner heard on 2026-12-15). First bundled in Assisted Chat 1.0.28;
+ * an older build plays the iOS default sound.
+ */
+export const ASSISTED_CHAT_IOS_PRICE_CONFIRM_SOUND = 'price_confirm.wav';
+
 /** Sounds an alert may ask for by name. Each one exists only in the iOS app. */
-const IOS_ONLY_ALERT_SOUNDS = new Set<string>([ASSISTED_CHAT_IOS_LOCATION_SHARED_SOUND]);
+const IOS_ONLY_ALERT_SOUNDS = new Set<string>([ASSISTED_CHAT_IOS_LOCATION_SHARED_SOUND, ASSISTED_CHAT_IOS_PRICE_CONFIRM_SOUND]);
 
 export function resolveAdminNotificationSound(
   platform: string | null | undefined,

@@ -30,6 +30,8 @@ type Booking = CustomerBookingAccess | null;
 /** Where the page starts, from the server. */
 export type PriceStart =
   | { state: 'offer'; price: CustomerPrice | null }
+  /** Staff are confirming the price; `overdue`: the page says we will call. */
+  | { state: 'confirming'; overdue: boolean }
   | { state: 'manual' }
   | { state: 'awaiting_payment'; price: CustomerPrice; booking: Booking }
   | { state: 'paid'; booking: Booking }
@@ -39,7 +41,9 @@ export type PriceStart =
 type View =
   | { kind: 'ready' }
   | { kind: 'working' }
-  | { kind: 'priced'; price: CustomerPrice; notice: string | null }
+  | { kind: 'confirming'; overdue: boolean }
+  /** `popup`: it has just been confirmed while the customer waited. */
+  | { kind: 'priced'; price: CustomerPrice; notice: string | null; popup?: boolean }
   | { kind: 'awaiting'; price: CustomerPrice; notice: string | null }
   | { kind: 'manual' }
   | { kind: 'paid'; booking: Booking }
@@ -62,6 +66,10 @@ function stageOf(view: View): JourneyStage {
 /** The animation runs at least this long, so it reads as work and not a flash. */
 const MIN_WORKING_MS = 2600;
 const WORKING_STEPS = ['Checking tyres in stock', 'Finding your nearest fitter', 'Working out your price'];
+const CONFIRM_STEPS = ['Checking tyres in stock', 'Finding your nearest fitter', 'Our team is confirming your price'];
+/** How often a waiting page asks whether its price is confirmed. */
+const CONFIRM_POLL_MS = 4000;
+const OVERDUE_POLL_MS = 10_000;
 const STEP_EVERY_MS = 850;
 const PHONE = '0333 015 2519';
 
@@ -125,6 +133,7 @@ export function readPriceStart(value: unknown): PriceStart | null {
       return price ? { state: 'awaiting_payment', price, booking: readBooking(step.booking) } : null;
     }
     case 'manual': return { state: 'manual' };
+    case 'confirming': return { state: 'confirming', overdue: step.overdue === true };
     case 'paid': return { state: 'paid', booking: readBooking(step.booking) };
     case 'booked': return { state: 'booked', booking: readBooking(step.booking) };
     case 'pay_on_site': return { state: 'pay_on_site', booking: readBooking(step.booking) };
@@ -141,6 +150,7 @@ function viewFor(start: PriceStart, notice: string | null): View {
     case 'offer': return start.price ? { kind: 'priced', price: start.price, notice } : { kind: 'ready' };
     case 'awaiting_payment': return { kind: 'awaiting', price: start.price, notice };
     case 'manual': return { kind: 'manual' };
+    case 'confirming': return { kind: 'confirming', overdue: start.overdue };
     case 'paid': return { kind: 'paid', booking: start.booking };
     case 'booked': return { kind: 'booked', booking: start.booking };
     case 'pay_on_site': return { kind: 'pay_on_site', booking: start.booking };
@@ -177,7 +187,8 @@ export function PriceStep({ token, start, paymentCancelled, onStageChange }: Pri
   const [paying, setPaying] = useState(false);
   const [error, setError] = useState('');
   const busy = useRef(false);
-  const knownRef = useRef<string | null>(start.state === 'offer' || start.state === 'manual' ? null : start.booking?.refNumber ?? null);
+  const knownRef = useRef<string | null>('booking' in start ? start.booking?.refNumber ?? null : null);
+  const autoAsked = useRef(false);
 
   useEffect(() => {
     const booking = view.kind === 'paid' || view.kind === 'booked' || view.kind === 'pay_on_site' ? view.booking : null;
@@ -204,6 +215,66 @@ export function PriceStep({ token, start, paymentCancelled, onStageChange }: Pri
     return () => timers.forEach(clearTimeout);
   }, [view.kind]);
 
+  // The price is worked out straight away: no "Get price" tap.
+  useEffect(() => {
+    if (view.kind !== 'ready' || autoAsked.current) return;
+    autoAsked.current = true;
+    void getPrice();
+    // getPrice reads only refs and setters; asked once per page.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view.kind]);
+
+  // While staff confirm the price: ask every few seconds, and show it as soon
+  // as it is confirmed.
+  const confirming = view.kind === 'confirming';
+  const overdue = view.kind === 'confirming' && view.overdue;
+  useEffect(() => {
+    if (!confirming) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const check = async () => {
+      if (stopped) return;
+      try {
+        const res = await fetch(`/api/location-share/${token}/quote`, { cache: 'no-store' });
+        const payload = asRecord(await res.json().catch(() => null));
+        const next = res.ok ? readPriceStart(payload?.priceStep) : null;
+        if (stopped) return;
+        if (next?.state === 'offer' && next.price) {
+          if (typeof navigator !== 'undefined') navigator.vibrate?.(200);
+          setView({ kind: 'priced', price: next.price, notice: null, popup: true });
+          return;
+        }
+        if (next?.state === 'offer') {
+          // The price was put aside (the quote changed): ask for it again.
+          stopped = true;
+          void getPrice();
+          return;
+        }
+        if (next && next.state !== 'confirming') { setView(viewFor(next, null)); return; }
+        if (next?.state === 'confirming' && next.overdue !== overdue) { setView({ kind: 'confirming', overdue: next.overdue }); return; }
+        if (res.status === 404) { setView({ kind: 'closed', message: `Please call us on ${PHONE}.` }); return; }
+      } catch {
+        // Offline for a moment: ask again on the next round.
+      }
+      if (!stopped) timer = setTimeout(() => { void check(); }, overdue ? OVERDUE_POLL_MS : CONFIRM_POLL_MS);
+    };
+    timer = setTimeout(() => { void check(); }, overdue ? OVERDUE_POLL_MS : CONFIRM_POLL_MS);
+    // Back on the page after a while: ask at once.
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible' || stopped) return;
+      if (timer) clearTimeout(timer);
+      void check();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+    // getPrice reads only refs and setters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [confirming, overdue, token]);
+
   /** `shownBefore`: the amount the customer saw before a refused payment. */
   async function getPrice(shownBefore: number | null = null) {
     if (busy.current) return;
@@ -220,6 +291,8 @@ export function PriceStep({ token, start, paymentCancelled, onStageChange }: Pri
       const finalized = res.status === 409 && payload?.code === 'FINALIZED' ? readPriceStart(payload.state) : null;
       if (res.ok && payload?.priced === true && price) {
         next = { kind: 'priced', price, notice: shownBefore == null ? null : updatedNotice(shownBefore, price.totalPence) };
+      } else if (res.ok && payload?.priced === false && payload.reason === 'confirming') {
+        next = { kind: 'confirming', overdue: payload.overdue === true };
       } else if (res.ok && payload?.priced === false) {
         next = { kind: 'manual' };
       } else if (finalized) {
@@ -289,12 +362,49 @@ export function PriceStep({ token, start, paymentCancelled, onStageChange }: Pri
       {view.kind === 'ready' && (
         <VStack gap={4} w="100%" className="tr-stage">
           <Text color="#FAFAFA" fontSize="lg" fontWeight="600">Get your price</Text>
-          <Text color="#A1A1AA" fontSize="sm">
-            See your price now and book straight away. No need to wait for a call.
-          </Text>
           {error ? <Text color="red.300" fontSize="sm">{error}</Text> : null}
-          <PrimaryButton onClick={() => { void getPrice(); }}>Get price</PrimaryButton>
+          <PrimaryButton onClick={() => { void getPrice(); }} loading={!error}>{error ? 'Try again' : 'Get price'}</PrimaryButton>
           <CallLine />
+        </VStack>
+      )}
+
+      {view.kind === 'confirming' && !view.overdue && (
+        <VStack gap={5} w="100%" aria-live="polite" className="tr-stage">
+          <PricingScene durationMs={MIN_WORKING_MS} />
+          <VStack gap={2} w="100%" align="stretch">
+            {CONFIRM_STEPS.map((label, index) => (
+              <WorkingStep key={label} label={label} done={index < CONFIRM_STEPS.length - 1} active={index === CONFIRM_STEPS.length - 1} />
+            ))}
+          </VStack>
+          <Text color="#A1A1AA" fontSize="sm">
+            This usually takes a minute or two. Keep this page open and your price will appear here.
+            We&apos;ll also text it to you.
+          </Text>
+          <CallLine />
+        </VStack>
+      )}
+
+      {view.kind === 'confirming' && view.overdue && (
+        <VStack gap={4} w="100%" className="tr-stage">
+          <Text color="#FAFAFA" fontSize="lg" fontWeight="600">We&apos;ll call you with your price</Text>
+          <Text color="#A1A1AA" fontSize="sm">
+            Our team will call you shortly. If your price is confirmed first, it will appear here and we&apos;ll text it to you.
+          </Text>
+          <Link
+            href="tel:03330152519"
+            w="100%"
+            h="56px"
+            display="flex"
+            alignItems="center"
+            justifyContent="center"
+            borderRadius="12px"
+            bg="#F97316"
+            color="#09090B"
+            fontWeight="700"
+            _hover={{ bg: '#EA580C', textDecoration: 'none' }}
+          >
+            Call us now: {PHONE}
+          </Link>
         </VStack>
       )}
 
@@ -316,6 +426,16 @@ export function PriceStep({ token, start, paymentCancelled, onStageChange }: Pri
           error={error}
           paying={paying}
           onPay={() => { void pay(view.price.totalPence); }}
+        />
+      )}
+
+      {view.kind === 'priced' && view.popup && (
+        <PricePopup
+          price={view.price}
+          error={error}
+          paying={paying}
+          onPay={() => { void pay(view.price.totalPence); }}
+          onClose={() => setView({ ...view, popup: false })}
         />
       )}
 
@@ -436,10 +556,81 @@ function PriceCard({ price, notice, error, paying, onPay }: {
       {error ? <Text color="red.300" fontSize="sm">{error}</Text> : null}
       <PrimaryButton onClick={onPay} loading={paying}>Pay {pounds(price.total)} securely</PrimaryButton>
       <Text color="#71717A" fontSize="xs">
-        Card payment by Stripe.{price.expiresAt ? ' This price is held for 15 minutes.' : ''}
+        Card payment by Stripe.{heldFor(price.expiresAt)}
       </Text>
       <CallLine />
     </VStack>
+  );
+}
+
+/** How long the price can still be paid as shown, in whole minutes. */
+function heldFor(expiresAt: string | null): string {
+  if (!expiresAt) return '';
+  const minutes = Math.round((Date.parse(expiresAt) - Date.now()) / 60_000);
+  return Number.isFinite(minutes) && minutes >= 1 ? ` This price is held for ${minutes} minute${minutes === 1 ? '' : 's'}.` : '';
+}
+
+/** The price staff have just confirmed, over the page, with the pay button. */
+function PricePopup({ price, error, paying, onPay, onClose }: {
+  price: CustomerPrice;
+  error: string;
+  paying: boolean;
+  onPay: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <Box
+      position="fixed"
+      inset={0}
+      zIndex={1400}
+      bg="rgba(9, 9, 11, 0.82)"
+      display="flex"
+      alignItems="center"
+      justifyContent="center"
+      px={4}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Your price is ready"
+      onClick={onClose}
+      className="tr-anim"
+      style={{ animation: 'tr-fade-in .25s ease-out both' }}
+    >
+      <Box
+        w="100%"
+        maxW="400px"
+        bg="#111113"
+        border="1px solid #3F3F46"
+        borderRadius="18px"
+        p={6}
+        position="relative"
+        onClick={(event) => event.stopPropagation()}
+        className="tr-anim"
+        style={{ animation: 'tr-pop-in .35s cubic-bezier(.2,.9,.3,1.2) both' }}
+      >
+        <Button
+          position="absolute"
+          top={2}
+          right={2}
+          size="sm"
+          variant="ghost"
+          color="#A1A1AA"
+          aria-label="Close"
+          onClick={onClose}
+        >
+          ✕
+        </Button>
+        <VStack gap={4} w="100%" textAlign="center">
+          <SuccessTick size={64} />
+          <Text color="#FAFAFA" fontSize="xl" fontWeight="700">Your price is ready</Text>
+          <Text color="#F97316" fontSize="44px" fontWeight="700" lineHeight="1.1" aria-label={pounds(price.total)}>
+            <CountUp to={price.total} />
+          </Text>
+          {error ? <Text color="red.300" fontSize="sm">{error}</Text> : null}
+          <PrimaryButton onClick={onPay} loading={paying}>Pay {pounds(price.total)} securely</PrimaryButton>
+          <Text color="#71717A" fontSize="xs">Card payment by Stripe.{heldFor(price.expiresAt)}</Text>
+        </VStack>
+      </Box>
+    </Box>
   );
 }
 

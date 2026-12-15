@@ -30,3 +30,9 @@ it('types the booking number into the WhatsApp message', () => {
   expect(href.startsWith('https://wa.me/447000000000?text=')).toBe(true);
   expect(decodeURIComponent(href.split('text=')[1])).toContain('TR-77');
 });
+
+it('reads a price staff are still confirming, and whether the page should say we will call', () => {
+  expect(readPriceStart({ state: 'confirming', overdue: false })).toEqual({ state: 'confirming', overdue: false });
+  expect(readPriceStart({ state: 'confirming', overdue: true })).toEqual({ state: 'confirming', overdue: true });
+  expect(readPriceStart({ state: 'confirming', overdue: 'yes' })).toEqual({ state: 'confirming', overdue: false });
+});

@@ -19,8 +19,18 @@ import {
 import { readQuickBookSchedule, resolveQuickBookPricingContext } from '@/lib/quick-book-schedule';
 import type { PricingContext } from '@/lib/pricing-engine';
 import { normalizeTyreSize } from '@/lib/inventory/tyre-size';
-import { finalizeQuickBookingLocked } from '@/lib/quick-book-finalize';
 import { customerPricePageState } from '@/lib/location-share/customer-price-state';
+import { checkCustomerPrice, customerPriceRowUpdate } from '@/lib/location-share/customer-price-check';
+import {
+  priceConfirmPush,
+  proposalOverdue,
+  proposalStale,
+  proposalTyreLabels,
+  readPriceProposal,
+  withPriceProposal,
+  type PriceProposal,
+} from '@/lib/location-share/price-confirmation';
+import { adminPriceConfirmationReady, markCustomerPageSeen } from '@/lib/location-share/price-confirmation-store';
 import {
   CUSTOMER_QUOTE_TTL_MS,
   customerNeedsPricePush,
@@ -28,6 +38,7 @@ import {
   customerPriceSummary,
   liveCustomerQuote,
   withCustomerQuote,
+  withoutCustomerQuote,
   type CustomerQuote,
 } from '@/lib/location-share/customer-price';
 import { vanTyreSize } from '@/lib/location-share/customer-tyre-size';
@@ -39,12 +50,41 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 }
 
 /**
+ * GET /api/location-share/[token]/quote
+ *
+ * Where the price stands, for a page waiting while staff confirm it. Asking
+ * also notes that the page is open (a confirmed price then needs no text).
+ */
+export async function GET(
+  request: Request,
+  { params }: { params: Promise<{ token: string }> },
+) {
+  const ip = getClientIp(request);
+  const rl = await checkRateLimit(`location-share-poll:${ip}`, RATE_LIMITS.locationSharePoll);
+  if (!rl.ok) return rateLimitedResponse(rl);
+
+  const { token } = await params;
+  if (!token || token.length !== 64) {
+    return NextResponse.json({ error: 'Invalid token' }, { status: 400 });
+  }
+  const [booking] = await db.select().from(quickBookings).where(eq(quickBookings.locationLinkToken, token)).limit(1);
+  if (!booking || !booking.locationLinkUsed) return NextResponse.json({ error: 'Invalid link' }, { status: 404 });
+  const now = new Date();
+  const priceStep = await customerPricePageState(booking, now);
+  if (priceStep?.state === 'confirming') await markCustomerPageSeen(booking.id, booking.priceBreakdown, now);
+  return NextResponse.json({ priceStep }, { headers: { 'Cache-Control': 'no-store' } });
+}
+
+/**
  * POST /api/location-share/[token]/quote
  *
  * "Get price" on the customer's location link. The price is worked out by the
- * finalize code without writing a booking, so paying charges this amount, and
- * kept on the quote for CUSTOMER_QUOTE_TTL_MS. A job the page cannot price by
- * itself tells the staff iPhones, once, to call the customer with a price.
+ * finalize code without writing a booking, so paying charges this amount.
+ * Once staff can confirm prices from Assisted Chat, it waits for them
+ * (lib/location-share/price-confirmation.ts) and the page shows it when they
+ * do; until then it is kept on the quote for CUSTOMER_QUOTE_TTL_MS and shown
+ * at once. A job the page cannot price by itself tells the staff iPhones,
+ * once, to call the customer with a price.
  */
 export async function POST(
   request: Request,
@@ -121,6 +161,13 @@ export async function POST(
       const liveSummary = live ? customerPriceSummary(booking.priceBreakdown, live) : null;
       if (liveSummary) return NextResponse.json({ priced: true, price: liveSummary });
 
+      // A price waiting for staff: the page keeps waiting, and nothing is sent again.
+      const waiting = readPriceProposal(current);
+      if (waiting && !proposalStale(waiting, now)) {
+        await markCustomerPageSeen(booking.id, booking.priceBreakdown, now);
+        return NextResponse.json({ priced: false, reason: 'confirming', overdue: proposalOverdue(waiting, now) });
+      }
+
       const schedule = readQuickBookSchedule(booking.priceBreakdown);
       let restoreTyres: (() => Promise<void>) | null = null;
 
@@ -192,63 +239,51 @@ export async function POST(
           .where(eq(quickBookings.id, booking.id));
       }
 
-      const priced = await finalizeQuickBookingLocked({
-        id: booking.id,
-        lockClient,
-        // Without the caller's headers: a public page must not choose the workspace.
-        request: new Request(request.url, { method: 'POST' }),
-        actor: { userId: null, role: 'customer' },
-        paymentMethod: 'stripe',
-        depositPercent: 0.2,
-        customerEmailMode: 'walk_in_customer',
-        bodyTyreLines: null,
-        bodyTiming: schedule,
-        dryRun: true,
-      });
-      const pricedBreakdown = asRecord(priced.body.breakdown);
-      const totalPence = priced.body.totalPence;
-      if (priced.status !== 200 || priced.body.dryRun !== true || !pricedBreakdown
-        || typeof totalPence !== 'number' || !Number.isSafeInteger(totalPence)) {
+      const checked = await checkCustomerPrice({ quickBookingId: booking.id, lockClient, requestUrl: request.url, schedule });
+      if (!checked.ok) {
         await restoreTyres?.();
-        if (priced.status === 409 && priced.body.error === 'Already finalized') {
+        if (checked.status === 409 && checked.body.error === 'Already finalized') {
           return NextResponse.json({ error: 'This booking is already made.', code: 'FINALIZED' }, { status: 409 });
         }
-        if (priced.status >= 500) console.error('[location-share:quote] pricing failed', priced.body);
+        if (checked.status >= 500) console.error('[location-share:quote] pricing failed', checked.body);
         return needsStaff();
       }
-
-      const etaMinutes = typeof priced.body.etaMinutes === 'number' && schedule.bookingType === 'emergency'
-        ? Math.round(priced.body.etaMinutes)
-        : null;
-      const quote: CustomerQuote = {
-        totalPence,
-        quotedAt: now.toISOString(),
-        expiresAt: new Date(now.getTime() + CUSTOMER_QUOTE_TTL_MS).toISOString(),
-        etaMinutes,
-      };
+      const { check } = checked;
       // The finalize breakdown, with what it does not rebuild (the map origin
       // the app shows) kept from before. Saved as a finalize would save it, so
       // paying works the price out again from the same stored inputs.
-      const savedBreakdown = withCustomerQuote({ ...current, ...pricedBreakdown }, quote);
-      const snapshot = asRecord(priced.body.selectedTyreSnapshot);
-      const distanceKm = typeof priced.body.distanceKm === 'number' ? priced.body.distanceKm : null;
-      await db
-        .update(quickBookings)
-        .set({
-          totalPrice: (totalPence / 100).toFixed(2),
-          basePrice: typeof pricedBreakdown.subtotal === 'number' ? pricedBreakdown.subtotal.toFixed(2) : booking.basePrice,
-          ...(distanceKm != null ? { distanceKm: distanceKm.toFixed(2) } : {}),
-          ...(snapshot ? {
-            selectedTyreProductId: typeof snapshot.productId === 'string' ? snapshot.productId : null,
-            selectedTyreUnitPrice: typeof snapshot.unitPrice === 'number' ? snapshot.unitPrice.toFixed(2) : null,
-            selectedTyreBrand: typeof snapshot.brand === 'string' ? snapshot.brand : null,
-            selectedTyrePattern: typeof snapshot.pattern === 'string' ? snapshot.pattern : null,
-          } : {}),
-          priceBreakdown: savedBreakdown,
-          // The quote's price was worked out again: a saved scheduled quote of
-          // the admin's is marked for review (lib/admin-quotes.ts).
-          updatedAt: now,
-        })
+      const priced = { ...withoutCustomerQuote(current), ...check.breakdown };
+
+      if (await adminPriceConfirmationReady(now)) {
+        // Staff confirm it first; the customer sees nothing of it until then.
+        if (!customerPriceSummary(priced, { totalPence: check.totalPence, etaMinutes: check.etaMinutes, expiresAt: null })) {
+          return needsStaff();
+        }
+        const proposal: PriceProposal = {
+          totalPence: check.totalPence, proposedAt: now.toISOString(), etaMinutes: check.etaMinutes, remindedAt: null,
+        };
+        const savedBreakdown = withPriceProposal(priced, proposal);
+        await db.update(quickBookings)
+          .set(customerPriceRowUpdate(booking, check, savedBreakdown, now))
+          .where(eq(quickBookings.id, booking.id));
+        sendAdminOpsPushInBackground({
+          kind: 'price_needs_confirm',
+          ...priceConfirmPush(booking.customerName, check.totalPence, proposalTyreLabels(savedBreakdown)),
+          data: { quickBookingId: booking.id },
+        });
+        await markCustomerPageSeen(booking.id, savedBreakdown, now);
+        return NextResponse.json({ priced: false, reason: 'confirming', overdue: false });
+      }
+
+      const quote: CustomerQuote = {
+        totalPence: check.totalPence,
+        quotedAt: now.toISOString(),
+        expiresAt: new Date(now.getTime() + CUSTOMER_QUOTE_TTL_MS).toISOString(),
+        etaMinutes: check.etaMinutes,
+      };
+      const savedBreakdown = withCustomerQuote(priced, quote);
+      await db.update(quickBookings)
+        .set(customerPriceRowUpdate(booking, check, savedBreakdown, now))
         .where(eq(quickBookings.id, booking.id));
 
       const price = customerPriceSummary(savedBreakdown, quote);

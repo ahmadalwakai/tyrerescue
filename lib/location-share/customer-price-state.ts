@@ -4,6 +4,7 @@ import { bookings } from '@/lib/db/schema';
 import { TYRE_SIZE_GRACE_MS } from '@/lib/location-share/customer-tyre-size';
 import { signCustomerBookingAccessToken } from '@/lib/customer-booking-access';
 import { getBookingPaymentSummary, isPaymentFullySettledForInvoice } from '@/lib/payments/payment-summary';
+import { proposalOverdue, proposalStale, readPriceProposal } from '@/lib/location-share/price-confirmation';
 import {
   customerPriceStep,
   customerPriceSummary,
@@ -29,6 +30,11 @@ export interface CustomerBookingLinks {
 export type CustomerPricePageState =
   /** "Get price" can be shown; `price` is a price still payable as shown. */
   | { state: 'offer'; price: CustomerPriceSummary | null }
+  /**
+   * Staff are confirming the price. `overdue`: it has taken long enough that
+   * the page says we will call; a confirmation still shows the price.
+   */
+  | { state: 'confirming'; overdue: boolean }
   /** Staff will call with a price. */
   | { state: 'manual' }
   /** A booking waiting for its card payment, at this price. */
@@ -135,7 +141,8 @@ export async function withBookingLinks(
   link: { locationLinkUsed: boolean | null; locationLinkExpiry: Date | string | null },
   now: Date = new Date(),
 ): Promise<CustomerPricePageState | null> {
-  if (!state || state.state === 'offer' || state.state === 'manual' || !booking.id || !booking.refNumber) return state;
+  if (!state || state.state === 'offer' || state.state === 'manual' || state.state === 'confirming'
+    || !booking.id || !booking.refNumber) return state;
   if (!link.locationLinkUsed) return state;
   const [accessToken, invoice] = await Promise.all([
     signCustomerBookingAccessToken({
@@ -187,7 +194,11 @@ export async function customerPricePageState(
   const step = customerPriceStep(quote, now);
   if (step.offer) {
     const live = liveCustomerQuote(quote.priceBreakdown, now);
-    return { state: 'offer', price: live ? customerPriceSummary(quote.priceBreakdown, live) : null };
+    const price = live ? customerPriceSummary(quote.priceBreakdown, live) : null;
+    if (price) return { state: 'offer', price };
+    const waiting = readPriceProposal(quote.priceBreakdown);
+    if (waiting && !proposalStale(waiting, now)) return { state: 'confirming', overdue: proposalOverdue(waiting, now) };
+    return { state: 'offer', price: null };
   }
   if (step.reason === 'size_unknown' || step.reason === 'several_sizes'
     || step.reason === 'size_differs' || step.reason === 'rough_location') {
