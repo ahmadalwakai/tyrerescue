@@ -55,7 +55,8 @@ export async function GET(
 
     const session = await authMobile(request);
     const staffAccess = session?.user?.role === 'admin';
-    const customerAccess = booking ? await authorizeCustomerBooking(request, booking) : false;
+    // A location link's view-only token may view tracking; it is never handed on below.
+    const customerAccess = booking ? await authorizeCustomerBooking(request, booking, { allowLinkScope: true }) : false;
     // Older driver apps use this endpoint while waiting for a usable GPS fix.
     // A driver session grants access only to its currently assigned booking.
     const [assignedDriver] = booking?.driverId && session?.user?.role === 'driver' && session.user.id

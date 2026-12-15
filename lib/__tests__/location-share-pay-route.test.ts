@@ -32,6 +32,10 @@ vi.mock('@/lib/payments/stripe-payment-lock', () => ({
 vi.mock('@/lib/payments/booking-checkout-refresh', () => ({ refreshBookingCheckout: state.refresh }));
 vi.mock('@/lib/stripe', () => ({ StripePaymentConflict: class StripePaymentConflict extends Error { code = 'STRIPE_PAYMENT_IN_PROGRESS'; } }));
 vi.mock('@/lib/customer-booking-access', () => ({ signCustomerBookingAccessToken: async ({ refNumber }: { refNumber: string }) => `signed.${refNumber}` }));
+vi.mock('@/lib/payments/payment-summary', () => ({
+  getBookingPaymentSummary: async () => ({}),
+  isPaymentFullySettledForInvoice: (_summary: unknown, status: string) => status === 'paid',
+}));
 vi.mock('@/lib/config/site', () => ({ getAppOrigin: () => 'https://www.example.test' }));
 vi.mock('@/lib/security', () => ({
   checkRateLimit: async () => ({ ok: true }), getClientIp: () => 'test', logSecurityRejection: vi.fn(), RATE_LIMITS: { locationShare: {} }, rateLimitedResponse: vi.fn(),
@@ -215,15 +219,17 @@ it('pays the booking the admin made while this request waited', async () => {
 it('says where a booking already made stands', async () => {
   state.quick!.bookingId = 'b1';
   state.booking!.status = 'paid';
-  expect(await (await pay()).json()).toEqual({ state: 'paid' });
-  // Dispatched before it was paid: not "paid", and no payment page.
+  // With its reference and the booking's own access token for the invoice link.
+  const links = { refNumber: 'TR-1', accessToken: 'signed.TR-1', invoiceAvailable: false };
+  expect(await (await pay()).json()).toEqual({ state: 'paid', booking: { ...links, invoiceAvailable: true } });
+  // Dispatched before it was paid: not "paid", no invoice, and no payment page.
   state.booking!.status = 'driver_assigned';
-  expect(await (await pay()).json()).toEqual({ state: 'booked' });
+  expect(await (await pay()).json()).toEqual({ state: 'booked', booking: links });
   state.booking!.status = 'cancelled';
   expect((await pay()).status).toBe(409);
   state.booking!.status = 'awaiting_payment';
   state.booking!.paymentType = 'cash';
-  expect(await (await pay()).json()).toEqual({ state: 'pay_on_site' });
+  expect(await (await pay()).json()).toEqual({ state: 'pay_on_site', booking: links });
   expect(state.refresh).not.toHaveBeenCalled();
 });
 

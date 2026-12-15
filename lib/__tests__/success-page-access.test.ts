@@ -83,4 +83,20 @@ describe('/success/[ref] access gate', () => {
     state.session = { user: { id: 'staff', role: 'admin' } };
     expect(showsPrivateDetails(await render())).toBe(true);
   });
+
+  it('passes a booking token on only to a viewer who proved it: the link, the cookie or the owner', async () => {
+    const tokenIn = (html: string) => /"accessToken":"[^"]+"/.test(html);
+    // A short token (the location page's): passed on as it is, never swapped for a 30-day one.
+    const token = await signCustomerBookingAccessToken({
+      bookingId: booking.id, refNumber: booking.refNumber, expiresAt: new Date(Date.now() + 2 * 60 * 60 * 1000),
+    });
+    const viaLink = await render({ accessToken: token });
+    expect(viaLink).toContain(`"accessToken":"${token}"`);
+    // A Stripe return or a staff view shows the booking but carries no token.
+    expect(tokenIn(await render({ payment_intent_client_secret: 'pi_isolated_owner_secret_abc' }))).toBe(false);
+    state.session = { user: { id: 'staff', role: 'admin' } };
+    expect(tokenIn(await render())).toBe(false);
+    state.session = { user: { id: 'user-owner', role: 'customer' } };
+    expect(tokenIn(await render())).toBe(true);
+  });
 });

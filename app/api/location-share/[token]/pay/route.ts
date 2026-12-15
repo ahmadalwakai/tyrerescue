@@ -24,7 +24,7 @@ import {
   customerPriceStep,
   liveCustomerQuote,
 } from '@/lib/location-share/customer-price';
-import { bookingPageState, customerLinkClosed } from '@/lib/location-share/customer-price-state';
+import { bookingPageState, customerLinkClosed, withBookingLinks } from '@/lib/location-share/customer-price-state';
 
 /** The amount the page showed. Never charged as sent: only compared. */
 const bodySchema = z.object({ totalPence: z.number().int().positive() });
@@ -201,7 +201,11 @@ async function payExistingBooking(
     if (!state) {
       return NextResponse.json({ error: 'This link cannot take a payment now. Please call us on 0333 015 2519.', code: 'CLOSED' }, { status: 409 });
     }
-    if (state.state !== 'awaiting_payment') return NextResponse.json({ state: state.state });
+    if (state.state !== 'awaiting_payment') {
+      // Where it stands, with its reference and invoice link for the page.
+      const linked = await withBookingLinks(state, booking, link);
+      return NextResponse.json({ state: state.state, ...(linked && 'booking' in linked ? { booking: linked.booking } : {}) });
+    }
     if (shownPence !== state.price.totalPence) {
       // The page shows the booking's own amount before the customer pays it.
       return NextResponse.json({ error: 'The price has changed. Please check the new price.', code: 'PRICE_CHANGED' }, { status: 409 });

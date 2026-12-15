@@ -31,25 +31,57 @@ function cookieName(refNumber: string) {
   return `tr_booking_${createHash('sha256').update(refNumber.trim().toUpperCase()).digest('hex').slice(0, 20)}`;
 }
 
-/** An opaque booking capability, distinct from an account or invoice credential. */
-export async function signCustomerBookingAccessToken(input: { bookingId: string; refNumber: string }) {
-  return new SignJWT({ purpose: TOKEN_PURPOSE, refNumber: input.refNumber.trim().toUpperCase() })
+/**
+ * 'link': handed to whoever holds a location link, which may have been
+ * forwarded. It only views the booking (tracking, invoice) and asks for an
+ * account email; every other route refuses it unless it opts in.
+ */
+export type CustomerBookingAccessScope = 'link';
+
+/**
+ * An opaque booking capability, distinct from an account or invoice credential.
+ * It lasts 30 days, or until `expiresAt` when that is sooner (at least a minute).
+ */
+export async function signCustomerBookingAccessToken(input: {
+  bookingId: string; refNumber: string; expiresAt?: Date; scope?: CustomerBookingAccessScope;
+}) {
+  const issuedAt = Math.floor(Date.now() / 1000);
+  const wanted = input.expiresAt ? Math.floor(input.expiresAt.getTime() / 1000) : Number.NaN;
+  const expiresAt = Number.isFinite(wanted)
+    ? Math.min(Math.max(wanted, issuedAt + 60), issuedAt + TOKEN_LIFETIME_SECONDS)
+    : issuedAt + TOKEN_LIFETIME_SECONDS;
+  return new SignJWT({
+    purpose: TOKEN_PURPOSE,
+    refNumber: input.refNumber.trim().toUpperCase(),
+    ...(input.scope ? { scope: input.scope } : {}),
+  })
     .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
     .setIssuer(TOKEN_ISSUER)
     .setAudience(TOKEN_AUDIENCE)
     .setSubject(input.bookingId)
-    .setIssuedAt()
-    .setExpirationTime(`${TOKEN_LIFETIME_SECONDS}s`)
+    .setIssuedAt(issuedAt)
+    .setExpirationTime(expiresAt)
     .sign(signingKey());
 }
 
-export async function verifyCustomerBookingAccessToken(token: string, booking: Pick<CustomerBookingAccessTarget, 'id' | 'refNumber'>) {
+export interface CustomerBookingAccessOptions {
+  /** Also accept a location link's view-only token ('link' scope). */
+  allowLinkScope?: boolean;
+}
+
+export async function verifyCustomerBookingAccessToken(
+  token: string,
+  booking: Pick<CustomerBookingAccessTarget, 'id' | 'refNumber'>,
+  options: CustomerBookingAccessOptions = {},
+) {
   if (!token || token.length > 4096) return false;
   try {
     const { payload } = await jwtVerify(token, signingKey(), {
       algorithms: ['HS256'], issuer: TOKEN_ISSUER, audience: TOKEN_AUDIENCE,
     });
-    return payload.purpose === TOKEN_PURPOSE
+    const scopeOk = payload.scope === undefined || (payload.scope === 'link' && options.allowLinkScope === true);
+    return scopeOk
+      && payload.purpose === TOKEN_PURPOSE
       && payload.sub === booking.id
       && payload.refNumber === booking.refNumber.trim().toUpperCase()
       && typeof payload.iat === 'number' && typeof payload.exp === 'number'
@@ -74,12 +106,16 @@ export function getCustomerBookingAccessToken(request: Request, refNumber?: stri
   try { return decodeURIComponent(value); } catch { return null; }
 }
 
-export async function authorizeCustomerBooking(request: Request, booking: CustomerBookingAccessTarget) {
+export async function authorizeCustomerBooking(
+  request: Request,
+  booking: CustomerBookingAccessTarget,
+  options: CustomerBookingAccessOptions = {},
+) {
   const { authMobile } = await import('@/lib/auth');
   const session = await authMobile(request);
   if (session?.user?.role === 'customer' && session.user.id && session.user.id === booking.userId) return true;
   const token = getCustomerBookingAccessToken(request, booking.refNumber);
-  return token ? verifyCustomerBookingAccessToken(token, booking) : false;
+  return token ? verifyCustomerBookingAccessToken(token, booking, options) : false;
 }
 
 export function setCustomerBookingAccessCookie<T>(response: NextResponse<T>, refNumber: string, token: string): NextResponse<T> {

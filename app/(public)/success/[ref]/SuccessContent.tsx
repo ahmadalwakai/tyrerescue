@@ -18,6 +18,13 @@ import { colorTokens as c } from '@/lib/design-tokens';
 import { anim } from '@/lib/animations';
 import { trackBookingConversion } from '@/lib/analytics/gtag';
 import type { BookingConversionPayload } from '@/lib/analytics/booking-conversion';
+import {
+  BookingReference,
+  CreateAccountCard,
+  FloatingWhatsAppButton,
+  InvoiceButton,
+  customerTrackingHref,
+} from '@/components/booking/CustomerBookingExtras';
 
 const TRACKING_STATUSES = [
   'driver_assigned',
@@ -36,6 +43,14 @@ interface TyreDetail {
 }
 
 interface BookingData {
+  /** First name to thank, or null for a placeholder name. */
+  firstName: string | null;
+  /** Where the confirmation email goes, or null for a placeholder address. */
+  confirmationEmail: string | null;
+  /** This booking's access token, for the invoice, tracking and account links; null hides them. */
+  accessToken: string | null;
+  /** A booking made without an account can be saved to one. */
+  canCreateAccount: boolean;
   refNumber: string;
   sourceApp: string;
   sourceLabel: string;
@@ -109,7 +124,16 @@ export function SuccessContent({ booking }: SuccessContentProps) {
     booking.conversion,
   );
   const [redirectCountdown, setRedirectCountdown] = useState(8);
-  const [redirectCancelled, setRedirectCancelled] = useState(false);
+  // A customer without an account stays here: the number, invoice and
+  // account offer would otherwise vanish after a few seconds.
+  const [redirectCancelled, setRedirectCancelled] = useState(booking.canCreateAccount);
+  const access = useMemo(
+    () => (booking.accessToken ? { refNumber: booking.refNumber, accessToken: booking.accessToken } : null),
+    [booking.refNumber, booking.accessToken],
+  );
+  const trackingHref = access ? customerTrackingHref(access) : `/tracking/${encodeURIComponent(booking.refNumber)}`;
+  const showAccount = Boolean(access && booking.canCreateAccount);
+  const thanks = booking.firstName ? `Thank you, ${booking.firstName}.` : 'Thank you.';
 
   // Check if tracking is available
   const isTrackingAvailable = TRACKING_STATUSES.includes(confirmedStatus);
@@ -174,7 +198,7 @@ export function SuccessContent({ booking }: SuccessContentProps) {
         if (prev === null || prev <= 1) {
           clearInterval(interval);
           // Redirect to tracking page
-          router.push(`/tracking/${booking.refNumber}`);
+          router.push(trackingHref);
           return 0;
         }
         return prev - 1;
@@ -182,7 +206,7 @@ export function SuccessContent({ booking }: SuccessContentProps) {
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [isPaid, confirming, redirectCancelled, router, booking.refNumber]);
+  }, [isPaid, confirming, redirectCancelled, router, trackingHref]);
 
   // On mount: if booking is still awaiting_payment AND we have Stripe redirect params, confirm it
   useEffect(() => {
@@ -314,21 +338,35 @@ export function SuccessContent({ booking }: SuccessContentProps) {
                   ? 'Payment Not Completed'
                   : 'Booking Received — Awaiting Payment Confirmation'}
           </Text>
-          <Text fontSize="4xl" fontWeight="700" mb={2} color={c.text}>
-            {booking.refNumber}
-          </Text>
+          <Box maxW="360px" mx="auto" my={3}>
+            <BookingReference refNumber={booking.refNumber} />
+          </Box>
           {isPaid ? (
             <Text color={c.muted}>
-              Thank you, {booking.customerName.split(' ')[0]}. Your confirmation
-              email is on its way to {booking.customerEmail}.
+              {thanks}{' '}
+              {booking.confirmationEmail
+                ? `Your confirmation email is on its way to ${booking.confirmationEmail}.`
+                : 'Keep your booking number handy if you need to contact us.'}
             </Text>
           ) : (
             <Text color={c.muted}>
-              Thank you, {booking.customerName.split(' ')[0]}. Once payment is
-              confirmed, you will receive a confirmation email at {booking.customerEmail}.
+              {thanks}{' '}
+              {booking.confirmationEmail
+                ? `Once payment is confirmed, you will receive a confirmation email at ${booking.confirmationEmail}.`
+                : 'This page will update once your payment is confirmed.'}
             </Text>
           )}
         </Box>
+
+        {/* Invoice and a one-tap account, once the booking is real. */}
+        {access && (isPaid || (showAccount && !isClosedBooking && !paymentNotCompleted)) && (
+          <VStack gap={3} align="stretch" style={anim.fadeUp('0.5s', '0.15s')}>
+            {isPaid ? <InvoiceButton booking={access} /> : null}
+            {showAccount && !isClosedBooking && !paymentNotCompleted
+              ? <CreateAccountCard booking={access} />
+              : null}
+          </VStack>
+        )}
 
         {/* Auto-redirect countdown */}
         {isPaid && !redirectCancelled && redirectCountdown > 0 && (
@@ -462,7 +500,7 @@ export function SuccessContent({ booking }: SuccessContentProps) {
         {/* Tracking Button */}
         <Box style={anim.fadeUp('0.5s', '0.4s')}>
           {isTrackingAvailable ? (
-            <Link href={`/tracking/${booking.refNumber}`}>
+            <Link href={trackingHref}>
               <Button colorPalette="orange" width="full" size="lg">
                 Track Your Driver
               </Button>
@@ -490,6 +528,7 @@ export function SuccessContent({ booking }: SuccessContentProps) {
           </Link>
         </VStack>
       </VStack>
+      <FloatingWhatsAppButton refNumber={booking.refNumber} phone={brand.whatsappPhone} />
     </Container>
   );
 }

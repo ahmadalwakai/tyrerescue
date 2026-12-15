@@ -119,6 +119,19 @@ describe('customer ownership and paid guest claims', () => {
     expect(replay.status).toBe(403); expect(await bookingOwner(olderId)).toBeNull();
   });
 
+  it('refuses a location link\'s view-only token and any placeholder-email booking', async () => {
+    await seedBooking();
+    const link = await signCustomerBookingAccessToken({ bookingId, refNumber: 'TYR-ISOLATED-1', scope: 'link' });
+    expect((await claim(request({ refNumber: 'TYR-ISOLATED-1', email, password: 'Isolated123', bookingAccessToken: link }))).status).toBe(403);
+    expect(await state.db.select().from(schema.users)).toHaveLength(0); expect(await bookingOwner()).toBeNull();
+    await pg.exec('TRUNCATE bookings');
+    const placeholder = 'phone-booking@tyrerescue.uk';
+    await seedBooking({ customerEmail: placeholder });
+    const full = await signCustomerBookingAccessToken({ bookingId, refNumber: 'TYR-ISOLATED-1' });
+    expect((await claim(request({ refNumber: 'TYR-ISOLATED-1', email: placeholder, password: 'Isolated123', bookingAccessToken: full }))).status).toBe(409);
+    expect(await state.db.select().from(schema.users)).toHaveLength(0); expect(await bookingOwner()).toBeNull();
+  });
+
   it('does not overwrite a foreign owner even with a valid capability', async () => {
     await seedUser(); await seedBooking({ userId: otherId });
     const bookingAccessToken = await signCustomerBookingAccessToken({ bookingId, refNumber: 'TYR-ISOLATED-1' });

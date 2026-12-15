@@ -206,11 +206,22 @@ it('asks a returning customer for the tyre size until it has been given', async 
   state.booking.customerName = 'Sam';
   state.booking.locationLinkUsed = true;
   expect(await (await read()).json()).toEqual({
-    status: 'already_shared', customerName: 'Sam', tyreStep: { ask: true, quoteSizes: ['205/55 R16'] },
+    status: 'already_shared', customerName: 'Sam', needsSize: true, tyreStep: { ask: true, quoteSizes: ['205/55 R16'] },
   });
   state.booking.priceBreakdown = { ...timing, customerTyreReport: { answer: 'confirm', sizes: ['205/55/R16'], at: '2026-07-21T08:59:00.000Z' } };
   // Once answered, a used link says nothing about the customer or the quote.
   expect(await (await read()).json()).toEqual({ status: 'already_shared' });
+});
+
+it('greets by first name, never by a placeholder, and says whether the size step is drawn', async () => {
+  state.booking.customerName = 'Sam Driver';
+  expect(await (await read()).json()).toEqual({ status: 'pending', customerName: 'Sam', needsSize: true });
+  state.booking.customerName = 'Walk-in customer';
+  expect(await (await read()).json()).toMatchObject({ customerName: 'there' });
+  state.booking.customerName = '07700 900123';
+  expect(await (await read()).json()).toMatchObject({ customerName: 'there' });
+  state.booking.serviceType = 'locking_nut';
+  expect(await (await read()).json()).toMatchObject({ needsSize: false });
 });
 
 it('takes a retry whose first try was saved on to the tyre size', async () => {

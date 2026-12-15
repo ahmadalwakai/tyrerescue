@@ -1,6 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const state = vi.hoisted(() => ({ booking: null as Record<string, unknown> | null }));
+const state = vi.hoisted(() => ({
+  booking: null as Record<string, unknown> | null,
+  settled: false,
+  signed: [] as { expiresAt?: Date; scope?: string }[],
+}));
+vi.mock('@/lib/customer-booking-access', () => ({
+  signCustomerBookingAccessToken: async (input: { bookingId: string; refNumber: string; expiresAt?: Date }) => {
+    state.signed.push(input);
+    return `signed.${input.bookingId}.${input.refNumber}`;
+  },
+}));
+vi.mock('@/lib/payments/payment-summary', () => ({
+  getBookingPaymentSummary: async () => ({ settled: state.settled }),
+  isPaymentFullySettledForInvoice: (summary: { settled: boolean }, status: string) => summary.settled && status !== 'cancelled',
+}));
 vi.mock('@/lib/db', () => ({ db: {
   select: () => ({ from: () => ({ where: () => ({ limit: async () => (state.booking ? [state.booking] : []) }) }) }),
 } }));
@@ -174,6 +188,41 @@ describe('customerPricePageState', () => {
       state.booking = row(changes);
       expect(await customerPricePageState(made, now)).toBeNull();
     }
+  });
+
+  it('gives a booking reference and its own access token, never for a quote', async () => {
+    const made = quote({ bookingId: 'b1', priceBreakdown: { subtotal: 79, vatAmount: 15.8, total: 94.8, lineItems: [] } });
+    const row = { id: 'b1', refNumber: 'TR-77', status: 'paid', paymentType: 'full', totalAmount: '94.80', subtotal: '79.00', vatAmount: '15.80' };
+    state.booking = row;
+    state.settled = true;
+    state.signed = [];
+    expect(await customerPricePageState(made, now)).toEqual({
+      state: 'paid', booking: { refNumber: 'TR-77', accessToken: 'signed.b1.TR-77', invoiceAvailable: true },
+    });
+    // The token ends when the link closes (17:00 + 30 min grace), not in 30 days.
+    expect(state.signed[0].expiresAt?.toISOString()).toBe('2026-12-14T17:30:00.000Z');
+    // View-only: the account, chat and app routes refuse it.
+    expect(state.signed[0].scope).toBe('link');
+    // Paid but not settled (a deposit, say): no invoice to offer.
+    state.settled = false;
+    expect(await customerPricePageState(made, now)).toMatchObject({ booking: { invoiceAvailable: false } });
+    // Dispatched after payment: the invoice still shows.
+    state.settled = true;
+    state.booking = { ...row, status: 'driver_assigned' };
+    expect(await customerPricePageState(made, now)).toMatchObject({ state: 'booked', booking: { invoiceAvailable: true } });
+    // A link never used gives no booking token.
+    state.booking = row;
+    expect(await customerPricePageState(quote({ ...made, locationLinkUsed: false }), now)).toEqual({ state: 'paid' });
+    state.booking = { ...row, status: 'awaiting_payment' };
+    expect(await customerPricePageState(made, now)).toMatchObject({
+      state: 'awaiting_payment', booking: { refNumber: 'TR-77', invoiceAvailable: false },
+    });
+    // Cancelled: nothing at all.
+    state.booking = { ...row, status: 'cancelled' };
+    expect(await customerPricePageState(made, now)).toBeNull();
+    // After the link and its grace period: nothing, so an old link learns nothing.
+    state.booking = row;
+    expect(await customerPricePageState(made, new Date('2026-12-15T02:00:00Z'))).toBeNull();
   });
 
   it('shows the booking\'s own amount when the quote\'s lines are not its', async () => {

@@ -79,7 +79,7 @@ const REDIS_LIMIT_TIMEOUT_MS = 5_000;
 // Keys whose prefix indicates an auth or sensitive operation. When Redis
 // falls back for these, shared cross-instance enforcement is lost — log at
 // ERROR so monitoring alerts fire rather than just emitting a warning.
-const SENSITIVE_KEY_PREFIXES = ['login:', 'register:', 'forgotPassword:', 'sms:', 'proxy-auth:'];
+const SENSITIVE_KEY_PREFIXES = ['login:', 'register:', 'forgotPassword:', 'sms:', 'proxy-auth:', 'accountClaim:', 'accountClaimBooking:', 'bookingAccountLink:', 'bookingAccountLinkBooking:'];
 
 function isSensitiveKey(key: string): boolean {
   return SENSITIVE_KEY_PREFIXES.some((p) => key.startsWith(p));
@@ -242,6 +242,13 @@ export const RATE_LIMITS = {
   login:            { limit: 8,  windowMs: 15 * 60_000 },
   register:         { limit: 5,  windowMs: 60 * 60_000 },
   forgotPassword:   { limit: 5,  windowMs: 15 * 60_000 },
+  // "Create account" emails from a booking page: per IP and booking, and a
+  // daily cap per booking so its access link cannot be used to mail anyone.
+  bookingAccountLink:        { limit: 5,  windowMs: 60 * 60_000 },
+  bookingAccountLinkBooking: { limit: 10, windowMs: 24 * 60 * 60_000 },
+  accountClaim:     { limit: 10, windowMs: 15 * 60_000 },
+  // A link sent to a typed address needs the booking's phone: tries per booking.
+  accountClaimBooking: { limit: 10, windowMs: 24 * 60 * 60_000 },
 
   // ---- admin internals ----
   adminAddAdminPin: { limit: 5,  windowMs: 10 * 60_000 },

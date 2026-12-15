@@ -2,6 +2,14 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Box, Button, Link, Text, VStack } from '@chakra-ui/react';
+import {
+  BookingReference,
+  CreateAccountCard,
+  InvoiceButton,
+  customerTrackingHref,
+  type CustomerBookingAccess,
+} from '@/components/booking/CustomerBookingExtras';
+import { PricingScene, SuccessTick, type JourneyStage } from './Journey';
 
 export interface CustomerPrice {
   totalPence: number;
@@ -16,14 +24,17 @@ export interface CustomerPrice {
   expiresAt: string | null;
 }
 
+/** The booking made from the quote: its reference and its own access token. */
+type Booking = CustomerBookingAccess | null;
+
 /** Where the page starts, from the server. */
 export type PriceStart =
   | { state: 'offer'; price: CustomerPrice | null }
   | { state: 'manual' }
-  | { state: 'awaiting_payment'; price: CustomerPrice }
-  | { state: 'paid' }
-  | { state: 'booked' }
-  | { state: 'pay_on_site' };
+  | { state: 'awaiting_payment'; price: CustomerPrice; booking: Booking }
+  | { state: 'paid'; booking: Booking }
+  | { state: 'booked'; booking: Booking }
+  | { state: 'pay_on_site'; booking: Booking };
 
 type View =
   | { kind: 'ready' }
@@ -31,10 +42,22 @@ type View =
   | { kind: 'priced'; price: CustomerPrice; notice: string | null }
   | { kind: 'awaiting'; price: CustomerPrice; notice: string | null }
   | { kind: 'manual' }
-  | { kind: 'paid' }
-  | { kind: 'booked' }
-  | { kind: 'pay_on_site' }
+  | { kind: 'paid'; booking: Booking }
+  | { kind: 'booked'; booking: Booking }
+  | { kind: 'pay_on_site'; booking: Booking }
   | { kind: 'closed'; message: string };
+
+/** Where the progress bar stands for each view. */
+function stageOf(view: View): JourneyStage {
+  switch (view.kind) {
+    case 'priced':
+    case 'awaiting': return 'pay';
+    case 'paid':
+    case 'booked':
+    case 'pay_on_site': return 'done';
+    default: return 'price';
+  }
+}
 
 /** The animation runs at least this long, so it reads as work and not a flash. */
 const MIN_WORKING_MS = 2600;
@@ -85,18 +108,26 @@ export function readCustomerPrice(value: unknown): CustomerPrice | null {
   };
 }
 
+/** The booking's reference and access token as the server sent them, or null. */
+export function readBooking(value: unknown): Booking {
+  const booking = asRecord(value);
+  const refNumber = typeof booking?.refNumber === 'string' ? booking.refNumber.trim() : '';
+  const accessToken = typeof booking?.accessToken === 'string' ? booking.accessToken.trim() : '';
+  return refNumber && accessToken ? { refNumber, accessToken, invoiceAvailable: booking?.invoiceAvailable === true } : null;
+}
+
 export function readPriceStart(value: unknown): PriceStart | null {
   const step = asRecord(value);
   switch (step?.state) {
     case 'offer': return { state: 'offer', price: readCustomerPrice(step.price) };
     case 'awaiting_payment': {
       const price = readCustomerPrice(step.price);
-      return price ? { state: 'awaiting_payment', price } : null;
+      return price ? { state: 'awaiting_payment', price, booking: readBooking(step.booking) } : null;
     }
     case 'manual': return { state: 'manual' };
-    case 'paid': return { state: 'paid' };
-    case 'booked': return { state: 'booked' };
-    case 'pay_on_site': return { state: 'pay_on_site' };
+    case 'paid': return { state: 'paid', booking: readBooking(step.booking) };
+    case 'booked': return { state: 'booked', booking: readBooking(step.booking) };
+    case 'pay_on_site': return { state: 'pay_on_site', booking: readBooking(step.booking) };
     default: return null;
   }
 }
@@ -110,9 +141,9 @@ function viewFor(start: PriceStart, notice: string | null): View {
     case 'offer': return start.price ? { kind: 'priced', price: start.price, notice } : { kind: 'ready' };
     case 'awaiting_payment': return { kind: 'awaiting', price: start.price, notice };
     case 'manual': return { kind: 'manual' };
-    case 'paid': return { kind: 'paid' };
-    case 'booked': return { kind: 'booked' };
-    case 'pay_on_site': return { kind: 'pay_on_site' };
+    case 'paid': return { kind: 'paid', booking: start.booking };
+    case 'booked': return { kind: 'booked', booking: start.booking };
+    case 'pay_on_site': return { kind: 'pay_on_site', booking: start.booking };
   }
 }
 
@@ -136,14 +167,23 @@ interface PriceStepProps {
   start: PriceStart;
   /** Back from Stripe without paying. */
   paymentCancelled: boolean;
+  /** Tells the page where the progress bar stands, and the booking's reference once there is one. */
+  onStageChange?: (stage: JourneyStage, refNumber: string | null) => void;
 }
 
-export function PriceStep({ token, start, paymentCancelled }: PriceStepProps) {
+export function PriceStep({ token, start, paymentCancelled, onStageChange }: PriceStepProps) {
   const [view, setView] = useState<View>(() => startView(start, paymentCancelled));
   const [stepsDone, setStepsDone] = useState(0);
   const [paying, setPaying] = useState(false);
   const [error, setError] = useState('');
   const busy = useRef(false);
+  const knownRef = useRef<string | null>(start.state === 'offer' || start.state === 'manual' ? null : start.booking?.refNumber ?? null);
+
+  useEffect(() => {
+    const booking = view.kind === 'paid' || view.kind === 'booked' || view.kind === 'pay_on_site' ? view.booking : null;
+    if (booking) knownRef.current = booking.refNumber;
+    onStageChange?.(stageOf(view), knownRef.current);
+  }, [view, onStageChange]);
 
   // Back from the payment page through the browser's page cache: the buttons
   // must work again.
@@ -224,9 +264,10 @@ export function PriceStep({ token, start, paymentCancelled }: PriceStepProps) {
       }
       busy.current = false;
       setPaying(false);
-      if (res.ok && payload?.state === 'paid') { setView({ kind: 'paid' }); return; }
-      if (res.ok && payload?.state === 'booked') { setView({ kind: 'booked' }); return; }
-      if (res.ok && payload?.state === 'pay_on_site') { setView({ kind: 'pay_on_site' }); return; }
+      const booking = readBooking(payload?.booking);
+      if (res.ok && payload?.state === 'paid') { setView({ kind: 'paid', booking }); return; }
+      if (res.ok && payload?.state === 'booked') { setView({ kind: 'booked', booking }); return; }
+      if (res.ok && payload?.state === 'pay_on_site') { setView({ kind: 'pay_on_site', booking }); return; }
       if (res.status === 409 && (payload?.code === 'PRICE_CHANGED' || payload?.code === 'QUOTE_EXPIRED')) {
         await getPrice(totalPence);
         return;
@@ -245,17 +286,8 @@ export function PriceStep({ token, start, paymentCancelled }: PriceStepProps) {
 
   return (
     <VStack gap={5} w="100%">
-      <style>{`
-        @keyframes tr-tyre-spin { to { transform: rotate(360deg); } }
-        @keyframes tr-step-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-        @keyframes tr-pulse { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
-        @media (prefers-reduced-motion: reduce) {
-          .tr-tyre, .tr-pulse { animation: none !important; }
-        }
-      `}</style>
-
       {view.kind === 'ready' && (
-        <VStack gap={4} w="100%">
+        <VStack gap={4} w="100%" className="tr-stage">
           <Text color="#FAFAFA" fontSize="lg" fontWeight="600">Get your price</Text>
           <Text color="#A1A1AA" fontSize="sm">
             See your price now and book straight away. No need to wait for a call.
@@ -267,9 +299,9 @@ export function PriceStep({ token, start, paymentCancelled }: PriceStepProps) {
       )}
 
       {view.kind === 'working' && (
-        <VStack gap={6} w="100%" aria-live="polite">
-          <SpinningTyre />
-          <VStack gap={3} w="100%" align="stretch">
+        <VStack gap={5} w="100%" aria-live="polite" className="tr-stage">
+          <PricingScene durationMs={MIN_WORKING_MS} />
+          <VStack gap={2} w="100%" align="stretch" className="tr-anim">
             {WORKING_STEPS.map((label, index) => (
               <WorkingStep key={label} label={label} done={index < stepsDone} active={index === stepsDone} />
             ))}
@@ -294,13 +326,16 @@ export function PriceStep({ token, start, paymentCancelled }: PriceStepProps) {
         />
       )}
       {view.kind === 'paid' && (
-        <Message title="Booking confirmed" detail="Your payment has been received. We'll keep you updated." tick />
+        <Booked
+          detail="Your payment has been received. We'll keep you updated."
+          booking={view.booking}
+        />
       )}
       {view.kind === 'booked' && (
-        <Message title="Booking confirmed" detail="Our team has your booking. If you need anything, call us." tick />
+        <Booked detail="Our team has your booking. If you need anything, call us." booking={view.booking} />
       )}
       {view.kind === 'pay_on_site' && (
-        <Message title="Booking confirmed" detail="Please pay the fitter when they arrive." tick />
+        <Booked detail="Please pay the fitter when they arrive." booking={view.booking} />
       )}
       {view.kind === 'closed' && <Message title="Please call us" detail={view.message} />}
     </VStack>
@@ -332,27 +367,6 @@ function CallLine() {
     <Text color="#71717A" fontSize="xs">
       Prefer to talk? Call <Link href="tel:03330152519" color="#F97316">{PHONE}</Link>
     </Text>
-  );
-}
-
-function SpinningTyre() {
-  return (
-    <Box position="relative" w="112px" h="112px" aria-hidden="true">
-      <Box
-        className="tr-tyre"
-        position="absolute"
-        inset="0"
-        borderRadius="full"
-        bg="#18181B"
-        border="10px dashed #3F3F46"
-        style={{ animation: 'tr-tyre-spin 1.1s linear infinite' }}
-      >
-        <Box position="absolute" inset="18px" borderRadius="full" bg="#27272A" border="3px solid #F97316">
-          <Box position="absolute" top="50%" left="50%" w="14px" h="14px" ml="-7px" mt="-7px" borderRadius="full" bg="#F97316" />
-          <Box position="absolute" top="6px" left="50%" w="4px" h="12px" ml="-2px" borderRadius="2px" bg="#F97316" />
-        </Box>
-      </Box>
-    </Box>
   );
 }
 
@@ -405,8 +419,11 @@ function PriceCard({ price, notice, error, paying, onPay }: {
     ? `Nearest fitter about ${price.etaMinutes} min away`
     : null;
   return (
-    <VStack gap={4} w="100%" style={{ animation: 'tr-step-in .4s ease-out both' }}>
-      <Text color="#FAFAFA" fontSize="lg" fontWeight="600">Your price</Text>
+    <VStack gap={4} w="100%" className="tr-stage">
+      <Box display="flex" alignItems="center" justifyContent="center" gap={2}>
+        <SuccessTick size={30} burst={false} />
+        <Text color="#FAFAFA" fontSize="lg" fontWeight="600">Your price is ready</Text>
+      </Box>
       {notice ? <Text color="#FBBF24" fontSize="sm">{notice}</Text> : null}
       <Box w="100%" bg="#18181B" border="1px solid #27272A" borderRadius="14px" p={5} textAlign="left">
         {price.tyres.map((tyre) => (
@@ -425,7 +442,9 @@ function PriceCard({ price, notice, error, paying, onPay }: {
         <Box h="1px" bg="#27272A" my={4} />
         <Box display="flex" justifyContent="space-between" alignItems="baseline">
           <Text color="#FAFAFA" fontSize="sm" fontWeight="600">Total{price.vatAmount > 0 ? ' (inc. VAT)' : ''}</Text>
-          <Text color="#F97316" fontSize="28px" fontWeight="700">{pounds(price.total)}</Text>
+          <Text color="#F97316" fontSize="28px" fontWeight="700" aria-label={pounds(price.total)}>
+            <CountUp to={price.total} />
+          </Text>
         </Box>
         {when ? <Text color="#A1A1AA" fontSize="xs" mt={3}>{when}</Text> : null}
       </Box>
@@ -439,17 +458,77 @@ function PriceCard({ price, notice, error, paying, onPay }: {
   );
 }
 
-function Message({ title, detail, tick = false }: { title: string; detail: string; tick?: boolean }) {
+function Message({ title, detail }: { title: string; detail: string }) {
   return (
-    <VStack gap={4}>
-      {tick ? (
-        <Box aria-hidden="true" w="56px" h="56px" borderRadius="full" border="2px solid #22C55E" display="flex" alignItems="center" justifyContent="center">
-          <Box w="16px" h="28px" borderRight="4px solid #22C55E" borderBottom="4px solid #22C55E" transform="rotate(45deg)" mt="-6px" />
-        </Box>
-      ) : null}
+    <VStack gap={4} className="tr-stage">
       <Text color="#FAFAFA" fontSize="lg" fontWeight="600">{title}</Text>
       <Text color="#A1A1AA" fontSize="sm">{detail}</Text>
-      {tick ? null : <CallLine />}
+      <CallLine />
+    </VStack>
+  );
+}
+
+function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+}
+
+/** The total counting up from zero, once; the final amount straight away for "reduce motion". */
+function CountUp({ to }: { to: number }) {
+  const [reduced] = useState(prefersReducedMotion);
+  const [shown, setShown] = useState(0);
+  useEffect(() => {
+    if (reduced) return;
+    const duration = 700;
+    const began = performance.now();
+    let frame = 0;
+    const step = (now: number) => {
+      const t = Math.min(1, (now - began) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setShown(t >= 1 ? to : Math.round(to * eased * 100) / 100);
+      if (t < 1) frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [to, reduced]);
+  return <span aria-hidden="true">{pounds(reduced ? to : shown)}</span>;
+}
+
+/**
+ * The booking is made: a big tick, its number to copy, the invoice (once
+ * paid), tracking, and a one-tap account.
+ */
+function Booked({ detail, booking }: { detail: string; booking: Booking }) {
+  return (
+    <VStack gap={5} w="100%" className="tr-stage">
+      <SuccessTick size={96} />
+      <VStack gap={1}>
+        <Text color="#FAFAFA" fontSize="xl" fontWeight="700">Booking confirmed</Text>
+        <Text color="#A1A1AA" fontSize="sm">{detail}</Text>
+      </VStack>
+      {booking ? (
+        <>
+          <BookingReference refNumber={booking.refNumber} />
+          {booking.invoiceAvailable ? <InvoiceButton booking={booking} /> : null}
+          <Link
+            href={customerTrackingHref(booking)}
+            w="100%"
+            h="52px"
+            display="flex"
+            alignItems="center"
+            justifyContent="center"
+            borderRadius="12px"
+            bg="#F97316"
+            color="#09090B"
+            fontWeight="700"
+            _hover={{ bg: '#EA580C', textDecoration: 'none' }}
+          >
+            Track your booking
+          </Link>
+          <CreateAccountCard booking={booking} />
+        </>
+      ) : (
+        <CallLine />
+      )}
     </VStack>
   );
 }

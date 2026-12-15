@@ -5,6 +5,8 @@ import { Box, Text, VStack, Spinner, Input, Button, Link } from '@chakra-ui/reac
 import { useParams } from 'next/navigation';
 import { TyreSizeStep, type TyreSizeOutcome } from './TyreSizeStep';
 import { PriceStep, readPriceStart, type PriceStart } from './PriceStep';
+import { JourneyBar, JourneyStyles, LocatingScene, SuccessTick, type JourneyStage } from './Journey';
+import { FloatingWhatsAppButton } from '@/components/booking/CustomerBookingExtras';
 
 type PageStatus =
   | 'LOADING'
@@ -30,6 +32,7 @@ type TokenStatus = 'pending' | 'expired' | 'already_shared';
 interface LocationShareGetResponse {
   status?: TokenStatus;
   customerName?: string;
+  needsSize?: unknown;
   tyreStep?: unknown;
   priceStep?: unknown;
   error?: unknown;
@@ -93,6 +96,28 @@ function isShareInProgress(status: PageStatus): status is ShareProgressStatus {
   return (IN_PROGRESS_STATUSES as readonly PageStatus[]).includes(status);
 }
 
+/** Where the progress bar stands for a page status; null shows no bar. */
+function stageFor(status: PageStatus, priceStage: JourneyStage): JourneyStage | null {
+  switch (status) {
+    case 'LOADING':
+    case 'EXPIRED':
+    case 'INVALID':
+      return null;
+    case 'TYRE_SIZE':
+      return 'size';
+    case 'SUCCESS':
+    case 'ALREADY_SHARED':
+    case 'SIZE_DONE':
+    case 'SIZE_UNKNOWN':
+    case 'SIZE_CLOSED':
+      return 'price';
+    case 'PRICE':
+      return priceStage;
+    default:
+      return 'location';
+  }
+}
+
 function waitForPaint(): Promise<void> {
   return new Promise((resolve) => {
     requestAnimationFrame(() => resolve());
@@ -128,7 +153,15 @@ export default function LocatePage() {
   const [priceStart, setPriceStart] = useState<PriceStart | null>(null);
   const [priceIntro, setPriceIntro] = useState('');
   const [paymentCancelled, setPaymentCancelled] = useState(false);
+  const [needsSize, setNeedsSize] = useState(true);
+  const [priceStage, setPriceStage] = useState<JourneyStage>('price');
+  const [bookingRef, setBookingRef] = useState<string | null>(null);
   const shareInFlight = useRef(false);
+
+  const onPriceStage = useCallback((stage: JourneyStage, refNumber: string | null) => {
+    setPriceStage(stage);
+    setBookingRef(refNumber);
+  }, []);
 
   const showPrice = useCallback((start: PriceStart, intro: string) => {
     setPriceStart(start);
@@ -185,6 +218,7 @@ export default function LocatePage() {
         }
         if (data?.status === 'expired') { setStatus('EXPIRED'); return; }
         setCustomerName(typeof data?.customerName === 'string' ? data.customerName : '');
+        setNeedsSize(data?.needsSize !== false);
         if (data?.status === 'already_shared') {
           const step = readTyreStep(data);
           const price = readPriceStart(data?.priceStep);
@@ -300,6 +334,9 @@ export default function LocatePage() {
 
   const sharing = isShareInProgress(status);
   const progressCopy = sharing ? PROGRESS_COPY[status] : null;
+  const stage = stageFor(status, priceStage);
+  // One key for the whole sharing sequence, so it slides in once.
+  const viewKey = sharing ? 'SHARING' : status;
 
   return (
     <Box
@@ -308,11 +345,14 @@ export default function LocatePage() {
       display="flex"
       alignItems="center"
       justifyContent="center"
-      p={4}
+      px={4}
+      pt={6}
+      pb="120px"
     >
-      <Box maxW="400px" w="100%" textAlign="center">
+      <JourneyStyles />
+      <Box maxW="420px" w="100%" textAlign="center">
         {/* Logo */}
-        <Box mb={8}>
+        <Box mb={stage ? 5 : 8}>
           <Text
             fontSize="28px"
             fontWeight="700"
@@ -327,6 +367,10 @@ export default function LocatePage() {
           </Text>
         </Box>
 
+        {stage ? <JourneyBar current={stage} includeSize={needsSize} /> : null}
+
+        <Box key={viewKey} className="tr-stage">
+
         {status === 'LOADING' && (
           <VStack gap={4}>
             <Spinner size="lg" color="#F97316" />
@@ -336,11 +380,11 @@ export default function LocatePage() {
 
         {status === 'PENDING' && (
           <VStack gap={6}>
-            <Text color="#FAFAFA" fontSize="lg">
+            <Text color="#FAFAFA" fontSize="xl" fontWeight="700">
               Hi{customerName ? ` ${customerName}` : ''}!
             </Text>
             <Text color="#A1A1AA" fontSize="sm">
-              Share your location so we can send a fitter to you as quickly as possible.
+              Book in about a minute: share your location{needsSize ? ', send your tyre size' : ''} and see your price straight away.
             </Text>
             <Button
               w="100%"
@@ -363,54 +407,24 @@ export default function LocatePage() {
         )}
 
         {progressCopy && (
-          <VStack gap={4}>
-            <ProgressSteps status={status} />
-            <Spinner size="lg" color="#F97316" />
+          <VStack gap={4} aria-live="polite">
+            <LocatingScene />
             <Text color="#FAFAFA" fontSize="lg" fontWeight="600">
               {progressCopy.title}
             </Text>
             <Text color="#A1A1AA" fontSize="sm">
               {progressCopy.detail}
             </Text>
+            <ProgressSteps status={status} />
             <Text color="#71717A" fontSize="xs">
               Please keep this page open for a few seconds.
             </Text>
-            <Button
-              w="100%"
-              h="56px"
-              bg="#3F3F46"
-              color="#A1A1AA"
-              fontSize="16px"
-              fontWeight="700"
-              borderRadius="12px"
-              disabled
-            >
-              Share My Location
-            </Button>
           </VStack>
         )}
 
         {status === 'SUCCESS' && (
           <VStack gap={4}>
-            <Box
-              aria-hidden="true"
-              w="56px"
-              h="56px"
-              borderRadius="full"
-              border="2px solid #22C55E"
-              display="flex"
-              alignItems="center"
-              justifyContent="center"
-            >
-              <Box
-                w="16px"
-                h="28px"
-                borderRight="4px solid #22C55E"
-                borderBottom="4px solid #22C55E"
-                transform="rotate(45deg)"
-                mt="-6px"
-              />
-            </Box>
+            <SuccessTick size={72} burst={false} />
             <Text color="#FAFAFA" fontSize="lg" fontWeight="600">
               Location shared
             </Text>
@@ -446,13 +460,15 @@ export default function LocatePage() {
 
         {status === 'PRICE' && priceStart && (
           <VStack gap={5} w="100%">
+            {priceStage === 'done' ? null : (
             <Box display="flex" alignItems="center" justifyContent="center" gap={2}>
               <Box aria-hidden="true" w="18px" h="18px" borderRadius="full" bg="#22C55E" display="flex" alignItems="center" justifyContent="center">
                 <Box w="5px" h="9px" borderRight="2px solid #09090B" borderBottom="2px solid #09090B" transform="rotate(45deg)" mt="-2px" />
               </Box>
               <Text color="#A1A1AA" fontSize="sm">{priceIntro}</Text>
             </Box>
-            <PriceStep token={token} start={priceStart} paymentCancelled={paymentCancelled} />
+            )}
+            <PriceStep token={token} start={priceStart} paymentCancelled={paymentCancelled} onStageChange={onPriceStage} />
           </VStack>
         )}
 
@@ -550,7 +566,9 @@ export default function LocatePage() {
             </Button>
           </VStack>
         )}
+        </Box>
       </Box>
+      {status !== 'LOADING' ? <FloatingWhatsAppButton refNumber={bookingRef} /> : null}
     </Box>
   );
 }
@@ -558,25 +576,7 @@ export default function LocatePage() {
 function Done({ title, detail }: { title: string; detail: string }) {
   return (
     <VStack gap={4}>
-      <Box
-        aria-hidden="true"
-        w="56px"
-        h="56px"
-        borderRadius="full"
-        border="2px solid #22C55E"
-        display="flex"
-        alignItems="center"
-        justifyContent="center"
-      >
-        <Box
-          w="16px"
-          h="28px"
-          borderRight="4px solid #22C55E"
-          borderBottom="4px solid #22C55E"
-          transform="rotate(45deg)"
-          mt="-6px"
-        />
-      </Box>
+      <SuccessTick size={72} burst={false} />
       <Text color="#FAFAFA" fontSize="lg" fontWeight="600">
         {title}
       </Text>

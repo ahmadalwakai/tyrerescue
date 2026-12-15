@@ -45,7 +45,8 @@ describe('booking funnel P0 guards (2026-11-30 audit)', () => {
 
   it('shows booking details on the success page only to an authorised viewer', () => {
     const page = read('app/(public)/success/[ref]/page.tsx');
-    expect(page).toContain('if (!(await canViewBooking(booking, query)))');
+    expect(page).toContain('const access = await canViewBooking(booking, query);');
+    expect(page).toContain('if (!access) {');
     expect(page).toContain('return <PrivateBookingNotice');
     expect(page.indexOf('canViewBooking(booking, query)')).toBeLessThan(page.indexOf('const bookingData'));
   });

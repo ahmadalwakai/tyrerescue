@@ -3,7 +3,13 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { cookies } from 'next/headers';
 import { auth } from '@/lib/auth';
-import { customerBookingAccessCookieName, verifyCustomerBookingAccessToken } from '@/lib/customer-booking-access';
+import {
+  customerBookingAccessCookieName,
+  signCustomerBookingAccessToken,
+  verifyCustomerBookingAccessToken,
+} from '@/lib/customer-booking-access';
+import { greetingName } from '@/lib/quick-book-message-templates';
+import { validateRecipientEmail } from '@/lib/email/validate-recipient';
 import { db } from '@/lib/db';
 import { bookings, bookingTyres, payments, tyreProducts } from '@/lib/db/schema';
 import { and, desc, eq } from 'drizzle-orm';
@@ -30,23 +36,30 @@ function firstParam(value: string | string[] | undefined): string | null {
  * (its access cookie), a signed access link, the owning account or staff, or
  * the browser Stripe just redirected back with this booking's payment secret.
  */
+type BookingViewAccess =
+  /** A valid access link or cookie: the page may pass that same token on. */
+  | { kind: 'token'; token: string }
+  | { kind: 'owner' }
+  | { kind: 'payment_redirect' }
+  | { kind: 'staff' };
+
 async function canViewBooking(
   booking: { id: string; refNumber: string; userId: string | null; stripePiId: string | null },
   query: Record<string, string | string[] | undefined>,
-): Promise<boolean> {
+): Promise<BookingViewAccess | null> {
   const cookieStore = await cookies();
   const token = firstParam(query.accessToken)
     ?? cookieStore.get(customerBookingAccessCookieName(booking.refNumber))?.value
     ?? null;
-  if (token && await verifyCustomerBookingAccessToken(token, booking).catch(() => false)) return true;
+  if (token && await verifyCustomerBookingAccessToken(token, booking).catch(() => false)) return { kind: 'token', token };
 
   const clientSecret = firstParam(query.payment_intent_client_secret);
-  if (booking.stripePiId && clientSecret?.startsWith(`${booking.stripePiId}_secret_`)) return true;
+  if (booking.stripePiId && clientSecret?.startsWith(`${booking.stripePiId}_secret_`)) return { kind: 'payment_redirect' };
 
   const session = await auth().catch(() => null);
   const user = session?.user;
-  if (user?.role === 'admin') return true;
-  return Boolean(user?.role === 'customer' && user.id && user.id === booking.userId);
+  if (user?.role === 'admin') return { kind: 'staff' };
+  return user?.role === 'customer' && user.id && user.id === booking.userId ? { kind: 'owner' } : null;
 }
 
 function PrivateBookingNotice({ refNumber }: { refNumber: string }) {
@@ -123,7 +136,8 @@ export default async function SuccessPage({ params, searchParams }: PageProps) {
     );
   }
 
-  if (!(await canViewBooking(booking, query))) {
+  const access = await canViewBooking(booking, query);
+  if (!access) {
     return <PrivateBookingNotice refNumber={booking.refNumber} />;
   }
 
@@ -163,8 +177,24 @@ export default async function SuccessPage({ params, searchParams }: PageProps) {
     sourceApp: booking.sourceApp,
   }) : null;
 
+  // The invoice, tracking and account links need the booking's access token:
+  // the one this viewer came with, or a new one for the owning customer. A
+  // payment redirect or staff view gets none, so the page shows no such links.
+  // A placeholder name or email (a phone booking) is never shown as the customer's.
+  const accessToken = access.kind === 'token'
+    ? access.token
+    : access.kind === 'owner'
+      ? await signCustomerBookingAccessToken({ bookingId: booking.id, refNumber: booking.refNumber })
+      : null;
+  const greeting = greetingName(booking.customerName);
+  const realEmail = validateRecipientEmail(booking.customerEmail);
+
   // Transform booking data for client component
   const bookingData = {
+    firstName: greeting === 'there' ? null : greeting,
+    confirmationEmail: realEmail.ok ? realEmail.email : null,
+    accessToken,
+    canCreateAccount: !booking.userId && accessToken !== null,
     refNumber: booking.refNumber,
     sourceApp: booking.sourceApp,
     sourceLabel: booking.sourceLabel,

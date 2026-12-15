@@ -17,6 +17,11 @@ import { displayTyreSize, parseTyreSizeInput } from '@/lib/tyre-size-input';
 /** The services whose job needs the tyre size. */
 const SIZE_SERVICES = new Set(['fit', 'repair']);
 
+/** Whether this kind of job asks the customer for a tyre size (the page's progress bar shows the step). */
+export function customerJobNeedsTyreSize(serviceType: string | null | undefined): boolean {
+  return SIZE_SERVICES.has(serviceType ?? 'fit');
+}
+
 /**
  * The size step stays open this long after the link expires, so a customer
  * who shared their location near the end of it can still answer.

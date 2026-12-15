@@ -23,6 +23,39 @@ describe('customer booking capabilities', () => {
     expect(await verifyCustomerBookingAccessToken(`${token.slice(0, -8)}tampered`, booking)).toBe(false);
   });
 
+  it('accepts a location link\'s view-only token only where a route opts in', async () => {
+    const link = await signCustomerBookingAccessToken({ bookingId: booking.id, refNumber: booking.refNumber, scope: 'link' });
+    expect(await verifyCustomerBookingAccessToken(link, booking)).toBe(false);
+    expect(await verifyCustomerBookingAccessToken(link, booking, { allowLinkScope: true })).toBe(true);
+    const full = await signCustomerBookingAccessToken({ bookingId: booking.id, refNumber: booking.refNumber });
+    expect(await verifyCustomerBookingAccessToken(full, booking)).toBe(true);
+    expect(await verifyCustomerBookingAccessToken(full, booking, { allowLinkScope: true })).toBe(true);
+    // An unknown scope is never accepted.
+    const odd = await new SignJWT({ purpose: 'customer_booking_access', refNumber: booking.refNumber, scope: 'admin' })
+      .setProtectedHeader({ alg: 'HS256', typ: 'JWT' }).setIssuer('tyrerescue').setAudience('customer-booking')
+      .setSubject(booking.id).setIssuedAt().setExpirationTime('1h')
+      .sign(new TextEncoder().encode(process.env.CUSTOMER_BOOKING_ACCESS_SECRET));
+    expect(await verifyCustomerBookingAccessToken(odd, booking, { allowLinkScope: true })).toBe(false);
+  });
+
+  it('ends at a sooner time when asked, never in under a minute or past thirty days', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-22T12:00:00Z'));
+    const short = await signCustomerBookingAccessToken({ ...{ bookingId: booking.id, refNumber: booking.refNumber }, expiresAt: new Date('2026-10-22T14:30:00Z') });
+    vi.advanceTimersByTime(2 * 60 * 60 * 1000);
+    expect(await verifyCustomerBookingAccessToken(short, booking)).toBe(true);
+    vi.advanceTimersByTime(31 * 60 * 1000);
+    expect(await verifyCustomerBookingAccessToken(short, booking)).toBe(false);
+    vi.setSystemTime(new Date('2026-10-22T12:00:00Z'));
+    const past = await signCustomerBookingAccessToken({ bookingId: booking.id, refNumber: booking.refNumber, expiresAt: new Date('2026-10-01T00:00:00Z') });
+    expect(await verifyCustomerBookingAccessToken(past, booking)).toBe(true);
+    vi.advanceTimersByTime(61 * 1000);
+    expect(await verifyCustomerBookingAccessToken(past, booking)).toBe(false);
+    vi.setSystemTime(new Date('2026-10-22T12:00:00Z'));
+    const far = await signCustomerBookingAccessToken({ bookingId: booking.id, refNumber: booking.refNumber, expiresAt: new Date('2027-06-01T00:00:00Z') });
+    expect(await verifyCustomerBookingAccessToken(far, booking)).toBe(true);
+    vi.useRealTimers();
+  });
+
   it('outlives a booking made 14 days ahead, expires after thirty days and rejects another purpose, audience, missing expiry and excessive lifetime', async () => {
     vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-22T12:00:00Z'));
     const token = await signCustomerBookingAccessToken({ bookingId: booking.id, refNumber: booking.refNumber });

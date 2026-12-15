@@ -19,7 +19,8 @@ const WHATSAPP_PHONE = DEFAULT_WHATSAPP_PHONE;
 const WHATSAPP_URL = buildWhatsAppHref(FALLBACK_WHATSAPP_MESSAGE, WHATSAPP_PHONE);
 
 const HIDDEN_ROUTES = ['/emergency'];
-const HIDDEN_PREFIXES = ['/admin', '/dashboard', '/driver', '/emergency-tyre-fitting', '/puncture-repair/'];
+// The location link and booking success pages show their own round WhatsApp button.
+const HIDDEN_PREFIXES = ['/admin', '/dashboard', '/driver', '/emergency-tyre-fitting', '/puncture-repair/', '/locate/', '/success/'];
 
 /* ─── Inline SVG Icons ──────────────────────────────────── */
 

@@ -13,6 +13,7 @@ import {
 } from '@/app/api/mobile/customer/_lib';
 import { checkRateLimit, getClientIp, RATE_LIMITS, logSecurityRejection, rateLimitedResponse } from '@/lib/security';
 import { getCustomerBookingAccessToken, verifyCustomerBookingAccessToken } from '@/lib/customer-booking-access';
+import { validateRecipientEmail } from '@/lib/email/validate-recipient';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -81,6 +82,15 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: 'Use the same email address used for this booking.' },
         { status: 403 },
+      );
+    }
+
+    // A phone or walk-in booking holds a placeholder address shared by many
+    // bookings: it is no one's account. Those use the emailed account link.
+    if (!validateRecipientEmail(booking.customerEmail).ok) {
+      return NextResponse.json(
+        { error: 'Use "Create my account" on your booking page, or call us on 0333 015 2519.' },
+        { status: 409 },
       );
     }
 

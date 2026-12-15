@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
-const mocks = vi.hoisted(() => ({ access: false, role: null as string | null, legacySession: null as null | { bookingId: string }, rows: [] as unknown[][], directions: vi.fn() }));
+const mocks = vi.hoisted(() => ({ authOptions: [] as unknown[], access: false, role: null as string | null, legacySession: null as null | { bookingId: string }, rows: [] as unknown[][], directions: vi.fn() }));
 vi.mock('@/lib/db', () => ({ db: { select: () => ({ from() { return this; }, where() { return this; }, limit: async () => mocks.rows.shift() ?? [], orderBy: async () => mocks.rows.shift() ?? [] }) } }));
 vi.mock('@/lib/auth', () => ({ authMobile: async () => mocks.role ? { user: { role: mocks.role } } : null }));
-vi.mock('@/lib/customer-booking-access', () => ({ authorizeCustomerBooking: async () => mocks.access,
+vi.mock('@/lib/customer-booking-access', () => ({ authorizeCustomerBooking: async (_request: unknown, _booking: unknown, options?: unknown) => { mocks.authOptions.push(options); return mocks.access; },
   getCustomerBookingAccessToken: (request: Request) => request.headers.get('X-Booking-Access'), verifyCustomerBookingAccessToken: async (token: string) => token === 'valid-cookie-proof' }));
 vi.mock('@/lib/tracking-session', () => ({ getTrackingSessionByCustomerToken: async () => mocks.legacySession }));
 vi.mock('@/lib/mapbox', () => ({ getDirections: (...args: unknown[]) => mocks.directions(...args), metersToMiles: (meters: number) => meters / 1609, secondsToMinutes: (seconds: number) => Math.round(seconds / 60) }));
@@ -15,6 +15,15 @@ const call = () => GET(new NextRequest('https://example.test/api/tracking/TR-A')
 beforeEach(() => { mocks.access = false; mocks.role = null; mocks.legacySession = null; mocks.rows = [[booking]]; mocks.directions.mockReset(); });
 
 describe('customer tracking access and privacy', () => {
+  it('lets the location page\'s view-only token view tracking, and never hands it on', async () => {
+    mocks.authOptions = [];
+    mocks.access = true;
+    mocks.rows.push([], [], [], []);
+    const response = await GET(new NextRequest('https://example.test/api/tracking/TR-A', { headers: { 'X-Booking-Access': 'link-scope-token' } }), { params: Promise.resolve({ ref: 'TR-A' }) });
+    expect(response.status).toBe(200);
+    expect(mocks.authOptions[0]).toEqual({ allowLinkScope: true });
+    expect(await response.json()).not.toHaveProperty('bookingAccessToken');
+  });
   it('blocks a booking reference before reading location, status history or driver contacts', async () => {
     const response = await call();
     expect(response.status).toBe(403);

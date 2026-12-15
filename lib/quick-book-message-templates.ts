@@ -22,11 +22,21 @@ const SERVICE_LABELS: Record<string, string> = {
 };
 
 /**
- * Get first name from full name
+ * Names the apps put in when staff did not take one ("Walk-in customer"), and
+ * anything that is not a name (a phone number typed into the name box).
  */
-function getFirstName(fullName: string): string {
-  const parts = fullName.trim().split(/\s+/);
-  return parts[0] || 'there';
+const PLACEHOLDER_NAMES = new Set(['walk-in', 'walk-in customer', 'walkin', 'walk in', 'walk in customer', 'customer', 'unknown', 'guest', 'n/a', 'na']);
+
+/**
+ * First name for the greeting, or "there" ("Hi there") when the quote has no
+ * real name. "Hi Walk-in" reached customers before this.
+ */
+export function greetingName(fullName: string | null | undefined): string {
+  const name = (fullName ?? '').trim();
+  if (!name || PLACEHOLDER_NAMES.has(name.toLowerCase()) || /\d/.test(name)) return 'there';
+  const first = name.split(/\s+/)[0];
+  if (!first || PLACEHOLDER_NAMES.has(first.toLowerCase())) return 'there';
+  return first;
 }
 
 /**
@@ -37,69 +47,89 @@ function formatServiceType(serviceType?: string): string {
   return SERVICE_LABELS[serviceType] || 'mobile tyre service';
 }
 
+/** The size step is only asked when the job fits a new tyre. */
+/** Same services as customerJobNeedsTyreSize() in lib/location-share/customer-tyre-size.ts. */
+function asksTyreSize(serviceType?: string): boolean {
+  return !serviceType || serviceType === 'fit' || serviceType === 'repair';
+}
+
 /**
- * WhatsApp message template - concise and mobile-friendly
+ * WhatsApp message template - concise and mobile-friendly. The link is the
+ * whole booking now: location, tyre size, price and payment on one page.
  */
 export function buildLocationWhatsAppMessage(ctx: LocationMessageContext): string {
-  const firstName = getFirstName(ctx.customerName);
+  const firstName = greetingName(ctx.customerName);
   const service = formatServiceType(ctx.serviceType);
   const expiry = ctx.expiryHours ?? 2;
+  const steps = [
+    '📍 Share your location',
+    ...(asksTyreSize(ctx.serviceType) ? ['🛞 Send your tyre size'] : []),
+    '💷 See your price and pay securely',
+  ].join('\n');
 
   return `Hi ${firstName} 👋
 
-This is Tyre Rescue. To send our technician directly to you for your ${service}, please tap the link below to share your location:
+This is Tyre Rescue. You can book your ${service} in about a minute on this link:
 
-📍 ${ctx.locationLink}
+${steps}
 
-The link is valid for ${expiry} hours. Once you share your location, we'll have your technician on the way!
+👉 ${ctx.locationLink}
 
-Reply to this message if you have any questions.
+The link is valid for ${expiry} hours. Reply to this message if you have any questions.
 
 Thanks,
 Tyre Rescue 🛞`;
 }
 
 /**
- * SMS message template - shorter for SMS character limits
+ * SMS message template - shorter for SMS character limits (plain characters
+ * only, so the text stays in one SMS encoding).
  */
 export function buildLocationSmsMessage(ctx: LocationMessageContext): string {
-  const firstName = getFirstName(ctx.customerName);
+  const firstName = greetingName(ctx.customerName);
   const expiry = ctx.expiryHours ?? 2;
+  const what = asksTyreSize(ctx.serviceType)
+    ? 'share your location, send your tyre size and see your price'
+    : 'share your location and see your price';
 
-  return `Hi ${firstName}, Tyre Rescue here! Please tap this link to share your location so our technician can find you: ${ctx.locationLink} (valid ${expiry}hrs)`;
+  return `Hi ${firstName}, Tyre Rescue here. Tap this link to ${what}. You can book and pay in a minute: ${ctx.locationLink} (valid ${expiry}hrs)`;
 }
 
 /**
  * Email subject line
  */
 export function buildLocationEmailSubject(ctx: LocationMessageContext): string {
-  return `Tyre Rescue - Please Share Your Location`;
+  void ctx;
+  return 'Tyre Rescue - Book your tyre fitting in a minute';
 }
 
 /**
  * Email body template - professional and detailed
  */
 export function buildLocationEmailBody(ctx: LocationMessageContext): string {
-  const firstName = getFirstName(ctx.customerName);
+  const firstName = greetingName(ctx.customerName);
   const service = formatServiceType(ctx.serviceType);
   const expiry = ctx.expiryHours ?? 2;
+  const steps = [
+    'Share your location (your phone finds it for you)',
+    ...(asksTyreSize(ctx.serviceType) ? ['Send your tyre size (we show you where to find it)'] : []),
+    'See your price',
+    'Pay securely to confirm your booking',
+  ].map((step, index) => `${index + 1}. ${step}`).join('\n');
 
   return `Hi ${firstName},
 
 Thank you for choosing Tyre Rescue for your ${service}.
 
-To help our technician find you quickly, please tap the button below to share your location:
+You can book in about a minute on this link:
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-📍 SHARE YOUR LOCATION
+📍 BOOK YOUR ${service.toUpperCase()}
 ${ctx.locationLink}
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 How it works:
-1. Tap the link above
-2. Allow your browser to access your location
-3. Your GPS coordinates are securely shared with us
-4. Our technician will be dispatched to your exact location
+${steps}
 
 This link expires in ${expiry} hours.
 
@@ -118,13 +148,16 @@ The Tyre Rescue Team
  * Plain text template for clipboard (used when copying to paste elsewhere)
  */
 export function buildLocationCopyMessage(ctx: LocationMessageContext): string {
-  const firstName = getFirstName(ctx.customerName);
+  const firstName = greetingName(ctx.customerName);
   const service = formatServiceType(ctx.serviceType);
   const expiry = ctx.expiryHours ?? 2;
+  const what = asksTyreSize(ctx.serviceType)
+    ? 'share your location, send your tyre size and see your price'
+    : 'share your location and see your price';
 
   return `Hi ${firstName},
 
-Tyre Rescue here! To help us find you for your ${service}, please tap this link to share your location:
+Tyre Rescue here! You can book your ${service} in about a minute. Tap this link to ${what}, then pay securely on the same page:
 
 ${ctx.locationLink}
 
@@ -191,7 +224,7 @@ export interface BookingConfirmationSmsContext {
 }
 
 export function buildBookingConfirmationSmsMessage(ctx: BookingConfirmationSmsContext): string {
-  const firstName = getFirstName(ctx.customerName);
+  const firstName = greetingName(ctx.customerName);
   return `${ctx.brandName ?? 'Tyre Rescue'} - Ref ${ctx.refNumber}. Hi ${firstName}, your booking is confirmed! Track your technician here: ${ctx.trackingUrl}`;
 }
 
@@ -204,6 +237,6 @@ export interface TrackingSmsContext {
 }
 
 export function buildTrackingSmsMessage(ctx: TrackingSmsContext): string {
-  const firstName = getFirstName(ctx.customerName);
+  const firstName = greetingName(ctx.customerName);
   return `Hi ${firstName}, your ${ctx.brandName ?? 'Tyre Rescue'} technician is on the way! Track live: ${ctx.trackingUrl} (Ref ${ctx.refNumber})`;
 }

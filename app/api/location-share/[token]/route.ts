@@ -28,7 +28,8 @@ import { sendAdminOpsPushInBackground } from '@/lib/notifications/admin-ops-push
 import { customerPriceStep } from '@/lib/location-share/customer-price';
 import { customerPricePageState } from '@/lib/location-share/customer-price-state';
 import { normalizePostcode, validateUkPostcode } from '@/lib/postcode';
-import { customerTyreStep, withCustomerTyreReport } from '@/lib/location-share/customer-tyre-size';
+import { customerJobNeedsTyreSize, customerTyreStep, withCustomerTyreReport } from '@/lib/location-share/customer-tyre-size';
+import { greetingName } from '@/lib/quick-book-message-templates';
 
 const submitSchema = z.object({
   lat: z.number().min(-90).max(90),
@@ -153,12 +154,16 @@ export async function GET(
   // A customer who shared their location and comes back is asked for the tyre
   // size if they have not given it yet, then shown the price step. Once the
   // link is over, a used link says nothing about the customer.
+  // The page greets by first name only ("there" for a placeholder such as
+  // "Walk-in customer"), and draws the size step only for jobs that ask it.
+  const customerName = greetingName(booking.customerName);
+  const needsSize = customerJobNeedsTyreSize(booking.serviceType);
   if (booking.locationLinkUsed) {
     const tyreStep = customerTyreStep(booking);
-    if (tyreStep.ask) return NextResponse.json({ status: 'already_shared', customerName: booking.customerName, tyreStep });
+    if (tyreStep.ask) return NextResponse.json({ status: 'already_shared', customerName, needsSize, tyreStep });
     const priceStep = await customerPricePageState(booking);
     return NextResponse.json(priceStep
-      ? { status: 'already_shared', customerName: booking.customerName, priceStep }
+      ? { status: 'already_shared', customerName, needsSize, priceStep }
       : { status: 'already_shared' });
   }
 
@@ -168,7 +173,8 @@ export async function GET(
 
   return NextResponse.json({
     status: 'pending',
-    customerName: booking.customerName,
+    customerName,
+    needsSize,
   });
 }
 
