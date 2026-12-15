@@ -52,3 +52,50 @@ export function displayTyreSize(size: string): string {
   const rimPart = `R${rim}${isCommercial ? 'C' : ''}`;
   return aspect > 0 ? `${width}/${aspect} ${rimPart}` : `${width} ${rimPart}`;
 }
+
+/**
+ * The van (C) version of a car size: "235/65/R16" gives "235/65/R16C". Null
+ * for a van size or a size that cannot be read.
+ *
+ * A customer who leaves the C off their van tyre's size means the van tyre:
+ * a van tyre carries more weight, so it is safe on either. The other way round
+ * is never offered, because a car tyre must not go on a van.
+ */
+export function vanTyreSize(size: string): string | null {
+  const parsed = parseTyreSize(size);
+  if (!parsed.valid || parsed.size.isCommercial) return null;
+  const van = parseTyreSize(`${parsed.size.sizeDisplay}C`);
+  return van.valid && van.size.isCommercial ? van.size.sizeDisplay : null;
+}
+
+/** "235/65/R16C" → "2356516": the digits a size is typed with. */
+function sizeDigits(size: string): string {
+  return size.replace(/\D/g, '');
+}
+
+/**
+ * Sizes we sell that start with what the customer has typed so far, as printed
+ * on a tyre, in the order given (most stocked first).
+ *
+ * Once a whole size is typed, nothing is offered for a size we sell, and the
+ * only other offer is its van tyre ("235/65 R16" typed, "235/65 R16C" offered).
+ * A car size is never offered for a van size typed with its C.
+ */
+export function suggestTyreSizes(input: string, sizes: readonly string[], limit = 6): string[] {
+  const parsed = parseTyreSizeInput(input);
+  if (parsed.ok) {
+    if (sizes.includes(parsed.size)) return [];
+    const van = vanTyreSize(parsed.size);
+    return van && sizes.includes(van) ? [displayTyreSize(van)] : [];
+  }
+  const typed = input.replace(/\D/g, '');
+  if (typed.length < 3) return [];
+  const found: string[] = [];
+  for (const size of sizes) {
+    if (!sizeDigits(size).startsWith(typed)) continue;
+    const display = displayTyreSize(size);
+    if (!found.includes(display)) found.push(display);
+    if (found.length >= limit) break;
+  }
+  return found;
+}

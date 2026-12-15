@@ -313,6 +313,8 @@ describe('an emergency is never refused over stock', () => {
 
     expect(error.status).toBe(400);
     expect(error.message).toBe(`No active tyre product found for ${SIZE}`);
+    // The customer's location link tries the van (C) tyre only on this refusal.
+    expect(error.code).toBe('NO_TYRE');
   });
 });
 

@@ -178,6 +178,56 @@ it('does not show the drive time for a scheduled job', async () => {
   expect(body.price).toMatchObject({ bookingType: 'scheduled', scheduledAt: '2026-12-15T10:00:00.000Z', etaMinutes: null });
 });
 
+it('prices the van tyre when the size typed without its C has no tyre of its own', async () => {
+  // Production, 2026-12-15: "235/65 R16" typed for a van; only the R16C is stocked.
+  const van = { ...line, productId: 'p-van', unitPrice: 100, sizeDisplay: '235/65/R16C', requestedSize: '235/65/R16C', normalizedSize: '235/65/R16C' };
+  state.booking!.priceBreakdown = { ...(state.booking!.priceBreakdown as object), customerTyreReport: { answer: 'size', sizes: ['235/65/R16'], at: '2026-12-14T15:58:00.000Z' } };
+  state.pricing
+    .mockRejectedValueOnce(new QuickBookPricingError('No active tyre product found for 235/65/R16', 400, 'NO_TYRE'))
+    .mockResolvedValueOnce({ tyreLineSelections: [van], normalizedTyreSize: '235/65/R16C', selectedTyreSnapshot: { productId: 'p-van', unitPrice: 100, brand: 'Budget', pattern: 'P' } });
+  const response = await getPrice();
+  expect(response.status).toBe(200);
+  expect(state.pricing).toHaveBeenCalledTimes(2);
+  expect(state.pricing.mock.calls[0][0]).toMatchObject({ tyreSize: '235/65/R16', tyreLines: [{ id: 'tyre-1', size: '235/65/R16', quantity: 1 }] });
+  expect(state.pricing.mock.calls[1][0]).toMatchObject({ tyreSize: '235/65/R16C', tyreLines: [{ id: 'tyre-1', size: '235/65/R16C', quantity: 1 }] });
+  expect(state.patches[0]).toMatchObject({ tyreSize: '235/65/R16C', selectedTyreProductId: 'p-van', priceBreakdown: expect.objectContaining({ tyreLines: [van] }) });
+  expect(state.finalize).toHaveBeenCalledTimes(1);
+  expect(state.opsPush).not.toHaveBeenCalled();
+});
+
+it('tells staff when neither the typed size nor its van tyre is stocked, and tries nothing else', async () => {
+  state.booking!.priceBreakdown = { ...(state.booking!.priceBreakdown as object), customerTyreReport: { answer: 'size', sizes: ['235/65/R16'], at: '2026-12-14T15:58:00.000Z' } };
+  state.pricing.mockRejectedValue(new QuickBookPricingError('No active tyre product found', 400, 'NO_TYRE'));
+  expect(await (await getPrice()).json()).toEqual({ priced: false, reason: 'manual' });
+  expect(state.pricing).toHaveBeenCalledTimes(2);
+  expect(state.finalize).not.toHaveBeenCalled();
+  expect(state.opsPush).toHaveBeenCalledTimes(1);
+});
+
+it('never swaps a van size for a car tyre, and retries only when there is no tyre', async () => {
+  state.booking!.priceBreakdown = { ...(state.booking!.priceBreakdown as object), customerTyreReport: { answer: 'size', sizes: ['235/65/R16C'], at: '2026-12-14T15:58:00.000Z' } };
+  state.pricing.mockRejectedValue(new QuickBookPricingError('No active tyre product found for 235/65/R16C', 400, 'NO_TYRE'));
+  expect(await (await getPrice()).json()).toEqual({ priced: false, reason: 'manual' });
+  expect(state.pricing).toHaveBeenCalledTimes(1);
+
+  // Any other pricing error is not a missing tyre: no van tyre is tried.
+  state.pricing.mockReset().mockRejectedValue(new QuickBookPricingError('Distance too far', 400));
+  state.booking!.priceBreakdown = { ...(state.booking!.priceBreakdown as object), customerTyreReport: { answer: 'size', sizes: ['235/65/R16'], at: '2026-12-14T15:58:00.000Z' } };
+  expect(await (await getPrice()).json()).toEqual({ priced: false, reason: 'manual' });
+  expect(state.pricing).toHaveBeenCalledTimes(1);
+});
+
+it('prices the admin\'s van tyre as it is when the customer left the C off', async () => {
+  const van = { ...line, sizeDisplay: '235/65/R16C', requestedSize: '235/65/R16C', normalizedSize: '235/65/R16C' };
+  state.booking!.tyreSize = '235/65/R16C';
+  state.booking!.priceBreakdown = { ...(state.booking!.priceBreakdown as object), tyreLines: [van],
+    customerTyreReport: { answer: 'size', sizes: ['235/65/R16'], at: '2026-12-14T15:58:00.000Z' } };
+  expect((await getPrice()).status).toBe(200);
+  expect(state.pricing).not.toHaveBeenCalled();
+  expect(state.finalize).toHaveBeenCalledTimes(1);
+  expect(state.opsPush).not.toHaveBeenCalled();
+});
+
 it('tells staff, once, when there is no tyre for the size', async () => {
   state.pricing.mockRejectedValue(new QuickBookPricingError('No tyre in stock for 205/55 R16', 400));
   const first = await getPrice();

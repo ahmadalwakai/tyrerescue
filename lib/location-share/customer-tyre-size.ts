@@ -12,7 +12,9 @@
  * a price that changed since is shown to them again before they pay.
  */
 import { extractQuickBookTyreLineSelections } from '@/lib/quick-book-pricing';
-import { displayTyreSize, parseTyreSizeInput } from '@/lib/tyre-size-input';
+import { displayTyreSize, parseTyreSizeInput, vanTyreSize } from '@/lib/tyre-size-input';
+
+export { vanTyreSize };
 
 /** The services whose job needs the tyre size. */
 const SIZE_SERVICES = new Set(['fit', 'repair']);
@@ -115,9 +117,22 @@ function listSizes(sizes: string[]): string {
 }
 
 /**
- * The staff alert. The customer's name and the size only: a lock screen can be
- * read by anyone nearby.
+ * Whether the customer's sizes are the quote's, in any order: the same sizes,
+ * or the van (C) version of a size the customer typed without its C. The
+ * quote's tyres are then kept as the admin priced them.
  */
+export function customerSizesMatchQuote(customer: string[], quote: string[]): boolean {
+  const mine = [...new Set(customer)];
+  const unused = new Set(quote);
+  if (mine.length === 0 || mine.length !== unused.size) return false;
+  // Exact sizes first: a van size only stands in for a size with no exact match.
+  const rest = mine.filter((size) => !unused.delete(size));
+  return rest.every((size) => {
+    const van = vanTyreSize(size);
+    return van !== null && unused.delete(van);
+  });
+}
+
 /** Whether two lists hold the same canonical sizes, in any order. */
 export function sameTyreSizes(a: string[], b: string[]): boolean {
   const left = new Set(a);
@@ -125,6 +140,10 @@ export function sameTyreSizes(a: string[], b: string[]): boolean {
   return left.size > 0 && left.size === right.size && [...left].every((size) => right.has(size));
 }
 
+/**
+ * The staff alert. The customer's name and the size only: a lock screen can be
+ * read by anyone nearby.
+ */
 export function customerTyreSizePush(input: {
   customerName: string | null;
   report: CustomerTyreReport;
@@ -147,6 +166,12 @@ export function customerTyreSizePush(input: {
     return {
       title: 'Customer confirmed tyre size',
       body: `${who} confirmed ${listSizes(report.sizes)}.`,
+    };
+  }
+  if (customerSizesMatchQuote(report.sizes, quoteSizes)) {
+    return {
+      title: 'Customer confirmed tyre size',
+      body: `${who} sent ${listSizes(report.sizes)} without the C. The quote's ${listSizes(quoteSizes)} van tyre is kept.`,
     };
   }
 

@@ -30,6 +30,7 @@ import {
   withCustomerQuote,
   type CustomerQuote,
 } from '@/lib/location-share/customer-price';
+import { vanTyreSize } from '@/lib/location-share/customer-tyre-size';
 
 const PRICE_REQUEST_KEY = 'customerPriceRequestAt';
 
@@ -129,27 +130,37 @@ export async function POST(
         const quantity = Math.max(1, booking.tyreCount ?? 1);
         // The catalogue's own form (205/55/R16): the tyre lookup matches it exactly,
         // and a display form such as "205/55 R16" finds nothing.
-        const size = normalizeTyreSize(step.size);
+        const typed = normalizeTyreSize(step.size);
+        // A size typed without its C ("235/65 R16") with no tyre of its own:
+        // the van tyre of that size (lib/location-share/customer-tyre-size.ts).
+        const van = vanTyreSize(typed);
         const pricingContext = resolveQuickBookPricingContext(schedule,
           typeof current.pricingContext === 'string' ? current.pricingContext as PricingContext : undefined);
-        let chosen: Awaited<ReturnType<typeof calculateQuickBookPricing>>;
-        try {
-          chosen = await calculateQuickBookPricing({
-            serviceType: (booking.serviceType ?? 'fit') as QuickBookServiceType,
-            bookingDate: schedule.scheduledAt ? new Date(schedule.scheduledAt) : undefined,
-            tyreSize: size,
-            tyreCount: quantity,
-            tyreLines: [{ id: 'tyre-1', size, quantity }],
-            // Only the tyre is taken from this; the price is worked out below.
-            distanceMiles: booking.distanceKm ? Number(booking.distanceKm) * 0.621371 : 5,
-            resolveTyreFromSize: true,
-            requireTyreForFit: true,
-            pricingContext,
-          });
-        } catch (error) {
-          if (!(error instanceof QuickBookPricingError)) console.error('[location-share:quote] tyre choice failed', error);
-          return needsStaff();
+        let chosen: Awaited<ReturnType<typeof calculateQuickBookPricing>> | null = null;
+        let size = typed;
+        for (const candidate of van ? [typed, van] : [typed]) {
+          size = candidate;
+          try {
+            chosen = await calculateQuickBookPricing({
+              serviceType: (booking.serviceType ?? 'fit') as QuickBookServiceType,
+              bookingDate: schedule.scheduledAt ? new Date(schedule.scheduledAt) : undefined,
+              tyreSize: size,
+              tyreCount: quantity,
+              tyreLines: [{ id: 'tyre-1', size, quantity }],
+              // Only the tyre is taken from this; the price is worked out below.
+              distanceMiles: booking.distanceKm ? Number(booking.distanceKm) * 0.621371 : 5,
+              resolveTyreFromSize: true,
+              requireTyreForFit: true,
+              pricingContext,
+            });
+            break;
+          } catch (error) {
+            if (error instanceof QuickBookPricingError && error.code === 'NO_TYRE' && van && candidate === typed) continue;
+            if (!(error instanceof QuickBookPricingError)) console.error('[location-share:quote] tyre choice failed', error);
+            return needsStaff();
+          }
         }
+        if (!chosen) return needsStaff();
         // Put back as it was if this price cannot be worked out.
         const before = {
           tyreSize: booking.tyreSize,

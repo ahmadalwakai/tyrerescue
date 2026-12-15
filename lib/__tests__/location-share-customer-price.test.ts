@@ -63,6 +63,29 @@ describe('customerPriceStep', () => {
     expect(step).toEqual({ offer: true, size: null });
   });
 
+  it('prices the admin\'s van tyre when the customer typed its size without the C', () => {
+    const step = customerPriceStep(quote({
+      tyreSize: '235/65/R16C',
+      priceBreakdown: { tyreLines: [line('235/65/R16C')], ...report('size', ['235/65/R16']) },
+    }), now);
+    expect(step).toEqual({ offer: true, size: null });
+    // A van size against the admin's car tyre stays with staff.
+    expect(customerPriceStep(quote({
+      tyreSize: '235/65/R16',
+      priceBreakdown: { tyreLines: [line('235/65/R16')], ...report('size', ['235/65/R16C']) },
+    }), now)).toEqual({ offer: false, reason: 'size_differs' });
+  });
+
+  it('chooses the quote\'s van size when no tyre is picked yet and the customer left the C off', () => {
+    expect(customerPriceStep(quote({ tyreSize: '235/65/R16C', priceBreakdown: report('size', ['235/65/R16']) }), now))
+      .toEqual({ offer: true, size: '235/65/R16C' });
+    // A car size on the quote is not made a van size, and a van size typed stays as typed.
+    expect(customerPriceStep(quote({ tyreSize: '235/65/R16', priceBreakdown: report('size', ['235/65/R16']) }), now))
+      .toEqual({ offer: true, size: '235/65/R16' });
+    expect(customerPriceStep(quote({ tyreSize: '235/65/R16', priceBreakdown: report('size', ['235/65/R16C']) }), now))
+      .toEqual({ offer: true, size: '235/65/R16C' });
+  });
+
   it('prices a job without a tyre straight after the location, and a repair without its size', () => {
     expect(customerPriceStep(quote({ serviceType: 'assess', priceBreakdown: {} }), now)).toEqual({ offer: true, size: null });
     expect(customerPriceStep(quote({ serviceType: 'locking_nut', priceBreakdown: {} }), now)).toEqual({ offer: true, size: null });

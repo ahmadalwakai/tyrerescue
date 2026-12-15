@@ -11,7 +11,7 @@
  * The owner decided on 2026-12-14 that the customer pays this price without
  * the admin approving it first.
  */
-import { readCustomerTyreReport, sameTyreSizes, quoteTyreSizes, TYRE_SIZE_GRACE_MS, type TyreStepBooking } from '@/lib/location-share/customer-tyre-size';
+import { customerSizesMatchQuote, readCustomerTyreReport, quoteTyreSizes, TYRE_SIZE_GRACE_MS, vanTyreSize, type TyreStepBooking } from '@/lib/location-share/customer-tyre-size';
 import { extractQuickBookTyreLineSelections } from '@/lib/quick-book-pricing';
 import { displayTyreSize } from '@/lib/tyre-size-input';
 
@@ -108,11 +108,19 @@ export function customerPriceStep(booking: PriceStepBooking, now: Date = new Dat
   if (stored.length > 0) {
     // The tyres already chosen on the quote, quantities and all, or staff
     // decide: a size typed by mistake must not undo the admin's correction.
-    return sameTyreSizes(report.sizes, quoteTyreSizes(booking))
+    // A size typed without its C keeps the quote's van tyre (customerSizesMatchQuote).
+    return customerSizesMatchQuote(report.sizes, quoteTyreSizes(booking))
       ? { offer: true, size: null }
       : { offer: false, reason: 'size_differs' };
   }
-  if (report.sizes.length === 1) return { offer: true, size: report.sizes[0] };
+  if (report.sizes.length === 1) {
+    // The quote's size is the van version of the size typed without its C:
+    // the van tyre is chosen, as the staff alert says (customerTyreSizePush).
+    const typed = report.sizes[0];
+    const quoted = quoteTyreSizes(booking);
+    const van = vanTyreSize(typed);
+    return { offer: true, size: van && quoted.length === 1 && quoted[0] === van ? van : typed };
+  }
   return { offer: false, reason: 'several_sizes' };
 }
 

@@ -1,8 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Box, Text, VStack, Input, Button } from '@chakra-ui/react';
-import { MAX_TYRE_SIZE_INPUT_LENGTH, parseTyreSizeInput } from '@/lib/tyre-size-input';
+import { MAX_TYRE_SIZE_INPUT_LENGTH, parseTyreSizeInput, suggestTyreSizes } from '@/lib/tyre-size-input';
 
 export type TyreSizeAnswer = 'size' | 'confirm' | 'unknown';
 
@@ -21,6 +21,24 @@ interface TyreSizeStepProps {
   onFinish: (outcome: TyreSizeOutcome) => void;
 }
 
+/** The sizes we sell, for suggestions while typing. Best effort: none on failure. */
+function useSellableSizes(enabled: boolean): string[] {
+  const [sizes, setSizes] = useState<string[]>([]);
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    fetch('/api/tyres/size-list')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((payload: unknown) => {
+        const list = payload && typeof payload === 'object' ? (payload as { sizes?: unknown }).sizes : null;
+        if (live && Array.isArray(list)) setSizes(list.filter((size): size is string => typeof size === 'string'));
+      })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [enabled]);
+  return sizes;
+}
+
 function errorFrom(payload: unknown): string | null {
   const error = payload && typeof payload === 'object' ? (payload as { error?: unknown }).error : null;
   return typeof error === 'string' && error.trim() ? error : null;
@@ -32,6 +50,8 @@ export function TyreSizeStep({ token, quoteSizes, justShared, onFinish }: TyreSi
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
   const typed = parseTyreSizeInput(value);
+  const sellable = useSellableSizes(mode === 'enter');
+  const suggestions = suggestTyreSizes(value, sellable);
 
   async function send(body: { answer: TyreSizeAnswer; size?: string; sizes?: string[] }) {
     if (sending) return;
@@ -162,6 +182,32 @@ export function TyreSizeStep({ token, quoteSizes, justShared, onFinish }: TyreSi
             textAlign="center"
             borderRadius="10px"
           />
+          {suggestions.length > 0 ? (
+            <Box role="group" aria-label="Matching tyre sizes" display="flex" flexWrap="wrap" justifyContent="center" gap={2}>
+              {suggestions.map((size) => (
+                <Button
+                  key={size}
+                  type="button"
+                  size="sm"
+                  h="36px"
+                  px={3}
+                  bg="#18181B"
+                  color="#FAFAFA"
+                  border="1px solid #3F3F46"
+                  borderRadius="999px"
+                  fontWeight="600"
+                  _hover={{ bg: '#27272A', borderColor: '#F97316' }}
+                  onClick={() => {
+                    setValue(size);
+                    setError('');
+                  }}
+                  disabled={sending}
+                >
+                  {size}
+                </Button>
+              ))}
+            </Box>
+          ) : null}
           {error ? (
             <Text color="red.300" fontSize="sm">{error}</Text>
           ) : typed.ok ? (

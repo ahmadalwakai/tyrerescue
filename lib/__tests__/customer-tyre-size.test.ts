@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  customerSizesMatchQuote,
   customerTyreSizePush,
   customerTyreStep,
   quoteTyreSizes,
   readCustomerTyreReport,
   recordCustomerTyreReport,
   TYRE_SIZE_GRACE_MS,
+  vanTyreSize,
   withCustomerTyreReport,
   type CustomerTyreReport,
   type TyreStepBooking,
@@ -127,10 +129,41 @@ describe('the staff alert for the answer', () => {
     });
   });
 
+  it('keeps the quote\'s van tyre when the customer left the C off its size', () => {
+    expect(push(report({ sizes: ['235/65/R16'] }), ['235/65/R16C'])).toEqual({
+      title: 'Customer confirmed tyre size',
+      body: 'Sam sent 235/65 R16 without the C. The quote\'s 235/65 R16C van tyre is kept.',
+    });
+    // A van size against a car tyre on the quote is a real difference.
+    expect(push(report({ sizes: ['235/65/R16C'] }), ['235/65/R16']).title).toBe('Customer tyre size differs');
+  });
+
   it('asks staff to call when the customer could not find it', () => {
     expect(push(report({ answer: 'unknown', sizes: [] }), [], '  ')).toEqual({
       title: 'Customer could not find tyre size',
       body: 'The customer could not find their tyre size. Call them to check.',
     });
+  });
+});
+
+describe('van (C) tyre sizes', () => {
+  it('gives the van version of a car size, never a car version of a van size', () => {
+    expect(vanTyreSize('235/65/R16')).toBe('235/65/R16C');
+    expect(vanTyreSize('195/R14')).toBe('195/R14C');
+    expect(vanTyreSize('235/65/R16C')).toBeNull();
+    expect(vanTyreSize('not a size')).toBeNull();
+  });
+
+  it('matches a size typed without its C to the van tyre on the quote, one for one', () => {
+    expect(customerSizesMatchQuote(['235/65/R16'], ['235/65/R16C'])).toBe(true);
+    expect(customerSizesMatchQuote(['205/55/R16'], ['205/55/R16'])).toBe(true);
+    expect(customerSizesMatchQuote(['235/65/R16', '205/55/R16'], ['205/55/R16', '235/65/R16C'])).toBe(true);
+    // A car tyre on the quote for a van size: staff decide.
+    expect(customerSizesMatchQuote(['235/65/R16C'], ['235/65/R16'])).toBe(false);
+    expect(customerSizesMatchQuote(['235/65/R16'], ['235/65/R17C'])).toBe(false);
+    // One size typed against two on the quote, or the other way round.
+    expect(customerSizesMatchQuote(['235/65/R16'], ['235/65/R16', '235/65/R16C'])).toBe(false);
+    expect(customerSizesMatchQuote(['235/65/R16', '205/55/R16'], ['235/65/R16C'])).toBe(false);
+    expect(customerSizesMatchQuote([], [])).toBe(false);
   });
 });

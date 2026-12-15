@@ -92,11 +92,14 @@ export interface QuickBookPricingResult {
 
 export class QuickBookPricingError extends Error {
   status: number;
+  /** 'NO_TYRE': no priced tyre on sale for the size at all. */
+  code: 'NO_TYRE' | null;
 
-  constructor(message: string, status = 400) {
+  constructor(message: string, status = 400, code: 'NO_TYRE' | null = null) {
     super(message);
     this.name = 'QuickBookPricingError';
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -496,12 +499,12 @@ export async function calculateQuickBookPricing(
       if (resolved) {
         selectedTyreSnapshot = resolved;
       } else if (input.serviceType === 'fit' && requireTyreForFit) {
-        throw new QuickBookPricingError(`No active tyre product found for ${normalizedSize}`, 400);
+        throw new QuickBookPricingError(`No active tyre product found for ${normalizedSize}`, 400, 'NO_TYRE');
       }
     }
 
     if (input.serviceType === 'fit' && requireTyreForFit && !selectedTyreSnapshot) {
-      throw new QuickBookPricingError(`No active tyre product found for ${normalizedSize ?? 'this size'}`, 400);
+      throw new QuickBookPricingError(`No active tyre product found for ${normalizedSize ?? 'this size'}`, 400, 'NO_TYRE');
     }
 
     if (selectedTyreSnapshot && selectedTyreSnapshot.unitPrice == null) {
