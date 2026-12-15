@@ -425,27 +425,12 @@ function PriceCard({ price, notice, error, paying, onPay }: {
         <Text color="#FAFAFA" fontSize="lg" fontWeight="600">Your price is ready</Text>
       </Box>
       {notice ? <Text color="#FBBF24" fontSize="sm">{notice}</Text> : null}
-      <Box w="100%" bg="#18181B" border="1px solid #27272A" borderRadius="14px" p={5} textAlign="left">
-        {price.tyres.map((tyre) => (
-          <Text key={`${tyre.size}-${tyre.brand ?? ''}`} color="#FAFAFA" fontSize="sm" fontWeight="600" mb={1}>
-            {tyre.quantity} × {tyre.size}{tyre.brand ? ` · ${tyre.brand}` : ''}
-          </Text>
-        ))}
-        <VStack gap={2} align="stretch" mt={price.tyres.length > 0 ? 3 : 0}>
-          {price.lines.map((line, index) => (
-            <Box key={`${line.label}-${index}`} display="flex" justifyContent="space-between" gap={3}>
-              <Text color="#A1A1AA" fontSize="sm">{line.label}</Text>
-              <Text color="#A1A1AA" fontSize="sm" flexShrink={0}>{pounds(line.amount)}</Text>
-            </Box>
-          ))}
-        </VStack>
-        <Box h="1px" bg="#27272A" my={4} />
-        <Box display="flex" justifyContent="space-between" alignItems="baseline">
-          <Text color="#FAFAFA" fontSize="sm" fontWeight="600">Total{price.vatAmount > 0 ? ' (inc. VAT)' : ''}</Text>
-          <Text color="#F97316" fontSize="28px" fontWeight="700" aria-label={pounds(price.total)}>
-            <CountUp to={price.total} />
-          </Text>
-        </Box>
+      {/* The total only, as the owner asked: no line-by-line breakdown. */}
+      <Box w="100%" bg="#18181B" border="1px solid #27272A" borderRadius="14px" p={6} textAlign="center">
+        <Text color="#A1A1AA" fontSize="sm" fontWeight="600">Total{price.vatAmount > 0 ? ' (inc. VAT)' : ''}</Text>
+        <Text color="#F97316" fontSize="40px" fontWeight="700" lineHeight="1.1" mt={1} aria-label={pounds(price.total)}>
+          <CountUp to={price.total} />
+        </Text>
         {when ? <Text color="#A1A1AA" fontSize="xs" mt={3}>{when}</Text> : null}
       </Box>
       {error ? <Text color="red.300" fontSize="sm">{error}</Text> : null}
