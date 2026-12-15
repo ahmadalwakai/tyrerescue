@@ -9,7 +9,17 @@ import {
   customerTrackingHref,
   type CustomerBookingAccess,
 } from '@/components/booking/CustomerBookingExtras';
-import { PricingScene, SuccessTick, type JourneyStage } from './Journey';
+import { SuccessTick, type JourneyStage } from './Journey';
+import {
+  CallingScene,
+  ConfirmedStamp,
+  PriceScene,
+  PriceSceneStyles,
+  StageProgress,
+  StepTimeline,
+  type PriceAct,
+  type TimelineStep,
+} from './PriceScenes';
 
 export interface CustomerPrice {
   totalPence: number;
@@ -63,14 +73,28 @@ function stageOf(view: View): JourneyStage {
   }
 }
 
+/** Each stage's scene shows this long, so the customer can follow what happens. */
+const STEP_EVERY_MS = 1400;
 /** The animation runs at least this long, so it reads as work and not a flash. */
-const MIN_WORKING_MS = 2600;
-const WORKING_STEPS = ['Checking tyres in stock', 'Finding your nearest fitter', 'Working out your price'];
-const CONFIRM_STEPS = ['Checking tyres in stock', 'Finding your nearest fitter', 'Our team is confirming your price'];
+const MIN_WORKING_MS = STEP_EVERY_MS * 3;
+// The first two steps are ticked on a timer, before the answer is known, so
+// their ticked wording claims nothing the answer could undo.
+const WORKING_STEPS: TimelineStep[] = [
+  { active: 'Checking tyres in stock', done: 'Tyres checked' },
+  { active: 'Finding your nearest fitter', done: 'Fitters near you checked' },
+  { active: 'Working out your price', done: 'Price worked out' },
+];
+/** While staff confirm, a price was worked out, so a fitter was found for it. */
+const CONFIRM_STEPS: TimelineStep[] = [
+  WORKING_STEPS[0],
+  { active: 'Finding your nearest fitter', done: 'Nearest fitter found' },
+  WORKING_STEPS[2],
+  { active: 'Our team is confirming your price', done: 'Confirmed by our team' },
+];
+const WORKING_ACTS: PriceAct[] = ['stock', 'fitter', 'price'];
 /** How often a waiting page asks whether its price is confirmed. */
 const CONFIRM_POLL_MS = 4000;
 const OVERDUE_POLL_MS = 10_000;
-const STEP_EVERY_MS = 850;
 const PHONE = '0333 015 2519';
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -318,8 +342,12 @@ export function PriceStep({ token, start, paymentCancelled, onStageChange }: Pri
     }
     const left = MIN_WORKING_MS - (Date.now() - started);
     if (left > 0) await wait(left);
-    setStepsDone(WORKING_STEPS.length);
-    await wait(350);
+    // "Price worked out" is ticked only when there is one (or one waiting for
+    // our team); otherwise the page moves straight on.
+    if (next.kind !== 'ready' && next.kind !== 'manual' && next.kind !== 'closed') {
+      setStepsDone(WORKING_STEPS.length);
+      await wait(450);
+    }
     setView(next);
     busy.current = false;
   }
@@ -366,6 +394,7 @@ export function PriceStep({ token, start, paymentCancelled, onStageChange }: Pri
 
   return (
     <VStack gap={5} w="100%">
+      <PriceSceneStyles />
       {view.kind === 'ready' && (
         <VStack gap={4} w="100%" className="tr-stage">
           <Text color="#FAFAFA" fontSize="lg" fontWeight="600">Get your price</Text>
@@ -375,24 +404,36 @@ export function PriceStep({ token, start, paymentCancelled, onStageChange }: Pri
         </VStack>
       )}
 
-      {view.kind === 'confirming' && !view.overdue && (
-        <VStack gap={5} w="100%" aria-live="polite" className="tr-stage">
-          <PricingScene durationMs={MIN_WORKING_MS} />
-          <VStack gap={2} w="100%" align="stretch">
-            {CONFIRM_STEPS.map((label, index) => (
-              <WorkingStep key={label} label={label} done={index < CONFIRM_STEPS.length - 1} active={index === CONFIRM_STEPS.length - 1} />
-            ))}
-          </VStack>
-          <Text color="#A1A1AA" fontSize="sm">
-            This usually takes a minute or two. Keep this page open and your price will appear here.
-            If you close it, we&apos;ll text your price to you.
-          </Text>
-          <CallLine />
+      {(view.kind === 'working' || (view.kind === 'confirming' && !view.overdue)) && (
+        <VStack gap={4} w="100%" aria-live="polite" className="tr-stage">
+          <PriceScene act={view.kind === 'confirming' ? 'team' : WORKING_ACTS[Math.min(stepsDone, WORKING_ACTS.length - 1)]} />
+          <StageProgress
+            total={view.kind === 'confirming' ? CONFIRM_STEPS.length : WORKING_STEPS.length}
+            done={view.kind === 'confirming' ? WORKING_STEPS.length : stepsDone}
+            waiting={view.kind === 'confirming'}
+            stepMs={STEP_EVERY_MS}
+          />
+          <Box w="100%" pt={1}>
+            <StepTimeline
+              steps={view.kind === 'confirming' ? CONFIRM_STEPS : WORKING_STEPS}
+              done={view.kind === 'confirming' ? WORKING_STEPS.length : stepsDone}
+            />
+          </Box>
+          {view.kind === 'confirming' ? (
+            <>
+              <Text color="#A1A1AA" fontSize="sm">
+                This usually takes a minute or two. Keep this page open and your price will appear here.
+                If you close it, we&apos;ll text your price to you.
+              </Text>
+              <CallLine />
+            </>
+          ) : null}
         </VStack>
       )}
 
       {view.kind === 'confirming' && view.overdue && (
         <VStack gap={4} w="100%" className="tr-stage">
+          <CallingScene />
           <Text color="#FAFAFA" fontSize="lg" fontWeight="600">We&apos;ll call you with your price</Text>
           <Text color="#A1A1AA" fontSize="sm">
             Our team will call you shortly. If your price is confirmed first, it will appear here, or by text if you close this page.
@@ -412,17 +453,6 @@ export function PriceStep({ token, start, paymentCancelled, onStageChange }: Pri
           >
             Call us now: {PHONE}
           </Link>
-        </VStack>
-      )}
-
-      {view.kind === 'working' && (
-        <VStack gap={5} w="100%" aria-live="polite" className="tr-stage">
-          <PricingScene durationMs={MIN_WORKING_MS} />
-          <VStack gap={2} w="100%" align="stretch" className="tr-anim">
-            {WORKING_STEPS.map((label, index) => (
-              <WorkingStep key={label} label={label} done={index < stepsDone} active={index === stepsDone} />
-            ))}
-          </VStack>
         </VStack>
       )}
 
@@ -450,6 +480,7 @@ export function PriceStep({ token, start, paymentCancelled, onStageChange }: Pri
         <Message
           title="We'll call you with your price"
           detail="Our team has been told and will call you shortly with your price."
+          calling
         />
       )}
       {view.kind === 'paid' && (
@@ -494,42 +525,6 @@ function CallLine() {
     <Text color="#71717A" fontSize="xs">
       Prefer to talk? Call <Link href="tel:03330152519" color="#F97316">{PHONE}</Link>
     </Text>
-  );
-}
-
-function WorkingStep({ label, done, active }: { label: string; done: boolean; active: boolean }) {
-  return (
-    <Box
-      display="flex"
-      alignItems="center"
-      gap={3}
-      px={4}
-      py={3}
-      borderRadius="10px"
-      bg={done || active ? '#18181B' : 'transparent'}
-      style={{ animation: 'tr-step-in .35s ease-out both' }}
-    >
-      <Box
-        flexShrink={0}
-        w="22px"
-        h="22px"
-        borderRadius="full"
-        display="flex"
-        alignItems="center"
-        justifyContent="center"
-        bg={done ? '#22C55E' : 'transparent'}
-        border={done ? 'none' : `2px solid ${active ? '#F97316' : '#3F3F46'}`}
-      >
-        {done ? (
-          <Box w="6px" h="11px" borderRight="2.5px solid #09090B" borderBottom="2.5px solid #09090B" transform="rotate(45deg)" mt="-2px" />
-        ) : active ? (
-          <Box className="tr-pulse" w="8px" h="8px" borderRadius="full" bg="#F97316" style={{ animation: 'tr-pulse 1s ease-in-out infinite' }} />
-        ) : null}
-      </Box>
-      <Text color={done ? '#FAFAFA' : active ? '#FAFAFA' : '#71717A'} fontSize="sm" fontWeight={active ? '600' : '500'} textAlign="left">
-        {label}{active ? '…' : ''}
-      </Text>
-    </Box>
   );
 }
 
@@ -627,7 +622,9 @@ function PricePopup({ price, error, paying, onPay, onClose }: {
           ✕
         </Button>
         <VStack gap={4} w="100%" textAlign="center">
-          <SuccessTick size={64} />
+          <Box pt={2}>
+            <ConfirmedStamp />
+          </Box>
           <Text color="#FAFAFA" fontSize="xl" fontWeight="700">Your price is ready</Text>
           <Text color="#F97316" fontSize="44px" fontWeight="700" lineHeight="1.1" aria-label={pounds(price.total)}>
             <CountUp to={price.total} />
@@ -641,9 +638,10 @@ function PricePopup({ price, error, paying, onPay, onClose }: {
   );
 }
 
-function Message({ title, detail }: { title: string; detail: string }) {
+function Message({ title, detail, calling = false }: { title: string; detail: string; calling?: boolean }) {
   return (
     <VStack gap={4} className="tr-stage">
+      {calling ? <CallingScene /> : null}
       <Text color="#FAFAFA" fontSize="lg" fontWeight="600">{title}</Text>
       <Text color="#A1A1AA" fontSize="sm">{detail}</Text>
       <CallLine />

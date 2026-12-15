@@ -32,11 +32,6 @@ export function JourneyStyles() {
       @keyframes tr-radar { 0% { transform: scale(.35); opacity: .7; } 100% { transform: scale(1.9); opacity: 0; } }
       @keyframes tr-pin-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
       @keyframes tr-shadow { 0%, 100% { transform: scaleX(1); opacity: .45; } 50% { transform: scaleX(.7); opacity: .25; } }
-      @keyframes tr-road { to { stroke-dashoffset: -48; } }
-      @keyframes tr-van-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.6px); } }
-      @keyframes tr-wheel { to { transform: rotate(360deg); } }
-      @keyframes tr-drive { from { transform: translateX(0); } to { transform: translateX(150px); } }
-      @keyframes tr-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
       @keyframes tr-draw { to { stroke-dashoffset: 0; } }
       @keyframes tr-burst { 0% { transform: translate(0,0) scale(1); opacity: 1; } 100% { transform: var(--tr-to) scale(.2); opacity: 0; } }
       @keyframes tr-step-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
@@ -151,65 +146,6 @@ export function LocatingScene() {
           <path d="M22 0C9.85 0 0 9.7 0 21.7 0 37.5 22 58 22 58s22-20.5 22-36.3C44 9.7 34.15 0 22 0Z" fill={ORANGE} />
           <circle cx="22" cy="21" r="8.5" fill="#09090B" />
         </svg>
-      </Box>
-    </Box>
-  );
-}
-
-/**
- * The van driving to the customer's pin while the price is worked out, with
- * a bar that fills over `durationMs`.
- */
-export function PricingScene({ durationMs }: { durationMs: number }) {
-  return (
-    <Box w="100%" className="tr-anim" aria-hidden="true">
-      <Box position="relative" w="100%" h="120px" borderRadius="16px" overflow="hidden" bg="linear-gradient(180deg, #111113 0%, #18181B 100%)" border="1px solid #27272A">
-        <svg width="100%" height="120" viewBox="0 0 320 120" preserveAspectRatio="xMidYMid slice">
-          {/* skyline */}
-          <g fill="#1F1F23">
-            <rect x="10" y="30" width="26" height="46" rx="2" /><rect x="40" y="44" width="18" height="32" rx="2" />
-            <rect x="200" y="36" width="22" height="40" rx="2" /><rect x="226" y="24" width="30" height="52" rx="2" /><rect x="262" y="46" width="20" height="30" rx="2" />
-          </g>
-          {/* road */}
-          <rect x="0" y="78" width="320" height="34" fill="#0B0B0D" />
-          <line x1="0" y1="95" x2="320" y2="95" stroke="#52525B" strokeWidth="3" strokeDasharray="16 8" style={{ animation: 'tr-road .45s linear infinite' }} />
-          {/* destination pin */}
-          <g transform="translate(270 36)">
-            <ellipse cx="11" cy="44" rx="10" ry="3" fill="#000" opacity=".5" />
-            <g style={{ animation: 'tr-pin-bob 1.2s ease-in-out infinite' }}>
-              <path d="M11 0C4.9 0 0 4.85 0 10.85 0 18.75 11 29 11 29s11-10.25 11-18.15C22 4.85 17.1 0 11 0Z" fill={ORANGE} />
-              <circle cx="11" cy="10.5" r="4.2" fill="#09090B" />
-            </g>
-          </g>
-          {/* van */}
-          {/* A CSS animation's transform replaces an SVG transform attribute on
-              the same element, so each moving group sits inside a placed one. */}
-          <g style={{ animation: `tr-drive ${durationMs}ms cubic-bezier(.45,.05,.35,1) forwards` }}>
-            <g transform="translate(46 56)">
-            <g style={{ animation: 'tr-van-bob .32s ease-in-out infinite' }}>
-              <rect x="0" y="4" width="52" height="24" rx="4" fill="#FAFAFA" />
-              <path d="M52 10h10l8 8v10H52z" fill="#E4E4E7" />
-              <path d="M54 12h7l5.5 6H54z" fill="#27272A" />
-              <rect x="0" y="16" width="52" height="5" fill={ORANGE} />
-              <text x="5" y="13.5" textLength="42" lengthAdjust="spacingAndGlyphs" fill="#09090B" style={{ fontSize: '6.5px', fontWeight: 700, fontFamily: 'sans-serif' }}>TYRE RESCUE</text>
-              {[14, 58].map((cx) => (
-                <g key={cx} transform={`translate(${cx} 30)`}>
-                  <g style={{ animation: 'tr-wheel .45s linear infinite', transformOrigin: '0 0' }}>
-                    <circle r="7" fill="#09090B" />
-                    <circle r="3.2" fill="#71717A" />
-                    <rect x="-0.8" y="-6.5" width="1.6" height="4" fill="#A1A1AA" />
-                  </g>
-                </g>
-              ))}
-              <rect x="-12" y="21" width="8" height="2" rx="1" fill="#3F3F46" opacity=".8" />
-              <rect x="-18" y="25" width="10" height="2" rx="1" fill="#3F3F46" opacity=".55" />
-            </g>
-            </g>
-          </g>
-        </svg>
-      </Box>
-      <Box mt={3} h="6px" borderRadius="999px" bg="#27272A" overflow="hidden">
-        <Box h="100%" bg={`linear-gradient(90deg, ${ORANGE}, #FB923C)`} style={{ transformOrigin: 'left', animation: `tr-fill ${durationMs}ms cubic-bezier(.45,.05,.35,1) forwards` }} />
       </Box>
     </Box>
   );
