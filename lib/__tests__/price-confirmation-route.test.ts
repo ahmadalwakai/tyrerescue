@@ -28,6 +28,7 @@ vi.mock('@/lib/quick-book-finalize', () => ({ finalizeQuickBookingLocked: state.
 vi.mock('@/lib/voodoo-sms', () => ({ sendVoodooSms: state.sms }));
 
 import { POST } from '@/app/api/mobile/admin/price-confirmations/[id]/route';
+import { POST as DECLINE } from '@/app/api/mobile/admin/price-confirmations/[id]/decline/route';
 
 const id = '40000000-0000-4000-8000-000000000001';
 const token = 't'.repeat(64);
@@ -125,8 +126,58 @@ it('keeps a changed total as the admin adjustment, so paying charges exactly tha
   expect(saved.priceBreakdown).toMatchObject({
     total: 90, adminAdjustmentAmount: -4.8,
     customerQuote: { totalPence: 9000 },
-    customerPriceConfirmed: { workedOutPence: 9480, totalPence: 9000 },
+    customerPriceConfirmed: {
+      workedOutPence: 9480, totalPence: 9000,
+      // Noted, so a price worked out again later starts without it.
+      adjustment: { before: null, after: '-4.80', reasonBefore: null, reasonAfter: 'Price set by staff' },
+    },
   });
+});
+
+it('notes no adjustment when the total is confirmed as worked out', async () => {
+  await confirm({ totalPence: 9480, proposedAt: proposal.proposedAt });
+  expect((state.patches[0].priceBreakdown as Record<string, Record<string, unknown>>).customerPriceConfirmed).not.toHaveProperty('adjustment');
+});
+
+it('keeps the link open for as long as the price is held, so the text and Pay still work', async () => {
+  // The link closes 30 minutes after its expiry: 20:10 here, before the hour is up.
+  state.booking!.locationLinkExpiry = new Date('2026-12-15T19:40:00Z');
+  await confirm({ totalPence: 9480, proposedAt: proposal.proposedAt });
+  expect(state.patches[0].locationLinkExpiry).toEqual(new Date('2026-12-15T20:30:00Z'));
+});
+
+it('leaves a link that is open long enough as it is', async () => {
+  await confirm({ totalPence: 9480, proposedAt: proposal.proposedAt });
+  expect(state.patches[0]).not.toHaveProperty('locationLinkExpiry');
+});
+
+const decline = (body: unknown) => DECLINE(
+  new Request(`https://example.test/api/mobile/admin/price-confirmations/${id}/decline`, { method: 'POST', body: JSON.stringify(body) }),
+  { params: Promise.resolve({ id }) },
+);
+
+it('"Don\'t send, we\'ll call": puts the price aside without it reaching the customer', async () => {
+  const response = await decline({ proposedAt: proposal.proposedAt });
+  expect(response.status).toBe(200);
+  expect(state.locks).toEqual([`quick-book:${id}`]);
+  expect(state.patches).toHaveLength(1);
+  const saved = state.patches[0].priceBreakdown as Record<string, unknown>;
+  expect(saved).not.toHaveProperty('customerPriceProposal');
+  expect(saved).not.toHaveProperty('customerQuote');
+  expect(saved.customerPriceDeclined).toEqual({ at: NOW.toISOString(), by: 'admin-1', workedOutPence: 9480 });
+  expect(saved.customerTyreReport).toMatchObject({ answer: 'size' });
+  expect(state.sms).not.toHaveBeenCalled();
+});
+
+it('refuses to put aside a price that was worked out again, or is no longer waiting', async () => {
+  const changed = await decline({ proposedAt: '2026-12-15T19:59:00.000Z' });
+  expect(changed.status).toBe(409);
+  expect(await changed.json()).toMatchObject({ code: 'PRICE_CHANGED' });
+  delete (state.booking!.priceBreakdown as Record<string, unknown>).customerPriceProposal;
+  expect(await (await decline({ proposedAt: proposal.proposedAt })).json()).toMatchObject({ code: 'NOT_WAITING' });
+  state.user = null;
+  expect((await decline({ proposedAt: proposal.proposedAt })).status).toBe(401);
+  expect(state.patches).toEqual([]);
 });
 
 it('adds to an adjustment the quote already had, and keeps its reason', async () => {

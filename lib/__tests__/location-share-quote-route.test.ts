@@ -8,11 +8,14 @@ const state = vi.hoisted(() => ({
   opsPush: vi.fn(),
   pricing: vi.fn(),
   finalize: vi.fn(),
-  confirmReady: false,
+  confirmReady: false as boolean | 'fail',
   pageSeen: vi.fn(),
 }));
 vi.mock('@/lib/location-share/price-confirmation-store', () => ({
-  adminPriceConfirmationReady: async () => state.confirmReady,
+  adminPriceConfirmationReady: async () => {
+    if (state.confirmReady === 'fail') throw new Error('connection lost');
+    return state.confirmReady;
+  },
   markCustomerPageSeen: (...args: unknown[]) => state.pageSeen(...args),
 }));
 vi.mock('@/lib/notifications/admin-ops-push', () => ({ sendAdminOpsPushInBackground: (...args: unknown[]) => state.opsPush(...args) }));
@@ -399,6 +402,54 @@ describe('once staff confirm prices from Assisted Chat', () => {
     expect(await (await getPrice()).json()).toEqual({ priced: false, reason: 'manual' });
     expect(state.opsPush).toHaveBeenCalledWith(expect.objectContaining({ kind: 'customer_needs_price' }));
   });
+
+  it('asks the customer to try again, and shows no price, when it cannot tell whether staff confirm', async () => {
+    state.confirmReady = 'fail';
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const response = await getPrice();
+    quiet.mockRestore();
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: 'We could not work out your price. Please try again.' });
+    expect(state.finalize).not.toHaveBeenCalled();
+    expect(state.patches).toEqual([]);
+    expect(state.opsPush).not.toHaveBeenCalled();
+  });
+
+  it('does not work out a price staff chose to give by phone', async () => {
+    state.booking!.priceBreakdown = { ...pricedBreakdown, customerPriceDeclined: { at: '2026-12-14T15:58:00.000Z', by: 'admin-1' } };
+    expect(await (await getPrice()).json()).toEqual({ priced: false, reason: 'manual' });
+    expect(state.finalize).not.toHaveBeenCalled();
+    expect(state.patches).toEqual([]);
+    expect(state.opsPush).not.toHaveBeenCalled();
+  });
+
+  const confirmedBefore = {
+    at: '2026-12-14T14:50:00.000Z', by: 'admin-1', workedOutPence: 9480, totalPence: 9000,
+    adjustment: { before: null, after: '-4.80', reasonBefore: null, reasonAfter: 'Price set by staff' },
+  };
+
+  it('works a price out again without the total an earlier confirmation set', async () => {
+    Object.assign(state.booking!, { adminAdjustmentAmount: '-4.80', adminAdjustmentReason: 'Price set by staff' });
+    state.booking!.priceBreakdown = {
+      ...pricedBreakdown,
+      customerQuote: { totalPence: 9000, quotedAt: '2026-12-14T14:50:00.000Z', expiresAt: '2026-12-14T15:50:00.000Z', etaMinutes: 19 },
+      customerPriceConfirmed: confirmedBefore,
+    };
+    await getPrice();
+    // Put back before the price is worked out.
+    expect(state.patches[0]).toMatchObject({ adminAdjustmentAmount: null, adminAdjustmentReason: null });
+    expect(state.patches[0].priceBreakdown).not.toHaveProperty('customerPriceConfirmed');
+    expect(state.finalize).toHaveBeenCalledTimes(1);
+    expect(state.patches.at(-1)!.priceBreakdown).not.toHaveProperty('customerPriceConfirmed');
+  });
+
+  it('keeps an adjustment staff changed after the confirmation', async () => {
+    Object.assign(state.booking!, { adminAdjustmentAmount: '-10.00', adminAdjustmentReason: 'Price set by staff' });
+    state.booking!.priceBreakdown = { ...pricedBreakdown, customerPriceConfirmed: confirmedBefore };
+    await getPrice();
+    expect(state.patches[0]).not.toHaveProperty('adminAdjustmentAmount');
+    expect(state.patches[0].priceBreakdown).not.toHaveProperty('customerPriceConfirmed');
+  });
 });
 
 describe('the page asking whether its price is confirmed', () => {
@@ -426,6 +477,11 @@ describe('the page asking whether its price is confirmed', () => {
     };
     expect(await (await ask()).json()).toMatchObject({ priceStep: { state: 'offer', price: { totalPence: 9480, expiresAt: '2026-12-14T16:59:00.000Z' } } });
     expect(state.pageSeen).not.toHaveBeenCalled();
+  });
+
+  it('says we will call when staff chose to give the price by phone', async () => {
+    state.booking!.priceBreakdown = { ...pricedBreakdown, customerPriceDeclined: { at: '2026-12-14T15:58:00.000Z', by: 'admin-1' } };
+    expect(await (await ask()).json()).toEqual({ priceStep: { state: 'manual' } });
   });
 
   it('tells nothing about a link not used, or an unknown one', async () => {

@@ -10,6 +10,7 @@ import { readQuickBookSchedule } from '@/lib/quick-book-schedule';
 import { getOutboundUrl } from '@/lib/config/site';
 import { sendVoodooSms } from '@/lib/voodoo-sms';
 import { checkCustomerPrice, customerPriceRowUpdate } from '@/lib/location-share/customer-price-check';
+import { TYRE_SIZE_GRACE_MS } from '@/lib/location-share/customer-tyre-size';
 import {
   customerPriceStep,
   customerPriceSummary,
@@ -25,6 +26,7 @@ import {
   priceReadySms,
   readPriceProposal,
   withoutPriceProposal,
+  type PriceConfirmation,
 } from '@/lib/location-share/price-confirmation';
 
 interface Props { params: Promise<{ id: string }> }
@@ -50,8 +52,10 @@ function refuse(status: number, code: string, error: string) {
  * POST /api/mobile/admin/price-confirmations/[quickBookingId] — the admin
  * confirms the customer's price, as worked out or changed to `totalPence`
  * ("Done" in the Assisted Chat pop-up). A changed total is kept as the quote's
- * admin adjustment, so paying charges exactly this amount. The location link
- * then shows it; a customer whose page is closed gets it by text message.
+ * admin adjustment, so paying charges exactly this amount; what it set is
+ * noted, so a price worked out again later starts without it. The location
+ * link then shows it, and stays open for as long as the price is held; a
+ * customer whose page is closed gets it by text message.
  */
 export async function POST(request: Request, { params }: Props) {
   const user = await getMobileAdminUser(request);
@@ -89,20 +93,28 @@ export async function POST(request: Request, { params }: Props) {
         console.error('[price-confirmations] price check failed', { id, status: checked.status, code: checked.body.code });
         return refuse(409, 'PRICE_FAILED', 'The price could not be worked out again. Call the customer.');
       }
+      let adjustmentSet: PriceConfirmation['adjustment'];
       if (checked.check.totalPence !== target) {
         // The difference becomes the quote's admin adjustment, which the
         // payment works out again (lib/quick-book-pricing.ts).
         const before = { adminAdjustmentAmount: booking.adminAdjustmentAmount, adminAdjustmentReason: booking.adminAdjustmentReason };
-        const adjustment = adjustmentForTotal(Number(booking.adminAdjustmentAmount ?? 0), checked.check.totalPence, target);
-        await db.update(quickBookings)
-          .set({ adminAdjustmentAmount: adjustment.toFixed(2), adminAdjustmentReason: booking.adminAdjustmentReason || 'Price set by staff' })
-          .where(eq(quickBookings.id, booking.id));
+        const after = {
+          adminAdjustmentAmount: adjustmentForTotal(Number(booking.adminAdjustmentAmount ?? 0), checked.check.totalPence, target).toFixed(2),
+          adminAdjustmentReason: booking.adminAdjustmentReason || 'Price set by staff',
+        };
+        await db.update(quickBookings).set(after).where(eq(quickBookings.id, booking.id));
         checked = await priceNow();
         if (!checked.ok || checked.check.totalPence !== target) {
           await db.update(quickBookings).set(before).where(eq(quickBookings.id, booking.id));
           const reason = !checked.ok && typeof checked.body.error === 'string' ? checked.body.error : 'That total could not be set. Try another amount.';
           return refuse(409, 'TOTAL_REFUSED', reason);
         }
+        adjustmentSet = {
+          before: before.adminAdjustmentAmount,
+          after: after.adminAdjustmentAmount,
+          reasonBefore: before.adminAdjustmentReason,
+          reasonAfter: after.adminAdjustmentReason,
+        };
       }
 
       const { check } = checked;
@@ -112,16 +124,26 @@ export async function POST(request: Request, { params }: Props) {
         expiresAt: new Date(now.getTime() + CONFIRMED_QUOTE_TTL_MS).toISOString(),
         etaMinutes: proposal.etaMinutes ?? check.etaMinutes,
       };
+      const confirmation: PriceConfirmation = {
+        at: now.toISOString(), by: user.id, workedOutPence: proposal.totalPence, totalPence: target,
+        ...(adjustmentSet ? { adjustment: adjustmentSet } : {}),
+      };
       const saved: Record<string, unknown> = {
         ...withCustomerQuote(withoutPriceProposal({ ...current, ...check.breakdown }), quote),
-        [CONFIRMED_KEY]: { at: now.toISOString(), by: user.id, workedOutPence: proposal.totalPence, totalPence: target },
+        [CONFIRMED_KEY]: confirmation,
       };
       if (!customerPriceSummary(saved, quote)) {
         console.error('[price-confirmations] confirmed price cannot be shown', { id });
         return refuse(409, 'PRICE_FAILED', 'The price could not be shown to the customer. Call them.');
       }
+      // The link stays open while the price is held (it closes TYRE_SIZE_GRACE_MS
+      // after its expiry), so the customer can still pay it, and the text's link works.
+      const holdUntil = new Date(now.getTime() + CONFIRMED_QUOTE_TTL_MS - TYRE_SIZE_GRACE_MS);
+      const keepOpen = booking.locationLinkExpiry && new Date(booking.locationLinkExpiry).getTime() < holdUntil.getTime()
+        ? { locationLinkExpiry: holdUntil }
+        : {};
       await db.update(quickBookings)
-        .set(customerPriceRowUpdate(booking, check, saved, now))
+        .set({ ...customerPriceRowUpdate(booking, check, saved, now), ...keepOpen })
         .where(eq(quickBookings.id, booking.id));
       return {
         confirmed: {

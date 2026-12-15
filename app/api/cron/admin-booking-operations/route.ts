@@ -14,7 +14,7 @@ export const GET = withCronMonitoring('admin-booking-operations', async (request
   const now = new Date();
   const [escalations, reminders, unaccepted, priceReminders] = await Promise.allSettled([
     processBookingEscalations(now), processScheduledDriverReminders(now), processUnacceptedAssignments(now),
-    // A customer's price still waiting for staff after three minutes.
+    // A customer's price still waiting for staff: a reminder at three minutes, a call alert at ten.
     remindPendingPriceConfirmations(now),
   ]);
   const failed = escalations.status === 'rejected' || reminders.status === 'rejected'

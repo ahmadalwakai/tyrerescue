@@ -232,8 +232,13 @@ export function PriceStep({ token, start, paymentCancelled, onStageChange }: Pri
     if (!confirming) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    // One question at a time: coming back to the page while one is on its way
+    // must not start a second round of questions.
+    let asking = false;
     const check = async () => {
-      if (stopped) return;
+      if (stopped || asking) return;
+      asking = true;
+      if (timer) { clearTimeout(timer); timer = null; }
       try {
         const res = await fetch(`/api/location-share/${token}/quote`, { cache: 'no-store' });
         const payload = asRecord(await res.json().catch(() => null));
@@ -252,17 +257,19 @@ export function PriceStep({ token, start, paymentCancelled, onStageChange }: Pri
         }
         if (next && next.state !== 'confirming') { setView(viewFor(next, null)); return; }
         if (next?.state === 'confirming' && next.overdue !== overdue) { setView({ kind: 'confirming', overdue: next.overdue }); return; }
-        if (res.status === 404) { setView({ kind: 'closed', message: `Please call us on ${PHONE}.` }); return; }
+        // Unknown, or answered with nothing: the link has closed.
+        if (res.status === 404 || (res.ok && !next)) { setView({ kind: 'closed', message: `Please call us on ${PHONE}.` }); return; }
       } catch {
         // Offline for a moment: ask again on the next round.
+      } finally {
+        asking = false;
       }
       if (!stopped) timer = setTimeout(() => { void check(); }, overdue ? OVERDUE_POLL_MS : CONFIRM_POLL_MS);
     };
     timer = setTimeout(() => { void check(); }, overdue ? OVERDUE_POLL_MS : CONFIRM_POLL_MS);
     // Back on the page after a while: ask at once.
     const onVisible = () => {
-      if (document.visibilityState !== 'visible' || stopped) return;
-      if (timer) clearTimeout(timer);
+      if (document.visibilityState !== 'visible' || stopped || asking) return;
       void check();
     };
     document.addEventListener('visibilitychange', onVisible);
@@ -378,7 +385,7 @@ export function PriceStep({ token, start, paymentCancelled, onStageChange }: Pri
           </VStack>
           <Text color="#A1A1AA" fontSize="sm">
             This usually takes a minute or two. Keep this page open and your price will appear here.
-            We&apos;ll also text it to you.
+            If you close it, we&apos;ll text your price to you.
           </Text>
           <CallLine />
         </VStack>
@@ -388,7 +395,7 @@ export function PriceStep({ token, start, paymentCancelled, onStageChange }: Pri
         <VStack gap={4} w="100%" className="tr-stage">
           <Text color="#FAFAFA" fontSize="lg" fontWeight="600">We&apos;ll call you with your price</Text>
           <Text color="#A1A1AA" fontSize="sm">
-            Our team will call you shortly. If your price is confirmed first, it will appear here and we&apos;ll text it to you.
+            Our team will call you shortly. If your price is confirmed first, it will appear here, or by text if you close this page.
           </Text>
           <Link
             href="tel:03330152519"

@@ -22,7 +22,10 @@ import { normalizeTyreSize } from '@/lib/inventory/tyre-size';
 import { customerPricePageState } from '@/lib/location-share/customer-price-state';
 import { checkCustomerPrice, customerPriceRowUpdate } from '@/lib/location-share/customer-price-check';
 import {
+  CONFIRMED_KEY,
+  confirmationAdjustmentToUndo,
   priceConfirmPush,
+  priceDeclined,
   proposalOverdue,
   proposalStale,
   proposalTyreLabels,
@@ -167,6 +170,24 @@ export async function POST(
         await markCustomerPageSeen(booking.id, booking.priceBreakdown, now);
         return NextResponse.json({ priced: false, reason: 'confirming', overdue: proposalOverdue(waiting, now) });
       }
+      // Staff chose to call the customer instead of sending a price.
+      if (priceDeclined(current)) return NextResponse.json({ priced: false, reason: 'manual' });
+
+      // Asked before anything is written. If it cannot be known, the customer is
+      // asked to try again (503 below) rather than shown a price nobody confirmed.
+      const confirmFirst = await adminPriceConfirmationReady(now);
+
+      // A total an earlier confirmation set was for that price only: this one
+      // is worked out without it, unless staff have changed it since.
+      const undo = confirmationAdjustmentToUndo(current, booking);
+      if (undo || current[CONFIRMED_KEY]) {
+        const rest = { ...current };
+        delete rest[CONFIRMED_KEY];
+        current = rest;
+        await db.update(quickBookings)
+          .set({ ...(undo ?? {}), priceBreakdown: current })
+          .where(eq(quickBookings.id, booking.id));
+      }
 
       const schedule = readQuickBookSchedule(booking.priceBreakdown);
       let restoreTyres: (() => Promise<void>) | null = null;
@@ -254,7 +275,7 @@ export async function POST(
       // paying works the price out again from the same stored inputs.
       const priced = { ...withoutCustomerQuote(current), ...check.breakdown };
 
-      if (await adminPriceConfirmationReady(now)) {
+      if (confirmFirst) {
         // Staff confirm it first; the customer sees nothing of it until then.
         if (!customerPriceSummary(priced, { totalPence: check.totalPence, etaMinutes: check.etaMinutes, expiresAt: null })) {
           return needsStaff();

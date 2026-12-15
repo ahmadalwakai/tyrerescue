@@ -4,7 +4,7 @@ import { bookings } from '@/lib/db/schema';
 import { TYRE_SIZE_GRACE_MS } from '@/lib/location-share/customer-tyre-size';
 import { signCustomerBookingAccessToken } from '@/lib/customer-booking-access';
 import { getBookingPaymentSummary, isPaymentFullySettledForInvoice } from '@/lib/payments/payment-summary';
-import { proposalOverdue, proposalStale, readPriceProposal } from '@/lib/location-share/price-confirmation';
+import { proposalOverdue, proposalStale, readPriceProposal, priceDeclined } from '@/lib/location-share/price-confirmation';
 import {
   customerPriceStep,
   customerPriceSummary,
@@ -198,6 +198,8 @@ export async function customerPricePageState(
     if (price) return { state: 'offer', price };
     const waiting = readPriceProposal(quote.priceBreakdown);
     if (waiting && !proposalStale(waiting, now)) return { state: 'confirming', overdue: proposalOverdue(waiting, now) };
+    // Staff chose to call instead of sending a price.
+    if (priceDeclined(quote.priceBreakdown)) return { state: 'manual' };
     return { state: 'offer', price: null };
   }
   if (step.reason === 'size_unknown' || step.reason === 'several_sizes'

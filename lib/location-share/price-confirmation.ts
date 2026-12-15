@@ -12,6 +12,12 @@
  * after PRICE_CONFIRM_REMIND_MS, and after PRICE_CONFIRM_CALL_MS the page tells
  * the customer we will call (a later confirmation still reaches them).
  *
+ * A total confirmed as something other than the price worked out at that
+ * moment is kept as the quote's admin adjustment (so paying charges it). That
+ * adjustment belongs to that one confirmation: a price worked out again later
+ * starts without it (confirmationAdjustmentToUndo). Staff can also choose not
+ * to send a price and call instead: the page then says we will call.
+ *
  * The step is on only once an Assisted Chat build that shows the pop-up is in
  * use (price-confirmation-store.ts): until then the page prices by itself, as
  * before, so no customer waits for a confirmation nobody can give.
@@ -37,6 +43,17 @@ export const MAX_CONFIRMED_TOTAL_PENCE = 500_000;
 export const PROPOSAL_KEY = 'customerPriceProposal';
 export const PAGE_SEEN_KEY = 'customerPageSeenAt';
 export const CONFIRMED_KEY = 'customerPriceConfirmed';
+export const DECLINED_KEY = 'customerPriceDeclined';
+
+/** What a confirmation changed on the quote, kept with it. */
+export interface PriceConfirmation {
+  at: string;
+  by: string;
+  workedOutPence: number;
+  totalPence: number;
+  /** The admin adjustment before and after, when the confirmation set one. */
+  adjustment?: { before: string | null; after: string; reasonBefore: string | null; reasonAfter: string | null };
+}
 
 export interface PriceProposal {
   totalPence: number;
@@ -106,6 +123,38 @@ export function adjustmentForTotal(currentAdjustment: number, currentTotalPence:
   return (currentPence + targetTotalPence - currentTotalPence) / 100;
 }
 
+/** Same amount of money: "10", "10.0" and "10.00" are one adjustment. */
+function samePounds(a: string | null | undefined, b: string | null | undefined): boolean {
+  const left = a == null || a === '' ? 0 : Number(a);
+  const right = b == null || b === '' ? 0 : Number(b);
+  return Number.isFinite(left) && Number.isFinite(right) && Math.round(left * 100) === Math.round(right * 100);
+}
+
+/**
+ * The admin adjustment to put back before working the price out again: the
+ * one from before the last confirmation, when the quote still carries what that
+ * confirmation set. Null when there is nothing to undo, or staff have changed
+ * the adjustment since (their change stays).
+ */
+export function confirmationAdjustmentToUndo(
+  breakdown: unknown,
+  quote: { adminAdjustmentAmount: string | null; adminAdjustmentReason: string | null },
+): { adminAdjustmentAmount: string | null; adminAdjustmentReason: string | null } | null {
+  const adjustment = asRecord(asRecord(asRecord(breakdown)?.[CONFIRMED_KEY])?.adjustment);
+  if (!adjustment || typeof adjustment.after !== 'string') return null;
+  if (!samePounds(quote.adminAdjustmentAmount, adjustment.after)) return null;
+  if ((quote.adminAdjustmentReason ?? null) !== (typeof adjustment.reasonAfter === 'string' ? adjustment.reasonAfter : null)) return null;
+  return {
+    adminAdjustmentAmount: typeof adjustment.before === 'string' ? adjustment.before : null,
+    adminAdjustmentReason: typeof adjustment.reasonBefore === 'string' ? adjustment.reasonBefore : null,
+  };
+}
+
+/** Staff chose to call the customer instead of sending a price. */
+export function priceDeclined(breakdown: unknown): boolean {
+  return asRecord(asRecord(breakdown)?.[DECLINED_KEY]) != null;
+}
+
 /** "1 x 205/55 R16 Budget" for each tyre on the quote. */
 export function proposalTyreLabels(breakdown: unknown): string[] {
   return extractQuickBookTyreLineSelections({ priceBreakdown: breakdown }).flatMap((line) => {
@@ -119,18 +168,27 @@ function pounds(pence: number): string {
   return `£${(pence / 100).toFixed(2)}`;
 }
 
-/** The staff alert for a price waiting for them. Name, amount and tyre only. */
+/**
+ * The staff alert for a price waiting for them: when it is worked out, the
+ * reminder, and once the customer has been told we will call. Name, amount
+ * and tyre only.
+ */
 export function priceConfirmPush(
   customerName: string | null,
   totalPence: number,
   tyres: string[],
-  reminder = false,
+  stage: 'new' | 'reminder' | 'overdue' = 'new',
 ): { title: string; body: string } {
   const name = customerName?.trim() || 'A customer';
   const tyre = tyres.length > 0 ? ` for ${tyres.join(', ')}` : '';
-  return reminder
-    ? { title: 'Price still waiting for you', body: `${name} is still waiting: ${pounds(totalPence)}${tyre}. Open to confirm or change it.` }
-    : { title: 'Confirm the price', body: `${name}: ${pounds(totalPence)}${tyre}. Open to confirm or change it.` };
+  switch (stage) {
+    case 'reminder':
+      return { title: 'Price still waiting for you', body: `${name} is still waiting: ${pounds(totalPence)}${tyre}. Open to confirm or change it.` };
+    case 'overdue':
+      return { title: 'Call the customer', body: `${name} was told we will call: ${pounds(totalPence)}${tyre}. Call them, or confirm the price.` };
+    default:
+      return { title: 'Confirm the price', body: `${name}: ${pounds(totalPence)}${tyre}. Open to confirm or change it.` };
+  }
 }
 
 /** The text message for a customer whose page was closed when the price was confirmed. */
