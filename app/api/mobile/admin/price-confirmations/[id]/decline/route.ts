@@ -7,6 +7,7 @@ import { quickBookings } from '@/lib/db/schema';
 import { withStripePaymentLock } from '@/lib/payments/stripe-payment-lock';
 import { StripePaymentConflict } from '@/lib/stripe';
 import { DECLINED_KEY, readPriceProposal, withoutPriceProposal } from '@/lib/location-share/price-confirmation';
+import { DISCOUNT_KEY, answeredDiscount, readCustomerDiscount } from '@/lib/location-share/price-discount';
 
 interface Props { params: Promise<{ id: string }> }
 
@@ -50,11 +51,15 @@ export async function POST(request: Request, { params }: Props) {
         return NextResponse.json({ error: 'The price was worked out again. Check the new one.', code: 'PRICE_CHANGED' }, { status: 409 });
       }
       const now = new Date();
+      // A discount request: no discount, and we call. The price shown before
+      // stays as it is, and payable, so the page is not told to wait for a call
+      // instead of a price.
+      const asked = proposal.discount ? readCustomerDiscount(current) : null;
+      const priceBreakdown = proposal.discount
+        ? { ...withoutPriceProposal(current), ...(asked ? { [DISCOUNT_KEY]: answeredDiscount(asked, 'call', null, now) } : {}) }
+        : { ...withoutPriceProposal(current), [DECLINED_KEY]: { at: now.toISOString(), by: user.id, workedOutPence: proposal.totalPence } };
       await db.update(quickBookings)
-        .set({
-          priceBreakdown: { ...withoutPriceProposal(current), [DECLINED_KEY]: { at: now.toISOString(), by: user.id, workedOutPence: proposal.totalPence } },
-          updatedAt: now,
-        })
+        .set({ priceBreakdown, updatedAt: now })
         .where(eq(quickBookings.id, booking.id));
       return NextResponse.json({ ok: true });
     });

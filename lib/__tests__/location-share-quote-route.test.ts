@@ -340,7 +340,8 @@ describe('once staff confirm prices from Assisted Chat', () => {
       kind: 'price_needs_confirm',
       title: 'Confirm the price',
       body: 'Sam: £94.80 for 1 x 205/55 R16 Budget. Open to confirm or change it.',
-      data: { quickBookingId: 'quick-1' },
+      // Which price it is, so the app can tell this alert from an earlier one's.
+      data: { quickBookingId: 'quick-1', proposedAt: '2026-12-14T16:00:00.000Z' },
     });
     expect(state.pageSeen).toHaveBeenCalledWith('quick-1', saved.priceBreakdown, new Date('2026-12-14T16:00:00Z'));
   });
@@ -383,7 +384,7 @@ describe('once staff confirm prices from Assisted Chat', () => {
     expect(await (await getPrice()).json()).toEqual({ priced: false, reason: 'confirming', overdue: false });
     expect(state.finalize).toHaveBeenCalledTimes(1);
     expect(state.patches.at(-1)!.priceBreakdown).toHaveProperty('customerPriceProposal', {
-      totalPence: 9480, proposedAt: '2026-12-14T16:00:00.000Z', etaMinutes: 19, remindedAt: null,
+      totalPence: 9480, proposedAt: '2026-12-14T16:00:00.000Z', etaMinutes: 19, remindedAt: null, discount: null,
     });
     expect(state.opsPush).toHaveBeenCalledTimes(1);
   });

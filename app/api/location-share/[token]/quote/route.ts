@@ -19,7 +19,8 @@ import {
 import { readQuickBookSchedule, resolveQuickBookPricingContext } from '@/lib/quick-book-schedule';
 import type { PricingContext } from '@/lib/pricing-engine';
 import { normalizeTyreSize } from '@/lib/inventory/tyre-size';
-import { customerPricePageState } from '@/lib/location-share/customer-price-state';
+import { customerPricePageState, discountStateFor } from '@/lib/location-share/customer-price-state';
+import { discountCallPromised } from '@/lib/location-share/price-discount';
 import { checkCustomerPrice, customerPriceRowUpdate } from '@/lib/location-share/customer-price-check';
 import {
   CONFIRMED_KEY,
@@ -74,7 +75,9 @@ export async function GET(
   if (!booking || !booking.locationLinkUsed) return NextResponse.json({ error: 'Invalid link' }, { status: 404 });
   const now = new Date();
   const priceStep = await customerPricePageState(booking, now);
-  if (priceStep?.state === 'confirming') await markCustomerPageSeen(booking.id, booking.priceBreakdown, now);
+  if (priceStep?.state === 'confirming' || priceStep?.state === 'discount') {
+    await markCustomerPageSeen(booking.id, booking.priceBreakdown, now);
+  }
   return NextResponse.json({ priceStep }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
@@ -159,19 +162,38 @@ export async function POST(
         }
       }
 
-      // The same price again while it can still be paid.
       const live = liveCustomerQuote(booking.priceBreakdown, now);
       const liveSummary = live ? customerPriceSummary(booking.priceBreakdown, live) : null;
-      if (liveSummary) return NextResponse.json({ priced: true, price: liveSummary });
+      const waiting = readPriceProposal(current);
+      const waitingNow = waiting && !proposalStale(waiting, now) ? waiting : null;
+
+      // A discount staff are deciding on: the page keeps waiting for it, with
+      // the price shown before still payable.
+      if (waitingNow?.discount) {
+        await markCustomerPageSeen(booking.id, booking.priceBreakdown, now);
+        return NextResponse.json({
+          priced: false,
+          reason: 'discount',
+          overdue: proposalOverdue(waitingNow, now),
+          budgetPence: waitingNow.discount.budgetPence,
+          price: liveSummary,
+        });
+      }
+
+      // The same price again while it can still be paid.
+      if (liveSummary) {
+        return NextResponse.json({ priced: true, price: liveSummary, ...discountStateFor(booking.priceBreakdown, liveSummary.totalPence) });
+      }
 
       // A price waiting for staff: the page keeps waiting, and nothing is sent again.
-      const waiting = readPriceProposal(current);
-      if (waiting && !proposalStale(waiting, now)) {
+      if (waitingNow) {
         await markCustomerPageSeen(booking.id, booking.priceBreakdown, now);
-        return NextResponse.json({ priced: false, reason: 'confirming', overdue: proposalOverdue(waiting, now) });
+        return NextResponse.json({ priced: false, reason: 'confirming', overdue: proposalOverdue(waitingNow, now) });
       }
       // Staff chose to call the customer instead of sending a price.
-      if (priceDeclined(current)) return NextResponse.json({ priced: false, reason: 'manual' });
+      // So did staff who answered a discount request with a call, once the
+      // price the customer had is gone: no new price goes out behind the call.
+      if (priceDeclined(current) || discountCallPromised(current)) return NextResponse.json({ priced: false, reason: 'manual' });
 
       // Asked before anything is written. If it cannot be known, the customer is
       // asked to try again (503 below) rather than shown a price nobody confirmed.
@@ -281,7 +303,7 @@ export async function POST(
           return needsStaff();
         }
         const proposal: PriceProposal = {
-          totalPence: check.totalPence, proposedAt: now.toISOString(), etaMinutes: check.etaMinutes, remindedAt: null,
+          totalPence: check.totalPence, proposedAt: now.toISOString(), etaMinutes: check.etaMinutes, remindedAt: null, discount: null,
         };
         const savedBreakdown = withPriceProposal(priced, proposal);
         await db.update(quickBookings)
@@ -290,7 +312,7 @@ export async function POST(
         sendAdminOpsPushInBackground({
           kind: 'price_needs_confirm',
           ...priceConfirmPush(booking.customerName, check.totalPence, proposalTyreLabels(savedBreakdown)),
-          data: { quickBookingId: booking.id },
+          data: { quickBookingId: booking.id, proposedAt: proposal.proposedAt },
         });
         await markCustomerPageSeen(booking.id, savedBreakdown, now);
         return NextResponse.json({ priced: false, reason: 'confirming', overdue: false });

@@ -24,6 +24,7 @@
  */
 import { displayTyreSize } from '@/lib/tyre-size-input';
 import { extractQuickBookTyreLineSelections } from '@/lib/quick-book-pricing';
+import { discountPush, readDiscountAsk, type DiscountAsk } from '@/lib/location-share/price-discount';
 
 /** A second alert for a price still not confirmed. */
 export const PRICE_CONFIRM_REMIND_MS = 3 * 60_000;
@@ -61,6 +62,11 @@ export interface PriceProposal {
   /** Drive time of the nearest fitter when priced, for an emergency job. */
   etaMinutes: number | null;
   remindedAt: string | null;
+  /**
+   * A customer asking for a discount on the price they were shown
+   * (price-discount.ts); `totalPence` is that price. Null for a price worked out.
+   */
+  discount: DiscountAsk | null;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -71,6 +77,9 @@ export function readPriceProposal(breakdown: unknown): PriceProposal | null {
   const proposal = asRecord(asRecord(breakdown)?.[PROPOSAL_KEY]);
   if (!proposal) return null;
   const { totalPence, proposedAt, etaMinutes, remindedAt } = proposal;
+  const discount = proposal.discount == null ? null : readDiscountAsk(proposal.discount);
+  // A discount part that cannot be read is not shown as a price worked out.
+  if (proposal.discount != null && !discount) return null;
   if (typeof totalPence !== 'number' || !Number.isSafeInteger(totalPence) || totalPence <= 0) return null;
   if (typeof proposedAt !== 'string' || !Number.isFinite(Date.parse(proposedAt))) return null;
   return {
@@ -78,6 +87,7 @@ export function readPriceProposal(breakdown: unknown): PriceProposal | null {
     proposedAt,
     etaMinutes: typeof etaMinutes === 'number' && Number.isFinite(etaMinutes) ? etaMinutes : null,
     remindedAt: typeof remindedAt === 'string' ? remindedAt : null,
+    discount,
   };
 }
 
@@ -189,6 +199,18 @@ export function priceConfirmPush(
     default:
       return { title: 'Confirm the price', body: `${name}: ${pounds(totalPence)}${tyre}. Open to confirm or change it.` };
   }
+}
+
+/** The staff alert for whatever is waiting: a price to confirm, or a discount request. */
+export function proposalPush(
+  customerName: string | null,
+  proposal: Pick<PriceProposal, 'totalPence' | 'discount'>,
+  tyres: string[],
+  stage: 'new' | 'reminder' | 'overdue' = 'new',
+): { title: string; body: string } {
+  return proposal.discount
+    ? discountPush(customerName, proposal.discount, tyres, stage)
+    : priceConfirmPush(customerName, proposal.totalPence, tyres, stage);
 }
 
 /** The text message for a customer whose page was closed when the price was confirmed. */

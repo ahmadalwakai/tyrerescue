@@ -5,6 +5,7 @@ import { sendAdminOpsPush } from '@/lib/notifications/admin-ops-push';
 import { TYRE_SIZE_GRACE_MS } from '@/lib/location-share/customer-tyre-size';
 import { extractQuickBookTyreLineSelections } from '@/lib/quick-book-pricing';
 import { displayTyreSize } from '@/lib/tyre-size-input';
+import { discountOptions, type DiscountOption } from '@/lib/location-share/price-discount';
 import {
   PAGE_SEEN_KEY,
   PRICE_CONFIRM_CALL_MS,
@@ -13,8 +14,8 @@ import {
   PRICE_PROPOSAL_STALE_MS,
   PROPOSAL_KEY,
   pageOpen,
-  priceConfirmPush,
   proposalOverdue,
+  proposalPush,
   proposalTyreLabels,
   readPriceProposal,
 } from '@/lib/location-share/price-confirmation';
@@ -146,8 +147,8 @@ export async function remindPendingPriceConfirmations(now: Date = new Date()): P
     if (!proposal) return false;
     await sendAdminOpsPush({
       kind: 'price_confirm_reminder',
-      ...priceConfirmPush(row.customer_name, proposal.totalPence, proposalTyreLabels(row.price_breakdown), stage),
-      data: { quickBookingId: row.id },
+      ...proposalPush(row.customer_name, proposal, proposalTyreLabels(row.price_breakdown), stage),
+      data: { quickBookingId: row.id, proposedAt: proposal.proposedAt },
     });
     return true;
   };
@@ -179,6 +180,12 @@ export interface PendingPriceConfirmation {
   bookingType: 'emergency' | 'scheduled';
   scheduledAt: string | null;
   tyres: Array<{ size: string; brand: string | null; pattern: string | null; quantity: number }>;
+  /**
+   * The customer asked for a discount on the price they were shown
+   * (`totalPence`, the same as `fromPence`): their budget and the prices to
+   * choose from. Null for a price worked out. Builds before 1.0.29 ignore it.
+   */
+  discount: { budgetPence: number; fromPence: number; options: DiscountOption[] } | null;
 }
 
 /**
@@ -219,6 +226,9 @@ export async function listPendingPriceConfirmations(now: Date = new Date()): Pro
       bookingType: breakdown.bookingType === 'scheduled' ? 'scheduled' : 'emergency',
       scheduledAt: typeof breakdown.scheduledAt === 'string' ? breakdown.scheduledAt : null,
       tyres,
+      discount: proposal.discount
+        ? { ...proposal.discount, options: discountOptions(proposal.discount.fromPence, proposal.discount.budgetPence) }
+        : null,
     }];
   });
   // Stable: oldest first within each group.

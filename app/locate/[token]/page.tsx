@@ -186,7 +186,7 @@ export default function LocatePage() {
       setJustShared(true);
       setStatus('TYRE_SIZE');
     } else if (!alreadyShared && offersPrice(data)) {
-      showPrice({ state: 'offer', price: null }, 'Location received');
+      showPrice({ state: 'offer', price: null, canAskDiscount: false, discount: null }, 'Location received');
     } else {
       setStatus(alreadyShared ? 'ALREADY_SHARED' : 'SUCCESS');
     }
@@ -199,7 +199,7 @@ export default function LocatePage() {
       return;
     }
     if (outcome.priceOffer) {
-      showPrice({ state: 'offer', price: null }, 'Location and tyre size received');
+      showPrice({ state: 'offer', price: null, canAskDiscount: false, discount: null }, 'Location and tyre size received');
       return;
     }
     setStatus(outcome.answer === 'unknown' ? 'SIZE_UNKNOWN' : 'SIZE_DONE');
@@ -532,7 +532,7 @@ export default function LocatePage() {
           <VStack gap={4}>
             <Text color="#FAFAFA" fontSize="lg">Already shared</Text>
             <Text color="#A1A1AA" fontSize="sm">
-              Your location has already been received. Our team is on their way!
+              Your location has already been received. We&apos;re on it!
             </Text>
           </VStack>
         )}

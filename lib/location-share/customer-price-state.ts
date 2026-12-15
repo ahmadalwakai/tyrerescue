@@ -4,7 +4,8 @@ import { bookings } from '@/lib/db/schema';
 import { TYRE_SIZE_GRACE_MS } from '@/lib/location-share/customer-tyre-size';
 import { signCustomerBookingAccessToken } from '@/lib/customer-booking-access';
 import { getBookingPaymentSummary, isPaymentFullySettledForInvoice } from '@/lib/payments/payment-summary';
-import { proposalOverdue, proposalStale, readPriceProposal, priceDeclined } from '@/lib/location-share/price-confirmation';
+import { CONFIRMED_KEY, proposalOverdue, proposalStale, readPriceProposal, priceDeclined } from '@/lib/location-share/price-confirmation';
+import { discountCallPromised, readCustomerDiscount, type CustomerDiscount } from '@/lib/location-share/price-discount';
 import {
   customerPriceStep,
   customerPriceSummary,
@@ -26,15 +27,34 @@ export interface CustomerBookingLinks {
   invoiceAvailable: boolean;
 }
 
+/** How a discount request ended, for the page showing the price. */
+export interface DiscountAnswer {
+  fromPence: number;
+  /** The price sent; null when staff will call instead. */
+  toPence: number | null;
+  outcome: Exclude<CustomerDiscount['outcome'], null>;
+}
+
 /** Where the customer's page stands on price and payment. */
 export type CustomerPricePageState =
-  /** "Get price" can be shown; `price` is a price still payable as shown. */
-  | { state: 'offer'; price: CustomerPriceSummary | null }
+  /**
+   * "Get price" can be shown; `price` is a price still payable as shown.
+   * `canAskDiscount`: the page may ask whether the customer is happy with it
+   * (a price staff confirmed, no discount asked yet). `discount`: how a
+   * discount request on this quote ended, if there was one.
+   */
+  | { state: 'offer'; price: CustomerPriceSummary | null; canAskDiscount?: boolean; discount?: DiscountAnswer | null }
   /**
    * Staff are confirming the price. `overdue`: it has taken long enough that
    * the page says we will call; a confirmation still shows the price.
    */
   | { state: 'confirming'; overdue: boolean }
+  /**
+   * The customer asked for a discount and staff are deciding. `price`: the
+   * price shown before, still payable, if it still is. `overdue`: the page
+   * says we will call.
+   */
+  | { state: 'discount'; price: CustomerPriceSummary | null; budgetPence: number; overdue: boolean }
   /** Staff will call with a price. */
   | { state: 'manual' }
   /** A booking waiting for its card payment, at this price. */
@@ -142,7 +162,7 @@ export async function withBookingLinks(
   now: Date = new Date(),
 ): Promise<CustomerPricePageState | null> {
   if (!state || state.state === 'offer' || state.state === 'manual' || state.state === 'confirming'
-    || !booking.id || !booking.refNumber) return state;
+    || state.state === 'discount' || !booking.id || !booking.refNumber) return state;
   if (!link.locationLinkUsed) return state;
   const [accessToken, invoice] = await Promise.all([
     signCustomerBookingAccessToken({
@@ -176,6 +196,26 @@ export async function readBookingPaymentRow(bookingId: string): Promise<BookingP
 }
 
 /**
+ * What the page may say about discounts next to the price it shows
+ * (`totalPence`). A discount is asked for once per quote; its answer is shown
+ * only beside the price it was about, not beside a price worked out again later.
+ */
+export function discountStateFor(
+  breakdown: unknown,
+  totalPence: number,
+): { canAskDiscount: boolean; discount: DiscountAnswer | null } {
+  const asked = readCustomerDiscount(breakdown);
+  const confirmed = Boolean(breakdown && typeof breakdown === 'object'
+    && (breakdown as Record<string, unknown>)[CONFIRMED_KEY]);
+  if (!asked) return { canAskDiscount: confirmed, discount: null };
+  // Asked and never answered (left over an hour): no promise of a call.
+  if (!asked.outcome) return { canAskDiscount: false, discount: null };
+  const about = asked.outcome === 'price' ? asked.toPence : asked.fromPence;
+  if (about !== totalPence) return { canAskDiscount: false, discount: null };
+  return { canAskDiscount: false, discount: { fromPence: asked.fromPence, toPence: asked.toPence, outcome: asked.outcome } };
+}
+
+/**
  * The price step for a page opened (or reopened) on the location link, or
  * null when there is nothing to show. Nothing is shown once the link and its
  * grace period are over: anyone holding an old link must learn nothing.
@@ -195,11 +235,15 @@ export async function customerPricePageState(
   if (step.offer) {
     const live = liveCustomerQuote(quote.priceBreakdown, now);
     const price = live ? customerPriceSummary(quote.priceBreakdown, live) : null;
-    if (price) return { state: 'offer', price };
     const waiting = readPriceProposal(quote.priceBreakdown);
-    if (waiting && !proposalStale(waiting, now)) return { state: 'confirming', overdue: proposalOverdue(waiting, now) };
+    const waitingNow = waiting && !proposalStale(waiting, now) ? waiting : null;
+    if (waitingNow?.discount) {
+      return { state: 'discount', price, budgetPence: waitingNow.discount.budgetPence, overdue: proposalOverdue(waitingNow, now) };
+    }
+    if (price) return { state: 'offer', price, ...discountStateFor(quote.priceBreakdown, price.totalPence) };
+    if (waitingNow) return { state: 'confirming', overdue: proposalOverdue(waitingNow, now) };
     // Staff chose to call instead of sending a price.
-    if (priceDeclined(quote.priceBreakdown)) return { state: 'manual' };
+    if (priceDeclined(quote.priceBreakdown) || discountCallPromised(quote.priceBreakdown)) return { state: 'manual' };
     return { state: 'offer', price: null };
   }
   if (step.reason === 'size_unknown' || step.reason === 'several_sizes'

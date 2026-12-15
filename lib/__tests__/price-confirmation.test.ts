@@ -43,7 +43,7 @@ const line = { id: 'tyre-1', productId: 'p1', unitPrice: 55, brand: 'Budget', pa
 describe('the price waiting for staff', () => {
   it('reads only a whole proposal', () => {
     expect(readPriceProposal({ customerPriceProposal: { totalPence: 12_345, proposedAt: minutesAgo(1), etaMinutes: 14 } }))
-      .toEqual({ totalPence: 12_345, proposedAt: minutesAgo(1), etaMinutes: 14, remindedAt: null });
+      .toEqual({ totalPence: 12_345, proposedAt: minutesAgo(1), etaMinutes: 14, remindedAt: null, discount: null });
     expect(readPriceProposal({ customerPriceProposal: { totalPence: 0, proposedAt: minutesAgo(1) } })).toBeNull();
     expect(readPriceProposal({ customerPriceProposal: { totalPence: 12.5, proposedAt: minutesAgo(1) } })).toBeNull();
     expect(readPriceProposal({ customerPriceProposal: { totalPence: 100, proposedAt: 'soon' } })).toBeNull();
@@ -51,7 +51,7 @@ describe('the price waiting for staff', () => {
   });
 
   it('is added and removed without touching the rest of the quote', () => {
-    const proposal = { totalPence: 9480, proposedAt: minutesAgo(0), etaMinutes: null, remindedAt: null };
+    const proposal = { totalPence: 9480, proposedAt: minutesAgo(0), etaMinutes: null, remindedAt: null, discount: null };
     const added = withPriceProposal({ total: 94.8 }, proposal);
     expect(added).toEqual({ total: 94.8, customerPriceProposal: proposal });
     expect(withoutPriceProposal(added)).toEqual({ total: 94.8 });
@@ -234,7 +234,7 @@ describe('the price store, on PostgreSQL', () => {
       kind: 'price_confirm_reminder',
       title: 'Price still waiting for you',
       body: 'Sam is still waiting: £227.86 for 2 x 235/65 R16C Budget. Open to confirm or change it.',
-      data: { quickBookingId: due },
+      data: { quickBookingId: due, proposedAt: minutesAgo(3.5) },
     });
     expect(readPriceProposal(await breakdownOf(due))?.remindedAt).toBe(NOW.toISOString());
     // The rest of the quote is kept.
@@ -260,7 +260,7 @@ describe('the price store, on PostgreSQL', () => {
       kind: 'price_confirm_reminder',
       title: 'Call the customer',
       body: 'Sam was told we will call: £227.86 for 2 x 235/65 R16C Budget. Call them, or confirm the price.',
-      data: { quickBookingId: reminded },
+      data: { quickBookingId: reminded, proposedAt: minutesAgo(10.5) },
     });
     const sentFor = (push.mock.calls as unknown as Array<[{ data: { quickBookingId: string } }]>).map(([call]) => call.data.quickBookingId);
     expect(sentFor.sort())
@@ -297,6 +297,7 @@ describe('the price store, on PostgreSQL', () => {
       bookingType: 'emergency',
       scheduledAt: null,
       tyres: [{ size: '235/65 R16C', brand: 'Budget', pattern: 'P', quantity: 2 }],
+      discount: null,
     });
     expect(items[1]).toMatchObject({ overdue: true, bookingType: 'scheduled', scheduledAt: '2026-12-16T09:00:00.000Z' });
   });

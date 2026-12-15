@@ -22,14 +22,20 @@ import {
   CONFIRMED_QUOTE_TTL_MS,
   MAX_CONFIRMED_TOTAL_PENCE,
   adjustmentForTotal,
+  confirmationAdjustmentToUndo,
   pageOpen,
   priceReadySms,
   readPriceProposal,
   withoutPriceProposal,
   type PriceConfirmation,
 } from '@/lib/location-share/price-confirmation';
+import { DISCOUNT_KEY, answeredDiscount, discountReadySms, readCustomerDiscount } from '@/lib/location-share/price-discount';
 
 interface Props { params: Promise<{ id: string }> }
+
+function formatPence(pence: number): string {
+  return `£${(pence / 100).toFixed(2)}`;
+}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -56,6 +62,9 @@ function refuse(status: number, code: string, error: string) {
  * noted, so a price worked out again later starts without it. The location
  * link then shows it, and stays open for as long as the price is held; a
  * customer whose page is closed gets it by text message.
+ *
+ * A discount the customer asked for (lib/location-share/price-discount.ts) is
+ * answered the same way: the total chosen, or the price kept as it was.
  */
 export async function POST(request: Request, { params }: Props) {
   const user = await getMobileAdminUser(request);
@@ -83,7 +92,15 @@ export async function POST(request: Request, { params }: Props) {
       if (proposal.proposedAt !== parsed.data.proposedAt) {
         return refuse(409, 'PRICE_CHANGED', 'The price was worked out again. Check the new one.');
       }
+      // The customer asked to pay less: their answer is never a higher price.
+      if (proposal.discount && target > proposal.discount.fromPence) {
+        return refuse(409, 'ABOVE_PRICE', `A discount can't be more than their price now, ${formatPence(proposal.discount.fromPence)}.`);
+      }
 
+      // A discount comes after a confirmed price whose total an adjustment may
+      // have set: what was there before that one is what a later price goes back to.
+      const earlier = confirmationAdjustmentToUndo(current, booking);
+      const earlierAdjustment = earlier ? (asRecord(current[CONFIRMED_KEY])?.adjustment as PriceConfirmation['adjustment']) : undefined;
       const schedule = readQuickBookSchedule(current);
       const priceNow = () => checkCustomerPrice({
         quickBookingId: booking.id, lockClient, requestUrl: request.url, schedule, useStoredDistance: true,
@@ -100,7 +117,7 @@ export async function POST(request: Request, { params }: Props) {
         const before = { adminAdjustmentAmount: booking.adminAdjustmentAmount, adminAdjustmentReason: booking.adminAdjustmentReason };
         const after = {
           adminAdjustmentAmount: adjustmentForTotal(Number(booking.adminAdjustmentAmount ?? 0), checked.check.totalPence, target).toFixed(2),
-          adminAdjustmentReason: booking.adminAdjustmentReason || 'Price set by staff',
+          adminAdjustmentReason: booking.adminAdjustmentReason || (proposal.discount ? 'Discount at the customer\'s request' : 'Price set by staff'),
         };
         await db.update(quickBookings).set(after).where(eq(quickBookings.id, booking.id));
         checked = await priceNow();
@@ -109,12 +126,16 @@ export async function POST(request: Request, { params }: Props) {
           const reason = !checked.ok && typeof checked.body.error === 'string' ? checked.body.error : 'That total could not be set. Try another amount.';
           return refuse(409, 'TOTAL_REFUSED', reason);
         }
+        const original = earlier ?? before;
         adjustmentSet = {
-          before: before.adminAdjustmentAmount,
+          before: original.adminAdjustmentAmount,
           after: after.adminAdjustmentAmount,
-          reasonBefore: before.adminAdjustmentReason,
+          reasonBefore: original.adminAdjustmentReason,
           reasonAfter: after.adminAdjustmentReason,
         };
+      } else if (earlierAdjustment) {
+        // The total stays as the earlier confirmation set it.
+        adjustmentSet = earlierAdjustment;
       }
 
       const { check } = checked;
@@ -128,9 +149,11 @@ export async function POST(request: Request, { params }: Props) {
         at: now.toISOString(), by: user.id, workedOutPence: proposal.totalPence, totalPence: target,
         ...(adjustmentSet ? { adjustment: adjustmentSet } : {}),
       };
+      const asked = proposal.discount ? readCustomerDiscount(current) : null;
       const saved: Record<string, unknown> = {
         ...withCustomerQuote(withoutPriceProposal({ ...current, ...check.breakdown }), quote),
         [CONFIRMED_KEY]: confirmation,
+        ...(asked ? { [DISCOUNT_KEY]: answeredDiscount(asked, 'price', target, now) } : {}),
       };
       if (!customerPriceSummary(saved, quote)) {
         console.error('[price-confirmations] confirmed price cannot be shown', { id });
@@ -150,16 +173,18 @@ export async function POST(request: Request, { params }: Props) {
           phone: booking.customerPhone,
           token: booking.locationLinkToken,
           pageOpen: pageOpen(current, now),
+          discount: proposal.discount ? { reduced: target < proposal.discount.fromPence } : null,
         },
       };
     });
 
     if ('response' in outcome) return outcome.response;
-    const { phone, token, pageOpen: open } = outcome.confirmed;
+    const { phone, token, pageOpen: open, discount } = outcome.confirmed;
     // An open page shows it by itself; otherwise the customer is told by text.
     let textSent = false;
     if (!open && phone && token) {
-      const sms = await sendVoodooSms({ to: phone, message: priceReadySms(target, `${getOutboundUrl()}/locate/${token}`) })
+      const link = `${getOutboundUrl()}/locate/${token}`;
+      const sms = await sendVoodooSms({ to: phone, message: discount ? discountReadySms(target, link, discount.reduced) : priceReadySms(target, link) })
         .catch(() => ({ ok: false as const, error: 'SMS failed' }));
       textSent = sms.ok;
       if (!sms.ok) console.warn('[price-confirmations] price text not sent', { id });

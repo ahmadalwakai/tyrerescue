@@ -3,19 +3,20 @@
 /**
  * The price step's scenes. Each stage of working out a price has its own
  * picture of what is happening: the tyre rack is scanned, the nearest van is
- * picked on the map, the quote prints, and our team checks it. One card
+ * picked on the map, the quote prints, and the system finalises it. A
+ * discount request weighs the customer's budget against the price. One card
  * changes scene as the stage moves on. Everything moves with CSS only and
  * stands still (in its finished state) for "reduce motion".
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Box, Text } from '@chakra-ui/react';
 
 const ORANGE = '#F97316';
 const GREEN = '#22C55E';
 const INK = '#09090B';
 
-export type PriceAct = 'stock' | 'fitter' | 'price' | 'team';
+export type PriceAct = 'stock' | 'fitter' | 'price' | 'final' | 'discount';
 
 /** Keyframes for the scenes, the stage bar, the timeline and the stamp. */
 export function PriceSceneStyles() {
@@ -68,6 +69,12 @@ export function PriceSceneStyles() {
         100% { opacity: 1; transform: scale(1) rotate(-4deg); }
       }
       @keyframes tr-ink { from { transform: scale(.9); opacity: .55; } to { transform: scale(1.35); opacity: 0; } }
+      @keyframes tr-led { 0%, 100% { opacity: .22; } 30% { opacity: 1; } }
+      @keyframes tr-core { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+      @keyframes tr-tilt { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
+      @keyframes tr-pan-l { 0%, 100% { transform: translateY(7.5px); } 50% { transform: translateY(-7.5px); } }
+      @keyframes tr-pan-r { 0%, 100% { transform: translateY(-7.5px); } 50% { transform: translateY(7.5px); } }
+      @keyframes tr-badge-beat { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.12); } }
       .tr-fill-box { transform-box: fill-box; transform-origin: center; }
       .tr-digits-still { display: none; }
       @media (prefers-reduced-motion: reduce) {
@@ -132,7 +139,11 @@ export function PriceScene({ act }: { act: PriceAct }) {
 function Act({ act }: { act: PriceAct }) {
   return (
     <svg width="100%" height="100%" viewBox="0 0 320 150" preserveAspectRatio="xMidYMid meet">
-      {act === 'stock' ? <StockAct /> : act === 'fitter' ? <FitterAct /> : act === 'price' ? <QuoteAct /> : <TeamAct />}
+      {act === 'stock' ? <StockAct />
+        : act === 'fitter' ? <FitterAct />
+        : act === 'price' ? <QuoteAct />
+        : act === 'final' ? <FinalAct />
+        : <DiscountAct />}
     </svg>
   );
 }
@@ -351,7 +362,7 @@ function RollingTotal() {
   );
 }
 
-/** The total the customer cannot see yet: it waits for our team. */
+/** The total the customer cannot see yet: it is being finalised. */
 function HiddenTotal() {
   return (
     <g>
@@ -380,10 +391,12 @@ function QuoteAct() {
 }
 
 /**
- * While staff confirm: the quote has gone to our team, a magnifier reads it
- * over, and the team member is "typing". Loops until the answer comes.
+ * While the price is finalised: a magnifier reads the quote over and its
+ * figures stream into a processor whose lights work through them. Loops until
+ * the price arrives.
  */
-function TeamAct() {
+function FinalAct() {
+  const pins = [-15, -5, 5, 15];
   return (
     <g>
       <g transform="translate(40 12)">
@@ -396,41 +409,109 @@ function TeamAct() {
           <line x1="8.5" y1="8.5" x2="17" y2="17" stroke="#E4E4E7" strokeWidth="4.5" strokeLinecap="round" />
         </g>
       </g>
-      {/* sent to the team */}
+      {/* the figures streaming in */}
       <line x1="150" y1="64" x2="206" y2="64" stroke="#3F3F46" strokeWidth="2" strokeDasharray="3 4" />
       {[0, 0.45, 0.9].map((delay) => (
         <circle key={delay} cx="148" cy="64" r="2.6" fill={ORANGE} style={{ opacity: 0, animation: `tr-flow 1.35s ${delay}s linear infinite` }} />
       ))}
-      {/* the team member, with a headset */}
+      {/* the processor */}
       <g transform="translate(240 64)">
-        <circle r="27" fill="none" stroke={ORANGE} strokeWidth="2" className="tr-fill-box" style={{ animation: 'tr-halo 2s ease-out infinite' }} />
-        <circle r="27" fill="#18181B" stroke={ORANGE} strokeWidth="2" />
-        <clipPath id="tr-avatar"><circle r="25" /></clipPath>
-        <g clipPath="url(#tr-avatar)" fill="#A1A1AA">
-          <circle cy="-6" r="8" />
-          <path d="M-17 24 Q-17 5 0 5 Q17 5 17 24 Z" />
+        <rect x="-27" y="-27" width="54" height="54" rx="11" fill="none" stroke={ORANGE} strokeWidth="2" className="tr-fill-box" style={{ animation: 'tr-halo 2s ease-out infinite' }} />
+        {pins.map((offset) => (
+          <g key={offset} stroke="#52525B" strokeWidth="2.6" strokeLinecap="round">
+            <line x1={offset} y1="-27" x2={offset} y2="-34" />
+            <line x1={offset} y1="27" x2={offset} y2="34" />
+            <line x1="-27" y1={offset} x2="-34" y2={offset} />
+            <line x1="27" y1={offset} x2="34" y2={offset} />
+          </g>
+        ))}
+        <rect x="-27" y="-27" width="54" height="54" rx="11" fill="#18181B" stroke={ORANGE} strokeWidth="2" />
+        <rect x="-16" y="-16" width="32" height="32" rx="6" fill="#232327" />
+        <rect x="-7" y="-7" width="14" height="14" rx="3" fill={ORANGE} style={{ animation: 'tr-core 1.6s ease-in-out infinite' }} />
+        <g style={{ animation: 'tr-spin 1.1s linear infinite', transformOrigin: '0 0' }}>
+          <circle r="12" fill="none" stroke="#FDBA74" strokeWidth="2.4" strokeLinecap="round" strokeDasharray="16 60" />
         </g>
-        <path d="M-10 -6 A10 10 0 0 1 10 -6" fill="none" stroke={ORANGE} strokeWidth="2.5" strokeLinecap="round" />
-        <rect x="-12.5" y="-8" width="4" height="7" rx="1.5" fill={ORANGE} />
-        <rect x="8.5" y="-8" width="4" height="7" rx="1.5" fill={ORANGE} />
-        <path d="M10.5 -1 Q10 5 3 5.5" fill="none" stroke={ORANGE} strokeWidth="1.8" strokeLinecap="round" />
       </g>
-      {/* typing */}
-      <g transform="translate(260 20)">
-        <rect width="38" height="17" rx="8.5" fill="#27272A" />
-        <path d="M6 16 l-2 6 l7 -6 Z" fill="#27272A" />
-        {[10, 19, 28].map((cx, index) => (
-          <circle key={cx} cx={cx} cy="8.5" r="2.3" fill="#FAFAFA" style={{ animation: `tr-typing 1.2s ${index * 0.15}s ease-in-out infinite` }} />
+      {/* its lights working through the figures */}
+      <g transform="translate(240 112)">
+        {[-12, 0, 12].map((cx, index) => (
+          <circle key={cx} cx={cx} r="3" fill={GREEN} style={{ animation: `tr-led 1.2s ${index * 0.2}s ease-in-out infinite` }} />
         ))}
       </g>
     </g>
   );
 }
 
+/** A small "%" badge, beating. */
+function PercentBadge() {
+  return (
+    <g transform="translate(160 18)">
+      <g className="tr-fill-box" style={{ animation: 'tr-badge-beat 1.3s ease-in-out infinite' }}>
+        <circle r="12" fill="rgba(249,115,22,.16)" stroke={ORANGE} strokeWidth="2" />
+        <text y="4.5" textAnchor="middle" fill={ORANGE} style={{ fontSize: '13px', fontWeight: 800, fontFamily: 'system-ui, sans-serif' }}>%</text>
+      </g>
+    </g>
+  );
+}
+
+/** One pan of the scales, hanging from the beam's end, with what it carries. */
+function Pan({ x, animation, label, children }: { x: number; animation: string; label: string; children: ReactNode }) {
+  return (
+    <g transform={`translate(${x} 48)`}>
+      <g style={{ animation }}>
+        <line x1="0" y1="0" x2="-20" y2="40" stroke="#52525B" strokeWidth="1.6" />
+        <line x1="0" y1="0" x2="20" y2="40" stroke="#52525B" strokeWidth="1.6" />
+        {children}
+        <path d="M-27 40 H27 Q23 52 0 52 Q-23 52 -27 40 Z" fill="#27272A" stroke="#3F3F46" strokeWidth="1.5" />
+      </g>
+      {/* The label stays put while the pan moves. */}
+      <text y="76" textAnchor="middle" fill="#A1A1AA" style={{ fontSize: '8.5px', fontWeight: 700, fontFamily: 'system-ui, sans-serif' }}>{label}</text>
+    </g>
+  );
+}
+
+/**
+ * A discount request: scales weigh the customer's budget (coins) against the
+ * price (a tag), tipping one way and the other until the answer comes.
+ */
+function DiscountAct() {
+  const swing = '2.6s ease-in-out infinite';
+  return (
+    <g>
+      {/* stand */}
+      <rect x="130" y="128" width="60" height="7" rx="3.5" fill="#27272A" />
+      <rect x="157.5" y="48" width="5" height="82" rx="2" fill="#3F3F46" />
+      {/* beam */}
+      <g transform="translate(160 48)">
+        <g style={{ animation: `tr-tilt ${swing}`, transformOrigin: '0 0' }}>
+          <rect x="-74" y="-2.5" width="148" height="5" rx="2.5" fill="#A1A1AA" />
+          <circle cx="-72" r="3" fill="#71717A" />
+          <circle cx="72" r="3" fill="#71717A" />
+        </g>
+        <circle r="5.5" fill={ORANGE} />
+      </g>
+      <Pan x={88} animation={`tr-pan-l ${swing}`} label="Your budget">
+        {[34, 28, 22].map((y) => (
+          <g key={y}>
+            <rect x="-11" y={y} width="22" height="6" rx="3" fill="#C2410C" />
+            <rect x="-11" y={y - 1.5} width="22" height="6" rx="3" fill={ORANGE} />
+          </g>
+        ))}
+      </Pan>
+      <Pan x={232} animation={`tr-pan-r ${swing}`} label="Price">
+        <path d="M-14 22 H6 L14 30.5 L6 39 H-14 Z" fill="#F4F4F5" />
+        <circle cx="7" cy="30.5" r="2" fill="#27272A" />
+        <text x="-9" y="34.5" fill={INK} style={{ fontSize: '11px', fontWeight: 800, fontFamily: 'system-ui, sans-serif' }}>£</text>
+      </Pan>
+      <PercentBadge />
+    </g>
+  );
+}
+
 /**
  * The stages as a segmented bar: green when done, orange filling for the one
- * in hand. `waiting`: the stage in hand has no set length (our team is
- * checking), so it shimmers instead of pretending to fill.
+ * in hand. `waiting`: the stage in hand has no set length (the price is
+ * being finalised), so it shimmers instead of pretending to fill.
  */
 export function StageProgress({ total, done, waiting, stepMs }: { total: number; done: number; waiting: boolean; stepMs: number }) {
   return (
@@ -560,8 +641,8 @@ export function CallingScene() {
   );
 }
 
-/** "Confirmed by our team", stamped on the price as it arrives. */
-export function ConfirmedStamp() {
+/** "Price confirmed" (or `label`), stamped on the price as it arrives. */
+export function ConfirmedStamp({ label = 'Price confirmed' }: { label?: string }) {
   return (
     <Box position="relative" display="inline-flex" className="tr-anim">
       <Box
@@ -597,7 +678,7 @@ export function ConfirmedStamp() {
         >
           <Box w="5px" h="9px" borderRight="2px solid #09090B" borderBottom="2px solid #09090B" transform="rotate(45deg)" mt="-2px" />
         </Box>
-        <Text fontSize="sm" fontWeight="800">Confirmed by our team</Text>
+        <Text fontSize="sm" fontWeight="800">{label}</Text>
       </Box>
     </Box>
   );
