@@ -1,0 +1,91 @@
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import { SignJWT, importPKCS8, jwtVerify } from 'jose';
+import { PANEL_USER, type PhoneConfig } from './config';
+
+/**
+ * Two kinds of token, both made from the Voice application's private key:
+ * a short one for our own calls to the Vonage API, and one that lets an admin
+ * browser sign in to Vonage as the panel user and ring.
+ *
+ * And one check: every webhook from Vonage carries a JWT signed with the
+ * account signature secret. A request without a valid one is not from Vonage.
+ */
+
+let keyCache: { pem: string; key: CryptoKey } | null = null;
+
+async function signingKey(pem: string): Promise<CryptoKey> {
+  if (keyCache?.pem === pem) return keyCache.key;
+  const key = await importPKCS8(pem, 'RS256');
+  keyCache = { pem, key };
+  return key;
+}
+
+async function sign(config: PhoneConfig, ttlSeconds: number, claims: Record<string, unknown>, subject?: string): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  const jwt = new SignJWT({ application_id: config.applicationId, ...claims })
+    .setProtectedHeader({ alg: 'RS256', typ: 'JWT' })
+    .setIssuedAt(now)
+    .setJti(randomUUID())
+    .setExpirationTime(now + ttlSeconds);
+  if (subject) jwt.setSubject(subject);
+  return jwt.sign(await signingKey(config.privateKey));
+}
+
+/** For our server's calls to the Voice API. */
+export function createAppJwt(config: PhoneConfig, ttlSeconds = 300): Promise<string> {
+  return sign(config, ttlSeconds, {});
+}
+
+/** What the panel user may do: its own calls and nothing account-wide. */
+const PANEL_ACL = {
+  paths: {
+    '/*/users/**': {},
+    '/*/conversations/**': {},
+    '/*/sessions/**': {},
+    '/*/devices/**': {},
+    '/*/media/**': {},
+    '/*/knocking/**': {},
+    '/*/legs/**': {},
+  },
+};
+
+export const PANEL_TOKEN_TTL_SECONDS = 8 * 60 * 60;
+
+/** Signs an admin browser in to Vonage as the panel user, for one working day. */
+export function createPanelUserJwt(config: PhoneConfig, ttlSeconds = PANEL_TOKEN_TTL_SECONDS): Promise<string> {
+  return sign(config, ttlSeconds, { acl: PANEL_ACL }, PANEL_USER);
+}
+
+export type WebhookCheck = 'ok' | 'missing' | 'invalid';
+
+function sameHex(a: string, b: string): boolean {
+  const left = Buffer.from(a.toLowerCase(), 'utf8');
+  const right = Buffer.from(b.toLowerCase(), 'utf8');
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
+/**
+ * Checks Vonage's signature on a webhook: HS256 with the signature secret,
+ * issued in the last 15 minutes, for our application, over this exact body.
+ */
+export async function verifyVonageWebhook(
+  config: Pick<PhoneConfig, 'signatureSecret' | 'applicationId'>,
+  authorization: string | null,
+  rawBody: string,
+): Promise<WebhookCheck> {
+  const match = /^Bearer\s+(\S+)$/i.exec(authorization ?? '');
+  if (!match) return 'missing';
+  try {
+    const { payload } = await jwtVerify(match[1], new TextEncoder().encode(config.signatureSecret), {
+      algorithms: ['HS256'],
+      maxTokenAge: '15m',
+      clockTolerance: 60,
+    });
+    if (payload.application_id !== undefined && payload.application_id !== config.applicationId) return 'invalid';
+    const hash = typeof payload.payload_hash === 'string' ? payload.payload_hash : null;
+    if (hash && !sameHex(hash, createHash('sha256').update(rawBody).digest('hex'))) return 'invalid';
+    return 'ok';
+  } catch {
+    return 'invalid';
+  }
+}

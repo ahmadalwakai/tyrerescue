@@ -1,0 +1,93 @@
+import { createAppJwt } from './auth';
+import { isVonageApiUrl, type PhoneConfig } from './config';
+import type { Ncco } from './ncco';
+
+/** The few Voice API calls the phone system makes. An interface so tests can stand in for Vonage. */
+export interface VoiceApi {
+  /** Rings a phone or the panel user. Returns the new leg's uuid. */
+  createCall(body: CreateCallBody): Promise<string>;
+  /** Ends a leg. A leg that has already ended is not an error. */
+  hangup(legUuid: string): Promise<void>;
+  /** Moves a leg on to a new NCCO, e.g. the caller to voicemail. */
+  transfer(legUuid: string, ncco: Ncco): Promise<void>;
+  /** Downloads a recording or transcription Vonage made for us. */
+  fetchFile(url: string): Promise<Response>;
+}
+
+export type CallEndpoint = { type: 'phone'; number: string } | { type: 'app'; user: string };
+
+export interface CreateCallBody {
+  to: CallEndpoint[];
+  from: { type: 'phone'; number: string };
+  ncco?: Ncco;
+  answer_url?: string[];
+  answer_method?: 'POST';
+  event_url: string[];
+  event_method?: 'POST';
+  ringing_timer?: number;
+  length_timer?: number;
+}
+
+export class VonageApiError extends Error {
+  constructor(readonly status: number, readonly operation: string) {
+    super(`Vonage ${operation} failed with HTTP ${status}`);
+  }
+}
+
+const TIMEOUT_MS = 8000;
+
+export function vonageVoiceApi(config: PhoneConfig): VoiceApi {
+  async function request(operation: string, path: string, init: RequestInit): Promise<Response> {
+    const token = await createAppJwt(config);
+    return fetch(new URL(path, config.apiBase), {
+      ...init,
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...init.headers },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+      cache: 'no-store',
+    }).then((response) => {
+      if (!response.ok && response.status !== 204) throw new VonageApiError(response.status, operation);
+      return response;
+    });
+  }
+
+  return {
+    async createCall(body) {
+      const response = await request('create call', '/v1/calls', {
+        method: 'POST',
+        body: JSON.stringify({ ...body, event_method: 'POST', ...(body.answer_url ? { answer_method: 'POST' } : {}) }),
+      });
+      const result = (await response.json()) as { uuid?: unknown };
+      if (typeof result.uuid !== 'string') throw new VonageApiError(response.status, 'create call');
+      return result.uuid;
+    },
+    async hangup(legUuid) {
+      try {
+        await request('hang up', `/v1/calls/${encodeURIComponent(legUuid)}`, {
+          method: 'PUT',
+          body: JSON.stringify({ action: 'hangup' }),
+        });
+      } catch (error) {
+        // A leg that has already gone answers 4xx; nothing left to end.
+        if (error instanceof VonageApiError && error.status >= 400 && error.status < 500) return;
+        throw error;
+      }
+    },
+    async transfer(legUuid, ncco) {
+      await request('transfer', `/v1/calls/${encodeURIComponent(legUuid)}`, {
+        method: 'PUT',
+        body: JSON.stringify({ action: 'transfer', destination: { type: 'ncco', ncco } }),
+      });
+    },
+    async fetchFile(url) {
+      if (!isVonageApiUrl(url)) throw new VonageApiError(400, 'fetch file');
+      const token = await createAppJwt(config);
+      const response = await fetch(url, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(15000),
+        cache: 'no-store',
+      });
+      if (!response.ok) throw new VonageApiError(response.status, 'fetch file');
+      return response;
+    },
+  };
+}

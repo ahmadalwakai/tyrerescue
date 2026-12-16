@@ -12,7 +12,8 @@ import { sendAdminExpoPushWithResult, type ExpoPushSendResult } from './expo-adm
  * that ask someone to act (a scheduled job failed, the daily stock check, a
  * booking whose tyres did not come off stock, a customer who has just shared
  * their location, a customer's price waiting to be confirmed, money taken for
- * a cancelled booking, a job completed with no payment recorded) go there as well.
+ * a cancelled booking, a job completed with no payment recorded, a phone call
+ * nobody answered and the voicemail it left) go there as well.
  *
  * The released Assisted Chat app shows a push of a type it does not know as an
  * ordinary banner, and a tap on it just opens the app.
@@ -28,7 +29,8 @@ export type AdminOpsPushKind =
   | 'cron_failed' | 'stock_watchdog' | 'booking_stock_alert'
   | 'location_shared' | 'customer_tyre_size' | 'customer_paying' | 'customer_needs_price'
   | 'payment_needs_review' | 'job_completed_unpaid'
-  | 'price_needs_confirm' | 'price_confirm_reminder';
+  | 'price_needs_confirm' | 'price_confirm_reminder'
+  | 'phone_missed' | 'phone_voicemail';
 
 /** An alert kind with a sound of its own, so staff know what it is without looking. */
 const KIND_SOUNDS: Partial<Record<AdminOpsPushKind, string>> = {

@@ -1,0 +1,71 @@
+import { after, NextResponse } from 'next/server';
+import { sendAdminOpsPush } from '@/lib/notifications/admin-ops-push';
+import { verifyVonageWebhook } from './auth';
+import { getPhoneConfig, type PhoneConfig } from './config';
+import {
+  handleAnswer, handleEvent, handleInput, handleLegAnswer, handleRecording, handleTranscription, type FlowDeps,
+} from './flow';
+import { unavailableNcco, type Ncco } from './ncco';
+import { vonageVoiceApi } from './vonage-api';
+
+export const VONAGE_HOOKS = ['answer', 'event', 'leg-answer', 'input', 'recording', 'transcription'] as const;
+export type VonageHook = (typeof VONAGE_HOOKS)[number];
+
+/** Hooks whose reply is the next steps for the call. */
+const NCCO_HOOKS = new Set<VonageHook>(['answer', 'leg-answer', 'input']);
+
+export function productionDeps(config: PhoneConfig): FlowDeps {
+  return {
+    config,
+    api: vonageVoiceApi(config),
+    push: sendAdminOpsPush,
+    defer: (task) => after(() => task().catch((error: unknown) => {
+      console.error('[phone] background step failed', error instanceof Error ? error.message : 'unknown error');
+    })),
+  };
+}
+
+function ncco(steps: Ncco): NextResponse {
+  return NextResponse.json(steps, { headers: { 'Cache-Control': 'no-store' } });
+}
+
+/** One entry point for every Vonage voice webhook: signature first, then the call flow. */
+export async function handleVonageWebhook(hook: VonageHook, request: Request): Promise<Response> {
+  const config = getPhoneConfig();
+  if (!config) return new NextResponse(null, { status: 503 });
+
+  const raw = await request.text();
+  const check = await verifyVonageWebhook(config, request.headers.get('authorization'), raw);
+  // Vonage says an unsigned webhook can happen after an internal error of
+  // theirs, and that a 5xx makes them retry it signed.
+  if (check === 'missing') return new NextResponse(null, { status: 503 });
+  if (check === 'invalid') return new NextResponse(null, { status: 401 });
+
+  let body: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = raw ? JSON.parse(raw) : {};
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) body = parsed as Record<string, unknown>;
+  } catch {
+    return new NextResponse(null, { status: 400 });
+  }
+  const query = Object.fromEntries(new URL(request.url).searchParams.entries());
+  const deps = productionDeps(config);
+
+  try {
+    switch (hook) {
+      case 'answer': return ncco(await handleAnswer(deps, body));
+      case 'leg-answer': return ncco(await handleLegAnswer(deps, query));
+      case 'input': return ncco(await handleInput(deps, query, body));
+      case 'event': await handleEvent(deps, query, body); break;
+      case 'recording': await handleRecording(deps, query, body); break;
+      case 'transcription': await handleTranscription(deps, query, body); break;
+    }
+    return new NextResponse(null, { status: 204 });
+  } catch (error) {
+    console.error(`[phone] ${hook} webhook failed`, error instanceof Error ? error.message : 'unknown error');
+    // A caller must hear something rather than dead air.
+    if (hook === 'answer') return ncco(unavailableNcco());
+    if (NCCO_HOOKS.has(hook)) return ncco([]);
+    return new NextResponse(null, { status: 500 });
+  }
+}

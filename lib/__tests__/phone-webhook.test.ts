@@ -1,0 +1,122 @@
+import { createHash, generateKeyPairSync } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { PGlite } from '@electric-sql/pglite';
+import { drizzle } from 'drizzle-orm/pglite';
+import { SignJWT } from 'jose';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const state = vi.hoisted(() => ({
+  execute: null as null | ((query: unknown) => Promise<unknown>),
+  pushes: [] as unknown[],
+  deferred: [] as Promise<unknown>[],
+}));
+vi.mock('@/lib/db', () => ({ db: { execute: (query: unknown) => state.execute!(query) } }));
+vi.mock('@/lib/notifications/admin-ops-push', () => ({ sendAdminOpsPush: async (input: unknown) => { state.pushes.push(input); } }));
+vi.mock('next/server', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/server')>()),
+  after: (task: () => Promise<unknown>) => { state.deferred.push(task()); },
+}));
+
+import { POST } from '@/app/api/webhooks/vonage/voice/[hook]/route';
+
+const APP_ID = '11111111-2222-3333-4444-555555555555';
+const SECRET = 'test-signature-secret-0123456789';
+const { privateKey } = generateKeyPairSync('rsa', {
+  modulusLength: 2048,
+  privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  publicKeyEncoding: { type: 'spki', format: 'pem' },
+});
+
+let pg: PGlite;
+const fetchCalls: { url: string; body: unknown; auth: string | null }[] = [];
+
+async function signed(hook: string, body: unknown, secret = SECRET, search = '') {
+  const raw = JSON.stringify(body);
+  const token = await new SignJWT({ application_id: APP_ID, payload_hash: createHash('sha256').update(raw).digest('hex') })
+    .setProtectedHeader({ alg: 'HS256', typ: 'JWT' }).setIssuedAt().sign(new TextEncoder().encode(secret));
+  return new Request(`https://www.tyrerescue.uk/api/webhooks/vonage/voice/${hook}${search}`, {
+    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: raw,
+  });
+}
+
+const call = (request: Request, hook: string) => POST(request, { params: Promise.resolve({ hook }) });
+
+beforeAll(async () => {
+  pg = new PGlite();
+  const database = drizzle(pg);
+  state.execute = (q) => database.execute(q as Parameters<typeof database.execute>[0]);
+  await pg.exec(readFileSync(resolve('scripts/vonage-phone-calls.sql'), 'utf8'));
+  vi.stubEnv('VONAGE_APPLICATION_ID', APP_ID);
+  vi.stubEnv('VONAGE_PRIVATE_KEY', privateKey);
+  vi.stubEnv('VONAGE_SIGNATURE_SECRET', SECRET);
+  vi.stubEnv('VONAGE_NUMBER', '441312877618');
+  vi.stubEnv('PHONE_STAFF', 'Ahmad=07700900123');
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const headers = new Headers(init?.headers);
+    fetchCalls.push({ url: String(input), body: init?.body ? JSON.parse(String(init.body)) : null, auth: headers.get('authorization') });
+    return new Response(JSON.stringify({ uuid: `leg-${fetchCalls.length}` }), { status: 201 });
+  });
+});
+
+beforeEach(async () => {
+  await pg.exec('DELETE FROM phone_call_legs; DELETE FROM phone_calls;');
+  fetchCalls.length = 0;
+  state.pushes.length = 0;
+  state.deferred.length = 0;
+});
+
+afterAll(async () => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  await pg.close();
+});
+
+describe('Vonage voice webhooks', () => {
+  const answer = { uuid: 'caller-1', conversation_uuid: 'CON-1', from: '447911123456', to: '441312877618' };
+
+  it('answers a signed call and rings the panel and staff through the EU API', async () => {
+    const response = await call(await signed('answer', answer), 'answer');
+    expect(response.status).toBe(200);
+    const ncco = await response.json();
+    expect(ncco[1]).toMatchObject({ action: 'conversation', startOnEnter: false });
+    await Promise.all(state.deferred);
+    expect(fetchCalls).toHaveLength(2);
+    expect(fetchCalls.every((item) => item.url === 'https://api-eu.vonage.com/v1/calls')).toBe(true);
+    expect(fetchCalls.every((item) => item.auth?.startsWith('Bearer ey'))).toBe(true);
+    expect(fetchCalls.map((item) => (item.body as { to: unknown[] }).to[0])).toEqual([
+      { type: 'app', user: 'office' },
+      { type: 'phone', number: '447700900123' },
+    ]);
+  });
+
+  it('refuses anything not signed by Vonage, and rings nobody', async () => {
+    const unsigned = new Request('https://www.tyrerescue.uk/api/webhooks/vonage/voice/answer', {
+      method: 'POST', body: JSON.stringify(answer),
+    });
+    expect((await call(unsigned, 'answer')).status).toBe(503);
+    expect((await call(await signed('answer', answer, 'wrong-secret-0123456789abcdef'), 'answer')).status).toBe(401);
+    const tampered = await signed('answer', answer);
+    const forged = new Request(tampered.url, {
+      method: 'POST', headers: tampered.headers, body: JSON.stringify({ ...answer, from: '449098790000' }),
+    });
+    expect((await call(forged, 'answer')).status).toBe(401);
+    expect(fetchCalls).toHaveLength(0);
+    expect((await pg.query('SELECT count(*)::int AS n FROM phone_calls')).rows[0]).toEqual({ n: 0 });
+  });
+
+  it('has no other hooks', async () => {
+    expect((await call(await signed('nope', {}), 'nope')).status).toBe(404);
+  });
+
+  it('is switched off without its settings', async () => {
+    vi.stubEnv('VONAGE_SIGNATURE_SECRET', '');
+    expect((await call(await signed('answer', answer), 'answer')).status).toBe(503);
+    vi.stubEnv('VONAGE_SIGNATURE_SECRET', SECRET);
+  });
+
+  it('takes events with no reply body', async () => {
+    const response = await call(await signed('event', { uuid: 'unknown-leg', status: 'ringing' }), 'event');
+    expect(response.status).toBe(204);
+  });
+});
