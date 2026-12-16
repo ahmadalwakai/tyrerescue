@@ -4,6 +4,7 @@ import { BookingWizard } from '@/components/booking/BookingWizard';
 import { normalizePostcode, validateUkPostcode } from '@/lib/postcode';
 import { normalizeVrm } from '@/lib/vrm';
 import { resolveBrandFromHeaders } from '@/lib/config/site';
+import { buildPageMetadata } from '@/lib/seo/metadata';
 import type {
   BookingType,
   ServiceType,
@@ -14,26 +15,25 @@ import type { QuoteServiceKey } from '@/types/vehicle';
 
 export async function generateMetadata(): Promise<Metadata> {
   const brand = resolveBrandFromHeaders(await headers());
-  const title =
-    brand.key === 'duke_street_tyres'
-      ? 'Book Mobile Tyre Fitting | Duke Street Tyres'
-      : 'Book Mobile Tyre Fitting Glasgow | Tyre Shop Near Me | Tyre Rescue';
+
+  if (brand.key !== 'duke_street_tyres') {
+    return buildPageMetadata({
+      // Absolute: the title already names the brand, and the root layout's
+      // "%s | Tyre Rescue" template would append it a second time.
+      title: 'Book Mobile Tyre Fitting | Glasgow & Scotland | Tyre Rescue',
+      absoluteTitle: true,
+      description:
+        'Book a mobile tyre fitter anywhere in Scotland. New tyres fitted at your home, workplace or roadside — Glasgow, Edinburgh, Aberdeen, Inverness and beyond.',
+      path: '/book',
+      socialTitle: 'Book Mobile Tyre Fitting | Tyre Rescue',
+    });
+  }
+
+  const title = 'Book Mobile Tyre Fitting | Duke Street Tyres';
   return {
-    // Absolute: the title already names the brand, and the root layout's
-    // "%s | Tyre Rescue" template would append it a second time.
     title: { absolute: title },
     description:
-      brand.key === 'duke_street_tyres'
-        ? 'Book mobile tyre fitting with Duke Street Tyres. Emergency call-out and scheduled fitting across Glasgow, Edinburgh and Dundee using the live shared booking platform.'
-        : 'Book a mobile tyre fitter anywhere in Scotland. New tyres fitted at your home, workplace or roadside — Glasgow, Edinburgh, Aberdeen, Inverness and beyond. Budget to premium brands. Tyre Rescue comes to you.',
-    keywords: brand.key === 'duke_street_tyres' ? undefined : [
-      'book mobile tyre fitting scotland',
-      'book tyre fitter glasgow',
-      'online tyre booking scotland',
-      'book emergency tyre fitting',
-      'mobile tyre fitting appointment',
-      'tyre fitting near me book',
-    ].join(', '),
+      'Book mobile tyre fitting with Duke Street Tyres. Emergency call-out and scheduled fitting across Glasgow, Edinburgh and Dundee using the live shared booking platform.',
     alternates: {
       canonical: `${brand.productionUrl}/book`,
     },
@@ -42,23 +42,17 @@ export async function generateMetadata(): Promise<Metadata> {
     publisher: brand.name,
     metadataBase: new URL(brand.productionUrl),
     openGraph: {
-      title:
-        brand.key === 'duke_street_tyres'
-          ? 'Book Mobile Tyre Fitting | Duke Street Tyres'
-          : 'Book Mobile Tyre Fitting | Tyre Rescue',
+      title,
       url: `${brand.productionUrl}/book`,
       siteName: brand.name,
     },
-    twitter:
-      brand.key === 'duke_street_tyres'
-        ? {
-            card: 'summary_large_image',
-            title,
-            description:
-              'Book mobile tyre fitting with Duke Street Tyres through the shared live dispatch platform.',
-            images: ['/images/home/slide-2.webp'],
-          }
-        : undefined,
+    twitter: {
+      card: 'summary_large_image',
+      title,
+      description:
+        'Book mobile tyre fitting with Duke Street Tyres through the shared live dispatch platform.',
+      images: ['/images/home/slide-2.webp'],
+    },
   };
 }
 

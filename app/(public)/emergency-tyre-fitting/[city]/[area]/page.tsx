@@ -104,7 +104,11 @@ export default async function EmergencyTyreFittingLocalPage({ params }: Emergenc
           { name: 'Home', path: '/' },
           { name: 'Emergency Tyre Fitting', path: '/emergency' },
           {
-            name: `${serviceArea.cityName} ${serviceArea.areaName}`,
+            name: serviceArea.cityName,
+            path: `/emergency-tyre-fitting/${serviceArea.citySlug}`,
+          },
+          {
+            name: serviceArea.areaName,
             path: serviceArea.emergencyPath,
           },
         ])}

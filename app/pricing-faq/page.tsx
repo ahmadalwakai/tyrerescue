@@ -4,16 +4,17 @@ import { JsonLd } from '@/components/seo/JsonLd';
 import { getFAQSchema, getBreadcrumbSchema } from '@/lib/seo/schemas';
 import { parsePricingRules, type PricingRules } from '@/lib/pricing-engine';
 import { buildPricingFaqs } from '@/lib/pricing-faq';
+import { buildPageMetadata } from '@/lib/seo/metadata';
 
 // The answers are written from the live pricing rules. Re-read them hourly.
 export const revalidate = 3600;
 
-export const metadata: Metadata = {
-  title: 'Tyre Fitting Pricing FAQ — TyreRescue',
+export const metadata: Metadata = buildPageMetadata({
+  title: 'Tyre Fitting Pricing FAQ',
   description:
     'Common questions about our mobile tyre fitting prices: what fitting, travel, weekends, weather and emergency callouts cost, and how your quote is made up.',
-  alternates: { canonical: 'https://www.tyrerescue.uk/pricing-faq' },
-};
+  path: '/pricing-faq',
+});
 
 /**
  * The same rules the quote endpoint reads. If the database cannot be reached

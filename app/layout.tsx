@@ -10,7 +10,8 @@ import { FloatingContactBar } from '@/components/ui/FloatingContactBar';
 import { VisitorTracker } from '@/components/VisitorTracker';
 import { PageviewTracker } from '@/components/analytics/PageviewTracker';
 import { JsonLd } from '@/components/seo/JsonLd';
-import { getLocalBusinessSchema, getWebSiteSchema, getOrganizationSchema } from '@/lib/seo/schemas';
+import { getSiteGraphSchema } from '@/lib/seo/schemas';
+import { DEFAULT_OG_IMAGE, SITE_NAME } from '@/lib/seo/metadata';
 import { getSiteUrl, resolveBrandFromHeaders } from '@/lib/config/site';
 import { GA_MEASUREMENT_ID, ADS_CONVERSION_IDS } from '@/lib/analytics/gtag';
 import { GOOGLE_CONSENT_DEFAULT } from '@/lib/analytics/consent';
@@ -32,41 +33,20 @@ const bebasNeue = Bebas_Neue({
   variable: '--font-display',
 });
 
+// Root defaults only. There is deliberately no canonical, og:url or social
+// title here: Next merges metadata shallowly, so values set at the root were
+// inherited by every page that did not override them, which pointed their
+// canonical and share previews at the homepage. Pages set their own through
+// `buildPageMetadata` (lib/seo/metadata.ts); a page without its own social
+// title falls back to its <title> and description.
 export const metadata: Metadata = {
   title: {
-    default: 'Mobile Tyre Fitting Across Scotland | 24/7 | Tyre Rescue',
+    default: 'Mobile Tyre Fitting Scotland | 24/7 | Tyre Rescue',
     template: '%s | Tyre Rescue',
   },
   description:
-    '24/7 mobile tyre fitting, emergency tyre replacement, puncture repair, battery replacement, and roadside assistance across all of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Highlands and Islands. Call 0333 015 2519.',
-  alternates: {
-    canonical: 'https://www.tyrerescue.uk',
-  },
-  keywords: [
-    'mobile tyre fitting glasgow',
-    'mobile tyre fitting near me',
-    'emergency tyre fitting glasgow',
-    'tyre repair near me',
-    'tyres near me',
-    'tyre shop near me',
-    'mobile tyre fitting near me',
-    'tyres glasgow',
-    'mobile tyres near me',
-    'mobile tyre repair near me',
-    'mobile tyre fitters glasgow',
-    'tyre repair glasgow',
-    'puncture repair near me',
-    'mobile tyre fitter glasgow',
-    'mobile tyres glasgow',
-    'mobile tyre repair',
-    'glasgow mobile tyres',
-    'tyre fitting near me',
-    'tyre shop glasgow',
-    'duke street tyres',
-    '24 hour tyre fitting glasgow',
-    'emergency tyre fitting edinburgh',
-    'roadside tyre fitting scotland',
-  ].join(', '),
+    '24/7 mobile tyre fitting, emergency tyre replacement and puncture repair across Scotland. We come to your home, work or roadside. Call 0333 015 2519.',
+  applicationName: 'Tyre Rescue',
   authors: [{ name: 'Tyre Rescue' }],
   creator: 'Tyre Rescue',
   publisher: 'Tyre Rescue',
@@ -77,28 +57,14 @@ export const metadata: Metadata = {
   },
   metadataBase: new URL(getSiteUrl()),
   openGraph: {
-    title: 'Tyre Rescue — 24/7 Mobile Tyre Fitting Across Scotland',
-    description:
-      '24/7 mobile tyre fitting across all of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Highlands and Islands. Emergency tyre replacement, puncture repair, roadside assistance.',
-    url: getSiteUrl(),
-    siteName: 'Tyre Rescue',
+    siteName: SITE_NAME,
     locale: 'en_GB',
     type: 'website',
-    images: [
-      {
-        url: '/images/home/slide-1.webp',
-        width: 1200,
-        height: 630,
-        alt: 'Tyre Rescue mobile tyre fitting service van',
-      },
-    ],
+    images: [{ ...DEFAULT_OG_IMAGE }],
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Tyre Rescue — 24/7 Mobile Tyre Fitting Across Scotland',
-    description:
-      '24/7 mobile tyre fitting across all of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Highlands and Islands. Emergency tyre replacement, puncture repair, roadside assistance.',
-    images: ['/images/home/slide-1.webp'],
+    images: [{ url: DEFAULT_OG_IMAGE.url, alt: DEFAULT_OG_IMAGE.alt }],
   },
   icons: {
     icon: [
@@ -153,13 +119,7 @@ export default async function RootLayout({
         <link rel="preconnect" href="https://www.googletagmanager.com" crossOrigin="" />
         <link rel="dns-prefetch" href="https://www.google-analytics.com" />
         <link rel="dns-prefetch" href="https://widget.trustpilot.com" />
-        {!isDukeStreet ? (
-          <>
-            <JsonLd data={getLocalBusinessSchema()} />
-            <JsonLd data={getWebSiteSchema()} />
-            <JsonLd data={getOrganizationSchema()} />
-          </>
-        ) : null}
+        {!isDukeStreet ? <JsonLd data={getSiteGraphSchema()} /> : null}
         {/* Consent default must be set before gtag.js loads. Inline & minimal. */}
         <script
           dangerouslySetInnerHTML={{

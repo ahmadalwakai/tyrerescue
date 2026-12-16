@@ -12,6 +12,6 @@ export default async function DriverTrackingPage({ params }: PageProps) {
 }
 
 export const metadata = {
-  title: 'Driver Tracking | Tyre Rescue',
+  title: 'Driver Tracking',
   robots: { index: false, follow: false },
 };
