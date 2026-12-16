@@ -6,8 +6,8 @@ import type { Ncco } from './ncco';
 export interface VoiceApi {
   /** Rings a phone or the panel user. Returns the new leg's uuid. */
   createCall(body: CreateCallBody): Promise<string>;
-  /** Ends a leg. A leg that has already ended is not an error. */
-  hangup(legUuid: string): Promise<void>;
+  /** Ends a leg. False when it had already ended; any other refusal is an error. */
+  hangup(legUuid: string): Promise<boolean>;
   /** Moves a leg on to a new NCCO, e.g. the caller to voicemail. */
   transfer(legUuid: string, ncco: Ncco): Promise<void>;
   /** Downloads a recording or transcription Vonage made for us. */
@@ -32,6 +32,16 @@ export class VonageApiError extends Error {
   constructor(readonly status: number, readonly operation: string) {
     super(`Vonage ${operation} failed with HTTP ${status}`);
   }
+}
+
+/** Vonage turned the request down: nothing happened on their side (unlike a timeout or a 5xx). */
+export function isRejected(error: unknown): boolean {
+  return error instanceof VonageApiError && error.status >= 400 && error.status < 500;
+}
+
+/** The leg is not there to act on any more: it has ended. */
+export function isGoneLeg(error: unknown): boolean {
+  return error instanceof VonageApiError && [400, 404, 409, 410].includes(error.status);
 }
 
 const TIMEOUT_MS = 8000;
@@ -66,9 +76,10 @@ export function vonageVoiceApi(config: PhoneConfig): VoiceApi {
           method: 'PUT',
           body: JSON.stringify({ action: 'hangup' }),
         });
+        return true;
       } catch (error) {
-        // A leg that has already gone answers 4xx; nothing left to end.
-        if (error instanceof VonageApiError && error.status >= 400 && error.status < 500) return;
+        // Not there any more: nothing left to end. A 401 or 429 is a real failure.
+        if (isGoneLeg(error)) return false;
         throw error;
       }
     },

@@ -5,7 +5,7 @@ import {
   voicemailNcco, type Ncco,
 } from './ncco';
 import * as store from './store';
-import type { VoiceApi } from './vonage-api';
+import { isGoneLeg, isRejected, type VoiceApi } from './vonage-api';
 
 /**
  * What happens on each webhook from Vonage. The routes check the signature
@@ -19,7 +19,19 @@ export interface FlowDeps {
   push: (input: AdminOpsPushInput) => Promise<unknown>;
   /** Runs work after the response has gone (next/server `after` in production). */
   defer: (task: () => Promise<void>) => void;
+  /** Waits. Tests pass one that returns at once. */
+  sleep?: (ms: number) => Promise<void>;
 }
+
+function wait(deps: FlowDeps, ms: number): Promise<void> {
+  return deps.sleep ? deps.sleep(ms) : new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** A number that calls this often within two minutes rings the panel only. */
+const REPEAT_CALLS = 3;
+const REPEAT_WINDOW_SECONDS = 120;
+/** Longer than any ring leg can ring (ringing_timer), with room for late events. */
+const RING_GRACE_SECONDS = 20;
 
 type Body = Record<string, unknown>;
 type Query = Record<string, string | undefined>;
@@ -47,54 +59,81 @@ export async function handleAnswer(deps: FlowDeps, body: Body): Promise<Ncco> {
 
 async function answerInbound(deps: FlowDeps, body: Body, legUuid: string): Promise<Ncco> {
   const { config } = deps;
+  const from = str(body.from);
+  const fromNumber = normaliseUkNumber(from);
+  // Our own number calling in is one of our legs coming back (a staff mobile
+  // that diverts to this line). Ringing everyone again would go round and round.
+  if (fromNumber && fromNumber === normaliseUkNumber(config.number)) return [];
+
   const call = await store.createCall({
     direction: 'inbound',
     callerLegUuid: legUuid,
     conversationUuid: str(body.conversation_uuid),
-    from: str(body.from),
+    from,
     to: str(body.to),
   });
+  // The caller had already hung up by the time we got here.
+  if (call.ended) return [];
   // A repeated answer webhook must not ring everyone a second time.
   if (!call.inserted) return callerWaitNcco(config, call.id);
 
-  const ringing = config.staff.filter((member) => member.rings);
+  // Never ring the phone that is calling (a staff mobile diverting here would
+  // loop), and a number calling again and again rings the panel only.
+  const repeating = from !== null && (await store.countRecentCallsFrom(from, REPEAT_WINDOW_SECONDS)) >= REPEAT_CALLS;
+  const ringing = repeating ? [] : config.staff.filter((member) => member.rings && member.number !== fromNumber);
   const slots: store.LegSlot[] = [
     { slot: 'panel', kind: 'panel' },
     ...ringing.map((member) => ({ slot: `mobile:${member.id}`, kind: 'mobile' as const, staffId: member.id })),
   ];
   // Saved before anything rings, so the voicemail check counts every leg.
   await store.addLegSlots(call.id, slots);
-  const from = str(body.from);
 
   deps.defer(async () => {
-    await Promise.all(slots.map(async (slot) => {
-      try {
-        const member = ringing.find((item) => item.id === slot.staffId);
-        const uuid = slot.kind === 'panel'
-          ? await deps.api.createCall({
-            to: [{ type: 'app', user: PANEL_USER }],
-            from: { type: 'phone', number: config.number },
-            answer_url: [webhookUrl(config, 'leg-answer', { call: call.id, slot: slot.slot })],
-            event_url: [webhookUrl(config, 'event', { call: call.id, slot: slot.slot, kind: slot.kind })],
-            ringing_timer: config.ringSeconds,
-          })
-          : await deps.api.createCall({
-            to: [{ type: 'phone', number: member!.number }],
-            from: { type: 'phone', number: config.number },
-            ncco: mobileWhisperNcco(config, call.id, member!.id, from, 'ring'),
-            event_url: [webhookUrl(config, 'event', { call: call.id, slot: slot.slot, kind: slot.kind, staff: member!.id })],
-            ringing_timer: config.ringSeconds,
-          });
-        await store.setLegUuid(call.id, slot.slot, uuid);
-      } catch (error) {
-        logFailure(`ringing ${slot.kind}`, error);
-        await store.markLegFailed(call.id, slot.slot);
-        await sendToVoicemailIfUnanswered(deps, call.id);
-      }
-    }));
+    await Promise.all(slots.map((slot) => ringLeg(deps, call.id, slot, from)));
   });
 
   return callerWaitNcco(config, call.id);
+}
+
+async function ringLeg(deps: FlowDeps, callId: string, slot: store.LegSlot, from: string | null): Promise<void> {
+  const { config } = deps;
+  const member = config.staff.find((item) => item.id === slot.staffId);
+  if (slot.kind === 'mobile' && !member) {
+    await store.markLegNotStarted(callId, slot.slot);
+    await sendToVoicemailIfUnanswered(deps, callId);
+    return;
+  }
+  try {
+    const uuid = slot.kind === 'panel' || !member
+      ? await deps.api.createCall({
+        to: [{ type: 'app', user: PANEL_USER }],
+        from: { type: 'phone', number: config.number },
+        answer_url: [webhookUrl(config, 'leg-answer', { call: callId, slot: slot.slot })],
+        event_url: [webhookUrl(config, 'event', { call: callId, slot: slot.slot, kind: slot.kind })],
+        ringing_timer: config.ringSeconds,
+      })
+      : await deps.api.createCall({
+        to: [{ type: 'phone', number: member.number }],
+        from: { type: 'phone', number: config.number },
+        ncco: mobileWhisperNcco(config, callId, member.id, from, 'ring'),
+        event_url: [webhookUrl(config, 'event', { call: callId, slot: slot.slot, kind: slot.kind, staff: member.id })],
+        ringing_timer: config.ringSeconds,
+      });
+    await store.setLegUuid(callId, slot.slot, uuid);
+    return;
+  } catch (error) {
+    logFailure(`ringing ${slot.kind}`, error);
+    if (isRejected(error)) {
+      await store.markLegNotStarted(callId, slot.slot);
+    } else {
+      // A timeout or a 5xx: Vonage may have rung it anyway, and then its events
+      // come as usual. If none have come by the time it would have stopped
+      // ringing, it never started.
+      await wait(deps, (config.ringSeconds + 5) * 1000);
+      if (!(await store.markLegNotStartedIfSilent(callId, slot.slot))) return;
+    }
+  }
+  await sendToVoicemailIfUnanswered(deps, callId);
 }
 
 async function dialFromPanel(deps: FlowDeps, body: Body, legUuid: string): Promise<Ncco> {
@@ -107,6 +146,7 @@ async function dialFromPanel(deps: FlowDeps, body: Body, legUuid: string): Promi
     from: deps.config.number,
     to,
   });
+  if (call.ended) return [];
   await store.addLegSlots(call.id, [{ slot: 'callee', kind: 'callee' }]);
   return dialOutNcco(deps.config, call.id, to);
 }
@@ -163,8 +203,27 @@ export async function handleEvent(deps: FlowDeps, query: Query, body: Body): Pro
 
   // The application's own events: the customer's leg, or the panel's leg when it dials.
   if (!uuid || !store.TERMINAL_LEG_STATUSES.has(status)) return;
-  const call = await store.findCallByCallerLeg(uuid);
-  if (!call) return;
+  let call = await store.findCallByCallerLeg(uuid);
+  if (!call) {
+    // The caller hung up while the answer webhook was still on its way (a slow
+    // start). Saved as a missed call so that webhook, when it lands, rings nobody.
+    const from = str(body.from);
+    if (!from || !/^\+?\d{7,15}$/.test(from)) return;
+    const saved = await store.recordEarlyEnd({
+      callerLegUuid: uuid, conversationUuid: str(body.conversation_uuid), from, to: str(body.to),
+      duration: body.duration, price: body.price,
+    });
+    if (saved) {
+      await deps.push({
+        kind: 'phone_missed',
+        title: 'Missed call',
+        body: `${callerLabel(from)} hung up before anyone could answer.`,
+      });
+      return;
+    }
+    call = await store.findCallByCallerLeg(uuid);
+    if (!call) return;
+  }
   const finished = await store.finishCall(call.id, { duration: body.duration, price: body.price });
   if (!finished) return;
   await hangUpOpenLegs(deps, call.id);
@@ -214,19 +273,43 @@ async function legEvent(
 
 async function sendToVoicemailIfUnanswered(deps: FlowDeps, callId: string): Promise<void> {
   const voicemail = await store.startVoicemailIfUnanswered(callId);
-  if (!voicemail) return;
-  try {
-    await deps.api.transfer(voicemail.callerLegUuid, voicemailNcco(deps.config, callId));
-  } catch (error) {
-    // The caller hung up in the same moment; the call ends as missed.
-    logFailure('sending the caller to voicemail', error);
-  }
+  if (voicemail) await startVoicemail(deps, callId, voicemail);
+}
+
+async function startVoicemail(deps: FlowDeps, callId: string, voicemail: { callerLegUuid: string; from: string | null }): Promise<void> {
+  const moved = await moveToVoicemail(deps, callId, voicemail.callerLegUuid);
   await deps.push({
     kind: 'phone_missed',
     title: 'Missed call',
-    body: `${callerLabel(voicemail.from)}: nobody answered, sent to voicemail.`,
+    body: `${callerLabel(voicemail.from)}: nobody answered${moved ? ', sent to voicemail' : ''}.`,
     data: { callId },
   });
+}
+
+/** True when the caller is now in voicemail. Never leaves them listening to ringing. */
+async function moveToVoicemail(deps: FlowDeps, callId: string, callerLegUuid: string): Promise<boolean> {
+  const attempts = 3;
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      await deps.api.transfer(callerLegUuid, voicemailNcco(deps.config, callId));
+      return true;
+    } catch (error) {
+      // The caller hung up in the same moment: nobody to move.
+      if (isGoneLeg(error)) return false;
+      logFailure(`sending the caller to voicemail (try ${attempt})`, error);
+      if (attempt < attempts) await wait(deps, attempt * 1500);
+    }
+  }
+  // Vonage will not move them: end the call rather than let it ring on forever.
+  await deps.api.hangup(callerLegUuid).catch((error) => logFailure('ending the caller leg', error));
+  return false;
+}
+
+/** Ends the customer's leg when nobody of ours is left on an answered call. */
+async function endIfAlone(deps: FlowDeps, callId: string): Promise<void> {
+  const call = await store.findCall(callId);
+  if (!call || call.ended || call.status !== 'answered') return;
+  if (!(await store.hasOpenAgentLegs(callId))) await hangUpCaller(deps, callId);
 }
 
 async function hangUpCaller(deps: FlowDeps, callId: string): Promise<void> {
@@ -297,6 +380,8 @@ export async function handleTranscription(deps: FlowDeps, query: Query, body: Bo
     }
   }
   await store.saveVoicemailTranscript(call.id, status, text);
+  // Vonage may send this webhook more than once: one alert per message.
+  if (!(await store.claimVoicemailAlert(call.id))) return;
   await deps.push({
     kind: 'phone_voicemail',
     title: `Voicemail from ${callerLabel(call.from)}`,
@@ -327,7 +412,62 @@ export async function transferToStaff(deps: FlowDeps, callId: string, staffId: s
     });
     await store.setLegUuid(callId, slot, uuid);
   } catch (error) {
-    await store.markLegFailed(callId, slot);
+    if (isRejected(error)) {
+      await store.markLegNotStarted(callId, slot);
+      await endIfAlone(deps, callId);
+    } else {
+      // Unclear whether it rang. An open transfer leg keeps the customer on, so
+      // once it would have stopped ringing, a leg we never heard from is let go.
+      deps.defer(async () => {
+        await wait(deps, 35_000);
+        if (await store.markLegNotStartedIfSilent(callId, slot)) await endIfAlone(deps, callId);
+      });
+    }
     throw error;
   }
+}
+
+// ---------------------------------------------------------------------------
+// The sweep: puts right what a lost webhook or a failed Vonage request left
+// hanging. Runs every minute from the cron, and while the panel is open.
+
+export interface SweepResult {
+  sentToVoicemail: number;
+  callersEnded: number;
+  closed: number;
+}
+
+export async function sweepStuckCalls(deps: FlowDeps): Promise<SweepResult> {
+  const result: SweepResult = { sentToVoicemail: 0, callersEnded: 0, closed: 0 };
+
+  // Ringing for longer than any leg can ring: give up on the legs, go to voicemail.
+  for (const callId of await store.stuckRingingCallIds(deps.config.ringSeconds + RING_GRACE_SECONDS)) {
+    const legs = await store.closeRingLegs(callId);
+    await Promise.all(legs.map((leg) => (leg.legUuid
+      ? deps.api.hangup(leg.legUuid).catch((error) => logFailure('stopping a stuck leg', error))
+      : Promise.resolve())));
+    const voicemail = await store.startVoicemailIfUnanswered(callId);
+    if (voicemail) {
+      await startVoicemail(deps, callId, voicemail);
+      result.sentToVoicemail += 1;
+    }
+  }
+
+  // In voicemail for longer than a message can last (180 s), or answered with
+  // nobody of ours on it for a minute: end the customer's leg.
+  for (const call of await store.strandedCallerLegs({ voicemailSeconds: 300, aloneSeconds: 60 })) {
+    const hungUp = await deps.api.hangup(call.callerLegUuid).catch((error: unknown) => {
+      logFailure('ending a stranded caller', error);
+      return null;
+    });
+    // Already gone at Vonage, so its last event never reached us: close it here.
+    if (hungUp === false) await store.finishCall(call.id, { duration: null, price: null });
+    if (hungUp !== null) result.callersEnded += 1;
+  }
+
+  // Still open after hours: the events that would have closed them never came.
+  for (const callId of await store.staleOpenCallIds(4)) {
+    if (await store.finishCall(callId, { duration: null, price: null })) result.closed += 1;
+  }
+  return result;
 }

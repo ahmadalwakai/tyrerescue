@@ -82,8 +82,9 @@ export async function verifyVonageWebhook(
       clockTolerance: 60,
     });
     if (payload.application_id !== undefined && payload.application_id !== config.applicationId) return 'invalid';
+    // Every webhook of ours is a POST with a body, so the token must vouch for it.
     const hash = typeof payload.payload_hash === 'string' ? payload.payload_hash : null;
-    if (hash && !sameHex(hash, createHash('sha256').update(rawBody).digest('hex'))) return 'invalid';
+    if (!hash || !sameHex(hash, createHash('sha256').update(rawBody).digest('hex'))) return 'invalid';
     return 'ok';
   } catch {
     return 'invalid';

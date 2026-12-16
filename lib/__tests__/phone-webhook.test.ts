@@ -84,10 +84,29 @@ describe('Vonage voice webhooks', () => {
     expect(fetchCalls).toHaveLength(2);
     expect(fetchCalls.every((item) => item.url === 'https://api-eu.vonage.com/v1/calls')).toBe(true);
     expect(fetchCalls.every((item) => item.auth?.startsWith('Bearer ey'))).toBe(true);
-    expect(fetchCalls.map((item) => (item.body as { to: unknown[] }).to[0])).toEqual([
+    // Both legs ring at once, so the order they reach Vonage in is not fixed.
+    expect(fetchCalls.map((item) => (item.body as { to: unknown[] }).to[0])).toEqual(expect.arrayContaining([
       { type: 'app', user: 'office' },
       { type: 'phone', number: '447700900123' },
-    ]);
+    ]));
+  });
+
+  it('acts on the call, leg and staff in a webhook url only as we signed them', async () => {
+    await call(await signed('answer', answer), 'answer');
+    await Promise.all(state.deferred);
+    const panel = fetchCalls.find((item) => (item.body as { to: { type: string }[] }).to[0].type === 'app')!;
+    const legAnswer = new URL((panel.body as { answer_url: string[] }).answer_url[0]);
+    expect(legAnswer.searchParams.get('sig')).toBeTruthy();
+    // Pointed at Ahmad's mobile slot instead of the panel's: refused, and the call stays ringing.
+    const moved = new URLSearchParams(legAnswer.search);
+    moved.set('slot', 'mobile:ahmad');
+    expect((await call(await signed('leg-answer', { uuid: 'leg-1' }, SECRET, `?${moved}`), 'leg-answer')).status).toBe(401);
+    expect((await pg.query('SELECT status FROM phone_calls')).rows[0]).toEqual({ status: 'ringing' });
+    const ok = await call(await signed('leg-answer', { uuid: 'leg-1' }, SECRET, legAnswer.search), 'leg-answer');
+    expect(ok.status).toBe(200);
+    expect((await ok.json())[0]).toMatchObject({ action: 'conversation', startOnEnter: true });
+    // Let the "stop the other legs" step finish inside this test.
+    await Promise.all(state.deferred);
   });
 
   it('refuses anything not signed by Vonage, and rings nobody', async () => {

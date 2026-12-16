@@ -3,6 +3,8 @@ import { handleVonageWebhook, VONAGE_HOOKS, type VonageHook } from '@/lib/phone/
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+// A ring leg whose start was unclear is checked again once it would have stopped ringing (up to 65 s).
+export const maxDuration = 90;
 
 /** Vonage voice webhooks: answer, event, leg-answer, input, recording, transcription. */
 export async function POST(request: Request, context: { params: Promise<{ hook: string }> }) {

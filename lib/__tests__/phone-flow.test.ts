@@ -4,17 +4,17 @@ import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AdminOpsPushInput } from '@/lib/notifications/admin-ops-push';
-import type { PhoneConfig } from '@/lib/phone/config';
+import { webhookUrl, type PhoneConfig } from '@/lib/phone/config';
 
 const state = vi.hoisted(() => ({ execute: null as null | ((query: unknown) => Promise<unknown>) }));
 vi.mock('@/lib/db', () => ({ db: { execute: (query: unknown) => state.execute!(query) } }));
 
 import {
-  handleAnswer, handleEvent, handleInput, handleLegAnswer, handleRecording, handleTranscription, transferToStaff,
-  TransferError, transcriptText, type FlowDeps,
+  handleAnswer, handleEvent, handleInput, handleLegAnswer, handleRecording, handleTranscription, sweepStuckCalls,
+  transferToStaff, TransferError, transcriptText, type FlowDeps,
 } from '@/lib/phone/flow';
 import { listCalls } from '@/lib/phone/store';
-import type { CreateCallBody, VoiceApi } from '@/lib/phone/vonage-api';
+import { VonageApiError, type CreateCallBody, type VoiceApi } from '@/lib/phone/vonage-api';
 
 let pg: PGlite;
 
@@ -41,7 +41,15 @@ interface Harness {
   pushes: AdminOpsPushInput[];
   /** Runs what the routes would have run after responding. */
   flush: () => Promise<void>;
+  /** Vonage turns down ringing these (an app user, or a number). */
   failFor: Set<string>;
+  /** Ringing these times out: unclear whether Vonage rang them. */
+  unclear: Set<string>;
+  /** HTTP statuses the next transfers fail with, in turn. */
+  transferErrors: number[];
+  transferTries: number;
+  /** Legs Vonage no longer has. */
+  goneLegs: Set<string>;
 }
 
 function harness(): Harness {
@@ -51,18 +59,31 @@ function harness(): Harness {
   const pushes: AdminOpsPushInput[] = [];
   const pending: (() => Promise<void>)[] = [];
   const failFor = new Set<string>();
+  const unclear = new Set<string>();
+  const goneLegs = new Set<string>();
   let counter = 0;
+  const h = { transferErrors: [] as number[], transferTries: 0 };
   const api: VoiceApi = {
     async createCall(body) {
       const target = body.to[0];
       const key = target.type === 'app' ? 'app' : target.number;
-      if (failFor.has(key)) throw new Error('vonage said no');
+      if (failFor.has(key)) throw new VonageApiError(400, 'create call');
+      if (unclear.has(key)) throw new Error('The operation was aborted due to timeout');
       created.push(body);
       counter += 1;
       return `leg-${key}-${counter}`;
     },
-    async hangup(uuid) { hungUp.push(uuid); },
-    async transfer(uuid, ncco) { transfers.push({ uuid, ncco }); },
+    async hangup(uuid) {
+      if (goneLegs.has(uuid)) return false;
+      hungUp.push(uuid);
+      return true;
+    },
+    async transfer(uuid, ncco) {
+      h.transferTries += 1;
+      const status = h.transferErrors.shift();
+      if (status) throw new VonageApiError(status, 'transfer');
+      transfers.push({ uuid, ncco });
+    },
     async fetchFile() {
       return new Response(JSON.stringify({ channels: [{ transcript: [{ sentence: 'Hi, flat tyre on the M8.' }, { sentence: 'Call me back.' }] }] }));
     },
@@ -73,8 +94,11 @@ function harness(): Harness {
       api,
       push: async (input) => { pushes.push(input); },
       defer: (task) => { pending.push(task); },
+      sleep: async () => undefined,
     },
-    created, hungUp, transfers, pushes, failFor,
+    created, hungUp, transfers, pushes, failFor, unclear, goneLegs,
+    get transferErrors() { return h.transferErrors; },
+    get transferTries() { return h.transferTries; },
     flush: async () => { while (pending.length) await pending.shift()!(); },
   };
 }
@@ -283,6 +307,181 @@ describe('an inbound call', () => {
     expect(h.hungUp).not.toContain('caller-1');
     await legEvent(h, transfer, 'leg-447700900789-4', 'completed');
     expect(h.hungUp).toContain('caller-1');
+  });
+});
+
+describe('when something goes wrong', () => {
+  const ahmadEvent = (callId: string) => query(webhookUrl(config, 'event', { call: callId, slot: 'mobile:ahmad', kind: 'mobile', staff: 'ahmad' }));
+
+  it('still joins whoever answered when Vonage repeats their webhook', async () => {
+    const h = harness();
+    const { callId } = await ringInbound(h);
+    const first = await handleInput(h.deps, { call: callId, staff: 'ahmad', mode: 'ring' }, { dtmf: { digits: '1' } });
+    const retry = await handleInput(h.deps, { call: callId, staff: 'ahmad', mode: 'ring' }, { dtmf: { digits: '1' } });
+    expect(retry).toEqual(first);
+    expect(first[0]).toMatchObject({ action: 'conversation', startOnEnter: true });
+    expect(JSON.stringify(await handleInput(h.deps, { call: callId, staff: 'sam', mode: 'ring' }, { dtmf: { digits: '1' } })))
+      .toContain('already been answered');
+    expect((await callRow(callId)).answered_by).toBe('Ahmad');
+  });
+
+  it('keeps the customer with a mobile whose ringing looked failed but went through', async () => {
+    const h = harness();
+    h.unclear.add('447700900123');
+    const { callId } = await ringInbound(h);
+    // Ringing Ahmad timed out and nothing came back for his leg, so it was given up on...
+    expect(h.created).toHaveLength(2);
+    expect(h.transfers).toHaveLength(0);
+    // ...but his phone did ring, and he takes the call.
+    const join = await handleInput(h.deps, { call: callId, staff: 'ahmad', mode: 'ring' }, { dtmf: { digits: '1' } });
+    expect(join[0]).toMatchObject({ action: 'conversation', startOnEnter: true });
+    await h.flush();
+    const [panel, sam] = h.created;
+    await legEvent(h, panel, 'leg-app-1', 'cancelled');
+    await legEvent(h, sam, 'leg-447700900456-2', 'cancelled');
+    expect(h.hungUp).not.toContain('caller-1');
+    expect(h.transfers).toHaveLength(0);
+  });
+
+  it('waits for a leg it had given up on once Vonage reports on it', async () => {
+    const h = harness();
+    h.unclear.add('447700900123');
+    const { callId } = await ringInbound(h);
+    await handleEvent(h.deps, ahmadEvent(callId), { uuid: 'late-ahmad', status: 'ringing' });
+    const [panel, sam] = h.created;
+    await legEvent(h, panel, 'leg-app-1', 'timeout');
+    await legEvent(h, sam, 'leg-447700900456-2', 'timeout');
+    expect(h.transfers).toHaveLength(0);
+    await handleEvent(h.deps, ahmadEvent(callId), { uuid: 'late-ahmad', status: 'timeout' });
+    expect(h.transfers.map((item) => item.uuid)).toEqual(['caller-1']);
+  });
+
+  it('ends the call rather than leave the caller ringing when Vonage will not move them to voicemail', async () => {
+    const h = harness();
+    h.transferErrors.push(503, 429, 503);
+    await ringInbound(h);
+    const [panel, ahmad, sam] = h.created;
+    await legEvent(h, panel, 'leg-app-1', 'timeout');
+    await legEvent(h, ahmad, 'leg-447700900123-2', 'timeout');
+    await legEvent(h, sam, 'leg-447700900456-3', 'timeout');
+    expect(h.transferTries).toBe(3);
+    expect(h.hungUp).toEqual(['caller-1']);
+    expect(h.pushes).toEqual([expect.objectContaining({ kind: 'phone_missed', body: '07911 123456: nobody answered.' })]);
+  });
+
+  it('does not retry voicemail for a caller who has already gone', async () => {
+    const h = harness();
+    h.transferErrors.push(404);
+    await ringInbound(h);
+    const [panel, ahmad, sam] = h.created;
+    await legEvent(h, panel, 'leg-app-1', 'timeout');
+    await legEvent(h, ahmad, 'leg-447700900123-2', 'timeout');
+    await legEvent(h, sam, 'leg-447700900456-3', 'timeout');
+    expect(h.transferTries).toBe(1);
+    expect(h.hungUp).toEqual([]);
+  });
+
+  it('never rings the phone that is calling, and drops our own number calling back in', async () => {
+    const h = harness();
+    // A staff mobile diverting to this line shows our number: ringing everyone again would loop.
+    expect(await handleAnswer(h.deps, { ...inbound('loop-1'), from: '441312877618' })).toEqual([]);
+    await h.flush();
+    expect(h.created).toHaveLength(0);
+    expect(await callRow()).toBeUndefined();
+    await handleAnswer(h.deps, { ...inbound('staff-1'), from: '447700900123' });
+    await h.flush();
+    expect(h.created.map((body) => body.to[0])).toEqual([
+      { type: 'app', user: 'office' },
+      { type: 'phone', number: '447700900456' },
+    ]);
+  });
+
+  it('rings only the panel for a number calling again and again', async () => {
+    const h = harness();
+    await handleAnswer(h.deps, inbound('again-1'));
+    await handleAnswer(h.deps, inbound('again-2'));
+    await h.flush();
+    expect(h.created).toHaveLength(6);
+    await handleAnswer(h.deps, inbound('again-3'));
+    await h.flush();
+    expect(h.created.slice(6).map((body) => body.to[0])).toEqual([{ type: 'app', user: 'office' }]);
+  });
+
+  it('rings nobody for a caller who hung up before the call was saved', async () => {
+    const h = harness();
+    await handleEvent(h.deps, {}, {
+      uuid: 'quick-1', status: 'completed', direction: 'inbound', from: '447911123456', to: '441312877618', conversation_uuid: 'CON-q',
+    });
+    expect(h.pushes).toEqual([expect.objectContaining({ kind: 'phone_missed', body: '07911 123456 hung up before anyone could answer.' })]);
+    expect(await handleAnswer(h.deps, inbound('quick-1'))).toEqual([]);
+    await h.flush();
+    expect(h.created).toHaveLength(0);
+    expect(await callRow()).toMatchObject({ status: 'missed', caller_leg_uuid: 'quick-1' });
+  });
+
+  it('sends one voicemail alert however often Vonage repeats the transcript', async () => {
+    const h = harness();
+    h.failFor.add('app');
+    h.failFor.add('447700900123');
+    h.failFor.add('447700900456');
+    const { callId } = await ringInbound(h);
+    const transcript = { status: 'transcribed', transcription_url: 'https://api-eu-3.vonage.com/v1/files/tr-1' };
+    await handleTranscription(h.deps, { call: callId }, transcript);
+    await handleTranscription(h.deps, { call: callId }, transcript);
+    expect(h.pushes.filter((push) => push.kind === 'phone_voicemail')).toHaveLength(1);
+  });
+});
+
+describe('the sweep', () => {
+  it('moves a caller left ringing to voicemail when the ring legs never reported back', async () => {
+    const h = harness();
+    const { callId } = await ringInbound(h);
+    await pg.query(`UPDATE phone_calls SET started_at = now() - interval '2 minutes' WHERE id = $1`, [callId]);
+    expect(await sweepStuckCalls(h.deps)).toEqual({ sentToVoicemail: 1, callersEnded: 0, closed: 0 });
+    expect(h.transfers.map((item) => item.uuid)).toEqual(['caller-1']);
+    expect(h.hungUp.sort()).toEqual(['leg-447700900123-2', 'leg-447700900456-3', 'leg-app-1'].sort());
+    expect((await callRow(callId)).status).toBe('voicemail');
+    // Nothing left to do the second time round.
+    expect(await sweepStuckCalls(h.deps)).toEqual({ sentToVoicemail: 0, callersEnded: 0, closed: 0 });
+  });
+
+  it('leaves a call alone while it is still ringing normally', async () => {
+    const h = harness();
+    await ringInbound(h);
+    expect(await sweepStuckCalls(h.deps)).toEqual({ sentToVoicemail: 0, callersEnded: 0, closed: 0 });
+    expect(h.transfers).toHaveLength(0);
+  });
+
+  it('ends a caller stuck in voicemail, or left alone on an answered call', async () => {
+    const h = harness();
+    const stuck = await ringInbound(h, 'caller-a');
+    await pg.query(`UPDATE phone_calls SET status = 'voicemail', voicemail_at = now() - interval '10 minutes' WHERE id = $1`, [stuck.callId]);
+    const alone = await ringInbound(h, 'caller-b');
+    await handleLegAnswer(h.deps, { call: alone.callId, slot: 'panel' });
+    await pg.query(`UPDATE phone_call_legs SET status = 'completed', ended_at = now() - interval '2 minutes' WHERE call_id = $1`, [alone.callId]);
+    // The voicemail caller had in fact gone; their last event never reached us.
+    h.goneLegs.add('caller-a');
+    expect(await sweepStuckCalls(h.deps)).toEqual({ sentToVoicemail: 0, callersEnded: 2, closed: 0 });
+    expect(h.hungUp).toContain('caller-b');
+    expect((await callRow(stuck.callId)).ended_at).not.toBeNull();
+  });
+
+  it('keeps a caller on while one of ours is still on the call', async () => {
+    const h = harness();
+    const { callId } = await ringInbound(h);
+    await handleLegAnswer(h.deps, { call: callId, slot: 'panel' });
+    await pg.query(`UPDATE phone_calls SET answered_at = now() - interval '10 minutes' WHERE id = $1`, [callId]);
+    expect(await sweepStuckCalls(h.deps)).toEqual({ sentToVoicemail: 0, callersEnded: 0, closed: 0 });
+    expect(h.hungUp).not.toContain('caller-1');
+  });
+
+  it('closes calls still open after hours', async () => {
+    const h = harness();
+    const { callId } = await ringInbound(h);
+    await handleLegAnswer(h.deps, { call: callId, slot: 'panel' });
+    await pg.query(`UPDATE phone_calls SET started_at = now() - interval '5 hours' WHERE id = $1`, [callId]);
+    expect(await sweepStuckCalls(h.deps)).toEqual({ sentToVoicemail: 0, callersEnded: 0, closed: 1 });
+    expect((await callRow(callId)).status).toBe('completed');
   });
 });
 

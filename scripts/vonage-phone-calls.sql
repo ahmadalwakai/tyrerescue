@@ -29,6 +29,9 @@ CREATE TABLE IF NOT EXISTS phone_calls (
   voicemail_seconds integer,
   voicemail_transcript text,
   voicemail_transcript_status varchar(24),
+  -- When the caller was moved to voicemail, and when staff were told about the message.
+  voicemail_at timestamptz,
+  voicemail_alerted_at timestamptz,
   handled_at timestamptz,
   handled_by varchar(80),
   updated_at timestamptz NOT NULL DEFAULT clock_timestamp()

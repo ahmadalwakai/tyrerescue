@@ -3,8 +3,8 @@ import { SignJWT, importSPKI, jwtVerify } from 'jose';
 import { describe, expect, it } from 'vitest';
 import { createAppJwt, createPanelUserJwt, verifyVonageWebhook } from '@/lib/phone/auth';
 import {
-  formatUkNumber, getPhoneConfig, isDiallableUkNumber, isVonageApiUrl, normaliseUkNumber, parseRingSeconds, parseStaff,
-  webhookUrl, type PhoneConfig,
+  formatUkNumber, getPhoneConfig, isDiallableUkNumber, isOurWebhookQuery, isVonageApiUrl, normaliseUkNumber,
+  parseRingSeconds, parseStaff, webhookUrl, type PhoneConfig,
 } from '@/lib/phone/config';
 import { spokenNumber, voicemailNcco } from '@/lib/phone/ncco';
 
@@ -93,8 +93,20 @@ describe('phone config', () => {
   });
 
   it('builds webhook urls and only trusts Vonage hosts', () => {
-    expect(webhookUrl(config(), 'input', { call: 'c1', staff: 'ahmad' }))
-      .toBe('https://www.tyrerescue.uk/api/webhooks/vonage/voice/input?call=c1&staff=ahmad');
+    const url = new URL(webhookUrl(config(), 'input', { call: 'c1', staff: 'ahmad' }));
+    expect(`${url.origin}${url.pathname}`).toBe('https://www.tyrerescue.uk/api/webhooks/vonage/voice/input');
+    const signedQuery = Object.fromEntries(url.searchParams.entries());
+    expect(signedQuery).toMatchObject({ call: 'c1', staff: 'ahmad' });
+    expect(signedQuery.sig).toMatch(/^[\w-]{32}$/);
+    // The query is ours only as we signed it: not altered, not moved to another hook, not unsigned.
+    expect(isOurWebhookQuery(config(), 'input', signedQuery)).toBe(true);
+    expect(isOurWebhookQuery(config(), 'input', { ...signedQuery, staff: 'sam' })).toBe(false);
+    expect(isOurWebhookQuery(config(), 'leg-answer', signedQuery)).toBe(false);
+    expect(isOurWebhookQuery(config(), 'input', { call: 'c1', staff: 'ahmad' })).toBe(false);
+    expect(isOurWebhookQuery({ signatureSecret: 'another-secret-0123456789' }, 'input', signedQuery)).toBe(false);
+    // The application's own answer and event urls carry no query.
+    expect(isOurWebhookQuery(config(), 'answer', {})).toBe(true);
+    expect(webhookUrl(config(), 'answer')).toBe('https://www.tyrerescue.uk/api/webhooks/vonage/voice/answer');
     expect(isVonageApiUrl('https://api.nexmo.com/v1/files/abc')).toBe(true);
     expect(isVonageApiUrl('https://api-eu-3.vonage.com/v1/files/abc')).toBe(true);
     expect(isVonageApiUrl('http://api.nexmo.com/v1/files/abc')).toBe(false);
@@ -136,5 +148,8 @@ describe('tokens', () => {
     expect(await verifyVonageWebhook(config(), `Bearer ${otherApp}`, body)).toBe('invalid');
     const stale = await vonageToken({ application_id: APP_ID, payload_hash: hash }, Math.floor(Date.now() / 1000) - 3600);
     expect(await verifyVonageWebhook(config(), `Bearer ${stale}`, body)).toBe('invalid');
+    // A token that does not vouch for the body is no good for any body.
+    const noHash = await vonageToken({ application_id: APP_ID });
+    expect(await verifyVonageWebhook(config(), `Bearer ${noHash}`, body)).toBe('invalid');
   });
 });

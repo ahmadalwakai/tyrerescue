@@ -24,6 +24,19 @@ Number: **0131 287 7618** (Vonage, Edinburgh landline, $1.22/month, renews on th
    alert with the transcript when it is ready. A caller who hangs up while it rings also
    gives a Missed call alert.
 
+What keeps a caller from being stuck:
+
+- A webhook Vonage sends twice does nothing twice: no second ringing, no second alert, and
+  whoever answered still joins.
+- If Vonage will not move a caller to voicemail after three tries, the call is ended rather
+  than left ringing.
+- Every minute (`/api/cron/phone-sweep`, and every few seconds while the panel is open) a
+  sweep moves anyone still ringing after `PHONE_RING_SECONDS` + 20 s to voicemail, ends a
+  voicemail that ran past 5 minutes or a customer left alone on an answered call for a
+  minute, and closes any call still open after 4 hours.
+- Our own number calling in (a staff mobile that diverts to this line) is dropped, the phone
+  that is calling is never rung, and a number calling 3 times in 2 minutes rings the panel only.
+
 From the panel: **Make a call** dials any UK landline, mobile or freephone number from
 0131 287 7618 (premium, personal and foreign numbers are refused). **Pass the call to**
 rings a staff mobile ("A call is being passed to you… press 1"); stay on until they join,
@@ -43,9 +56,12 @@ then hang up. Every call is logged with who answered, how long, and what Vonage 
 | `app/api/admin/phone/*`, `app/(dashboard)/admin/phone` | Admin panel page and its API |
 | `public/audio/phone-ringback.mp3` | UK ringing tone (400+450 Hz, generated) |
 | `scripts/vonage-phone-setup.mjs` | One-off Vonage set-up steps |
+| `app/api/cron/phone-sweep` | Every minute: puts right calls a lost webhook left hanging |
 
 Every webhook must carry Vonage's signature (HS256 JWT with the account signature secret,
 for our application, over the exact body); anything else gets 401/503 and rings nobody.
+Vonage's signature does not cover the URL, so the call, leg and staff member in a webhook
+URL are signed by us (`sig`), and a URL changed in any way gets 401.
 
 ## Settings (Vercel environment variables and `.env.local`)
 

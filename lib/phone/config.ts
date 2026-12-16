@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { SITE_URL } from '@/lib/config/site';
 
 /**
@@ -132,10 +133,39 @@ export function getPhoneConfig(env: NodeJS.ProcessEnv = process.env): PhoneConfi
 }
 
 /** Where Vonage sends a webhook of ours. */
-export function webhookUrl(config: Pick<PhoneConfig, 'baseUrl'>, hook: string, query: Record<string, string> = {}): string {
+/**
+ * The query keys our webhooks act on. Vonage's signature covers the body only,
+ * so we sign these ourselves when we hand Vonage a webhook URL.
+ */
+const SIGNED_QUERY_KEYS = ['call', 'kind', 'mode', 'slot', 'staff'] as const;
+type SignedQuery = Partial<Record<(typeof SIGNED_QUERY_KEYS)[number], string>>;
+
+function querySignature(secret: string, hook: string, query: Record<string, string | undefined>): string {
+  const canonical = SIGNED_QUERY_KEYS
+    .filter((key) => query[key] !== undefined)
+    .map((key) => `${key}=${encodeURIComponent(query[key]!)}`)
+    .join('&');
+  return createHmac('sha256', secret).update(`tyre-rescue-phone|${hook}|${canonical}`).digest('base64url').slice(0, 32);
+}
+
+export function webhookUrl(config: Pick<PhoneConfig, 'baseUrl' | 'signatureSecret'>, hook: string, query: SignedQuery = {}): string {
   const url = new URL(`/api/webhooks/vonage/voice/${hook}`, config.baseUrl);
-  for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
+  const entries = Object.entries(query).filter((entry): entry is [string, string] => entry[1] !== undefined);
+  for (const [key, value] of entries) url.searchParams.set(key, value);
+  if (entries.length > 0) url.searchParams.set('sig', querySignature(config.signatureSecret, hook, query));
   return url.toString();
+}
+
+/** True when the query carries none of our keys, or carries them exactly as we signed them. */
+export function isOurWebhookQuery(
+  config: Pick<PhoneConfig, 'signatureSecret'>,
+  hook: string,
+  query: Record<string, string | undefined>,
+): boolean {
+  if (!SIGNED_QUERY_KEYS.some((key) => query[key] !== undefined)) return true;
+  const given = Buffer.from(query.sig ?? '');
+  const expected = Buffer.from(querySignature(config.signatureSecret, hook, query));
+  return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
 /** Only Vonage's own API hosts may be fetched with our credentials. */

@@ -33,7 +33,13 @@ interface CallItem {
   handledAt: string | null;
 }
 
-interface LiveCall { id: string; from: string | null }
+interface LiveCall {
+  id: string;
+  from: string | null;
+  /** The leg that rang this panel: the same id the browser's call has. */
+  panelLegUuid: string | null;
+  answeredSlot: string | null;
+}
 
 interface Invite { callId: string; from: string }
 
@@ -264,10 +270,14 @@ export function PhoneClient() {
     void clientRef.current?.deleteSession().catch(() => undefined);
   }, []);
 
+  /** The ringing call behind an invite; the newest while its leg id is not known yet. */
+  const ringingCallFor = (callId: string): LiveCall | undefined =>
+    ringing.find((call) => call.panelLegUuid === callId) ?? ringing[0];
+
   const answer = async () => {
     if (!invite || !clientRef.current) return;
     ringerRef.current?.stop();
-    const number = ringing[0]?.from ?? invite.from;
+    const number = ringingCallFor(invite.callId)?.from ?? invite.from;
     try {
       await clientRef.current.answer(invite.callId);
       setActive({ callId: invite.callId, direction: 'inbound', number, startedAt: Date.now(), muted: false });
@@ -325,9 +335,14 @@ export function PhoneClient() {
   };
 
   const transfer = async (staffId: string, label: string) => {
-    const target = live[0];
+    // The call this browser is on: matched by its own call id, else the only one the panel answered.
+    const panelCalls = live.filter((call) => call.answeredSlot === 'panel');
+    const target = live.find((call) => call.panelLegUuid === active?.callId)
+      ?? (panelCalls.length === 1 ? panelCalls[0] : undefined);
     if (!target) {
-      setNotice('No call in progress to pass on.');
+      setNotice(panelCalls.length > 1
+        ? 'More than one call is on the panel; could not tell which one to pass on.'
+        : 'No call in progress to pass on.');
       return;
     }
     setNotice(`Ringing ${label}… stay on until they press 1, then hang up.`);
@@ -395,7 +410,7 @@ export function PhoneClient() {
       {invite && (
         <Box bg="#14532D" borderWidth="2px" borderColor="#22C55E" borderRadius="lg" p={5} mb={4} role="alert">
           <Text color="#BBF7D0" fontSize="sm">Incoming call</Text>
-          <Text color="white" fontSize="2xl" fontWeight="700" mt={1}>{formatNumber(ringing[0]?.from ?? null)}</Text>
+          <Text color="white" fontSize="2xl" fontWeight="700" mt={1}>{formatNumber(ringingCallFor(invite.callId)?.from ?? null)}</Text>
           <HStack gap={3} mt={4}>
             <Button bg="#22C55E" color="#052E16" fontWeight="700" size="lg" onClick={() => void answer()}>Answer</Button>
             <Button bg="#7F1D1D" color="white" size="lg" onClick={() => void decline()}>Decline</Button>
