@@ -1,6 +1,7 @@
 import { baseEmailTemplate } from './base';
 import { escapeHtml } from '@/lib/html-escape';
 import { getMessageBrand, getMessageSender, type BrandedEmail } from '@/lib/config/message-brand';
+import { emailGreetingName } from '@/lib/customer-greeting';
 
 export interface JobCompleteData {
   customerName: string;
@@ -16,7 +17,7 @@ export function jobComplete(data: JobCompleteData): BrandedEmail {
 
   const content = `
     <h1>Job Complete</h1>
-    <p>Hi ${escapeHtml(customerName)},</p>
+    <p>Hi ${escapeHtml(emailGreetingName(customerName))},</p>
     <p>Thank you for choosing ${brand.name}. Your job has been completed successfully.</p>
     
     <div class="info-box">

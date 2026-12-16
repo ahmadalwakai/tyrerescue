@@ -1,6 +1,7 @@
 import { baseEmailTemplate } from './base';
 import { escapeHtml } from '@/lib/html-escape';
 import { getMessageBrand, getMessageSender, type BrandedEmail } from '@/lib/config/message-brand';
+import { emailGreetingName } from '@/lib/customer-greeting';
 
 export interface BookingConfirmedData {
   customerName: string;
@@ -73,7 +74,7 @@ export function bookingConfirmed(data: BookingConfirmedData): BrandedEmail {
 
   const content = `
     <h1>Booking Confirmed</h1>
-    <p>Hi ${escapeHtml(customerName)},</p>
+    <p>Hi ${escapeHtml(emailGreetingName(customerName))},</p>
     <p>Thank you for your booking. Your ${bookingType === 'emergency' ? 'emergency callout' : 'scheduled appointment'} has been confirmed.</p>
     
     <div class="info-box">

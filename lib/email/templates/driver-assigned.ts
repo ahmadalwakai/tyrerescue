@@ -1,6 +1,7 @@
 import { baseEmailTemplate } from './base';
 import { escapeHtml } from '@/lib/html-escape';
 import { getMessageBrand, getMessageSender, type BrandedEmail } from '@/lib/config/message-brand';
+import { emailGreetingName } from '@/lib/customer-greeting';
 
 export interface DriverAssignedData {
   customerName: string;
@@ -47,7 +48,7 @@ export function driverAssigned(data: DriverAssignedData): BrandedEmail {
 
   const content = `
     <h1>Your Driver Has Been Assigned</h1>
-    <p>Hi ${escapeHtml(customerName)},</p>
+    <p>Hi ${escapeHtml(emailGreetingName(customerName))},</p>
     <p>${arrivalLine}</p>
     
     <div class="info-box">

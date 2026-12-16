@@ -1,5 +1,6 @@
 import { baseEmailTemplate } from './base';
 import { escapeHtml } from '@/lib/html-escape';
+import { emailGreetingName } from '@/lib/customer-greeting';
 
 export interface InvoiceEmailData {
   customerName: string;
@@ -22,7 +23,7 @@ function formatDate(date: Date): string {
 export function invoiceEmail(data: InvoiceEmailData): { subject: string; html: string } {
   const content = `
     <h1>Invoice ${escapeHtml(data.invoiceNumber)}</h1>
-    <p>Hi ${escapeHtml(data.customerName)},</p>
+    <p>Hi ${escapeHtml(emailGreetingName(data.customerName))},</p>
     <p>Please find attached your invoice from ${escapeHtml(data.companyName)}.</p>
 
     <div class="info-box">

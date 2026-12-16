@@ -8,6 +8,7 @@ import { bookings, notifications } from '@/lib/db/schema';
 import { and, eq, gte, lte, inArray } from 'drizzle-orm';
 import { sendEmail } from '@/lib/email/resend';
 import { escapeHtml } from '@/lib/html-escape';
+import { emailGreetingName } from '@/lib/customer-greeting';
 
 export const dynamic = 'force-dynamic';
 
@@ -96,7 +97,7 @@ export const GET = withCronMonitoring('booking-reminders', async (request: Reque
       subject: `Reminder: Your ${brandName} booking ${booking.refNumber}`,
       html: `
         <h2>Booking Reminder</h2>
-        <p>Hi ${escapeHtml(booking.customerName)},</p>
+        <p>Hi ${escapeHtml(emailGreetingName(booking.customerName))},</p>
         <p>This is a reminder that your ${brandName} booking is scheduled for <strong>${scheduledTime}</strong>.</p>
         <p><strong>Location:</strong> ${escapeHtml(booking.addressLine)}</p>
         <p><strong>Reference:</strong> ${escapeHtml(booking.refNumber)}</p>

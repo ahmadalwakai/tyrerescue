@@ -151,7 +151,7 @@ export interface RecordPaymentEventInput {
   expiresAt?: Date | null;
 }
 
-interface LegacyPaymentRow {
+export interface LegacyPaymentRow {
   id: string;
   bookingId: string | null;
   stripePiId: string;
@@ -911,6 +911,136 @@ export async function getBookingPaymentSummary(
   return options?.audience === 'driver'
     ? buildDriverPaymentSummary(booking, events, legacyRows)
     : buildPaymentSummary(booking, events, legacyRows);
+}
+
+/** Money in: a card or link payment, a deposit, or cash or another manual receipt. */
+const COLLECTION_EVENTS = new Set<PaymentEventType>(['payment_succeeded', 'deposit_succeeded', 'manual_paid', 'cash_confirmed']);
+
+export interface WindowCollection {
+  collectedPence: number;
+  refundedPence: number;
+  /** How many payments arrived in the window. */
+  payments: number;
+}
+
+/**
+ * The money one booking brought in during [from, to): its payments and
+ * receipts timed in the window, and the refunds paid out in it. Events are
+ * read the same way as buildPaymentSummary, so a day's total and the
+ * booking's own "Paid" figure never disagree.
+ */
+export function collectedInWindow(
+  booking: PaymentBookingInput,
+  eventRows: PaymentEvent[],
+  legacyPaymentRows: LegacyPaymentRow[],
+  from: Date,
+  to: Date,
+): WindowCollection {
+  const ledgerEvents = eventRows.map(rowToCanonicalEvent);
+  // A Stripe payment the ledger already holds is never counted again from an
+  // older payments row, whatever type that row was read as (a balance paid
+  // by link can look like a deposit there).
+  const ledgerPaymentIds = new Set(ledgerEvents
+    .filter((event) => COLLECTION_EVENTS.has(event.eventType))
+    .flatMap((event) => [event.stripePaymentIntentId, event.stripeSessionId])
+    .filter((id): id is string => Boolean(id)));
+  const fallbackEvents = legacyPaymentRows
+    .flatMap((row) => legacyRowToCanonicalEvents(booking, row))
+    .filter((event) => !hasMatchingLedgerEvent(ledgerEvents, event))
+    .filter((event) => !(COLLECTION_EVENTS.has(event.eventType) && (
+      (event.stripePaymentIntentId && ledgerPaymentIds.has(event.stripePaymentIntentId))
+      || (event.stripeSessionId && ledgerPaymentIds.has(event.stripeSessionId)))));
+  const result: WindowCollection = { collectedPence: 0, refundedPence: 0, payments: 0 };
+  for (const event of [...ledgerEvents, ...fallbackEvents]) {
+    const at = eventTime(event);
+    if (!at || at.getTime() < from.getTime() || at.getTime() >= to.getTime()) continue;
+    if (COLLECTION_EVENTS.has(event.eventType)) {
+      result.collectedPence += Math.max(0, event.amountPence ?? 0);
+      result.payments += 1;
+    } else if (event.eventType === 'refund_succeeded') {
+      result.refundedPence += Math.max(0, event.amountPence ?? 0);
+    }
+  }
+  return result;
+}
+
+export interface DayCollection extends WindowCollection {
+  /** Collected minus refunded, never below zero. */
+  netPence: number;
+  bookings: number;
+}
+
+/**
+ * Everything collected in [from, to) across bookings, optionally for one
+ * source app. Only bookings with a payment row in the window are read.
+ */
+export async function getCollectedForWindow(
+  from: Date,
+  to: Date,
+  sourceApp: string | null,
+): Promise<DayCollection> {
+  // Starts from the window's payment rows (a handful a day), not from every booking.
+  const candidates = await db.execute(sql`
+    SELECT b.id, b.ref_number, b.status, b.payment_type, b.total_amount, b.subtotal, b.vat_amount,
+      b.deposit_amount_pence, b.remaining_balance_pence, b.deposit_paid_at, b.stripe_pi_id, b.stripe_deposit_pi_id
+    FROM bookings b
+    WHERE (${sourceApp}::text IS NULL OR b.source_app = ${sourceApp})
+      AND b.id IN (
+        SELECT e.booking_id FROM payment_events e
+        WHERE e.booking_id IS NOT NULL
+          AND e.event_type IN ('payment_succeeded', 'deposit_succeeded', 'manual_paid', 'cash_confirmed', 'refund_succeeded')
+          AND coalesce(e.occurred_at, e.updated_at, e.created_at) >= ${from.toISOString()}::timestamptz
+          AND coalesce(e.occurred_at, e.updated_at, e.created_at) < ${to.toISOString()}::timestamptz
+        UNION
+        SELECT p.booking_id FROM payments p
+        WHERE p.booking_id IS NOT NULL
+          AND coalesce(p.updated_at, p.created_at) >= ${from.toISOString()}::timestamptz
+          AND coalesce(p.updated_at, p.created_at) < ${to.toISOString()}::timestamptz
+      )
+  `);
+  type CandidateRow = {
+    id: string; ref_number: string; status: string | null; payment_type: string | null;
+    total_amount: string | null; subtotal: string | null; vat_amount: string | null;
+    deposit_amount_pence: number | null; remaining_balance_pence: number | null;
+    deposit_paid_at: string | Date | null; stripe_pi_id: string | null; stripe_deposit_pi_id: string | null;
+  };
+  const bookingInputs: PaymentBookingInput[] = (candidates.rows as unknown as CandidateRow[]).map((row) => ({
+    id: row.id,
+    refNumber: row.ref_number,
+    status: row.status,
+    paymentType: row.payment_type,
+    totalAmount: row.total_amount,
+    subtotal: row.subtotal,
+    vatAmount: row.vat_amount,
+    depositAmountPence: row.deposit_amount_pence,
+    remainingBalancePence: row.remaining_balance_pence,
+    depositPaidAt: row.deposit_paid_at,
+    stripePiId: row.stripe_pi_id,
+    stripeDepositPiId: row.stripe_deposit_pi_id,
+  }));
+  const total: DayCollection = { collectedPence: 0, refundedPence: 0, payments: 0, netPence: 0, bookings: 0 };
+  if (bookingInputs.length === 0) return total;
+
+  const ids = bookingInputs.map((booking) => booking.id);
+  const [eventRows, legacyRows] = await Promise.all([
+    selectPaymentEventsForBookings(ids),
+    selectLegacyPaymentRowsForBookings(ids),
+  ]);
+  for (const booking of bookingInputs) {
+    const window = collectedInWindow(
+      booking,
+      eventRows.filter((event) => event.bookingId === booking.id),
+      legacyRows.filter((row) => row.bookingId === booking.id),
+      from,
+      to,
+    );
+    total.collectedPence += window.collectedPence;
+    total.refundedPence += window.refundedPence;
+    total.payments += window.payments;
+    if (window.collectedPence > 0 || window.refundedPence > 0) total.bookings += 1;
+  }
+  total.netPence = Math.max(0, total.collectedPence - total.refundedPence);
+  return total;
 }
 
 export async function getBookingPaymentSummaryMap(

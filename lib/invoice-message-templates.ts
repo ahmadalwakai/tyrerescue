@@ -5,6 +5,8 @@
  * Follows the same pattern as quick-book-message-templates.ts.
  */
 
+import { greetingName } from './customer-greeting';
+
 export interface InvoiceMessageContext {
   customerName: string;
   invoiceNumber: string;
@@ -13,10 +15,6 @@ export interface InvoiceMessageContext {
   invoiceUrl?: string | null;
 }
 
-function getFirstName(fullName: string): string {
-  const parts = fullName.trim().split(/\s+/);
-  return parts[0] || 'there';
-}
 
 function formatCurrency(amount: number): string {
   return `£${amount.toFixed(2)}`;
@@ -26,7 +24,7 @@ function formatCurrency(amount: number): string {
  * WhatsApp message template for invoice sharing
  */
 export function buildInvoiceWhatsAppMessage(ctx: InvoiceMessageContext): string {
-  const firstName = getFirstName(ctx.customerName);
+  const firstName = greetingName(ctx.customerName);
   const total = formatCurrency(ctx.totalAmount);
   const bookingLine = ctx.bookingRef ? `\nBooking Ref: ${ctx.bookingRef}` : '';
   const linkLine = ctx.invoiceUrl ? `\n\n📄 View your invoice:\n${ctx.invoiceUrl}` : '';
@@ -55,7 +53,7 @@ export function buildInvoiceEmailSubject(ctx: InvoiceMessageContext): string {
  * Plain-text email body for invoice sharing (used as text alternative)
  */
 export function buildInvoiceEmailBody(ctx: InvoiceMessageContext): string {
-  const firstName = getFirstName(ctx.customerName);
+  const firstName = greetingName(ctx.customerName);
   const total = formatCurrency(ctx.totalAmount);
   const bookingLine = ctx.bookingRef ? `Booking Ref: ${ctx.bookingRef}\n` : '';
   const linkLine = ctx.invoiceUrl ? `\nView your invoice online:\n${ctx.invoiceUrl}\n` : '';

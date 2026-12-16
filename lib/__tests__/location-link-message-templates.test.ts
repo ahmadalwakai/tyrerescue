@@ -7,6 +7,7 @@ import {
   buildLocationWhatsAppMessage,
   greetingName,
 } from '@/lib/quick-book-message-templates';
+import { emailGreetingName } from '@/lib/customer-greeting';
 
 const link = 'https://www.tyrerescue.uk/locate/abc';
 
@@ -24,6 +25,19 @@ describe('greetingName', () => {
     ['  Aisha  ', 'Aisha'],
   ])('%j -> %s', (name, expected) => {
     expect(greetingName(name)).toBe(expected);
+  });
+});
+
+describe('emailGreetingName', () => {
+  it.each([
+    ['Walk-in customer', 'there'],
+    ['', 'there'],
+    [null, 'there'],
+    ['07423 262955', 'there'],
+    ['Sam Smith', 'Sam Smith'],
+    ['A1 Taxis', 'A1 Taxis'],
+  ])('%j -> %s', (name, expected) => {
+    expect(emailGreetingName(name)).toBe(expected);
   });
 });
 

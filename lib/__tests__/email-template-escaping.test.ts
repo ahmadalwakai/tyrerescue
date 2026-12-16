@@ -18,9 +18,13 @@ import { resetPassword } from '../email/templates/reset-password';
 import { verifyEmail } from '../email/templates/verify-email';
 import { welcome } from '../email/templates/welcome';
 
-/** What a customer could type into a name, address or note field. */
-const MARKUP = '<img src=x onerror=alert(1)>';
-const ESCAPED = '&lt;img src=x onerror=alert(1)&gt;';
+/**
+ * What a customer could type into a name, address or note field. No digits:
+ * a "name" with digits is treated as no name ("Hi there"), which would hide
+ * the escaping this checks.
+ */
+const MARKUP = '<img src=x onerror=alert()>';
+const ESCAPED = '&lt;img src=x onerror=alert()&gt;';
 const when = new Date('2026-12-04T10:00:00Z');
 const url = 'https://example.invalid/link';
 
@@ -82,6 +86,11 @@ describe('email templates', () => {
     expect(html).toContain(ESCAPED);
     expect(html).not.toContain('<img src=x');
     expect(html).not.toContain('"><b>x</b>');
+  });
+
+  it('greets a booking with no real name as "there"', () => {
+    expect(jobComplete({ customerName: 'Walk-in customer', refNumber: 'TYR-1', reviewUrl: url }).html).toContain('Hi there,');
+    expect(jobComplete({ customerName: 'Sam Smith', refNumber: 'TYR-1', reviewUrl: url }).html).toContain('Hi Sam Smith,');
   });
 
   it('escapes each value once', () => {

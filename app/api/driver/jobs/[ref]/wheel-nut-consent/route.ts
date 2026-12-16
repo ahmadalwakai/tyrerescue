@@ -22,6 +22,7 @@ import {
   WHEEL_NUT_DECLARATION_TEXT,
 } from '@/lib/wheel-nut-consent';
 import { generateWheelNutConsentPdf } from '@/lib/wheel-nut-consent-pdf';
+import { emailGreetingName } from '@/lib/customer-greeting';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -210,7 +211,7 @@ function consentEmailHtml(input: {
   vehicleReg: string | null;
   signedAt: Date;
 }) {
-  const customerName = escapeHtml(input.customerName);
+  const customerName = escapeHtml(emailGreetingName(input.customerName));
   const refNumber = escapeHtml(input.refNumber);
   const vehicleReg = escapeHtml(input.vehicleReg);
   const signedAt = escapeHtml(input.signedAt.toLocaleString('en-GB', { timeZone: 'Europe/London' }));

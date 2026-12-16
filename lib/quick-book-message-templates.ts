@@ -6,6 +6,9 @@
  */
 
 import { normalizeCustomerPhoneInput } from './contact-normalization';
+import { greetingName } from './customer-greeting';
+
+export { greetingName } from './customer-greeting';
 
 export interface LocationMessageContext {
   customerName: string;
@@ -20,24 +23,6 @@ const SERVICE_LABELS: Record<string, string> = {
   assess: 'vehicle assessment',
   locking_nut: 'locking wheel nut removal',
 };
-
-/**
- * Names the apps put in when staff did not take one ("Walk-in customer"), and
- * anything that is not a name (a phone number typed into the name box).
- */
-const PLACEHOLDER_NAMES = new Set(['walk-in', 'walk-in customer', 'walkin', 'walk in', 'walk in customer', 'customer', 'unknown', 'guest', 'n/a', 'na']);
-
-/**
- * First name for the greeting, or "there" ("Hi there") when the quote has no
- * real name. "Hi Walk-in" reached customers before this.
- */
-export function greetingName(fullName: string | null | undefined): string {
-  const name = (fullName ?? '').trim();
-  if (!name || PLACEHOLDER_NAMES.has(name.toLowerCase()) || /\d/.test(name)) return 'there';
-  const first = name.split(/\s+/)[0];
-  if (!first || PLACEHOLDER_NAMES.has(first.toLowerCase())) return 'there';
-  return first;
-}
 
 /**
  * Format service type for display

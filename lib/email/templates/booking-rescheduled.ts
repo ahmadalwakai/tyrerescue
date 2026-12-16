@@ -1,6 +1,7 @@
 import { baseEmailTemplate } from './base';
 import { getMessageBrand, getMessageSender, type BrandedEmail } from '@/lib/config/message-brand';
 import { escapeHtml } from '@/lib/html-escape';
+import { emailGreetingName } from '@/lib/customer-greeting';
 
 export interface BookingRescheduledData {
   customerName: string;
@@ -19,7 +20,7 @@ export function bookingRescheduled(data: BookingRescheduledData): BrandedEmail {
 
   const content = `
     <h1>Your Appointment Time Has Changed</h1>
-    <p>Hi ${escapeHtml(customerName)},</p>
+    <p>Hi ${escapeHtml(emailGreetingName(customerName))},</p>
     <p>The time of your ${brand.name} booking has been changed. Your new appointment is below.</p>
 
     <div class="info-box">

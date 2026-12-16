@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { adSourceLabel, isRouteDate, isSpecialOrder, londonDayRange } from '@/lib/routes/day-routes';
 import { getBookingPaymentSummaryMap } from '@/lib/payments/payment-summary';
-import { and, asc, desc, eq, exists, gte, ilike, lt, lte, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, exists, gte, ilike, inArray, lt, lte, or, sql } from 'drizzle-orm';
 import { db, bookings, bookingTyres, tyreProducts, drivers, users, quickBookings } from '@/lib/db';
 import { getMobileAdminUser, parsePageParams, unauthorizedResponse } from '@/app/api/mobile/admin/_lib';
 import { haversineDistanceMiles } from '@/lib/mapbox';
@@ -51,6 +51,11 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'scheduledFrom and scheduledTo must be YYYY-MM-DD' }, { status: 400 });
   }
   const byVisitDay = Boolean(scheduledFrom || scheduledTo);
+  // "Today" in the app: made on this London day, or with the visit on it.
+  const day = url.searchParams.get('day') || '';
+  if (day && !isRouteDate(day)) {
+    return NextResponse.json({ error: 'day must be YYYY-MM-DD' }, { status: 400 });
+  }
 
   const conditions = [];
 
@@ -64,6 +69,9 @@ export async function GET(request: Request) {
 
   if (search) {
     const term = `%${search}%`;
+    // Only a search that looks like a phone number (not a ref like TYR-2026-…):
+    // its last 9 digits match 07700 900123, +447700900123 and 447700900123 alike.
+    const searchDigits = /^[+\d\s().-]+$/.test(search.trim()) ? search.replace(/[^0-9]/g, '').slice(-9) : '';
     conditions.push(
       or(
         ilike(bookings.refNumber, term),
@@ -71,6 +79,11 @@ export async function GET(request: Request) {
         ilike(bookings.sourceLabel, term),
         ilike(bookings.customerName, term),
         ilike(bookings.customerEmail, term),
+        ilike(bookings.customerPhone, term),
+        // A number typed any way (07…, +44 7…, with spaces) finds the booking.
+        ...(searchDigits.length >= 6
+          ? [sql`regexp_replace(${bookings.customerPhone}, '[^0-9]', '', 'g') LIKE ${`%${searchDigits}%`}`]
+          : []),
         exists(
           db
             .select({ one: sql`1` })
@@ -95,6 +108,19 @@ export async function GET(request: Request) {
   if (bookingType === 'emergency' || bookingType === 'scheduled') conditions.push(eq(bookings.bookingType, bookingType));
   if (scheduledFrom) conditions.push(gte(bookings.scheduledAt, londonDayRange(scheduledFrom).from));
   if (scheduledTo) conditions.push(lt(bookings.scheduledAt, londonDayRange(scheduledTo).to));
+  if (day) {
+    const range = londonDayRange(day);
+    conditions.push(or(
+      and(gte(bookings.createdAt, range.from), lt(bookings.createdAt, range.to)),
+      and(gte(bookings.scheduledAt, range.from), lt(bookings.scheduledAt, range.to)),
+      // A job made late the day before and still under way stays on the list past midnight.
+      and(
+        inArray(bookings.status, ['assigned', 'driver_assigned', 'en_route', 'arrived', 'on_site', 'in_progress']),
+        gte(bookings.createdAt, new Date(range.from.getTime() - 24 * 60 * 60 * 1000)),
+        lt(bookings.createdAt, range.to),
+      ),
+    ));
+  }
   const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
   const [rows, countRows] = await Promise.all([
@@ -146,7 +172,14 @@ export async function GET(request: Request) {
       .leftJoin(users, eq(drivers.userId, users.id))
       .leftJoin(quickBookings, eq(quickBookings.bookingId, bookings.id))
       .where(whereClause)
-      .orderBy(...(byVisitDay ? [asc(bookings.scheduledAt), asc(bookings.refNumber)] : [desc(bookings.createdAt)]))
+      .orderBy(...(day
+        // Jobs still going first, finished ones after; each in the order of the day.
+        ? [
+            asc(sql`CASE WHEN ${bookings.status} IN ('completed', 'cancelled', 'refunded', 'refunded_partial', 'cancelled_refund_pending') THEN 1 ELSE 0 END`),
+            asc(sql`coalesce(${bookings.scheduledAt}, ${bookings.createdAt})`),
+            asc(bookings.refNumber),
+          ]
+        : byVisitDay ? [asc(bookings.scheduledAt), asc(bookings.refNumber)] : [desc(bookings.createdAt)]))
       .limit(perPage)
       .offset(offset),
     db.select({ count: sql<number>`count(*)::int` }).from(bookings).where(whereClause),

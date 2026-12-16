@@ -1,6 +1,7 @@
 import { baseEmailTemplate } from './base';
 import { escapeHtml } from '@/lib/html-escape';
 import { getMessageBrand, getMessageSender, type BrandedEmail } from '@/lib/config/message-brand';
+import { emailGreetingName } from '@/lib/customer-greeting';
 
 export interface RefundIssuedData {
   customerName: string;
@@ -24,7 +25,7 @@ export function refundIssued(data: RefundIssuedData): BrandedEmail {
 
   const content = `
     <h1>Refund Processed</h1>
-    <p>Hi ${escapeHtml(customerName)},</p>
+    <p>Hi ${escapeHtml(emailGreetingName(customerName))},</p>
     <p>We have processed a refund for your booking. Please find the details below.</p>
     
     <div class="info-box">
