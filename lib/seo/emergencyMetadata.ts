@@ -2,9 +2,10 @@ import type { Metadata } from 'next';
 import { getSiteUrl } from '@/lib/config/site';
 import { SEO_RESPONSE_TIME_MINUTES } from '@/lib/seo/response-time';
 import { buildPageMetadata } from '@/lib/seo/metadata';
-import { getBusinessReference, getServiceOffer } from '@/lib/seo/schemas';
 import {
   EMERGENCY_PHONE_DISPLAY,
+  emergencyCampaign,
+  type CampaignService,
   type ServiceArea,
 } from '@/lib/ads/emergencyCampaign';
 
@@ -73,10 +74,9 @@ export function buildEmergencyLocalMetadata(
 }
 
 /**
- * Service description for the emergency and local emergency/puncture pages.
- * The business itself is the site-wide node from the root layout; this only
- * points to it, so the local pages no longer declare a separate business per
- * area without an address.
+ * Structured data for /emergency and the local emergency/puncture pages
+ * (Google Ads landing pages). Kept exactly as live, including its price
+ * range and offer: prices are outside the SEO pass (owner, 16 Dec 2026).
  */
 export function buildEmergencyServiceJsonLd(
   area?: ServiceArea,
@@ -85,20 +85,25 @@ export function buildEmergencyServiceJsonLd(
   const name = area
     ? `${serviceName(kind)} in ${area.areaName}, ${area.cityName}`
     : 'Tyre Rescue - 24/7 Emergency Tyre Fitting';
+  const serviceType: CampaignService =
+    kind === 'puncture' ? 'puncture-repair' : 'emergency-tyre-fitting';
   const path = area ? servicePath(area, kind) : '/emergency';
-  const url = absoluteUrl(path);
+  const priceItem =
+    kind === 'puncture'
+      ? emergencyCampaign.priceItems.find((item) => item.id === 'punctureRepair')
+      : emergencyCampaign.priceItems.find((item) => item.id === 'emergency');
 
   return {
     '@context': 'https://schema.org',
-    '@type': 'Service',
-    '@id': `${url}#service`,
+    '@type': ['LocalBusiness', 'AutoRepair'],
     name,
-    url,
-    serviceType: serviceName(kind),
+    url: absoluteUrl(path),
+    telephone: '+443330152519',
     description: area
       ? `${serviceName(kind)} covering ${area.areaName}, ${area.cityName} and all of Scotland — Glasgow to Shetland.`
       : '24/7 emergency mobile tyre fitting across all of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Highlands and Islands.',
-    provider: getBusinessReference(siteUrl),
+    openingHours: 'Mo-Su 00:00-23:59',
+    priceRange: '\u00a320-\u00a3220',
     areaServed: area
       ? {
           '@type': 'Place',
@@ -109,30 +114,45 @@ export function buildEmergencyServiceJsonLd(
             addressRegion: area.county,
             addressCountry: 'GB',
           },
-          containedInPlace: { '@type': 'AdministrativeArea', name: 'Scotland' },
         }
-      : { '@type': 'AdministrativeArea', name: 'Scotland' },
-    hoursAvailable: {
-      '@type': 'OpeningHoursSpecification',
-      dayOfWeek: [
-        'Monday',
-        'Tuesday',
-        'Wednesday',
-        'Thursday',
-        'Friday',
-        'Saturday',
-        'Sunday',
-      ],
-      opens: '00:00',
-      closes: '23:59',
+      : [
+          { '@type': 'AdministrativeArea', name: 'Mainland Scotland' },
+          ...emergencyCampaign.serviceAreas.map((item) => ({
+            '@type': 'City',
+            name: item.cityName,
+          })),
+        ],
+    makesOffer: {
+      '@type': 'Offer',
+      availability: 'https://schema.org/InStock',
+      priceCurrency: 'GBP',
+      price: priceItem?.fromAmount,
+      itemOffered: {
+        '@type': 'Service',
+        name: serviceName(kind),
+        serviceType,
+      },
     },
-    // Same price figure as live, with no added price wording.
-    offers: getServiceOffer({
-      serviceSlug: kind === 'puncture' ? 'puncture-repair' : 'emergency-tyre-fitting',
-      serviceName: serviceName(kind),
-      url,
-      withDescription: false,
-    }),
+    contactPoint: {
+      '@type': 'ContactPoint',
+      telephone: '+443330152519',
+      contactType: 'emergency',
+      areaServed: 'Mainland Scotland',
+      hoursAvailable: {
+        '@type': 'OpeningHoursSpecification',
+        dayOfWeek: [
+          'Monday',
+          'Tuesday',
+          'Wednesday',
+          'Thursday',
+          'Friday',
+          'Saturday',
+          'Sunday',
+        ],
+        opens: '00:00',
+        closes: '23:59',
+      },
+    },
   };
 }
 

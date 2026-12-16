@@ -98,8 +98,6 @@ export function getServiceOffer(opts: {
   /** Display label used only when the service has no configured numeric fee. */
   fallbackDescription?: string;
   url?: string;
-  /** false: the price figure only, with no price wording (as on the live emergency pages). */
-  withDescription?: boolean;
 }) {
   const pricingKey = getServicePricingKey(opts.serviceSlug);
   const pricing = pricingKey ? SERVICE_PRICING[pricingKey] : undefined;
@@ -109,11 +107,9 @@ export function getServiceOffer(opts: {
     itemOffered: { '@type': 'Service', name: opts.serviceName },
     priceCurrency: 'GBP',
     ...(pricing && { price: pricing.from }),
-    ...(opts.withDescription !== false && {
-      description: pricing
-        ? `${pricing.label}. ${pricing.disclaimer}`
-        : opts.fallbackDescription ?? 'Price confirmed before any work starts.',
-    }),
+    description: pricing
+      ? `${pricing.label}. ${pricing.disclaimer}`
+      : opts.fallbackDescription ?? 'Price confirmed before any work starts.',
     availability: 'https://schema.org/InStock',
     ...(opts.url && { url: opts.url }),
   };
