@@ -14,7 +14,7 @@ import { Nav } from '@/components/ui/Nav';
 import { Footer } from '@/components/ui/Footer';
 import { colorTokens } from '@/lib/design-tokens';
 import { competitors } from '@/lib/data/competitors';
-import { SEO_RESPONSE_TIME_MINUTES } from '@/lib/seo/response-time';
+import { RESPONSE_TIMES, ROUND_THE_CLOCK_AREA } from '@/lib/seo/response-time';
 
 const colors = {
   bg: colorTokens.bg,
@@ -174,12 +174,12 @@ export function CompareIndexContent() {
               mx="auto"
               style={{ fontFamily: 'var(--font-body)' }}
             >
-              24/7 emergency mobile tyre fitting across all of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Highlands and Islands. We come to you — no garage visit needed.
+              Emergency mobile tyre fitting across all of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Highlands and Islands — 24/7 in {ROUND_THE_CLOCK_AREA}. We come to you — no garage visit needed.
             </Text>
             <SimpleGrid columns={{ base: 2, md: 4 }} gap={4} maxW="700px" mx="auto">
               {[
-                { stat: `${SEO_RESPONSE_TIME_MINUTES} min`, label: 'Response Target' },
-                { stat: '24/7', label: 'Emergency Service' },
+                { stat: RESPONSE_TIMES.glasgow.short, label: 'Response Around Glasgow' },
+                { stat: '24/7', label: 'Glasgow & Central Belt' },
                 { stat: '4.8★', label: 'Google Rating' },
                 { stat: `From ${gbp(P.mobileJobFrom)} + tyre`, label: 'Starting Price' },
               ].map((item) => (

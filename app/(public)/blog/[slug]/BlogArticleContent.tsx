@@ -17,7 +17,7 @@ import { anim } from '@/lib/animations';
 import { injectSmartLinks } from '@/lib/linking';
 import type { BlogArticle } from '@/lib/blog/articles';
 import { trackCallClick } from '@/lib/analytics/gtag';
-import { SEO_RESPONSE_TIME_LABEL } from '@/lib/seo/response-time';
+import { NATIONAL_RESPONSE_SHORT, ROUND_THE_CLOCK_AREA } from '@/lib/seo/response-time';
 
 const colors = {
   bg: colorTokens.bg,
@@ -269,7 +269,7 @@ export function BlogArticleContent({
               Need a Tyre Fitted Now?
             </Heading>
             <Text color={colors.textSecondary} mb={5} fontSize="16px">
-              24/7 mobile tyre fitting across Scotland — Response time: {SEO_RESPONSE_TIME_LABEL}.
+              Mobile tyre fitting across Scotland — usually {NATIONAL_RESPONSE_SHORT}, 24/7 in {ROUND_THE_CLOCK_AREA}.
             </Text>
             <Flex gap={4} justify="center" wrap="wrap">
               <Link

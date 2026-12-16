@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { Nav } from '@/components/ui/Nav';
 import { Footer } from '@/components/ui/Footer';
 import { JsonLd } from '@/components/seo/JsonLd';
-import { SEO_RESPONSE_TIME_LABEL } from '@/lib/seo/response-time';
+import { RESPONSE_TIMES, ROUND_THE_CLOCK_AREA } from '@/lib/seo/response-time';
 import { PUBLIC_PRICES as P, gbp } from '@/lib/pricing';
 import {
   getServiceSchema,
@@ -22,7 +22,7 @@ export const metadata: Metadata = buildPageMetadata({
   path: '/puncture-repair',
   socialTitle: 'Puncture Repair Scotland | Mobile | Tyre Rescue',
   socialDescription:
-    `Mobile puncture repair across Scotland. We come to you. Repair visit from ${gbp(P.mobileRepairFrom)}. Available 24/7. Call 0333 015 2519.`,
+    `Mobile puncture repair across Scotland. We come to you. Repair visit from ${gbp(P.mobileRepairFrom)}. 24/7 in ${ROUND_THE_CLOCK_AREA}. Call 0333 015 2519.`,
   image: { ...DEFAULT_OG_IMAGE, alt: 'Puncture repair Scotland — Tyre Rescue' },
 });
 
@@ -49,7 +49,7 @@ const faqs = [
   },
   {
     question: 'Do you cover puncture repair in the Highlands and Islands?',
-    answer: `Yes — we cover all of Scotland including the Highlands, NC500 route and the islands (Skye, Lewis, Shetland), with a response target of ${SEO_RESPONSE_TIME_LABEL}. Call 0333 015 2519 to confirm your exact ETA.`,
+    answer: `Yes — we cover all of Scotland including the Highlands, the NC500 route and the islands. Highland callouts, Skye included, are usually the same day; Lewis and Shetland are pre-booked with ${RESPONSE_TIMES.islands.label}. Call 0333 015 2519 to confirm your exact ETA.`,
   },
 ];
 
@@ -125,7 +125,7 @@ export default function PunctureRepairPage() {
             <p style={s.lead}>
               We come to your exact location — roadside, driveway, or car park — and repair your
               puncture on the spot. A repair visit starts at {gbp(P.mobileRepairFrom)} where safe and legal. If it cannot be repaired,
-              we fit a replacement tyre straight away. Available 24/7 across all of Scotland.
+              we fit a replacement tyre straight away. Available across all of Scotland, 24/7 in {ROUND_THE_CLOCK_AREA}.
             </p>
             <div style={s.ctaRow}>
               <a href="tel:03330152519" style={s.ctaPrimary}>Call 0333 015 2519</a>

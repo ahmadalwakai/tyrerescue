@@ -33,7 +33,7 @@ import { TrustpilotReviewCollector } from '@/components/ui/TrustpilotReviewColle
 import { event, trackCallClick, trackContactSubmit } from '@/lib/analytics/gtag';
 import { AIOptimizedSection } from '@/components/seo/AIOptimizedSection';
 import { HONEYPOT_FIELD } from '@/lib/security/honeypot';
-import { SEO_RESPONSE_TIME_MINUTES, SEO_RESPONSE_TIME_LABEL } from '@/lib/seo/response-time';
+import { NATIONAL_RESPONSE_SENTENCE, RESPONSE_TIMES, ROUND_THE_CLOCK_AREA } from '@/lib/seo/response-time';
 
 const colors = {
   bg: colorTokens.bg,
@@ -60,7 +60,7 @@ const services = [
     num: '01',
     title: 'Emergency Callout',
     description:
-      `Flat tyre anywhere in Scotland? Our emergency mobile tyre fitters respond across the whole of Scotland, 24 hours a day, 7 days a week, with a response target of ${SEO_RESPONSE_TIME_LABEL}.`,
+      `Flat tyre anywhere in Scotland? Our emergency mobile tyre fitters cover the whole country. ${NATIONAL_RESPONSE_SENTENCE} Round-the-clock cover is in ${ROUND_THE_CLOCK_AREA}.`,
     price: SERVICE_PRICING.emergency.label,
   },
   {
@@ -1004,9 +1004,9 @@ export function HomePage() {
                 <Text fontSize="12px" color={colors.textSecondary} maxW="160px" mx="auto" mt={1} style={{ fontFamily: 'var(--font-body)' }}>All fitters fully insured</Text>
               </Box>
               <Box textAlign="center">
-                <Text fontSize={{ base: '48px', md: '64px' }} color={colors.accent} lineHeight="1" style={{ fontFamily: 'var(--font-display)' }}>{SEO_RESPONSE_TIME_MINUTES} MIN</Text>
+                <Text fontSize={{ base: '48px', md: '64px' }} color={colors.accent} lineHeight="1" style={{ fontFamily: 'var(--font-display)' }}>{RESPONSE_TIMES.glasgow.short.toUpperCase()}</Text>
                 <Text fontSize="14px" fontWeight="600" color={colors.textPrimary} mt={2} style={{ fontFamily: 'var(--font-body)' }}>Avg Response Time</Text>
-                <Text fontSize="12px" color={colors.textSecondary} maxW="160px" mx="auto" mt={1} style={{ fontFamily: 'var(--font-body)' }}>Emergency callouts Glasgow &amp; Edinburgh</Text>
+                <Text fontSize="12px" color={colors.textSecondary} maxW="160px" mx="auto" mt={1} style={{ fontFamily: 'var(--font-body)' }}>Emergency callouts around Glasgow</Text>
               </Box>
               <Box textAlign="center">
                 <Text fontSize={{ base: '48px', md: '64px' }} color={colors.accent} lineHeight="1" style={{ fontFamily: 'var(--font-display)' }}>10+</Text>
@@ -1508,7 +1508,7 @@ export function HomePage() {
                 </Text>
                 <Box bg={colors.surface} borderWidth="1px" borderColor={colors.border} borderRadius="8px" p={4} mt={2}>
                   <Text fontSize="14px" color={colors.textPrimary} style={{ fontFamily: 'var(--font-body)' }}>3, 10 Gateside St, Glasgow G31 1PD</Text>
-                  <Text fontSize="12px" color={colors.textSecondary} mt="4px" style={{ fontFamily: 'var(--font-body)' }}>Mobile callouts 24/7 · Workshop open 8am to midnight</Text>
+                  <Text fontSize="12px" color={colors.textSecondary} mt="4px" style={{ fontFamily: 'var(--font-body)' }}>Callouts 24/7 in Glasgow &amp; the Central Belt · Workshop open 8am to midnight</Text>
                 </Box>
               </Flex>
               <Flex direction="column" gap={3}>
@@ -1547,7 +1547,7 @@ export function HomePage() {
           <Container maxW="4xl">
             <AIOptimizedSection
               question="What is Mobile Tyre Fitting and How Does It Work?"
-              directAnswer={`Mobile tyre fitting is when a certified technician comes to your location — home, work, or roadside — with all equipment needed to fit new tyres or repair punctures. Tyre Rescue covers all of Scotland with a response target of ${SEO_RESPONSE_TIME_LABEL}, with the Highlands and Islands served by advance booking. Confirm availability and your exact ETA when you call. Fitting is completed on-site in 30–45 minutes and you pay only when the job is done.`}
+              directAnswer={`Mobile tyre fitting is when a certified technician comes to your location — home, work, or roadside — with all equipment needed to fit new tyres or repair punctures. Tyre Rescue covers all of Scotland: a fitter usually reaches you within ${RESPONSE_TIMES.glasgow.label} around Glasgow and ${RESPONSE_TIMES.central.label} in the Central Belt, with the Highlands and Islands served by advance booking. Confirm availability and your exact ETA when you call. Fitting is completed on-site in 30–45 minutes and you pay only when the job is done.`}
               entityType="process"
               detailedAnswer={
                 <Flex direction="column" gap="30px">

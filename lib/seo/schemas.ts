@@ -10,7 +10,7 @@
  */
 
 import { SERVICE_PRICING, PRICE_RANGE_DISPLAY, type ServicePricingEntry } from '@/lib/pricing';
-import { SEO_RESPONSE_TIME_LABEL } from '@/lib/seo/response-time';
+import { RESPONSE_TIMES, ROUND_THE_CLOCK_AREA } from '@/lib/seo/response-time';
 import { WORKSHOP_ADDRESS } from '@/lib/config/business-contact';
 import { getServicePricingKey } from '@/lib/seo/service-pricing';
 import { DEFAULT_OG_IMAGE } from '@/lib/seo/metadata';
@@ -125,7 +125,7 @@ function getBusinessNode(baseUrl: string) {
     name: BUSINESS_NAME,
     alternateName: 'Duke Street Tyres',
     description:
-      '24/7 mobile tyre fitting, emergency tyre replacement, and puncture repair across all of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Highlands, Islands and every postcode in between.',
+      'Mobile tyre fitting, emergency tyre replacement, and puncture repair across all of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Highlands, Islands and every postcode in between — 24/7 in Glasgow and the Central Belt.',
     url: baseUrl,
     logo: {
       '@type': 'ImageObject',
@@ -197,7 +197,7 @@ function getBusinessOffers() {
   return [
     offer(
       'Emergency Mobile Tyre Fitting',
-      `24/7 emergency tyre replacement at your location across all of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness and beyond. ${SERVICE_PRICING.emergency.label}.`,
+      `Emergency tyre replacement at your location across all of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness and beyond, 24/7 in ${ROUND_THE_CLOCK_AREA}. ${SERVICE_PRICING.emergency.label}.`,
       SERVICE_PRICING.emergency,
     ),
     offer(
@@ -343,7 +343,7 @@ export function getEmergencyServiceSchema(baseUrl: string = DEFAULT_BASE_URL) {
     '@id': `${baseUrl}/emergency#service`,
     name: 'Tyre Rescue — 24/7 Emergency Tyre Fitting Scotland',
     description:
-      `Emergency mobile tyre fitting service covering all of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Dundee, Perth, Highlands, Islands and every postcode from G to ZE. Average response time: ${SEO_RESPONSE_TIME_LABEL}.`,
+      `Emergency mobile tyre fitting service covering all of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Dundee, Perth, Highlands, Islands and every postcode from G to ZE. Usual response time: ${RESPONSE_TIMES.glasgow.label} around Glasgow, longer further out.`,
     serviceType: 'Emergency Tyre Fitting',
     url: `${baseUrl}/emergency`,
     provider: getBusinessReference(baseUrl),

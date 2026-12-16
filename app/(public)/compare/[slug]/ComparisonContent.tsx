@@ -17,7 +17,7 @@ import { AIOptimizedSection } from '@/components/seo/AIOptimizedSection';
 import { colorTokens } from '@/lib/design-tokens';
 import type { CompetitorComparison } from '@/lib/data/competitors';
 import { trackCallClick } from '@/lib/analytics/gtag';
-import { SEO_RESPONSE_TIME_LABEL } from '@/lib/seo/response-time';
+import { RESPONSE_TIMES, ROUND_THE_CLOCK_AREA } from '@/lib/seo/response-time';
 
 const colors = {
   bg: colorTokens.bg,
@@ -255,7 +255,7 @@ export function ComparisonContent({ data }: { data: CompetitorComparison }) {
               mx="auto"
               style={{ fontFamily: 'var(--font-body)' }}
             >
-              24/7 emergency mobile tyre fitting across Scotland. We come to you — home, work, or roadside — with a response target of {SEO_RESPONSE_TIME_LABEL}.
+              Emergency mobile tyre fitting across Scotland, 24/7 in {ROUND_THE_CLOCK_AREA}. We come to you — home, work, or roadside — usually within {RESPONSE_TIMES.glasgow.label} around Glasgow.
             </Text>
             <Flex gap={4} justify="center" wrap="wrap">
               <ChakraLink

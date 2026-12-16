@@ -3,7 +3,7 @@
 import { Box, Container, Text, Flex, SimpleGrid } from '@chakra-ui/react';
 import { colorTokens as c } from '@/lib/design-tokens';
 import { anim } from '@/lib/animations';
-import { SEO_RESPONSE_TIME_MINUTES } from '@/lib/seo/response-time';
+import { RESPONSE_TIMES, ROUND_THE_CLOCK_AREA } from '@/lib/seo/response-time';
 import { EmergencyStickyCta } from './EmergencyStickyCta';
 import { EmergencyServiceAreas, type ServiceArea } from './EmergencyServiceAreas';
 import { EmergencyFaq } from './EmergencyFaq';
@@ -38,14 +38,14 @@ const TRUST_BULLETS = [
   'Mobile tyre fitting at your exact location anywhere in Scotland',
   'Help for flat tyres and roadside tyre issues',
   'Coverage across all of Scotland — Glasgow to Shetland',
-  '24/7 — every day of the year including bank holidays',
+  `24/7 in ${ROUND_THE_CLOCK_AREA} — every day of the year including bank holidays`,
 ];
 
-const RESPONSE_TIMES = [
-  { time: `${SEO_RESPONSE_TIME_MINUTES} min`, area: 'Glasgow City Centre', sub: 'G1–G4 postcodes' },
-  { time: `${SEO_RESPONSE_TIME_MINUTES} min`, area: 'Greater Glasgow', sub: 'Paisley, East Kilbride, Hamilton' },
-  { time: `${SEO_RESPONSE_TIME_MINUTES} min`, area: 'Edinburgh, Dundee, Perth, Stirling', sub: 'EH, DD, PH, FK postcodes' },
-  { time: `${SEO_RESPONSE_TIME_MINUTES} min`, area: 'Aberdeen & Inverness', sub: 'AB, IV postcodes' },
+const RESPONSE_ROWS = [
+  { time: `${RESPONSE_TIMES.glasgow.short}`, area: 'Glasgow City Centre', sub: 'G1–G4 postcodes' },
+  { time: `${RESPONSE_TIMES.glasgow.short}`, area: 'Greater Glasgow', sub: 'Paisley, East Kilbride, Hamilton' },
+  { time: RESPONSE_TIMES.central.short, area: 'Edinburgh & Central Belt', sub: 'EH, FK, KY postcodes' },
+  { time: 'Same day', area: 'Dundee, Perth, Aberdeen & Inverness', sub: 'DD, PH, AB, IV postcodes' },
 ];
 
 const HOW_IT_WORKS = [
@@ -194,7 +194,7 @@ export function EmergencyTyreLanding({
           </Text>
 
           <SimpleGrid columns={{ base: 1, md: 3 }} gap="14px">
-            {RESPONSE_TIMES.map((item, i) => (
+            {RESPONSE_ROWS.map((item, i) => (
               <Box
                 key={item.area}
                 bg={c.card}

@@ -46,8 +46,10 @@ describe('paid landing contact and availability invariants', () => {
     expect(source).toContain('buildWhatsAppHref(FALLBACK_WHATSAPP_MESSAGE, WHATSAPP_PHONE)');
   });
 
-  // Hours confirmed by the owner on 2026-11-30: phone support and emergency
-  // callouts run 24/7; only the Glasgow workshop keeps 8am-midnight hours.
+  // Hours confirmed by the owner on 2026-11-30: phone support runs 24/7; only
+  // the Glasgow workshop keeps 8am-midnight hours. Refined on 2026-12-16:
+  // callouts run 24/7 in Glasgow and the Central Belt; elsewhere customers call
+  // to confirm their time.
   const limitedPhoneHours = /phone support is available 8\s?am|we (?:only )?operate from 8\s?am|open 8am to midnight, every day<\/Text>/i;
 
   it('never limits phone or emergency cover to workshop hours on paid landing pages', () => {
@@ -55,8 +57,9 @@ describe('paid landing contact and availability invariants', () => {
       expect(readSource(file), file).not.toMatch(limitedPhoneHours);
     }
     const contact = readSource('app/(public)/contact/ContactContent.tsx');
-    expect(contact).toContain('Phone support and emergency callouts are available 24 hours a day, 7 days a week.');
-    expect(contact).toContain('Phone and emergency callouts: 24/7');
+    expect(contact).toContain('Phone support is available 24 hours a day, 7 days a week.');
+    expect(contact).toContain('Emergency callouts run round the clock in {ROUND_THE_CLOCK_AREA}');
+    expect(contact).toContain('Phone: 24/7. Callouts: 24/7 in {ROUND_THE_CLOCK_AREA}');
     expect(contact).toContain('Workshop: 8am to midnight, every day');
   });
 
@@ -79,10 +82,10 @@ ${article.content}`;
 ${landingPageMap}`).not.toMatch(/emergency pages imply|hours conflict|before ad copy uses 24\/7/i);
   });
 
-  it('keeps the 24-hour intent page stating round-the-clock cover', () => {
+  it('keeps the 24-hour intent page stating where round-the-clock cover runs', () => {
     const source = readSource('app/(public)/24-hour-tyre-fitting/page.tsx');
 
-    expect(source).toContain('We operate 24 hours a day, 7 days a week across all of Scotland.');
+    expect(source).toContain('We operate 24 hours a day, 7 days a week in Glasgow and the Central Belt, and cover the rest of Scotland too.');
     expect(source).not.toMatch(limitedPhoneHours);
   });
 

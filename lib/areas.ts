@@ -1,4 +1,4 @@
-import { SEO_RESPONSE_TIME_LABEL, SEO_RESPONSE_TIME_MINUTES } from '@/lib/seo/response-time';
+import { ROUND_THE_CLOCK_AREA } from '@/lib/seo/response-time';
 import { SERVICE_PRICING, gbp } from '@/lib/pricing';
 
 export interface Area {
@@ -35,9 +35,9 @@ export const services: ServiceSEO[] = [
     slug: 'emergency-tyre-fitting',
     name: 'Emergency Tyre Fitting',
     h1Template: 'Emergency Tyre Fitting in {location}',
-    metaTitleTemplate: `Emergency Tyre Fitting {location} | ${SEO_RESPONSE_TIME_MINUTES} Min Response | Tyre Rescue`,
-    metaDescTemplate: `Emergency tyre fitting in {location} — real fitters, not a broker. Flat tyre? We respond in ${SEO_RESPONSE_TIME_LABEL}, 24/7. Own workshop, direct-employed fitters. Call 0333 015 2519.`,
-    heroText: 'Emergency tyre fitting in {location}. Rapid response, any time of day or night.',
+    metaTitleTemplate: 'Emergency Tyre Fitting {location} | Fast Mobile Fitter | Tyre Rescue',
+    metaDescTemplate: `Emergency tyre fitting in {location} — real fitters, not a broker. Flat tyre? A fitter comes to you fast, 24/7 in ${ROUND_THE_CLOCK_AREA}. Own workshop, direct-employed fitters. Call 0333 015 2519.`,
+    heroText: 'Emergency tyre fitting in {location}. A mobile fitter comes to you fast.',
     priceFrom: SERVICE_PRICING.emergency.label,
   },
   {

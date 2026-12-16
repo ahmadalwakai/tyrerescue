@@ -19,12 +19,12 @@ import {
 } from '@/lib/ads/emergencyCampaign';
 import { getAreaBySlug, getAreasForCity, serviceCities } from '@/lib/areas';
 import { getCityBySlug } from '@/lib/cities';
-import { SEO_RESPONSE_TIME_MINUTES } from '@/lib/seo/response-time';
 import {
   buildEmergencyBreadcrumbJsonLd,
   buildEmergencyLocalMetadata,
   buildEmergencyServiceJsonLd,
 } from '@/lib/seo/emergencyMetadata';
+import { ROUND_THE_CLOCK_AREA, responseTimeForPlace } from '@/lib/seo/response-time';
 
 export const dynamicParams = false;
 
@@ -80,6 +80,7 @@ export default async function EmergencyTyreFittingLocalPage({ params }: Emergenc
   if (!serviceArea) notFound();
 
   const location = `${serviceArea.areaName}, ${serviceArea.cityName}`;
+  const areaResponse = responseTimeForPlace({ postcode: serviceArea.postcode, citySlug: serviceArea.citySlug });
 
   return (
     <>
@@ -88,7 +89,7 @@ export default async function EmergencyTyreFittingLocalPage({ params }: Emergenc
         <EmergencyHero
           area={serviceArea}
           headline={`Emergency tyre fitting in ${location}`}
-          copy={`Flat tyre in ${location}? Tyre Rescue dispatches 24/7 mobile tyre fitters across all of Scotland, with a ${SEO_RESPONSE_TIME_MINUTES}-minute response target and emergency callout from \u00a349.`}
+          copy={`Flat tyre in ${location}? Tyre Rescue dispatches mobile tyre fitters across all of Scotland${areaResponse.roundTheClock ? `, 24/7 in ${ROUND_THE_CLOCK_AREA}` : ''}, with emergency callout from \u00a349. ${areaResponse.sentence}`}
         />
         <EmergencyTrustBar />
         <EmergencyServiceCards />

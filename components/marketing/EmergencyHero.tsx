@@ -4,7 +4,7 @@ import { Box, Container, Flex, Link as ChakraLink, SimpleGrid, Text } from '@cha
 import { CallNowButton } from '@/components/conversion/CallNowButton';
 import { trackEmergencyBookingClick, trackEmergencyTrackingClick } from '@/lib/analytics/conversions';
 import { colorTokens } from '@/lib/design-tokens';
-import { SEO_RESPONSE_TIME_MINUTES } from '@/lib/seo/response-time';
+import { RESPONSE_TIMES, ROUND_THE_CLOCK_AREA, availabilityTag, responseTimeForPlace } from '@/lib/seo/response-time';
 import {
   EMERGENCY_PHONE_DISPLAY,
   type ServiceArea,
@@ -61,6 +61,9 @@ export function EmergencyHero({
   headline,
   copy,
 }: EmergencyHeroProps) {
+  const heroResponse = area
+    ? responseTimeForPlace({ postcode: area.postcode, citySlug: area.citySlug })
+    : RESPONSE_TIMES.glasgow;
   const title =
     headline ??
     (area
@@ -69,15 +72,17 @@ export function EmergencyHero({
   const body =
     copy ??
     (area
-      ? `Flat tyre near ${area.landmark}? Tyre Rescue sends a 24/7 mobile tyre fitter to ${area.areaName} with a ${SEO_RESPONSE_TIME_MINUTES}-minute emergency response, subject to live dispatch and tyre availability.`
-      : `Flat tyre, puncture, or roadside tyre failure? Tyre Rescue sends a mobile tyre fitter to your location 24/7, with a ${SEO_RESPONSE_TIME_MINUTES}-minute emergency response across all of Scotland.`);
+      ? `Flat tyre near ${area.landmark}? Tyre Rescue sends a ${heroResponse.roundTheClock ? '24/7 ' : ''}mobile tyre fitter to ${area.areaName} with a ${heroResponse.adjective} emergency response, subject to live dispatch and tyre availability.`
+      : `Flat tyre, puncture, or roadside tyre failure? Tyre Rescue sends a mobile tyre fitter to your location anywhere in Scotland, usually within ${RESPONSE_TIMES.glasgow.label} around Glasgow and 24/7 in ${ROUND_THE_CLOCK_AREA}.`);
 
   const stats = [
     {
-      value: `${SEO_RESPONSE_TIME_MINUTES} min`,
-      label: 'Emergency response',
+      value: heroResponse.short,
+      label: area ? 'Emergency response' : 'Response around Glasgow',
     },
-    { value: '24/7', label: 'Day and night' },
+    heroResponse.roundTheClock
+      ? { value: '24/7', label: 'Day and night' }
+      : { value: availabilityTag(heroResponse), label: 'Call to confirm your time' },
     { value: 'All Scotland', label: 'Glasgow to Shetland' },
   ] as const;
 

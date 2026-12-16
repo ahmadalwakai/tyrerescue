@@ -45,7 +45,7 @@ export const metadata: Metadata = {
     template: '%s | Tyre Rescue',
   },
   description:
-    '24/7 mobile tyre fitting, emergency tyre replacement and puncture repair across Scotland. We come to your home, work or roadside. Call 0333 015 2519.',
+    'Mobile tyre fitting, emergency tyre replacement and puncture repair across Scotland, 24/7 in Glasgow and the Central Belt. We come to you. Call 0333 015 2519.',
   applicationName: 'Tyre Rescue',
   authors: [{ name: 'Tyre Rescue' }],
   creator: 'Tyre Rescue',

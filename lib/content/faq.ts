@@ -1,4 +1,4 @@
-import { SEO_RESPONSE_TIME_LABEL } from '@/lib/seo/response-time';
+import { RESPONSE_TIMES, ROUND_THE_CLOCK_AREA } from '@/lib/seo/response-time';
 import { PUBLIC_PRICES as P, gbp } from '@/lib/pricing';
 
 /**
@@ -20,7 +20,7 @@ export const faqItems: FAQItem[] = [
     id: 'emergency-response-time',
     question: 'How quickly can you get to me in an emergency?',
     answer:
-      `For emergency callouts across Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Dundee, Perth, the Highlands and Islands — our response target is ${SEO_RESPONSE_TIME_LABEL}. We confirm your exact ETA when you book.`,
+      `For emergency callouts our response target is ${RESPONSE_TIMES.glasgow.label} around Glasgow, ${RESPONSE_TIMES.central.label} in Edinburgh and the Central Belt, ${RESPONSE_TIMES.northeast.label} in Dundee, Perth and Aberdeen, and the same day in Inverness and the Highlands; the islands are pre-booked. We confirm your exact ETA when you book.`,
     category: 'emergency',
     isHomepageVisible: true,
   },
@@ -28,7 +28,7 @@ export const faqItems: FAQItem[] = [
     id: 'emergency-availability',
     question: 'Are you available 24 hours a day for emergencies?',
     answer:
-      'Yes. Our phone line and emergency mobile callouts run 24 hours a day, 7 days a week, including bank holidays. Our Glasgow workshop is open 8am to midnight. When you book, our system dispatches the nearest available fitter to your location.',
+      'Yes. Our phone line runs 24 hours a day, 7 days a week, including bank holidays, and emergency mobile callouts run round the clock in Glasgow and the Central Belt; elsewhere night callouts are by arrangement. Our Glasgow workshop is open 8am to midnight. When you book, our system dispatches the nearest available fitter to your location.',
     category: 'emergency',
     isHomepageVisible: false,
   },
@@ -172,7 +172,7 @@ export const faqItems: FAQItem[] = [
     id: 'aberdeen-coverage',
     question: 'Do you offer mobile tyre fitting in Aberdeen?',
     answer:
-      `Yes. We cover Aberdeen and all AB postcodes including the city centre, Bridge of Don, Dyce, Westhill, Portlethen and Stonehaven. Our response target to Aberdeen city centre is ${SEO_RESPONSE_TIME_LABEL}. We also cover Inverurie, Ellon, Peterhead and Fraserburgh — call 0333 015 2519 for your exact ETA.`,
+      `Yes. We cover Aberdeen and all AB postcodes including the city centre, Bridge of Don, Dyce, Westhill, Portlethen and Stonehaven. Our response target to Aberdeen city centre is ${RESPONSE_TIMES.northeast.label}. We also cover Inverurie, Ellon, Peterhead and Fraserburgh — call 0333 015 2519 for your exact ETA.`,
     category: 'general',
     isHomepageVisible: false,
   },
@@ -180,7 +180,7 @@ export const faqItems: FAQItem[] = [
     id: 'inverness-coverage',
     question: 'Do you cover Inverness and the Scottish Highlands?',
     answer:
-      `Yes. We cover Inverness and all IV postcodes, plus Aviemore, Grantown-on-Spey, Nairn, Dingwall, and Invergordon. Our response target in Inverness is ${SEO_RESPONSE_TIME_LABEL}. We also serve the NC500 route — if you have a flat tyre in the Highlands, call 0333 015 2519 immediately and we will dispatch the nearest available fitter.`,
+      `Yes. We cover Inverness and all IV postcodes, plus Aviemore, Grantown-on-Spey, Nairn, Dingwall, and Invergordon. Our response target in Inverness is ${RESPONSE_TIMES.highlands.label}. We also serve the NC500 route — if you have a flat tyre in the Highlands, call 0333 015 2519 immediately and we will dispatch the nearest available fitter.`,
     category: 'general',
     isHomepageVisible: false,
   },
@@ -188,7 +188,7 @@ export const faqItems: FAQItem[] = [
     id: 'dundee-coverage',
     question: 'Do you offer mobile tyre fitting in Dundee?',
     answer:
-      `Yes. We cover Dundee and all DD postcodes including the city centre, Broughty Ferry, Monifieth, and the Angus towns of Arbroath and Forfar. Our response target to Dundee city centre is ${SEO_RESPONSE_TIME_LABEL}.`,
+      `Yes. We cover Dundee and all DD postcodes including the city centre, Broughty Ferry, Monifieth, and the Angus towns of Arbroath and Forfar. Our response target to Dundee city centre is ${RESPONSE_TIMES.northeast.label}.`,
     category: 'general',
     isHomepageVisible: false,
   },
@@ -196,7 +196,7 @@ export const faqItems: FAQItem[] = [
     id: 'nc500-flat-tyre',
     question: 'What should I do if I get a flat tyre on the NC500?',
     answer:
-      `Pull safely off the road, turn on hazard lights, and call 0333 015 2519 immediately. We cover the entire NC500 route. Tell us your exact location — a postcode, road number, nearest village, or what3words address. Our response target across the route is ${SEO_RESPONSE_TIME_LABEL}, including the remote north-west sections. For remote sections of the NC500 we recommend checking all four tyres before setting off.`,
+      `Pull safely off the road, turn on hazard lights, and call 0333 015 2519 immediately. We cover the entire NC500 route. Tell us your exact location — a postcode, road number, nearest village, or what3words address. Our response target across the route is ${RESPONSE_TIMES.highlands.label}, including the remote north-west sections. For remote sections of the NC500 we recommend checking all four tyres before setting off.`,
     category: 'emergency',
     isHomepageVisible: false,
   },
@@ -204,7 +204,7 @@ export const faqItems: FAQItem[] = [
     id: 'rural-scotland-coverage',
     question: 'Can you reach rural areas and villages in Scotland?',
     answer:
-      `Yes. We cover rural Scotland including Perthshire, Angus, Aberdeenshire, the Scottish Borders, Argyll, and the Highlands. Our response target for rural locations is ${SEO_RESPONSE_TIME_LABEL}. For very remote areas — beyond 30 miles from a major town — call to confirm your exact ETA and ensure the right tyres are on the van.`,
+      `Yes. We cover rural Scotland including Perthshire, Angus, Aberdeenshire, the Scottish Borders, Argyll, and the Highlands. Our response target for rural locations is ${RESPONSE_TIMES.highlands.label}. For very remote areas — beyond 30 miles from a major town — call to confirm your exact ETA and ensure the right tyres are on the van.`,
     category: 'general',
     isHomepageVisible: false,
   },
@@ -212,7 +212,7 @@ export const faqItems: FAQItem[] = [
     id: 'scotland-islands',
     question: 'Do you cover the Scottish Islands?',
     answer:
-      `We operate mobile tyre fitting on the larger Scottish islands including Lewis and Harris (Stornoway), Shetland (Lerwick), and Orkney (Kirkwall), as well as Skye, Arran, and the Inner Hebrides. Island services require advance booking of at least 24 hours; the Western Isles, Shetland, Orkney and ferry-served Argyll islands require at least 48 hours. Our response target for confirmed bookings is ${SEO_RESPONSE_TIME_LABEL}. Call 0333 015 2519 to check availability and confirm your booking.`,
+      `We operate mobile tyre fitting on the larger Scottish islands including Lewis and Harris (Stornoway), Shetland (Lerwick), and Orkney (Kirkwall), as well as Skye, Arran, and the Inner Hebrides. Skye, reached by bridge, is usually served ${RESPONSE_TIMES.highlands.label} with the time confirmed by phone. Other islands require advance booking of at least 24 hours; the Western Isles, Shetland, Orkney and ferry-served Argyll islands require at least 48 hours. Call 0333 015 2519 to check availability and confirm your booking.`,
     category: 'general',
     isHomepageVisible: false,
   },
@@ -252,7 +252,7 @@ export const faqItems: FAQItem[] = [
     id: 'glasgow-airport-flat-tyre',
     question: 'Can you come to Glasgow Airport if I have a flat tyre?',
     answer:
-      `Yes. Glasgow Airport (PA3) is one of our most frequent callout locations. We cover all car parks including long-stay, short-stay and multi-storey. If you return from a flight to find a flat tyre, call 0333 015 2519 and we reach the airport in ${SEO_RESPONSE_TIME_LABEL}. For the multi-storey, meet us at the ground-floor barrier or give the bay number.`,
+      `Yes. Glasgow Airport (PA3) is one of our most frequent callout locations. We cover all car parks including long-stay, short-stay and multi-storey. If you return from a flight to find a flat tyre, call 0333 015 2519 and we reach the airport in ${RESPONSE_TIMES.glasgow.label}. For the multi-storey, meet us at the ground-floor barrier or give the bay number.`,
     category: 'emergency',
     isHomepageVisible: false,
   },
@@ -268,7 +268,7 @@ export const faqItems: FAQItem[] = [
     id: 'shetland-western-isles-coverage',
     question: 'Do you cover Shetland and the Western Isles (Outer Hebrides)?',
     answer:
-      `Yes — we cover both Shetland (Lerwick, ZE postcodes) and the Western Isles (Stornoway, Lewis, Harris, Uists, Barra — HS postcodes). Island services require a minimum 48 hours advance booking due to ferry and logistics scheduling. Our response target for confirmed bookings is ${SEO_RESPONSE_TIME_LABEL}. Call 0333 015 2519 as early as possible to arrange island cover and confirm your exact ETA. For genuine emergencies, we will explore all available options including local partner fitters.`,
+      `Yes — we cover both Shetland (Lerwick, ZE postcodes) and the Western Isles (Stornoway, Lewis, Harris, Uists, Barra — HS postcodes). Island services require a minimum 48 hours advance booking due to ferry and logistics scheduling. We visit on the booked day once your slot is confirmed. Call 0333 015 2519 as early as possible to arrange island cover and confirm your exact ETA. For genuine emergencies, we will explore all available options including local partner fitters.`,
     category: 'general',
     isHomepageVisible: false,
   },
@@ -276,7 +276,7 @@ export const faqItems: FAQItem[] = [
     id: 'isle-of-skye-coverage',
     question: 'Do you cover the Isle of Skye?',
     answer:
-      `Yes — the Isle of Skye is accessible via the Skye Bridge and is within our coverage area. We serve Portree (IV51), Broadford (IV49), Kyle of Lochalsh (IV40), Uig, Dunvegan, and the Sleat Peninsula. Advance booking of at least 24 hours is required. Our response target for confirmed bookings on Skye is ${SEO_RESPONSE_TIME_LABEL}. Call 0333 015 2519 to check availability and confirm your exact ETA.`,
+      `Yes — the Isle of Skye is accessible via the Skye Bridge and is within our coverage area. We serve Portree (IV51), Broadford (IV49), Kyle of Lochalsh (IV40), Uig, Dunvegan, and the Sleat Peninsula. We aim to reach you on Skye ${RESPONSE_TIMES.highlands.label} and confirm the time by phone, so call as early as you can. Call 0333 015 2519 to check availability and confirm your exact ETA.`,
     category: 'general',
     isHomepageVisible: false,
   },
@@ -284,7 +284,7 @@ export const faqItems: FAQItem[] = [
     id: 'scottish-borders-coverage',
     question: 'Do you cover the Scottish Borders — Galashiels, Hawick, Peebles?',
     answer:
-      `Yes — we cover all Scottish Borders towns including Galashiels (TD1), Hawick (TD9), Peebles (EH45), Melrose (TD6), Jedburgh (TD8), Kelso (TD5), and Duns (TD11). Our response target across the Scottish Borders is ${SEO_RESPONSE_TIME_LABEL}. We cover the full A68 (Edinburgh to Jedburgh) and A7 (Edinburgh to Hawick) corridors.`,
+      `Yes — we cover all Scottish Borders towns including Galashiels (TD1), Hawick (TD9), Peebles (EH45), Melrose (TD6), Jedburgh (TD8), Kelso (TD5), and Duns (TD11). Our response target across the Scottish Borders is ${RESPONSE_TIMES.southwest.label}. We cover the full A68 (Edinburgh to Jedburgh) and A7 (Edinburgh to Hawick) corridors.`,
     category: 'general',
     isHomepageVisible: false,
   },
@@ -292,7 +292,7 @@ export const faqItems: FAQItem[] = [
     id: 'nc500-wick-thurso',
     question: 'Do you cover Wick, Thurso and the far north of Scotland?',
     answer:
-      `Yes — we cover Wick (KW1), Thurso (KW14), and Caithness (KW postcodes). Our response target across these mainland locations is ${SEO_RESPONSE_TIME_LABEL}. For NC500 breakdowns in Caithness, call 0333 015 2519 immediately rather than waiting — the sooner you call, the faster we can reach you. We cover the full NC500 route including the north coast.`,
+      `Yes — we cover Wick (KW1), Thurso (KW14), and Caithness (KW postcodes). Our response target across these mainland locations is ${RESPONSE_TIMES.highlands.label}. For NC500 breakdowns in Caithness, call 0333 015 2519 immediately rather than waiting — the sooner you call, the faster we can reach you. We cover the full NC500 route including the north coast.`,
     category: 'general',
     isHomepageVisible: false,
   },
@@ -300,7 +300,7 @@ export const faqItems: FAQItem[] = [
     id: 'argyll-oban-coverage',
     question: 'Do you cover Oban, Argyll and the Rest and Be Thankful area?',
     answer:
-      `Yes — we cover Oban (PA34), Inveraray, Lochgilphead, Campbeltown, and the wider Argyll region (PA postcodes). We also attend callouts on the A83 through the Rest and Be Thankful mountain pass. Our response target across Argyll, including Oban and Campbeltown at the tip of Kintyre, is ${SEO_RESPONSE_TIME_LABEL}. Please call as soon as you notice a problem.`,
+      `Yes — we cover Oban (PA34), Inveraray, Lochgilphead, Campbeltown, and the wider Argyll region (PA postcodes). We also attend callouts on the A83 through the Rest and Be Thankful mountain pass. Our response target across Argyll, including Oban and Campbeltown at the tip of Kintyre, is ${RESPONSE_TIMES.highlands.label}. Please call as soon as you notice a problem.`,
     category: 'general',
     isHomepageVisible: false,
   },
@@ -308,7 +308,7 @@ export const faqItems: FAQItem[] = [
     id: 'cumbernauld-motherwell-coverage',
     question: 'Do you cover Cumbernauld, Motherwell and North Lanarkshire?',
     answer:
-      `Yes — North Lanarkshire is fully covered. This includes Motherwell (ML1–ML2), Wishaw, Coatbridge (ML5), Airdrie (ML6), Cumbernauld (G67–G68), Kilsyth, and Bellshill. Our response target is ${SEO_RESPONSE_TIME_LABEL}. We also cover the M74 and M80 motorway corridors that run through North Lanarkshire.`,
+      `Yes — North Lanarkshire is fully covered. This includes Motherwell (ML1–ML2), Wishaw, Coatbridge (ML5), Airdrie (ML6), Cumbernauld (G67–G68), Kilsyth, and Bellshill. Our response target is ${RESPONSE_TIMES.glasgow.label}. We also cover the M74 and M80 motorway corridors that run through North Lanarkshire.`,
     category: 'general',
     isHomepageVisible: false,
   },
@@ -316,7 +316,7 @@ export const faqItems: FAQItem[] = [
     id: 'dunfermline-fife-coverage',
     question: 'Do you cover Dunfermline and West Fife?',
     answer:
-      `Yes — we cover Dunfermline (KY11–KY12), Rosyth, Inverkeithing, Cowdenbeath, and surrounding West Fife communities. Our response target is ${SEO_RESPONSE_TIME_LABEL}. We also cover drivers who notice problems after crossing the Forth Road Bridge or Queensferry Crossing — common callout locations near the north end of the bridge.`,
+      `Yes — we cover Dunfermline (KY11–KY12), Rosyth, Inverkeithing, Cowdenbeath, and surrounding West Fife communities. Our response target is ${RESPONSE_TIMES.central.label}. We also cover drivers who notice problems after crossing the Forth Road Bridge or Queensferry Crossing — common callout locations near the north end of the bridge.`,
     category: 'general',
     isHomepageVisible: false,
   },
@@ -390,7 +390,7 @@ export const faqItems: FAQItem[] = [
     id: 'van-commercial-tyre-fitting',
     question: 'Do you fit tyres on vans and commercial vehicles?',
     answer:
-      'Yes — we carry and fit commercial (C-rated) tyres for Ford Transit, Mercedes Sprinter, Vauxhall Vivaro, VW Crafter, Renault Trafic, and other vans across Scotland. Commercial tyres require higher load ratings than passenger car tyres and must be correctly specified for the vehicle\'s payload. We offer emergency van tyre fitting 24/7 across Scotland, plus scheduled fleet tyre management for businesses running multiple vehicles. Call 0333 015 2519 with your van registration for a quote.',
+      'Yes — we carry and fit commercial (C-rated) tyres for Ford Transit, Mercedes Sprinter, Vauxhall Vivaro, VW Crafter, Renault Trafic, and other vans across Scotland. Commercial tyres require higher load ratings than passenger car tyres and must be correctly specified for the vehicle\'s payload. We offer emergency van tyre fitting across Scotland, 24/7 in Glasgow and the Central Belt, plus scheduled fleet tyre management for businesses running multiple vehicles. Call 0333 015 2519 with your van registration for a quote.',
     category: 'services',
     isHomepageVisible: false,
   },
@@ -438,7 +438,7 @@ export const faqItems: FAQItem[] = [
     id: '24-hour-tyre-fitting-scotland',
     question: 'Is your tyre fitting service available 24 hours a day?',
     answer:
-      `Yes. Tyre Rescue operates 24 hours a day, 7 days a week, 365 days a year including bank holidays and Christmas Day. Our dispatch team answers the phone immediately — no answering service or voicemail. An emergency callout starts from ${gbp(P.emergencyJobFrom)} plus the tyre (same rate day and night — no night premium). For a 2am flat tyre in Glasgow, our response target is ${SEO_RESPONSE_TIME_LABEL}. Call 0333 015 2519 any time.`,
+      `Yes, in ${ROUND_THE_CLOCK_AREA} Tyre Rescue operates 24 hours a day, 7 days a week, 365 days a year including bank holidays and Christmas Day; elsewhere in Scotland night callouts are by arrangement. Our dispatch team answers the phone immediately — no answering service or voicemail. An emergency callout starts from ${gbp(P.emergencyJobFrom)} plus the tyre (same rate day and night — no night premium). For a 2am flat tyre in Glasgow, our response target is ${RESPONSE_TIMES.glasgow.label}. Call 0333 015 2519 any time.`,
     category: 'emergency',
     isHomepageVisible: false,
   },

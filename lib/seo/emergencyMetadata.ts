@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { getSiteUrl } from '@/lib/config/site';
-import { SEO_RESPONSE_TIME_MINUTES } from '@/lib/seo/response-time';
+import { RESPONSE_TIMES, ROUND_THE_CLOCK_AREA, availabilityTag, responseTimeForPlace } from '@/lib/seo/response-time';
 import { buildPageMetadata } from '@/lib/seo/metadata';
 import {
   EMERGENCY_PHONE_DISPLAY,
@@ -30,10 +30,10 @@ function servicePath(area: ServiceArea, kind: EmergencyLocalKind): string {
 
 export function buildEmergencyMetadata(): Metadata {
   return buildPageMetadata({
-    title: 'Emergency Tyre Fitting Scotland | 24/7',
+    title: 'Emergency Tyre Fitting Scotland | 24/7 Central Belt',
     description:
       // Price wording kept exactly as live: prices are outside the SEO pass (owner, 16 Dec 2026).
-      `Flat tyre or puncture? Call Tyre Rescue for 24/7 emergency mobile tyre fitting across all of Scotland \u2014 Glasgow, Edinburgh, Aberdeen, Inverness, Highlands and Islands. ${SEO_RESPONSE_TIME_MINUTES}-minute response, callout from \u00a349.`,
+      `Flat tyre or puncture? Call Tyre Rescue for emergency mobile tyre fitting across all of Scotland \u2014 24/7 in ${ROUND_THE_CLOCK_AREA}, usually within ${RESPONSE_TIMES.glasgow.label} around Glasgow, callout from \u00a349.`,
     path: '/emergency',
     image: {
       url: '/images/og/tyre-rescue-og.jpg',
@@ -50,15 +50,16 @@ export function buildEmergencyLocalMetadata(
 ): Metadata {
   const name = serviceName(kind);
   const path = servicePath(area, kind);
+  const rt = responseTimeForPlace({ postcode: area.postcode, citySlug: area.citySlug });
   // Price wording kept exactly as live: prices are outside the SEO pass (owner, 16 Dec 2026).
   const title =
     kind === 'puncture'
       ? `${name} ${area.cityName} ${area.areaName} | From \u00a325`
-      : `${name} ${area.cityName} ${area.areaName} | 24/7`;
+      : `${name} ${area.cityName} ${area.areaName} | ${availabilityTag(rt)}`;
   const description =
     kind === 'puncture'
-      ? `Mobile puncture repair in ${area.areaName}, ${area.cityName}. Repair from \u00a325 where safe, 24/7 help, all of Scotland covered. Call ${EMERGENCY_PHONE_DISPLAY}.`
-      : `Emergency tyre fitting in ${area.areaName}, ${area.cityName}. 24/7 mobile tyre fitter, ${SEO_RESPONSE_TIME_MINUTES}-minute response, callout from \u00a349. All of Scotland covered.`;
+      ? `Mobile puncture repair in ${area.areaName}, ${area.cityName}. Repair from \u00a325 where safe, ${rt.roundTheClock ? '24/7 help' : rt.region === 'islands' ? 'pre-booked visits' : 'same-day help'}, all of Scotland covered. Call ${EMERGENCY_PHONE_DISPLAY}.`
+      : `Emergency tyre fitting in ${area.areaName}, ${area.cityName}. ${rt.roundTheClock ? '24/7 mobile tyre fitter' : 'Mobile tyre fitter'}, ${rt.adjective} response, callout from \u00a349. All of Scotland covered.`;
 
   return buildPageMetadata({
     title,
@@ -101,7 +102,7 @@ export function buildEmergencyServiceJsonLd(
     telephone: '+443330152519',
     description: area
       ? `${serviceName(kind)} covering ${area.areaName}, ${area.cityName} and all of Scotland — Glasgow to Shetland.`
-      : '24/7 emergency mobile tyre fitting across all of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Highlands and Islands.',
+      : `Emergency mobile tyre fitting across all of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Highlands and Islands — 24/7 in ${ROUND_THE_CLOCK_AREA}.`,
     openingHours: 'Mo-Su 00:00-23:59',
     priceRange: '\u00a320-\u00a3220',
     areaServed: area

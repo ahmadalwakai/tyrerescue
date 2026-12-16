@@ -2,11 +2,11 @@
 
 import { Box, Container, Flex, Text } from '@chakra-ui/react';
 import { colorTokens } from '@/lib/design-tokens';
-import { SEO_RESPONSE_TIME_MINUTES } from '@/lib/seo/response-time';
+import { RESPONSE_TIMES, ROUND_THE_CLOCK_AREA } from '@/lib/seo/response-time';
 
 const trustItems = [
-  `${SEO_RESPONSE_TIME_MINUTES}-minute emergency response`,
-  '24/7 mobile tyre fitters',
+  `${RESPONSE_TIMES.glasgow.adjective} response around Glasgow`,
+  `24/7 in ${ROUND_THE_CLOCK_AREA}`,
   'Mainland Scotland coverage',
   'Callout from \u00a349',
 ] as const;

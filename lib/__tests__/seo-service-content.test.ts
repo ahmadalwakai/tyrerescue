@@ -6,7 +6,7 @@ import ServiceCityPage, { generateMetadata as cityMetadata } from '@/app/(public
 import ServiceAreaPage, { generateMetadata as areaMetadata } from '@/app/(public)/[service]/[city]/[area]/page';
 import { services } from '@/lib/areas';
 import { cities } from '@/lib/cities';
-import { SEO_RESPONSE_TIME_MINUTES } from '@/lib/seo/response-time';
+import { RESPONSE_TIMES, availabilityTag, responseTimeForCity } from '@/lib/seo/response-time';
 import { getServiceCityFaqs } from '@/lib/content/serviceCityFaq';
 
 // Keep the actual page, FAQ generation and content components in the render.
@@ -57,7 +57,9 @@ describe('service SEO metadata', () => {
         expect(title.match(/Tyre Rescue/g)).toHaveLength(1);
         expect(title).toContain(city.name);
         expect(metadata.description?.split(service.priceFrom)).toHaveLength(2);
-        expect(metadata.description).toContain(`${SEO_RESPONSE_TIME_MINUTES} min response`);
+        const rt = responseTimeForCity(city.slug);
+        expect(metadata.description).toContain(`${rt.tagline}.`);
+        expect(title).toContain(`| ${availabilityTag(rt)} |`);
         expect(metadata.description).not.toContain('0141');
         expect(metadata.description!.length).toBeLessThan(180);
       }
@@ -70,7 +72,8 @@ describe('service SEO metadata', () => {
     expect(title.match(/Tyre Rescue/g)).toHaveLength(1);
     expect(title).toContain('Govan G51');
     expect(metadata.description).toContain('Govan, Glasgow (G51)');
-    expect(metadata.description).toContain(`${SEO_RESPONSE_TIME_MINUTES} min response`);
+    expect(metadata.description).toContain(`${RESPONSE_TIMES.glasgow.tagline}.`);
+    expect(metadata.description).toContain('Available 24/7');
     expect(metadata.description!.length).toBeLessThanOrEqual(160);
     expect(metadata.openGraph?.description).toBe(metadata.description);
     expect(metadata.alternates?.canonical).toBe(`https://www.tyrerescue.uk/${service.slug}/glasgow/govan`);

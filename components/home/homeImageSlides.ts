@@ -1,5 +1,4 @@
 /** Slide data for the homepage hero image showcase. */
-import { SEO_RESPONSE_TIME_MINUTES } from '@/lib/seo/response-time';
 
 export interface HomeSlide {
   id: string;
@@ -27,7 +26,7 @@ export const homeSlides: HomeSlide[] = [
     alt: 'Tyre technician fitting a new tyre on a customer vehicle at their driveway',
     eyebrow: 'MOBILE FITTING',
     title: 'We Come to You',
-    caption: 'All of Scotland — 24/7',
+    caption: 'All of Scotland — 24/7 in the Central Belt',
     objectPosition: 'center center',
     priority: true,
   },
@@ -36,7 +35,7 @@ export const homeSlides: HomeSlide[] = [
     src: '/images/home/slide-2.webp',
     alt: 'Emergency roadside tyre change being performed on a dark motorway hard shoulder',
     eyebrow: 'EMERGENCY CALLOUT',
-    title: `${SEO_RESPONSE_TIME_MINUTES} Min Response`,
+    title: 'Fast Response',
     caption: 'Stranded? We\'ll be there fast.',
     objectPosition: 'center center',
   },

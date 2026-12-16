@@ -9,7 +9,7 @@ import { absoluteUrl, buildPageMetadata, DEFAULT_OG_IMAGE } from '@/lib/seo/meta
 import { getPriorityServiceCityParams } from '@/lib/seo/priority';
 import { priceCitySlugs } from '@/lib/seo/cities';
 import { getServiceCityFaqs } from '@/lib/content/serviceCityFaq';
-import { SEO_RESPONSE_TIME_MINUTES } from '@/lib/seo/response-time';
+import { availabilityTag, responseTimeForCity } from '@/lib/seo/response-time';
 
 // All 95 service-city combinations are prebuilt; ISR refresh weekly so the
 // pricing/landmark copy stays in sync with config changes without rebuilds.
@@ -27,8 +27,9 @@ export async function generateMetadata({ params }: { params: Promise<{ service: 
   if (!service || !city) return {};
 
   const location = city.name;
-  const title = `${service.name} ${location} | 24/7 | Tyre Rescue`;
-  const description = `${service.name} in ${location}, 24/7 at your home, work or roadside. ${service.priceFrom}. ${SEO_RESPONSE_TIME_MINUTES} min response. Book online.`;
+  const rt = responseTimeForCity(city.slug);
+  const title = `${service.name} ${location} | ${availabilityTag(rt)} | Tyre Rescue`;
+  const description = `${service.name} in ${location}${rt.roundTheClock ? ', 24/7' : ''} at your home, work or roadside. ${service.priceFrom}. ${rt.tagline}. Book online.`;
   return buildPageMetadata({
     title,
     absoluteTitle: true,

@@ -1,4 +1,4 @@
-import { SEO_RESPONSE_TIME_LABEL } from '@/lib/seo/response-time';
+import { outOfHoursAnswer, responseTimeForCityName } from '@/lib/seo/response-time';
 import { WORKSHOP_ADDRESS_LABEL } from '@/lib/config/business-contact';
 import { getServiceBySlug } from '@/lib/areas';
 
@@ -23,7 +23,7 @@ const serviceLabels: Record<string, string> = {
 
 const serviceResponseNote: Record<string, string> = {
   'mobile-tyre-fitting': 'For scheduled fittings we provide a confirmed two-hour arrival window.',
-  'emergency-tyre-fitting': `Emergency callouts are prioritised — we aim to reach you ${SEO_RESPONSE_TIME_LABEL} after your call.`,
+  'emergency-tyre-fitting': 'Emergency callouts are prioritised, and we confirm your arrival time when you call.',
   'tyre-repair': 'We assess the damage on arrival and advise you before doing any work.',
   'puncture-repair': 'Most standard punctures are repaired within 30 minutes of our arrival.',
   'tyre-fitting': 'We confirm your tyre size and availability before dispatching a fitter.',
@@ -37,6 +37,7 @@ export function getServiceCityFaqs(
   const label = serviceLabels[serviceSlug] ?? serviceSlug.replace(/-/g, ' ');
   const price = priceFrom ?? getServiceBySlug(serviceSlug)?.priceFrom ?? 'competitive rates';
   const responseNote = serviceResponseNote[serviceSlug] ?? '';
+  const cityResponse = responseTimeForCityName(cityName);
 
   return [
     {
@@ -45,11 +46,13 @@ export function getServiceCityFaqs(
     },
     {
       question: `How long will it take for a fitter to reach me in ${cityName}?`,
-      answer: `Our average response time in ${cityName} is ${SEO_RESPONSE_TIME_LABEL}. This can vary slightly depending on traffic and the time of day, but we always give you an accurate ETA when you book. We cover all postcodes in ${cityName} and the surrounding areas.`,
+      answer: `${cityResponse.sentence} This can vary with traffic and the time of day, but we always give you an accurate ETA when you book. We cover all postcodes in ${cityName} and the surrounding areas.`,
     },
     {
       question: `Do you offer ${label} in ${cityName} at night or on weekends?`,
-      answer: `Yes — we operate 24 hours a day, 7 days a week across ${cityName}. Whether you need us at 3am on a Sunday or first thing on a bank holiday morning, you can call 0333 015 2519 and we will dispatch the nearest available fitter.`,
+      answer: cityResponse.roundTheClock
+        ? `Yes — we operate 24 hours a day, 7 days a week across ${cityName}. Whether you need us at 3am on a Sunday or first thing on a bank holiday morning, you can call 0333 015 2519 and we will dispatch the nearest available fitter.`
+        : outOfHoursAnswer(cityName, cityResponse),
     },
     {
       question: `What areas of ${cityName} do you cover?`,

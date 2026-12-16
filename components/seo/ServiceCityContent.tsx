@@ -20,7 +20,7 @@ import { services } from '@/lib/areas';
 import { cityContent } from '@/lib/data/cityContent';
 import { neighborhoodEnrichments } from '@/lib/data/neighborhoodEnrichment';
 import type { FaqItem } from '@/lib/content/serviceCityFaq';
-import { SEO_RESPONSE_TIME_LABEL, SEO_RESPONSE_TIME_MINUTES } from '@/lib/seo/response-time';
+import { availabilityTag, responseTimeForCity, responseTimeForCityName, responseTimeForPlace } from '@/lib/seo/response-time';
 import { WORKSHOP_ADDRESS_LABEL } from '@/lib/config/business-contact';
 
 const c = colorTokens;
@@ -29,7 +29,7 @@ const serviceDescriptions: Record<string, (city: string) => string> = {
   'mobile-tyre-fitting': (city) =>
     `Our mobile tyre fitting service in ${city} brings the garage to you. Whether you are at home, at work, or stranded at the roadside, our certified fitters come to your exact location with everything needed to fit your new tyres on the spot.`,
   'emergency-tyre-fitting': (city) =>
-    `When you have a flat tyre emergency in ${city}, every minute counts. Our emergency response team is available 24 hours a day and typically arrives in ${SEO_RESPONSE_TIME_LABEL}. Do not wait for a recovery truck — call us and we come to you.`,
+    `When you have a flat tyre emergency in ${city}, every minute counts. ${responseTimeForCityName(city).roundTheClock ? 'Our emergency response team is available 24 hours a day. ' : ''}${responseTimeForCityName(city).sentence} Do not wait for a recovery truck — call us and we come to you.`,
   'tyre-repair': (city) =>
     `Not every flat tyre needs a replacement. Our mobile tyre repair service in ${city} can fix many types of tyre damage on the spot, saving you the cost of a new tyre. Our fitters assess the damage and advise you on the best course of action.`,
   'puncture-repair': (city) =>
@@ -220,11 +220,11 @@ export function ServiceCityContent({ service, city, areas, faqs = [], priceGuide
 
             <Flex mt={12} gap={{ base: 6, md: 0 }} wrap="wrap">
               <Box pr={{ base: 4, md: 8 }}>
-                <Text fontSize={{ base: '32px', md: '48px' }} color={c.text} lineHeight="1" style={{ fontFamily: 'var(--font-display)' }}>{SEO_RESPONSE_TIME_MINUTES} MIN</Text>
-                <Text fontSize="12px" color={c.muted} style={{ fontFamily: 'var(--font-body)' }}>Avg Response</Text>
+                <Text fontSize={{ base: '32px', md: '48px' }} color={c.text} lineHeight="1" style={{ fontFamily: 'var(--font-display)' }}>{responseTimeForCity(city.slug).short.toUpperCase()}</Text>
+                <Text fontSize="12px" color={c.muted} style={{ fontFamily: 'var(--font-body)' }}>Usual Response</Text>
               </Box>
               <Box borderLeftWidth="1px" borderRightWidth="1px" borderColor={c.border} px={{ base: 4, md: 8 }}>
-                <Text fontSize={{ base: '32px', md: '48px' }} color={c.accent} lineHeight="1" style={{ fontFamily: 'var(--font-display)' }}>24/7</Text>
+                <Text fontSize={{ base: '32px', md: '48px' }} color={c.accent} lineHeight="1" style={{ fontFamily: 'var(--font-display)' }}>{availabilityTag(responseTimeForCity(city.slug)).toUpperCase()}</Text>
                 <Text fontSize="12px" color={c.muted} style={{ fontFamily: 'var(--font-body)' }}>Availability</Text>
               </Box>
               <Box pl={{ base: 4, md: 8 }}>
@@ -296,7 +296,7 @@ export function ServiceCityContent({ service, city, areas, faqs = [], priceGuide
                                 {area.name}
                               </Text>
                               <Text fontSize="12px" color={c.accent} mb={3} style={{ fontFamily: 'var(--font-body)' }}>
-                                {area.postcode} — {SEO_RESPONSE_TIME_MINUTES} min response
+                                {area.postcode} — {responseTimeForPlace({ postcode: area.postcode, citySlug: city.slug }).tagline}
                               </Text>
                               <Text fontSize="13px" color={c.muted} lineHeight="1.6" lineClamp={2} style={{ fontFamily: 'var(--font-body)' }}>
                                 {enrichment.characterDescription}

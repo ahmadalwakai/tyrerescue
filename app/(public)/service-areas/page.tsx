@@ -6,7 +6,7 @@ import { Footer } from '@/components/ui/Footer';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { getBreadcrumbSchema, getFAQSchema } from '@/lib/seo/schemas';
 import { buildPageMetadata, DEFAULT_OG_IMAGE } from '@/lib/seo/metadata';
-import { SEO_RESPONSE_TIME_LABEL } from '@/lib/seo/response-time';
+import { RESPONSE_TIMES, ROUND_THE_CLOCK_AREA } from '@/lib/seo/response-time';
 import { PUBLIC_PRICES as P, gbp } from '@/lib/pricing';
 
 export const metadata: Metadata = buildPageMetadata({
@@ -23,7 +23,7 @@ export const metadata: Metadata = buildPageMetadata({
 const regions = [
   {
     name: 'Glasgow & West Scotland',
-    description: `Our home territory. Response target: ${SEO_RESPONSE_TIME_LABEL} across Greater Glasgow and the surrounding areas.`,
+    description: `Our home territory. Response target: ${RESPONSE_TIMES.glasgow.label} across Greater Glasgow and the surrounding areas.`,
     cities: [
       { name: 'Glasgow', slug: 'glasgow', postcode: 'G' },
       { name: 'Paisley', slug: 'paisley', postcode: 'PA1–PA3' },
@@ -36,7 +36,7 @@ const regions = [
   },
   {
     name: 'Edinburgh & East Scotland',
-    description: `Scotland's capital and surrounding Lothians. Response target: ${SEO_RESPONSE_TIME_LABEL}.`,
+    description: `Scotland's capital and surrounding Lothians. Response target: ${RESPONSE_TIMES.central.label}.`,
     cities: [
       { name: 'Edinburgh', slug: 'edinburgh', postcode: 'EH1–EH17' },
       { name: 'Livingston', slug: 'livingston', postcode: 'EH54' },
@@ -49,7 +49,7 @@ const regions = [
   },
   {
     name: 'Ayrshire & South Scotland',
-    description: `Ayrshire coast and South Scotland. Response target: ${SEO_RESPONSE_TIME_LABEL}.`,
+    description: `Ayrshire coast and South Scotland. Response target: ${RESPONSE_TIMES.southwest.label}.`,
     cities: [
       { name: 'Kilmarnock', slug: 'kilmarnock', postcode: 'KA1–KA3' },
       { name: 'Ayr', slug: 'ayr', postcode: 'KA7–KA8' },
@@ -60,7 +60,7 @@ const regions = [
   },
   {
     name: 'Dundee & Tayside',
-    description: `Dundee city and surrounding Angus and Perthshire. Response target: ${SEO_RESPONSE_TIME_LABEL}.`,
+    description: `Dundee city and surrounding Angus and Perthshire. Response target: ${RESPONSE_TIMES.northeast.label}.`,
     cities: [
       { name: 'Dundee', slug: 'dundee', postcode: 'DD1–DD5' },
       { name: 'Perth', slug: 'perth', postcode: 'PH1–PH2' },
@@ -71,7 +71,7 @@ const regions = [
   },
   {
     name: 'Aberdeen & North-East Scotland',
-    description: `Aberdeen and Aberdeenshire. Scotland's oil capital. Response target: ${SEO_RESPONSE_TIME_LABEL}.`,
+    description: `Aberdeen and Aberdeenshire. Scotland's oil capital. Response target: ${RESPONSE_TIMES.northeast.label} in Aberdeen, ${RESPONSE_TIMES.highlands.label} for Elgin and Dingwall.`,
     cities: [
       { name: 'Aberdeen', slug: 'aberdeen', postcode: 'AB10–AB25' },
       { name: 'Elgin', slug: 'elgin', postcode: 'IV30' },
@@ -80,7 +80,7 @@ const regions = [
   },
   {
     name: 'Inverness & the Highlands',
-    description: `Highland capital and surrounding area including the NC500 route. Response target: ${SEO_RESPONSE_TIME_LABEL}.`,
+    description: `Highland capital and surrounding area including the NC500 route. Response target: ${RESPONSE_TIMES.highlands.label}.`,
     cities: [
       { name: 'Inverness', slug: 'inverness', postcode: 'IV1–IV3' },
       { name: 'Fort William', slug: 'fort-william', postcode: 'PH33–PH34' },
@@ -90,7 +90,7 @@ const regions = [
   },
   {
     name: 'Scottish Islands',
-    description: `Island services require advance booking: at least 24 hours for Skye and 48 hours for ferry-served routes. Response target for confirmed bookings: ${SEO_RESPONSE_TIME_LABEL}.`,
+    description: `Skye is usually reached ${RESPONSE_TIMES.highlands.label}, with the time confirmed by phone. Ferry-served islands need at least 48 hours' advance booking.`,
     cities: [
       { name: 'Isle of Skye', slug: 'isle-of-skye', postcode: 'IV41–IV56' },
       { name: 'Stornoway (Lewis & Harris)', slug: 'stornoway', postcode: 'HS1–HS9' },
@@ -113,7 +113,7 @@ const coverageFaqs = [
   },
   {
     question: 'How quickly can you reach areas outside Glasgow and Edinburgh?',
-    answer: `Our response target is ${SEO_RESPONSE_TIME_LABEL} across Scotland, including Hamilton, Falkirk, Stirling, Dundee, Perth, Kirkcaldy, Aberdeen, Inverness, the Highlands and Islands. Very remote Highland locations and island services require advance booking, including at least 24 hours for Skye and 48 hours for the Western Isles, Shetland, Orkney and ferry-served Argyll islands. Call 0333 015 2519 to confirm availability and your exact ETA.`,
+    answer: `Around Glasgow and Hamilton a fitter usually reaches you within ${RESPONSE_TIMES.glasgow.label}; Falkirk, Stirling and Kirkcaldy are usually ${RESPONSE_TIMES.central.label}; Dundee, Perth and Aberdeen ${RESPONSE_TIMES.northeast.label}; Inverness and the Highlands the same day. Very remote Highland locations are best booked ahead, and the Western Isles, Shetland, Orkney and ferry-served Argyll islands need at least 48 hours' advance booking. Call 0333 015 2519 to confirm availability and your exact ETA.`,
   },
   {
     question: 'Do you cover the NC500 tourist route?',
@@ -125,7 +125,7 @@ const coverageFaqs = [
   },
   {
     question: 'Do you cover the Scottish islands?',
-    answer: `Yes — we operate on Skye (accessible by bridge), Lewis and Harris, Shetland and other islands. Island services require advance booking: at least 24 hours for Skye and 48 hours for the Western Isles, Shetland, Orkney and ferry-served Argyll islands. Our response target for confirmed bookings is ${SEO_RESPONSE_TIME_LABEL}. Call 0333 015 2519 to confirm availability and your exact ETA.`,
+    answer: `Yes — we operate on Skye (accessible by bridge), Lewis and Harris, Shetland and other islands. Skye is usually reached ${RESPONSE_TIMES.highlands.label}, with the time confirmed by phone; the Western Isles, Shetland, Orkney and ferry-served Argyll islands need at least 48 hours' advance booking. Call 0333 015 2519 to confirm availability and your exact ETA.`,
   },
 ];
 
@@ -178,8 +178,8 @@ export default function ServiceAreasPage() {
             <p style={s.eyebrow}>Mobile tyre fitting coverage</p>
             <h1 style={s.h1}>Mobile Tyre Fitting Across All of Scotland</h1>
             <p style={s.lead}>
-              We cover every Scottish postcode from G (Glasgow) to ZE (Shetland) — 24 hours a day,
-              7 days a week. Find your area below, or call 0333 015 2519 for an immediate response.
+              We cover every Scottish postcode from G (Glasgow) to ZE (Shetland), 7 days a week,
+              and 24 hours a day in {ROUND_THE_CLOCK_AREA}. Find your area below, or call 0333 015 2519 for an immediate response.
             </p>
             <div style={s.ctaRow}>
               <a href="tel:03330152519" style={s.ctaPrimary}>Call 0333 015 2519</a>
@@ -223,9 +223,9 @@ export default function ServiceAreasPage() {
           <div style={s.wrap}>
             <h2 style={s.h2}>Services Available Across Scotland</h2>
             <p style={{ color: '#A1A1AA', fontSize: '16px', maxWidth: '760px', marginBottom: '0' }}>
-              All services are available across our coverage area, with a response target
-              of {SEO_RESPONSE_TIME_LABEL}. Advance booking requirements vary by location:
-              at least 24 hours for Skye and 48 hours for ferry-served island routes.
+              All services are available across our coverage area, with response times from{' '}
+              {RESPONSE_TIMES.glasgow.label} around Glasgow to the same day in the Highlands and Skye.
+              Ferry-served island routes need at least 48 hours&apos; advance booking.
             </p>
             <div style={s.serviceGrid}>
               {services.map((svc) => (

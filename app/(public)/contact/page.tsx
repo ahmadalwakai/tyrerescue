@@ -8,7 +8,7 @@ export const metadata: Metadata = buildPageMetadata({
   title: 'Contact Tyre Rescue | 24/7 | 0333 015 2519',
   absoluteTitle: true,
   description:
-    'Contact Tyre Rescue for emergency tyre fitting, booking help, payments, cancellations and refunds. Call 0333 015 2519 — available 24/7 across all of Scotland.',
+    'Contact Tyre Rescue for emergency tyre fitting, booking help, payments, cancellations and refunds. Call 0333 015 2519 — phone lines open 24/7.',
   path: '/contact',
   socialTitle: 'Contact Tyre Rescue | 0333 015 2519',
   socialDescription:

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { Nav } from '@/components/ui/Nav';
 import { Footer } from '@/components/ui/Footer';
 import { JsonLd } from '@/components/seo/JsonLd';
-import { SEO_RESPONSE_TIME_LABEL } from '@/lib/seo/response-time';
+import { RESPONSE_TIMES, ROUND_THE_CLOCK_AREA } from '@/lib/seo/response-time';
 import { PUBLIC_PRICES as P, gbp } from '@/lib/pricing';
 import {
   getServiceSchema,
@@ -17,7 +17,7 @@ import { buildPageMetadata, DEFAULT_OG_IMAGE } from '@/lib/seo/metadata';
 const SITE_URL = 'https://www.tyrerescue.uk';
 
 export const metadata: Metadata = buildPageMetadata({
-  title: 'Mobile Tyre Fitting Scotland | All Cities | 24/7',
+  title: 'Mobile Tyre Fitting Scotland | All Cities | We Come to You',
   description:
     `Mobile tyre fitting across Scotland — Glasgow, Edinburgh, Aberdeen, Inverness and beyond. Visits from ${gbp(P.mobileJobFrom)} + tyre, emergencies from ${gbp(P.emergencyJobFrom)} + tyre.`,
   path: '/mobile-tyre-fitting',
@@ -28,40 +28,40 @@ export const metadata: Metadata = buildPageMetadata({
 });
 
 const cities = [
-  { name: 'Glasgow', slug: 'glasgow', postcode: 'G', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Edinburgh', slug: 'edinburgh', postcode: 'EH', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Aberdeen', slug: 'aberdeen', postcode: 'AB', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Inverness', slug: 'inverness', postcode: 'IV', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Dundee', slug: 'dundee', postcode: 'DD', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Perth', slug: 'perth', postcode: 'PH', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Stirling', slug: 'stirling', postcode: 'FK', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Paisley', slug: 'paisley', postcode: 'PA', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Hamilton', slug: 'hamilton', postcode: 'ML', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Motherwell', slug: 'motherwell', postcode: 'ML', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'East Kilbride', slug: 'east-kilbride', postcode: 'G74', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Cumbernauld', slug: 'cumbernauld', postcode: 'G67', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Kilmarnock', slug: 'kilmarnock', postcode: 'KA', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Ayr', slug: 'ayr', postcode: 'KA7', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Irvine', slug: 'irvine', postcode: 'KA11', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Greenock', slug: 'greenock', postcode: 'PA15', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Livingston', slug: 'livingston', postcode: 'EH54', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Falkirk', slug: 'falkirk', postcode: 'FK', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Kirkcaldy', slug: 'kirkcaldy', postcode: 'KY', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Dunfermline', slug: 'dunfermline', postcode: 'KY11', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Elgin', slug: 'elgin', postcode: 'IV30', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Fort William', slug: 'fort-william', postcode: 'PH33', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Dumfries', slug: 'dumfries', postcode: 'DG', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Galashiels', slug: 'galashiels', postcode: 'TD1', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Oban', slug: 'oban', postcode: 'PA34', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Wick', slug: 'wick', postcode: 'KW1', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Isle of Skye', slug: 'isle-of-skye', postcode: 'IV41', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Stornoway', slug: 'stornoway', postcode: 'HS1', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Lerwick', slug: 'lerwick', postcode: 'ZE1', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Arbroath', slug: 'arbroath', postcode: 'DD11', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Dingwall', slug: 'dingwall', postcode: 'IV15', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Pitlochry', slug: 'pitlochry', postcode: 'PH16', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'St Andrews', slug: 'st-andrews', postcode: 'KY16', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'East Lothian', slug: 'east-lothian', postcode: 'EH41', response: SEO_RESPONSE_TIME_LABEL },
+  { name: 'Glasgow', slug: 'glasgow', postcode: 'G', response: RESPONSE_TIMES.glasgow.label },
+  { name: 'Edinburgh', slug: 'edinburgh', postcode: 'EH', response: RESPONSE_TIMES.central.label },
+  { name: 'Aberdeen', slug: 'aberdeen', postcode: 'AB', response: RESPONSE_TIMES.northeast.label },
+  { name: 'Inverness', slug: 'inverness', postcode: 'IV', response: RESPONSE_TIMES.highlands.label },
+  { name: 'Dundee', slug: 'dundee', postcode: 'DD', response: RESPONSE_TIMES.northeast.label },
+  { name: 'Perth', slug: 'perth', postcode: 'PH', response: RESPONSE_TIMES.northeast.label },
+  { name: 'Stirling', slug: 'stirling', postcode: 'FK', response: RESPONSE_TIMES.central.label },
+  { name: 'Paisley', slug: 'paisley', postcode: 'PA', response: RESPONSE_TIMES.glasgow.label },
+  { name: 'Hamilton', slug: 'hamilton', postcode: 'ML', response: RESPONSE_TIMES.glasgow.label },
+  { name: 'Motherwell', slug: 'motherwell', postcode: 'ML', response: RESPONSE_TIMES.glasgow.label },
+  { name: 'East Kilbride', slug: 'east-kilbride', postcode: 'G74', response: RESPONSE_TIMES.glasgow.label },
+  { name: 'Cumbernauld', slug: 'cumbernauld', postcode: 'G67', response: RESPONSE_TIMES.glasgow.label },
+  { name: 'Kilmarnock', slug: 'kilmarnock', postcode: 'KA', response: RESPONSE_TIMES.southwest.label },
+  { name: 'Ayr', slug: 'ayr', postcode: 'KA7', response: RESPONSE_TIMES.southwest.label },
+  { name: 'Irvine', slug: 'irvine', postcode: 'KA11', response: RESPONSE_TIMES.southwest.label },
+  { name: 'Greenock', slug: 'greenock', postcode: 'PA15', response: RESPONSE_TIMES.glasgow.label },
+  { name: 'Livingston', slug: 'livingston', postcode: 'EH54', response: RESPONSE_TIMES.central.label },
+  { name: 'Falkirk', slug: 'falkirk', postcode: 'FK', response: RESPONSE_TIMES.central.label },
+  { name: 'Kirkcaldy', slug: 'kirkcaldy', postcode: 'KY', response: RESPONSE_TIMES.central.label },
+  { name: 'Dunfermline', slug: 'dunfermline', postcode: 'KY11', response: RESPONSE_TIMES.central.label },
+  { name: 'Elgin', slug: 'elgin', postcode: 'IV30', response: RESPONSE_TIMES.highlands.label },
+  { name: 'Fort William', slug: 'fort-william', postcode: 'PH33', response: RESPONSE_TIMES.highlands.label },
+  { name: 'Dumfries', slug: 'dumfries', postcode: 'DG', response: RESPONSE_TIMES.southwest.label },
+  { name: 'Galashiels', slug: 'galashiels', postcode: 'TD1', response: RESPONSE_TIMES.southwest.label },
+  { name: 'Oban', slug: 'oban', postcode: 'PA34', response: RESPONSE_TIMES.highlands.label },
+  { name: 'Wick', slug: 'wick', postcode: 'KW1', response: RESPONSE_TIMES.highlands.label },
+  { name: 'Isle of Skye', slug: 'isle-of-skye', postcode: 'IV41', response: RESPONSE_TIMES.highlands.label },
+  { name: 'Stornoway', slug: 'stornoway', postcode: 'HS1', response: RESPONSE_TIMES.islands.label },
+  { name: 'Lerwick', slug: 'lerwick', postcode: 'ZE1', response: RESPONSE_TIMES.islands.label },
+  { name: 'Arbroath', slug: 'arbroath', postcode: 'DD11', response: RESPONSE_TIMES.northeast.label },
+  { name: 'Dingwall', slug: 'dingwall', postcode: 'IV15', response: RESPONSE_TIMES.highlands.label },
+  { name: 'Pitlochry', slug: 'pitlochry', postcode: 'PH16', response: RESPONSE_TIMES.northeast.label },
+  { name: 'St Andrews', slug: 'st-andrews', postcode: 'KY16', response: RESPONSE_TIMES.northeast.label },
+  { name: 'East Lothian', slug: 'east-lothian', postcode: 'EH41', response: RESPONSE_TIMES.central.label },
 ];
 
 const faqs = [
@@ -75,11 +75,11 @@ const faqs = [
   },
   {
     question: 'How quickly can a mobile tyre fitter reach me in Scotland?',
-    answer: `Our response target is ${SEO_RESPONSE_TIME_LABEL} across Scotland, including Greater Glasgow, Edinburgh, the Central Belt, Dundee, Perth, Aberdeen, Inverness, the Highlands and Islands. Call 0333 015 2519 to confirm your exact ETA.`,
+    answer: `Around Glasgow a fitter usually reaches you within ${RESPONSE_TIMES.glasgow.label}, and in Edinburgh and the Central Belt within ${RESPONSE_TIMES.central.label}. Dundee, Perth and Aberdeen are usually ${RESPONSE_TIMES.northeast.label}, Inverness and the Highlands the same day, and the islands are pre-booked. Call 0333 015 2519 to confirm your exact ETA.`,
   },
   {
     question: 'Do you cover rural Scotland and the Highlands?',
-    answer: `Yes — we cover all of Scotland including rural Highland areas, the NC500 route, and Scottish islands such as Skye, Lewis and Shetland. Advance booking is required for very remote locations and islands: at least 24 hours for Skye and 48 hours for the Western Isles, Shetland, Orkney and ferry-served Argyll islands. Our response target for confirmed bookings is ${SEO_RESPONSE_TIME_LABEL}. Call 0333 015 2519 to confirm availability and your exact ETA.`,
+    answer: `Yes — we cover all of Scotland including rural Highland areas, the NC500 route, and Scottish islands such as Skye, Lewis and Shetland. Highland areas, Skye included, are usually reached ${RESPONSE_TIMES.highlands.label}, with the time confirmed by phone; the Western Isles, Shetland, Orkney and ferry-served Argyll islands need at least 48 hours' advance booking. Call 0333 015 2519 to confirm availability and your exact ETA.`,
   },
   {
     question: 'Can you fit tyres at my home or workplace?',
@@ -161,7 +161,7 @@ export default function MobileTyreFittingPage() {
               We come to you — home, work, car park, or roadside. Covering all of Scotland from
               Glasgow to Shetland. A fitting visit starts at {gbp(P.mobileJobFrom)} plus the tyre,
               an emergency callout at {gbp(P.emergencyJobFrom)} plus the tyre.
-              Available 24 hours a day, 7 days a week.
+              Available 24 hours a day, 7 days a week in {ROUND_THE_CLOCK_AREA}.
             </p>
             <div style={s.ctaRow}>
               <a href="tel:03330152519" style={s.ctaPrimary}>Call 0333 015 2519</a>

@@ -18,7 +18,7 @@ const serviceCards = [
   },
   {
     title: '24/7 roadside tyre help',
-    copy: 'Night, weekend, and bank-holiday emergency assistance across all of Scotland — Glasgow to Shetland.',
+    copy: 'Night, weekend, and bank-holiday emergency assistance in Glasgow and the Central Belt, with the rest of Scotland covered by arrangement.',
   },
   {
     title: 'Puncture repair',

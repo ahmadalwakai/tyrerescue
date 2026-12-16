@@ -40,11 +40,11 @@ const SERVICE_AREAS: ServiceArea[] = [
 export const metadata: Metadata = buildPageMetadata({
   title: 'Emergency Mobile Tyre Fitting Near Me | Scotland',
   description:
-    'Flat tyre? Our mobile fitters come to your exact location, 24/7, across Scotland — Glasgow, Edinburgh, Aberdeen, Inverness and beyond. Call 0333 015 2519.',
+    'Flat tyre? Our mobile fitters come to your exact location anywhere in Scotland, 24/7 in Glasgow and the Central Belt. Call 0333 015 2519.',
   path: '/emergency-tyre-fitting-near-me',
   socialTitle: 'Emergency Mobile Tyre Fitting Near Me | All of Scotland | Tyre Rescue',
   socialDescription:
-    'Flat tyre or roadside emergency? Tyre Rescue mobile fitters cover all of Scotland 24/7 — Glasgow to Shetland, Borders to Western Isles.',
+    'Flat tyre or roadside emergency? Tyre Rescue mobile fitters cover all of Scotland, Glasgow to Shetland, and work 24/7 in Glasgow and the Central Belt.',
   image: { ...DEFAULT_OG_IMAGE, alt: 'Tyre Rescue emergency mobile tyre fitting near you' },
 });
 

@@ -24,6 +24,7 @@ import {
   buildEmergencyLocalMetadata,
   buildEmergencyServiceJsonLd,
 } from '@/lib/seo/emergencyMetadata';
+import { availabilityPhrase, responseTimeForPlace } from '@/lib/seo/response-time';
 
 export const dynamicParams = false;
 
@@ -79,6 +80,7 @@ export default async function PunctureRepairLocalPage({ params }: PunctureRepair
   if (!serviceArea) notFound();
 
   const location = `${serviceArea.areaName}, ${serviceArea.cityName}`;
+  const areaResponse = responseTimeForPlace({ postcode: serviceArea.postcode, citySlug: serviceArea.citySlug });
 
   return (
     <>
@@ -88,7 +90,7 @@ export default async function PunctureRepairLocalPage({ params }: PunctureRepair
           area={serviceArea}
           serviceLabel="Mobile puncture repair"
           headline={`Puncture repair in ${location}`}
-          copy={`Puncture in ${location}? Tyre Rescue can repair safe punctures from \u00a325 or fit a replacement tyre if the damage is not legally repairable. 24/7 mobile help across all of Scotland.`}
+          copy={`Puncture in ${location}? Tyre Rescue can repair safe punctures from \u00a325 or fit a replacement tyre if the damage is not legally repairable. Mobile help here ${availabilityPhrase(areaResponse)}, and across all of Scotland.`}
         />
         <EmergencyTrustBar />
         <EmergencyServiceCards />

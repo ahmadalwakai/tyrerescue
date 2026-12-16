@@ -9,7 +9,7 @@ import { absoluteUrl, buildPageMetadata, DEFAULT_OG_IMAGE } from '@/lib/seo/meta
 import { getNeighborhoodEnrichment } from '@/lib/data/neighborhoodEnrichment';
 import { getPriorityServiceAreaParams } from '@/lib/seo/priority';
 import { cityContent } from '@/lib/data/cityContent';
-import { SEO_RESPONSE_TIME_LABEL, SEO_RESPONSE_TIME_MINUTES } from '@/lib/seo/response-time';
+import { outOfHoursAnswer, responseTimeForPlace } from '@/lib/seo/response-time';
 
 // Hybrid rendering: prebuild only the highest-priority routes, generate the
 // remaining ~3,000 service-area pages on-demand and cache for 7 days. Keeps
@@ -28,7 +28,9 @@ export async function generateMetadata({ params }: { params: Promise<{ service: 
   const area = getAreaBySlug(citySlug, areaSlug);
   if (!service || !city || !area) return {};
 
-  const description = `${service.name} in ${area.name}, ${city.name} (${area.postcode}). Available 24/7 at your home, work or roadside. ${SEO_RESPONSE_TIME_MINUTES} min response. Book online.`;
+  const rt = responseTimeForPlace({ postcode: area.postcode, citySlug: city.slug });
+  const availability = rt.roundTheClock ? 'Available 24/7' : rt.region === 'islands' ? 'Pre-booked visits' : 'Same-day visits';
+  const description = `${service.name} in ${area.name}, ${city.name} (${area.postcode}). ${availability} at your home, work or roadside. ${rt.tagline}. Book online.`;
 
   return buildPageMetadata({
     title: `${service.name} ${area.name} ${area.postcode} | Tyre Rescue`,
@@ -46,6 +48,7 @@ export default async function ServiceAreaPage({ params }: { params: Promise<{ se
   const city = getCityBySlug(citySlug);
   const area = getAreaBySlug(citySlug, areaSlug);
   if (!service || !city || !area) notFound();
+  const areaResponse = responseTimeForPlace({ postcode: area.postcode, citySlug: city.slug });
 
   const allCityAreas = getAreasForCity(citySlug);
   const enrichment = getNeighborhoodEnrichment(citySlug, areaSlug);
@@ -54,7 +57,7 @@ export default async function ServiceAreaPage({ params }: { params: Promise<{ se
   const areaFaqs = [
     {
       question: `How quickly can you reach ${area.name} (${area.postcode}) for ${service.name.toLowerCase()}?`,
-      answer: `Our estimated response time in ${area.name} is ${SEO_RESPONSE_TIME_LABEL}. We dispatch the nearest available fitter to your exact location — whether you are near ${area.nearestLandmark} or anywhere else in the ${area.postcode} postcode.`,
+      answer: `${responseTimeForPlace({ postcode: area.postcode, citySlug: city.slug }).sentence} We dispatch the nearest available fitter to your exact location — whether you are near ${area.nearestLandmark} or anywhere else in the ${area.postcode} postcode.`,
     },
     {
       question: `How much does ${service.name.toLowerCase()} cost in ${area.name}?`,
@@ -62,7 +65,9 @@ export default async function ServiceAreaPage({ params }: { params: Promise<{ se
     },
     {
       question: `Do you cover ${area.name} 24 hours a day?`,
-      answer: `Yes — we provide ${service.name.toLowerCase()} in ${area.name} 24 hours a day, 7 days a week including bank holidays. Emergency callouts are prioritised. Call 0333 015 2519 at any time.`,
+      answer: areaResponse.roundTheClock
+        ? `Yes — we provide ${service.name.toLowerCase()} in ${area.name} 24 hours a day, 7 days a week including bank holidays. Emergency callouts are prioritised. Call 0333 015 2519 at any time.`
+        : outOfHoursAnswer(area.name, areaResponse),
     },
     {
       question: `Where exactly in ${area.name} do you come to?`,

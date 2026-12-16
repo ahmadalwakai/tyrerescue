@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { Nav } from '@/components/ui/Nav';
 import { Footer } from '@/components/ui/Footer';
 import { JsonLd } from '@/components/seo/JsonLd';
-import { SEO_RESPONSE_TIME_LABEL } from '@/lib/seo/response-time';
+import { RESPONSE_TIMES, ROUND_THE_CLOCK_AREA } from '@/lib/seo/response-time';
 import { PUBLIC_PRICES as P, gbp } from '@/lib/pricing';
 import {
   getBreadcrumbSchema,
@@ -16,10 +16,10 @@ import { buildPageMetadata, DEFAULT_OG_IMAGE } from '@/lib/seo/metadata';
 export const metadata: Metadata = buildPageMetadata({
   title: '24 Hour Tyre Fitting Scotland | Night Callout',
   description:
-    '24 hour mobile tyre fitting across Scotland — Glasgow, Edinburgh, Aberdeen, Inverness and beyond. Flat tyre at 2am? Call 0333 015 2519. We answer night and day.',
+    '24 hour mobile tyre fitting in Glasgow and the Central Belt; night callouts elsewhere by arrangement. Flat tyre at 2am? Call 0333 015 2519 — we answer night and day.',
   path: '/24-hour-tyre-fitting',
   socialDescription:
-    'Flat tyre at midnight? We operate 24 hours a day, 7 days a week across all of Scotland. Call 0333 015 2519.',
+    'Flat tyre at midnight? We operate 24 hours a day, 7 days a week in Glasgow and the Central Belt, and cover the rest of Scotland too. Call 0333 015 2519.',
   image: { ...DEFAULT_OG_IMAGE, alt: '24 hour mobile tyre fitting Scotland — Tyre Rescue' },
 });
 
@@ -27,7 +27,7 @@ const faqs = [
   {
     question: 'Are you genuinely available 24 hours a day, 7 days a week?',
     answer:
-      'Yes. Tyre Rescue operates around the clock, including nights, weekends, bank holidays, and Christmas. Call 0333 015 2519 at any time and our dispatch team will answer and confirm your ETA. We do not use an answering service — you speak directly to someone who can dispatch a fitter.',
+      'Yes, in Glasgow and the Central Belt Tyre Rescue operates around the clock, including nights, weekends, bank holidays, and Christmas; elsewhere in Scotland night callouts are by arrangement. Call 0333 015 2519 at any time and our dispatch team will answer and confirm your ETA. We do not use an answering service — you speak directly to someone who can dispatch a fitter.',
   },
   {
     question: 'How much does a 24-hour emergency tyre callout cost?',
@@ -37,7 +37,7 @@ const faqs = [
   {
     question: 'How quickly can a fitter reach me in the middle of the night?',
     answer:
-      `Our response target is ${SEO_RESPONSE_TIME_LABEL}, day or night, across Scotland including Glasgow, Edinburgh, Stirling, Falkirk, Aberdeen, Inverness and the Highlands. We confirm your exact ETA when you call.`,
+      `Day or night, a fitter usually reaches you within ${RESPONSE_TIMES.glasgow.label} around Glasgow and within ${RESPONSE_TIMES.central.label} in Edinburgh, Stirling, Falkirk and the rest of the Central Belt. Night cover elsewhere, Aberdeen, Inverness and the Highlands included, is by arrangement, so call to check. We confirm your exact ETA when you call.`,
   },
   {
     question: 'Can you come to a motorway or dual carriageway at night?',
@@ -47,7 +47,7 @@ const faqs = [
   {
     question: 'Do you cover rural Scotland and the Highlands at night?',
     answer:
-      `Yes — we cover all of Scotland 24/7, including the Highlands, NC500, Argyll, Galloway and Scottish islands, with a response target of ${SEO_RESPONSE_TIME_LABEL}. Call us to confirm your exact ETA.`,
+      `Round-the-clock cover is in ${ROUND_THE_CLOCK_AREA}. In the Highlands, NC500, Argyll and Galloway we aim to reach you the same day, with night callouts by arrangement, and the ferry islands are pre-booked with ${RESPONSE_TIMES.islands.label}. Call us to confirm your exact ETA.`,
   },
   {
     question: 'What should I do while waiting for a 24-hour tyre fitter?',
@@ -57,18 +57,18 @@ const faqs = [
 ];
 
 const cities = [
-  { name: 'Glasgow', href: '/mobile-tyre-fitting/glasgow', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Edinburgh', href: '/mobile-tyre-fitting/edinburgh', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Aberdeen', href: '/mobile-tyre-fitting/aberdeen', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Inverness', href: '/mobile-tyre-fitting/inverness', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Dundee', href: '/mobile-tyre-fitting/dundee', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Stirling', href: '/mobile-tyre-fitting/stirling', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Paisley', href: '/mobile-tyre-fitting/paisley', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Hamilton', href: '/mobile-tyre-fitting/hamilton', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Falkirk', href: '/mobile-tyre-fitting/falkirk', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Perth', href: '/mobile-tyre-fitting/perth', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Kilmarnock', href: '/mobile-tyre-fitting/kilmarnock', response: SEO_RESPONSE_TIME_LABEL },
-  { name: 'Ayr', href: '/mobile-tyre-fitting/ayr', response: SEO_RESPONSE_TIME_LABEL },
+  { name: 'Glasgow', href: '/mobile-tyre-fitting/glasgow', response: RESPONSE_TIMES.glasgow.label },
+  { name: 'Edinburgh', href: '/mobile-tyre-fitting/edinburgh', response: RESPONSE_TIMES.central.label },
+  { name: 'Aberdeen', href: '/mobile-tyre-fitting/aberdeen', response: RESPONSE_TIMES.northeast.label },
+  { name: 'Inverness', href: '/mobile-tyre-fitting/inverness', response: RESPONSE_TIMES.highlands.label },
+  { name: 'Dundee', href: '/mobile-tyre-fitting/dundee', response: RESPONSE_TIMES.northeast.label },
+  { name: 'Stirling', href: '/mobile-tyre-fitting/stirling', response: RESPONSE_TIMES.central.label },
+  { name: 'Paisley', href: '/mobile-tyre-fitting/paisley', response: RESPONSE_TIMES.glasgow.label },
+  { name: 'Hamilton', href: '/mobile-tyre-fitting/hamilton', response: RESPONSE_TIMES.glasgow.label },
+  { name: 'Falkirk', href: '/mobile-tyre-fitting/falkirk', response: RESPONSE_TIMES.central.label },
+  { name: 'Perth', href: '/mobile-tyre-fitting/perth', response: RESPONSE_TIMES.northeast.label },
+  { name: 'Kilmarnock', href: '/mobile-tyre-fitting/kilmarnock', response: RESPONSE_TIMES.southwest.label },
+  { name: 'Ayr', href: '/mobile-tyre-fitting/ayr', response: RESPONSE_TIMES.southwest.label },
 ];
 
 const s: Record<string, CSSProperties> = {
@@ -134,12 +134,12 @@ export default function TwentyFourHourTyreFittingPage() {
         {/* Hero */}
         <header style={s.hero}>
           <div style={s.wrap}>
-            <p style={s.eyebrow}>24/7 mobile tyre fitting · All of Scotland</p>
+            <p style={s.eyebrow}>24/7 mobile tyre fitting · Glasgow and the Central Belt</p>
             <h1 style={s.h1}>24 Hour Tyre Fitting Scotland</h1>
             <p style={s.lead}>
-              Flat tyre at midnight? 3am blowout on the A9? We operate 24 hours a day,
-              7 days a week, 365 days a year across all of Scotland — from Glasgow to the
-              Highlands. Call now and we answer immediately.
+              Flat tyre at midnight? 3am blowout on the M8? We operate 24 hours a day,
+              7 days a week, 365 days a year in Glasgow and the Central Belt, and cover the
+              rest of Scotland by arrangement at night. Call now and we answer immediately.
             </p>
             <div style={s.ctaRow}>
               <a href="tel:03330152519" style={s.ctaPrimary}>Call Now — 0333 015 2519</a>
@@ -147,7 +147,7 @@ export default function TwentyFourHourTyreFittingPage() {
               <Link href="/emergency-tyre-fitting-near-me" style={s.ctaSecondary}>Emergency Fitting</Link>
             </div>
             <div style={s.trustBar}>
-              <span style={s.trustItem}>★ Available right now — 24/7</span>
+              <span style={s.trustItem}>★ 24/7 in Glasgow &amp; the Central Belt</span>
               <span style={s.trustItem}>★ Night callouts answered immediately</span>
               <span style={s.trustItem}>★ Emergency callout from {gbp(P.emergencyJobFrom)} + tyre</span>
               <span style={s.trustItem}>★ All of Scotland covered</span>
@@ -228,10 +228,11 @@ export default function TwentyFourHourTyreFittingPage() {
         {/* Cities */}
         <section style={s.sectionAlt}>
           <div style={s.wrap}>
-            <h2 style={s.h2}>24 Hour Coverage Across Scotland</h2>
+            <h2 style={s.h2}>Response Times Across Scotland</h2>
             <p style={s.lead2}>
               Response times shown are typical — actual ETA given when you call, based on
-              exact location and current fitter positions.
+              exact location and current fitter positions. Round-the-clock cover is in{' '}
+              {ROUND_THE_CLOCK_AREA}; elsewhere night callouts are by arrangement.
             </p>
             <div style={s.cityGrid}>
               {cities.map((city) => (

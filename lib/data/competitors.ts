@@ -1,4 +1,4 @@
-import { SEO_RESPONSE_TIME_LABEL } from '@/lib/seo/response-time';
+import { NATIONAL_RESPONSE_SHORT, RESPONSE_TIMES, ROUND_THE_CLOCK_AREA } from '@/lib/seo/response-time';
 import { PUBLIC_PRICES as P, SERVICE_PRICING, gbp } from '@/lib/pricing';
 
 /**
@@ -53,8 +53,8 @@ export const competitors: CompetitorComparison[] = [
       'A detailed comparison of Tyre Rescue and Kwik Fit for tyre fitting services in Scotland. We compare mobile service availability, pricing, response times, and customer satisfaction to help you choose the right provider.',
     features: [
       { feature: 'Mobile Service', tyreRescue: 'Yes — we come to you anywhere in Scotland', competitor: 'Limited — mainly garage-based with select mobile options', winner: 'tyrerescue' },
-      { feature: '24/7 Emergency Callout', tyreRescue: 'Yes — 24 hours, 7 days a week', competitor: 'No — standard business hours only', winner: 'tyrerescue' },
-      { feature: 'Average Response Time', tyreRescue: SEO_RESPONSE_TIME_LABEL, competitor: 'Appointment-based, next available slot', winner: 'tyrerescue' },
+      { feature: '24/7 Emergency Callout', tyreRescue: 'Yes — 24/7 in Glasgow and the Central Belt; elsewhere by arrangement', competitor: 'No — standard business hours only', winner: 'tyrerescue' },
+      { feature: 'Average Response Time', tyreRescue: NATIONAL_RESPONSE_SHORT, competitor: 'Appointment-based, next available slot', winner: 'tyrerescue' },
       { feature: 'Starting Price', tyreRescue: TR_STARTING_PRICE, competitor: 'From £45 (garage visit, tyre extra)', winner: 'tie' },
       { feature: 'Coverage Area', tyreRescue: 'All of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Highlands and Islands', competitor: 'Nationwide chain with local branches', winner: 'tyrerescue' },
       { feature: 'Tyre Brands', tyreRescue: 'Budget to premium — Michelin, Continental, Bridgestone', competitor: 'Wide range — budget to premium', winner: 'tie' },
@@ -70,7 +70,7 @@ export const competitors: CompetitorComparison[] = [
       },
       {
         question: 'Does Kwik Fit offer 24/7 mobile tyre fitting?',
-        answer: 'Kwik Fit operates primarily from garage locations during standard business hours. Tyre Rescue provides genuine 24/7 emergency mobile tyre fitting across all of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Highlands and Islands.',
+        answer: 'Kwik Fit operates primarily from garage locations during standard business hours. Tyre Rescue provides genuine emergency mobile tyre fitting across all of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Highlands and Islands — and works 24/7 in Glasgow and the Central Belt.',
       },
       {
         question: 'Which has better customer reviews — Tyre Rescue or Kwik Fit?',
@@ -78,7 +78,7 @@ export const competitors: CompetitorComparison[] = [
       },
     ],
     summary:
-      `While Kwik Fit offers a well-known nationwide garage network, Tyre Rescue provides a fundamentally different service: we come to you. With 24/7 emergency availability, a response target of ${SEO_RESPONSE_TIME_LABEL}, real-time GPS tracking, and a 4.8-star Trustpilot rating, Tyre Rescue is the superior choice for mobile tyre fitting in Scotland.`,
+      `While Kwik Fit offers a well-known nationwide garage network, Tyre Rescue provides a fundamentally different service: we come to you. With 24/7 emergency cover in ${ROUND_THE_CLOCK_AREA}, a usual response of ${NATIONAL_RESPONSE_SHORT}, real-time GPS tracking, and a 4.8-star Trustpilot rating, Tyre Rescue is the superior choice for mobile tyre fitting in Scotland.`,
     keywords: [
       'tyre rescue vs kwik fit', 'kwik fit alternative glasgow', 'mobile tyre fitting vs kwik fit',
       'kwik fit mobile tyres', 'kwik fit reviews glasgow', 'better than kwik fit',
@@ -97,8 +97,8 @@ export const competitors: CompetitorComparison[] = [
       'National Tyres and Autocare operates a network of garage locations across the UK. Here we compare their service with Tyre Rescue\'s mobile-first approach to help you decide which is right for your tyre needs in Scotland.',
     features: [
       { feature: 'Mobile Service', tyreRescue: 'Yes — fully mobile, we come to any location', competitor: 'Yes — mobile fitting available in some areas', winner: 'tyrerescue' },
-      { feature: '24/7 Emergency Callout', tyreRescue: 'Yes — round the clock, every day', competitor: 'No — limited mobile hours', winner: 'tyrerescue' },
-      { feature: 'Average Response Time', tyreRescue: SEO_RESPONSE_TIME_LABEL, competitor: 'Pre-booked appointments, typically next day', winner: 'tyrerescue' },
+      { feature: '24/7 Emergency Callout', tyreRescue: 'Yes — 24/7 in Glasgow and the Central Belt; elsewhere by arrangement', competitor: 'No — limited mobile hours', winner: 'tyrerescue' },
+      { feature: 'Average Response Time', tyreRescue: NATIONAL_RESPONSE_SHORT, competitor: 'Pre-booked appointments, typically next day', winner: 'tyrerescue' },
       { feature: 'Starting Price', tyreRescue: TR_STARTING_PRICE, competitor: 'From £50 (mobile fitting surcharge, tyre extra)', winner: 'tie' },
       { feature: 'Coverage Area', tyreRescue: 'All of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Dundee, Highlands and more', competitor: 'Select UK areas with mobile service', winner: 'tyrerescue' },
       { feature: 'Tyre Brands', tyreRescue: 'Budget to premium — competitive pricing', competitor: 'Wide range of brands available', winner: 'tie' },
@@ -110,7 +110,7 @@ export const competitors: CompetitorComparison[] = [
     faq: [
       {
         question: 'Does National Tyres offer mobile tyre fitting in Glasgow?',
-        answer: 'National Tyres has some mobile fitting coverage, but availability varies by location. Tyre Rescue guarantees mobile fitting coverage across all of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Dundee, Highlands and Islands — 24 hours a day, 7 days a week.',
+        answer: 'National Tyres has some mobile fitting coverage, but availability varies by location. Tyre Rescue guarantees mobile fitting coverage across all of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Dundee, Highlands and Islands — 24 hours a day, 7 days a week in Glasgow and the Central Belt.',
       },
       {
         question: 'Is Tyre Rescue better value than National Tyres?',
@@ -118,7 +118,7 @@ export const competitors: CompetitorComparison[] = [
       },
       {
         question: 'Can I get an emergency tyre change from National Tyres?',
-        answer: `National Tyres operates during standard business hours and requires pre-booking. Tyre Rescue provides genuine emergency callout 24/7 across all of Scotland with a response target of ${SEO_RESPONSE_TIME_LABEL}, including Glasgow, Edinburgh, Aberdeen and Inverness.`,
+        answer: `National Tyres operates during standard business hours and requires pre-booking. Tyre Rescue provides genuine emergency callouts across all of Scotland: 24/7 in ${ROUND_THE_CLOCK_AREA}, usually within ${RESPONSE_TIMES.glasgow.label} around Glasgow and ${RESPONSE_TIMES.central.label} in Edinburgh, and the same day in Aberdeen and Inverness.`,
       },
     ],
     summary:
@@ -141,8 +141,8 @@ export const competitors: CompetitorComparison[] = [
       'ATS Euromaster is a major European tyre and auto service provider. We compare their services with Tyre Rescue\'s mobile-first emergency tyre fitting to help Scottish drivers choose the right option.',
     features: [
       { feature: 'Mobile Service', tyreRescue: 'Yes — fully mobile across Scotland', competitor: 'Limited mobile service, mainly fleet-focused', winner: 'tyrerescue' },
-      { feature: '24/7 Emergency Callout', tyreRescue: 'Yes — 24/7 in Glasgow, Edinburgh and beyond', competitor: 'Roadside assistance via fleet contract', winner: 'tyrerescue' },
-      { feature: 'Average Response Time', tyreRescue: SEO_RESPONSE_TIME_LABEL, competitor: 'Varies — appointment-based for consumers', winner: 'tyrerescue' },
+      { feature: '24/7 Emergency Callout', tyreRescue: 'Yes — 24/7 in Glasgow and the Central Belt; elsewhere by arrangement', competitor: 'Roadside assistance via fleet contract', winner: 'tyrerescue' },
+      { feature: 'Average Response Time', tyreRescue: NATIONAL_RESPONSE_SHORT, competitor: 'Varies — appointment-based for consumers', winner: 'tyrerescue' },
       { feature: 'Starting Price', tyreRescue: TR_STARTING_PRICE, competitor: 'From £45 (in-centre, tyre extra)', winner: 'tie' },
       { feature: 'Coverage Area', tyreRescue: 'All of Scotland — deep local knowledge from Glasgow to Shetland', competitor: 'Nationwide chain, limited Scottish centres', winner: 'tyrerescue' },
       { feature: 'Tyre Brands', tyreRescue: 'Budget to premium selection', competitor: 'Wide brand range, strong fleet partnerships', winner: 'tie' },
@@ -185,8 +185,8 @@ export const competitors: CompetitorComparison[] = [
       'Halfords Autocentres offers a garage-based tyre fitting service across the UK. Here\'s how their offering compares to Tyre Rescue\'s 24/7 mobile tyre fitting service in Scotland.',
     features: [
       { feature: 'Mobile Service', tyreRescue: 'Yes — fully mobile tyre fitting', competitor: 'Halfords Mobile Expert (limited areas)', winner: 'tyrerescue' },
-      { feature: '24/7 Emergency Callout', tyreRescue: 'Yes — always available', competitor: 'No — garage hours only', winner: 'tyrerescue' },
-      { feature: 'Average Response Time', tyreRescue: SEO_RESPONSE_TIME_LABEL, competitor: 'Pre-booked only', winner: 'tyrerescue' },
+      { feature: '24/7 Emergency Callout', tyreRescue: 'Yes — 24/7 in Glasgow and the Central Belt; elsewhere by arrangement', competitor: 'No — garage hours only', winner: 'tyrerescue' },
+      { feature: 'Average Response Time', tyreRescue: NATIONAL_RESPONSE_SHORT, competitor: 'Pre-booked only', winner: 'tyrerescue' },
       { feature: 'Starting Price', tyreRescue: TR_STARTING_PRICE, competitor: 'From £40 (in-store tyre only)', winner: 'competitor' },
       { feature: 'Coverage Area', tyreRescue: 'All of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Highlands and more', competitor: 'Nationwide garage network', winner: 'tyrerescue' },
       { feature: 'Tyre Brands', tyreRescue: 'Full range — budget to premium', competitor: 'Wide retail range', winner: 'tie' },
@@ -202,7 +202,7 @@ export const competitors: CompetitorComparison[] = [
       },
       {
         question: 'Does Halfords offer mobile tyre fitting in Glasgow?',
-        answer: 'Halfords Mobile Expert has limited mobile coverage in select UK cities. Tyre Rescue provides comprehensive mobile tyre fitting across all of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Dundee, Highlands and Islands — available 24/7.',
+        answer: 'Halfords Mobile Expert has limited mobile coverage in select UK cities. Tyre Rescue provides comprehensive mobile tyre fitting across all of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Dundee, Highlands and Islands — available 24/7 in Glasgow and the Central Belt.',
       },
       {
         question: 'Which is more affordable — Halfords or Tyre Rescue?',
@@ -229,8 +229,8 @@ export const competitors: CompetitorComparison[] = [
       'Arnold Clark is one of Scotland\'s most recognisable automotive brands, operating dozens of service centres across the country. Here we compare their tyre fitting service with Tyre Rescue\'s mobile-first 24/7 approach to help Scottish drivers choose the right option.',
     features: [
       { feature: 'Mobile Service', tyreRescue: 'Yes — fully mobile, we come to your location', competitor: 'Garage-based only — you must bring your vehicle in', winner: 'tyrerescue' },
-      { feature: '24/7 Emergency Callout', tyreRescue: 'Yes — 24 hours, 7 days a week', competitor: 'No — standard business hours only', winner: 'tyrerescue' },
-      { feature: 'Average Response Time', tyreRescue: SEO_RESPONSE_TIME_LABEL, competitor: 'Appointment-based — earliest available slot', winner: 'tyrerescue' },
+      { feature: '24/7 Emergency Callout', tyreRescue: 'Yes — 24/7 in Glasgow and the Central Belt; elsewhere by arrangement', competitor: 'No — standard business hours only', winner: 'tyrerescue' },
+      { feature: 'Average Response Time', tyreRescue: NATIONAL_RESPONSE_SHORT, competitor: 'Appointment-based — earliest available slot', winner: 'tyrerescue' },
       { feature: 'Starting Price', tyreRescue: TR_STARTING_PRICE, competitor: 'From £45 (garage visit, tyre extra)', winner: 'tie' },
       { feature: 'Coverage Area', tyreRescue: 'All of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Highlands and Islands', competitor: 'Multiple Scottish branches — must be near a centre', winner: 'tyrerescue' },
       { feature: 'Tyre Brands', tyreRescue: 'Budget to premium — Michelin, Continental, Bridgestone', competitor: 'Wide range including manufacturer-approved fitments', winner: 'tie' },
@@ -246,7 +246,7 @@ export const competitors: CompetitorComparison[] = [
       },
       {
         question: 'Does Arnold Clark offer 24-hour tyre fitting?',
-        answer: 'No. Arnold Clark service centres operate during standard business hours. Tyre Rescue provides genuine 24/7 emergency mobile tyre fitting across all of Scotland — available immediately, any time of day or night.',
+        answer: 'No. Arnold Clark service centres operate during standard business hours. Tyre Rescue provides genuine 24/7 emergency mobile tyre fitting in Glasgow and the Central Belt, and covers the rest of Scotland too.',
       },
       {
         question: 'Can I use Tyre Rescue if I have an Arnold Clark warranty?',
@@ -278,8 +278,8 @@ export const competitors: CompetitorComparison[] = [
       'Protyre operates a network of tyre and autocare centres across the UK, including locations in Scotland. We compare their service with Tyre Rescue\'s mobile-first approach to help you decide which works best for your situation.',
     features: [
       { feature: 'Mobile Service', tyreRescue: 'Yes — fully mobile across all of Scotland', competitor: 'Limited mobile options — primarily garage-based', winner: 'tyrerescue' },
-      { feature: '24/7 Emergency Callout', tyreRescue: 'Yes — around the clock, every day', competitor: 'No — standard operating hours only', winner: 'tyrerescue' },
-      { feature: 'Average Response Time', tyreRescue: SEO_RESPONSE_TIME_LABEL, competitor: 'Pre-booked appointments required', winner: 'tyrerescue' },
+      { feature: '24/7 Emergency Callout', tyreRescue: 'Yes — 24/7 in Glasgow and the Central Belt; elsewhere by arrangement', competitor: 'No — standard operating hours only', winner: 'tyrerescue' },
+      { feature: 'Average Response Time', tyreRescue: NATIONAL_RESPONSE_SHORT, competitor: 'Pre-booked appointments required', winner: 'tyrerescue' },
       { feature: 'Starting Price', tyreRescue: TR_STARTING_PRICE, competitor: 'From £45 in-centre (tyre extra)', winner: 'tie' },
       { feature: 'Coverage Area', tyreRescue: 'All of Scotland — Glasgow to Shetland', competitor: 'Selected UK locations with some Scottish branches', winner: 'tyrerescue' },
       { feature: 'Tyre Brands', tyreRescue: 'Budget to premium — competitive pricing', competitor: 'Wide range, strong brand partnerships', winner: 'tie' },
@@ -291,11 +291,11 @@ export const competitors: CompetitorComparison[] = [
     faq: [
       {
         question: 'Does Protyre operate in Scotland?',
-        answer: 'Protyre has a limited number of centres in Scotland. Coverage varies by location and they do not offer a comprehensive Scotland-wide mobile service. Tyre Rescue covers all of Scotland — from Glasgow and Edinburgh to Aberdeen, Inverness, and the Highlands — with mobile fitting available 24/7.',
+        answer: 'Protyre has a limited number of centres in Scotland. Coverage varies by location and they do not offer a comprehensive Scotland-wide mobile service. Tyre Rescue covers all of Scotland — from Glasgow and Edinburgh to Aberdeen, Inverness, and the Highlands — with mobile fitting available 24/7 in Glasgow and the Central Belt.',
       },
       {
         question: 'Is Protyre good for emergency tyre fitting?',
-        answer: `Protyre operates during standard business hours from fixed locations. For emergency tyre fitting — flat tyres, blowouts, or roadside assistance — Tyre Rescue is the better choice, with genuine 24/7 mobile service and a response target of ${SEO_RESPONSE_TIME_LABEL} across Scotland.`,
+        answer: `Protyre operates during standard business hours from fixed locations. For emergency tyre fitting — flat tyres, blowouts, or roadside assistance — Tyre Rescue is the better choice, with a mobile service that runs 24/7 in ${ROUND_THE_CLOCK_AREA} and usually reaches you within ${RESPONSE_TIMES.glasgow.label} around Glasgow.`,
       },
       {
         question: 'How do Protyre prices compare to Tyre Rescue?',
@@ -322,8 +322,8 @@ export const competitors: CompetitorComparison[] = [
       'Both Tyre Rescue and Tyres on the Drive offer mobile tyre fitting in Scotland. This comparison covers emergency availability, geographic coverage (especially outside the Central Belt), pricing, and customer reviews — so you can choose the right mobile tyre fitter for your location.',
     features: [
       { feature: 'Mobile Service', tyreRescue: 'Yes — we come to your exact location across all of Scotland', competitor: 'Yes — mobile fitting at your home or work', winner: 'tie' },
-      { feature: '24/7 Emergency Callout', tyreRescue: 'Yes — genuine 24/7 emergency response, 365 days a year', competitor: 'Daytime and evening hours only', winner: 'tyrerescue' },
-      { feature: 'Average Response Time', tyreRescue: SEO_RESPONSE_TIME_LABEL, competitor: 'Next available slot — often same day but not emergency', winner: 'tyrerescue' },
+      { feature: '24/7 Emergency Callout', tyreRescue: 'Yes — 24/7 in Glasgow and the Central Belt; elsewhere by arrangement', competitor: 'Daytime and evening hours only', winner: 'tyrerescue' },
+      { feature: 'Average Response Time', tyreRescue: NATIONAL_RESPONSE_SHORT, competitor: 'Next available slot — often same day but not emergency', winner: 'tyrerescue' },
       { feature: 'Starting Price', tyreRescue: `${SERVICE_PRICING.fitting.label}; emergency callout from ${EMERGENCY}`, competitor: 'Fitting included in tyre price — typically from £50+', winner: 'competitor' },
       { feature: 'Coverage Area', tyreRescue: 'All of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Highlands and Islands', competitor: 'Central Belt and major Scottish cities — remote Highlands limited', winner: 'tyrerescue' },
       { feature: 'Highlands and Islands', tyreRescue: 'Yes — Skye, Lewis, Shetland, NC500 and remote Highland roads covered', competitor: 'Central Scotland and city areas only', winner: 'tyrerescue' },
@@ -339,7 +339,7 @@ export const competitors: CompetitorComparison[] = [
       },
       {
         question: 'Can Tyres on the Drive respond to roadside emergencies?',
-        answer: 'Tyres on the Drive is designed primarily for scheduled home and workplace fittings. For roadside emergencies — flat tyres on motorways, remote roads, or late at night — Tyre Rescue operates 24/7 and responds to callouts anywhere in Scotland.',
+        answer: 'Tyres on the Drive is designed primarily for scheduled home and workplace fittings. For roadside emergencies — flat tyres on motorways, remote roads, or late at night — Tyre Rescue operates 24/7 in Glasgow and the Central Belt and responds to callouts anywhere in Scotland.',
       },
       {
         question: 'Which is better value — Tyre Rescue or Tyres on the Drive?',
@@ -365,7 +365,7 @@ export const competitors: CompetitorComparison[] = [
       'Black Circles is Scotland\'s largest online tyre booking platform, connecting drivers with local garages. Tyre Rescue is Scotland\'s leading mobile tyre fitting service. This comparison helps you understand the key difference — mobile vs garage — and choose the right option for your situation.',
     features: [
       { feature: 'Service Type', tyreRescue: 'Mobile — we come to your location', competitor: 'Garage booking platform — you drive to a partner garage', winner: 'tyrerescue' },
-      { feature: '24/7 Emergency Callout', tyreRescue: 'Yes — emergency response any time of day or night', competitor: 'No — garages operate during business hours only', winner: 'tyrerescue' },
+      { feature: '24/7 Emergency Callout', tyreRescue: 'Yes — 24/7 in Glasgow and the Central Belt; elsewhere by arrangement', competitor: 'No — garages operate during business hours only', winner: 'tyrerescue' },
       { feature: 'Location Flexibility', tyreRescue: 'Any location — home, work, car park, or roadside', competitor: 'You must drive to a partner garage', winner: 'tyrerescue' },
       { feature: 'Starting Price', tyreRescue: `${SERVICE_PRICING.fitting.label}; emergency from ${EMERGENCY}`, competitor: 'Tyre price + fitting fee varies by garage (from £10–£25)', winner: 'competitor' },
       { feature: 'Tyre Range', tyreRescue: 'Budget, mid-range, and premium — selected range on each van', competitor: 'Extensive catalogue from many manufacturers and brands', winner: 'competitor' },
@@ -410,10 +410,10 @@ export const competitors: CompetitorComparison[] = [
       { feature: 'Service Type', tyreRescue: 'Mobile tyre fitting — replacement tyre supplied and fitted at your location', competitor: 'Breakdown assistance — will attempt temporary fix or tow to a garage; does not supply replacement tyres', winner: 'tyrerescue' },
       { feature: 'Tyre Supply', tyreRescue: 'Yes — we bring the tyre to you', competitor: 'No — RAC patrol does not carry tyres; arranges onward transport to a tyre garage if needed', winner: 'tyrerescue' },
       { feature: 'Cost', tyreRescue: `Pay per callout: emergency from ${EMERGENCY}`, competitor: 'Annual membership from £50–£160/year; tyre supply still costs extra', winner: 'tie' },
-      { feature: '24/7 Response', tyreRescue: 'Yes — 24 hours, 7 days', competitor: 'Yes — RAC covers 24/7 breakdowns', winner: 'tie' },
+      { feature: '24/7 Response', tyreRescue: 'In Glasgow and the Central Belt; elsewhere by arrangement', competitor: 'Yes — RAC covers 24/7 breakdowns', winner: 'competitor' },
       { feature: 'Remote Scotland Coverage', tyreRescue: 'Yes — Highlands, NC500, Islands', competitor: 'Coverage varies; remote areas may involve long waits or tow to nearest town', winner: 'tyrerescue' },
       { feature: 'Flat Tyre Resolution', tyreRescue: 'Complete — new tyre fitted, back on road at your location', competitor: 'Partial — may inflate, apply sealant, or arrange tow; tyre still needs to be sourced elsewhere', winner: 'tyrerescue' },
-      { feature: 'Response Time', tyreRescue: SEO_RESPONSE_TIME_LABEL, competitor: 'Target 30 min for serious breakdowns; flat tyres may be lower priority', winner: 'tie' },
+      { feature: 'Response Time', tyreRescue: NATIONAL_RESPONSE_SHORT, competitor: 'Target 30 min for serious breakdowns; flat tyres may be lower priority', winner: 'tie' },
       { feature: 'Run-Flat Tyres', tyreRescue: 'Yes — we carry run-flat replacements', competitor: 'RAC patrol advises but does not supply run-flat replacements', winner: 'tyrerescue' },
     ],
     faq: [
@@ -451,7 +451,7 @@ export const competitors: CompetitorComparison[] = [
       { feature: 'Service Type', tyreRescue: 'Mobile tyre fitting — replacement tyre supplied and fitted on-site', competitor: 'Breakdown assistance — does not carry or supply replacement tyres', winner: 'tyrerescue' },
       { feature: 'Tyre Supply', tyreRescue: 'Yes — we carry tyres on every van', competitor: 'No — AA patrols do not carry replacement tyres', winner: 'tyrerescue' },
       { feature: 'Flat Tyre Resolution', tyreRescue: 'Complete — new tyre fitted, you drive away from same location', competitor: 'Partial — may inflate, apply sealant, fit spare; tyre replacement requires a garage', winner: 'tyrerescue' },
-      { feature: '24/7 Service', tyreRescue: 'Yes — 24 hours, 7 days', competitor: 'Yes — AA covers 24/7', winner: 'tie' },
+      { feature: '24/7 Service', tyreRescue: 'In Glasgow and the Central Belt; elsewhere by arrangement', competitor: 'Yes — AA covers 24/7', winner: 'competitor' },
       { feature: 'Cost Model', tyreRescue: `Pay per callout — emergency from ${EMERGENCY}`, competitor: 'Annual membership from £49–£165/year; tyre cost still extra', winner: 'tie' },
       { feature: 'Scotland Coverage', tyreRescue: 'All of Scotland including Highlands, NC500, Islands', competitor: 'UK-wide but very remote areas may have longer response times', winner: 'tyrerescue' },
       { feature: 'Run-Flat Tyres', tyreRescue: 'Yes — run-flat replacement supplied and fitted', competitor: 'Patrol can advise but cannot supply run-flat replacement tyres', winner: 'tyrerescue' },

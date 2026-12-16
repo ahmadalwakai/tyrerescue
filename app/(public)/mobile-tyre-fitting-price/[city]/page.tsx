@@ -6,7 +6,7 @@ import { getServiceSchema, getBreadcrumbSchema, getFAQSchema } from '@/lib/seo/s
 import { absoluteUrl, buildPageMetadata, DEFAULT_OG_IMAGE } from '@/lib/seo/metadata';
 import { priceCitySlugs, getCityPriceData } from '@/lib/seo/cities';
 import { CityQuoteWidget } from './CityQuoteWidget';
-import { SEO_RESPONSE_TIME_LABEL } from '@/lib/seo/response-time';
+import { outOfHoursAnswer, responseTimeForCity } from '@/lib/seo/response-time';
 import { PUBLIC_PRICES as P, SERVICE_PRICING, gbp } from '@/lib/pricing';
 import { colorTokens as colors } from '@/lib/design-tokens';
 
@@ -46,6 +46,7 @@ export default async function CityPricePage({
   const { city: slug } = await params;
   const city = getCityPriceData(slug);
   if (!city) notFound();
+  const cityResponse = responseTimeForCity(slug);
 
   // The business node lives once in the root layout; this page describes the
   // priced service in this city and points at that business as provider.
@@ -71,11 +72,11 @@ export default async function CityPricePage({
     },
     {
       question: `How quickly can a mobile tyre fitter reach me in ${city.name}?`,
-      answer: `Our average response time in ${city.name} is ${SEO_RESPONSE_TIME_LABEL}. We dispatch the nearest available fitter to your exact location. You'll receive an accurate ETA when you call 0333 015 2519.`,
+      answer: `${responseTimeForCity(slug).sentence} We dispatch the nearest available fitter to your exact location. You'll receive an accurate ETA when you call 0333 015 2519.`,
     },
     {
       question: `Do you offer 24-hour emergency tyre fitting in ${city.name}?`,
-      answer: `Yes — we provide 24/7 emergency mobile tyre fitting in ${city.name}. Call 0333 015 2519 at any time, day or night, and we'll dispatch a fitter to your location. Emergency callouts start from ${gbp(SERVICE_PRICING.emergency.from)}, and travel rises with distance. The tyre and any additional work are charged separately.`,
+      answer: `${cityResponse.roundTheClock ? `Yes — we provide 24/7 emergency mobile tyre fitting in ${city.name}. Call 0333 015 2519 at any time, day or night, and we'll dispatch a fitter to your location.` : outOfHoursAnswer(city.name, cityResponse)} Emergency callouts start from ${gbp(SERVICE_PRICING.emergency.from)}, and travel rises with distance. The tyre and any additional work are charged separately.`,
     },
     {
       question: `What tyre brands do you carry in ${city.name}?`,
@@ -158,7 +159,7 @@ export default async function CityPricePage({
             <li>We come to you — home, work, car park, or roadside</li>
             <li>Transparent pricing — the price you see is the price you pay</li>
             <li>Budget, mid-range and premium tyre options, subject to current stock</li>
-            <li>24/7 emergency callouts — 365 days a year</li>
+            <li>{cityResponse.roundTheClock ? '24/7 emergency callouts — 365 days a year' : 'Emergency callouts 7 days a week — nights by arrangement'}</li>
             <li>
               {city.depotDistance === 0
                 ? 'Based in Glasgow — fastest response in the city'
@@ -204,7 +205,7 @@ export default async function CityPricePage({
           <a href="tel:03330152519" style={{ fontSize: '1.75rem', fontWeight: 900, color: '#fff', textDecoration: 'none', letterSpacing: '0.05em' }}>
             0333 015 2519
           </a>
-          <p style={{ fontSize: '0.9rem', marginTop: '0.5rem', opacity: 0.9 }}>Available 24/7 — emergency and scheduled</p>
+          <p style={{ fontSize: '0.9rem', marginTop: '0.5rem', opacity: 0.9 }}>{cityResponse.roundTheClock ? 'Available 24/7 — emergency and scheduled' : 'Emergency and scheduled — call to confirm your time'}</p>
         </section>
       </main>
     </>

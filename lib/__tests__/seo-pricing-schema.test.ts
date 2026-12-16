@@ -7,7 +7,7 @@ import { getCityPriceData, priceCitySlugs } from '@/lib/seo/cities';
 import { cityContent } from '@/lib/data/cityContent';
 import { WORKSHOP_ADDRESS, WORKSHOP_ADDRESS_LABEL } from '@/lib/config/business-contact';
 import { SERVICE_PRICING, gbp } from '@/lib/pricing';
-import { SEO_RESPONSE_TIME_LABEL } from '@/lib/seo/response-time';
+import { responseTimeForCity } from '@/lib/seo/response-time';
 
 // The booking widget has its own coverage. Here the real server page is rendered
 // to compare the public price/FAQ content with its emitted structured data.
@@ -84,7 +84,7 @@ describe('City price pages', () => {
     expect(faqSchema.mainEntity.map((question: {
       name: string; acceptedAnswer: { text: string };
     }) => ({ question: question.name, answer: question.acceptedAnswer.text }))).toEqual(visibleFaq);
-    expect(visibleFaq[1].answer).toContain(SEO_RESPONSE_TIME_LABEL);
+    expect(visibleFaq[1].answer).toContain(responseTimeForCity(slug).sentence);
 
     // The business is described once, site-wide, in the root layout. The city
     // page must not publish a second copy with a one-city service area.

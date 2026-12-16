@@ -15,6 +15,7 @@ import { Footer } from '@/components/ui/Footer';
 import { colorTokens } from '@/lib/design-tokens';
 import { anim } from '@/lib/animations';
 import { trackCallClick, trackWhatsAppClick } from '@/lib/analytics/gtag';
+import { ROUND_THE_CLOCK_AREA } from '@/lib/seo/response-time';
 
 const colors = {
   bg: colorTokens.bg,
@@ -99,7 +100,7 @@ export function ContactContent() {
             Contact our mobile tyre fitting team
           </Heading>
           <Text fontSize={{ base: '16px', md: '18px' }} color={colors.textSecondary} lineHeight="1.8" style={anim.fadeUp('0.5s', '0.1s')}>
-            Speak to Tyre Rescue about emergency tyre replacement, scheduled mobile tyre fitting, booking support, payments, cancellations or refunds. Phone support and emergency callouts are available 24 hours a day, 7 days a week.
+            Speak to Tyre Rescue about emergency tyre replacement, scheduled mobile tyre fitting, booking support, payments, cancellations or refunds. Phone support is available 24 hours a day, 7 days a week. Emergency callouts run round the clock in {ROUND_THE_CLOCK_AREA}; elsewhere, call and we confirm your time.
           </Text>
           </Box>
 
@@ -199,7 +200,7 @@ export function ContactContent() {
                 </Box>
                 <Box borderBottomWidth="1px" borderColor={colors.border} pb={4}>
                   <Text fontSize="13px" color={colors.textSecondary} mb={1}>Hours</Text>
-                  <Text fontSize="16px" color={colors.textPrimary}>Phone and emergency callouts: 24/7</Text>
+                  <Text fontSize="16px" color={colors.textPrimary}>Phone: 24/7. Callouts: 24/7 in {ROUND_THE_CLOCK_AREA}</Text>
                   <Text fontSize="14px" color={colors.textSecondary}>Workshop: 8am to midnight, every day</Text>
                 </Box>
                 <Box>

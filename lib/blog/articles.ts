@@ -1,4 +1,4 @@
-import { SEO_RESPONSE_TIME_LABEL, SEO_RESPONSE_TIME_MINUTES } from '@/lib/seo/response-time';
+import { RESPONSE_TIMES, ROUND_THE_CLOCK_AREA } from '@/lib/seo/response-time';
 import { PUBLIC_PRICES as P, gbp } from '@/lib/pricing';
 
 /**
@@ -86,7 +86,7 @@ export const articles: BlogArticle[] = [
 
 Emergency tyre fitting is a mobile service where a certified fitter drives to your exact location — roadside, driveway, car park, or motorway hard shoulder — and replaces your damaged tyre on the spot. In Glasgow, Tyre Rescue provides this service 24 hours a day, 7 days a week, 365 days a year.
 
-**The short answer:** Call 0333 015 2519, tell us where you are, and a fitter reaches you in approximately ${SEO_RESPONSE_TIME_LABEL} with the right tyre for your vehicle.
+**The short answer:** Call 0333 015 2519, tell us where you are, and a fitter reaches you in approximately ${RESPONSE_TIMES.glasgow.label} with the right tyre for your vehicle.
 
 ## How Much Does Emergency Tyre Fitting Cost in Glasgow?
 
@@ -105,11 +105,11 @@ Fitting covers the professional fitting, a safety check and disposal of the old 
 
 Our average emergency response times across Glasgow:
 
-- **Glasgow City Centre** (G1–G4): ${SEO_RESPONSE_TIME_LABEL}
-- **West End / Partick / Kelvingrove** (G11–G13): ${SEO_RESPONSE_TIME_LABEL}
-- **Southside / Shawlands / Govan** (G41–G52): ${SEO_RESPONSE_TIME_LABEL}
-- **East End / Dennistoun / Parkhead** (G31–G34): ${SEO_RESPONSE_TIME_LABEL} (closest to our base)
-- **North / Maryhill / Springburn** (G20–G22): ${SEO_RESPONSE_TIME_LABEL}
+- **Glasgow City Centre** (G1–G4): ${RESPONSE_TIMES.glasgow.label}
+- **West End / Partick / Kelvingrove** (G11–G13): ${RESPONSE_TIMES.glasgow.label}
+- **Southside / Shawlands / Govan** (G41–G52): ${RESPONSE_TIMES.glasgow.label}
+- **East End / Dennistoun / Parkhead** (G31–G34): ${RESPONSE_TIMES.glasgow.label} (closest to our base)
+- **North / Maryhill / Springburn** (G20–G22): ${RESPONSE_TIMES.glasgow.label}
 
 Response times may vary during peak hours (8–9am, 5–7pm) and severe weather.
 
@@ -147,7 +147,7 @@ Call immediately if:
 
 | Feature | Tyre Rescue Emergency | Typical Breakdown Cover |
 |---------|----------------------|------------------------|
-| Response time | ${SEO_RESPONSE_TIME_MINUTES} min average | 1–3 hours |
+| Response time | ${RESPONSE_TIMES.glasgow.short} average | 1–3 hours |
 | Tyre carried | Yes, fitted on-site | Usually towed to garage |
 | 24/7 availability | Yes | Yes |
 | Cost | From ${EMERGENCY} + tyre | Annual membership + potential extras |
@@ -226,7 +226,7 @@ Call Tyre Rescue on **0333 015 2519**. We need:
 3. Which tyre is flat (front/rear, left/right)
 4. Your contact number
 
-We dispatch a fitter immediately — average arrival time is ${SEO_RESPONSE_TIME_LABEL} on Glasgow motorways.
+We dispatch a fitter immediately — average arrival time is ${RESPONSE_TIMES.glasgow.label} on Glasgow motorways.
 
 ### Step 5: Wait Safely
 
@@ -272,7 +272,7 @@ From ${EMERGENCY} plus the tyre cost, which depends on size and brand. A motorwa
 Yes, but you must be in an emergency refuge area. If you're stuck in a live lane, call 999 first, then call us once you're safe.
 
 ### How long will I wait on the hard shoulder?
-Our average response on Glasgow motorways is ${SEO_RESPONSE_TIME_LABEL}. We'll give you an accurate ETA when you call.`,
+Our average response on Glasgow motorways is ${RESPONSE_TIMES.glasgow.label}. We'll give you an accurate ETA when you call.`,
   },
   {
     slug: 'mobile-tyre-fitting-vs-garage',
@@ -322,7 +322,7 @@ Flat tyre, blowout, or tyre damage that makes the vehicle undrivable. This is th
 A mobile fitter works at your location. While they fit your tyres, you're at home having coffee, or at your desk working. No lost afternoon.
 
 ### 3. You Need Tyres Fitted Outside Business Hours
-Most garages close at 5-6pm and aren't open on Sundays. Tyre Rescue operates 24/7 including bank holidays.
+Most garages close at 5-6pm and aren't open on Sundays. Tyre Rescue operates 24/7 in ${ROUND_THE_CLOCK_AREA}, including bank holidays.
 
 ### 4. Fleet Vehicles
 If you manage vehicles for a business, having a mobile fitter come to your yard is dramatically more efficient than sending each vehicle to a garage.
@@ -679,14 +679,14 @@ Trustpilot, Google Reviews, and word of mouth are your best guides. Look for rec
 
 ### Tyre Rescue
 - **Coverage:** All of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Dundee, Stirling, Perth, Falkirk, Paisley, Highlands, Islands and every postcode from G to ZE
-- **Hours:** 24/7, 365 days a year
-- **Response Time:** ${SEO_RESPONSE_TIME_LABEL} average (Central Belt), ${SEO_RESPONSE_TIME_LABEL} (Aberdeen/Inverness)
+- **Hours:** 24/7 in ${ROUND_THE_CLOCK_AREA}, 365 days a year; night callouts elsewhere by arrangement
+- **Response Time:** ${RESPONSE_TIMES.glasgow.label} around Glasgow, ${RESPONSE_TIMES.central.label} in the Central Belt, ${RESPONSE_TIMES.northeast.label} in Aberdeen, the same day in Inverness
 - **Starting Price:** Fitting visit from ${VISIT} + tyre price; emergency callout from ${EMERGENCY} + tyre price
 - **Google:** 4.8/5 stars (97 reviews)
 - **Key Features:** Live GPS tracking of your fitter, instant online booking, budget to premium tyre range
 - **Best For:** Emergency callouts, out-of-hours fitting, anyone who values convenience
 
-Tyre Rescue is Scotland's dedicated mobile tyre fitting service. Unlike national chains that bolt on mobile service as an afterthought, Tyre Rescue was built from the ground up for mobile fitting. Their Scotland-wide coverage, 24/7 availability and real-time fitter tracking set them apart.
+Tyre Rescue is Scotland's dedicated mobile tyre fitting service. Unlike national chains that bolt on mobile service as an afterthought, Tyre Rescue was built from the ground up for mobile fitting. Their Scotland-wide coverage, 24/7 availability in ${ROUND_THE_CLOCK_AREA} and real-time fitter tracking set them apart.
 
 ### Kwik Fit
 - **Coverage:** Nationwide garage network
@@ -778,7 +778,7 @@ Black Circles is an online tyre marketplace — you buy the tyre at a competitiv
 | Mobile-First | ✅ | ❌ | ✅ | ❌ | ❌ |
 | Scotland-Wide | ✅ | Nationwide | Limited | UK partner garages | Scottish branches |
 | Emergency Callout | ✅ | ❌ | ❌ | ❌ | ❌ |
-| Avg Response | ${SEO_RESPONSE_TIME_MINUTES} min | N/A | 24–72 hrs | Next day+ | Appointment |
+| Avg Response | ${RESPONSE_TIMES.glasgow.short} (Glasgow) | N/A | 24–72 hrs | Next day+ | Appointment |
 | GPS Tracking | ✅ | ❌ | ❌ | ❌ | ❌ |
 | Google | 4.8★ | 3.7★ | 4.5★ | 4.5★ | Varies |
 | From Price | ${VISIT} + tyre | £45 | £70 all-in | £25 fit only | In-branch |
@@ -814,7 +814,7 @@ With Tyre Rescue, booking takes under 2 minutes:
 A fitting visit starts from ${VISIT} plus the tyre price, and an emergency callout from ${EMERGENCY} plus the tyre price. Travel is part of both and rises with distance. The total depends on the tyre brand and size you choose, and you see it before you pay.
 
 ### How quickly can a mobile tyre fitter get to me?
-Tyre Rescue averages ${SEO_RESPONSE_TIME_MINUTES}-minute response times in Glasgow and Edinburgh. Most appointment-based services require at least a few hours' notice or next-day booking.
+Tyre Rescue usually reaches you within ${RESPONSE_TIMES.glasgow.label} in Glasgow and ${RESPONSE_TIMES.central.label} in Edinburgh. Most appointment-based services require at least a few hours' notice or next-day booking.
 
 ### Do mobile tyre fitters carry all tyre sizes?
 Most mobile fitters carry common sizes. For unusual sizes, you may need to give a few hours' notice. Tyre Rescue stocks the most popular sizes on vans and can source specialist tyres within a few hours.
@@ -829,7 +829,7 @@ Yes, if the puncture is in the repairable area of the tyre (the central tread). 
 
 For mobile tyre fitting in Scotland, the choice depends on your priorities. If you need 24/7 emergency service, fast response times, and the convenience of a mobile-first provider, Tyre Rescue is the standout option. For planned, in-store fitting during business hours, national chains like Kwik Fit or Halfords offer a familiar experience.
 
-**Need a tyre fitted now?** Call Tyre Rescue on **0333 015 2519** or book online at **tyrerescue.uk/book**. We're available 24/7 and cover all of Scotland — ${SEO_RESPONSE_TIME_MINUTES}-minute response times in the Central Belt, ${SEO_RESPONSE_TIME_LABEL} to Aberdeen and Inverness.`,
+**Need a tyre fitted now?** Call Tyre Rescue on **0333 015 2519** or book online at **tyrerescue.uk/book**. We're available 24/7 in ${ROUND_THE_CLOCK_AREA} and cover all of Scotland — ${RESPONSE_TIMES.glasgow.adjective} responses around Glasgow, ${RESPONSE_TIMES.central.adjective} in the Central Belt, and the same day further north.`,
   },
   {
     slug: 'tyre-fitting-costs-scotland-pricing-guide',
@@ -1031,7 +1031,7 @@ For an instant, transparent quote on mobile tyre fitting in Scotland, visit **ty
 
 Edinburgh is Scotland's capital and our second-busiest service city. Whether you have a flat tyre on Princes Street, a slow puncture in Leith, or a blowout on the A720 City Bypass, Tyre Rescue dispatches a mobile fitter to your exact location — 24 hours a day, 7 days a week.
 
-**Quick answer:** Call 0333 015 2519. A fitter reaches most Edinburgh locations within ${SEO_RESPONSE_TIME_LABEL}. A fitting visit starts from ${VISIT} plus the tyre, and travel is priced by distance.
+**Quick answer:** Call 0333 015 2519. A fitter reaches most Edinburgh locations within ${RESPONSE_TIMES.central.label}. A fitting visit starts from ${VISIT} plus the tyre, and travel is priced by distance.
 
 ## Response Times Across Edinburgh
 
@@ -1039,14 +1039,14 @@ Edinburgh's road network — the A720 ring road, the A8 corridor, and the Old To
 
 | Area | Postcode | Avg Response |
 |------|----------|-------------|
-| City Centre / Princes Street | EH1–EH2 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Leith / Portobello | EH6–EH7 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Morningside / Bruntsfield | EH10 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Corstorphine / Murrayfield | EH12 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Newington / Southside | EH9 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| A720 City Bypass | EH10–EH17 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Musselburgh | EH21 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Dalkeith | EH22 | ${SEO_RESPONSE_TIME_MINUTES} min |
+| City Centre / Princes Street | EH1–EH2 | ${RESPONSE_TIMES.central.short} |
+| Leith / Portobello | EH6–EH7 | ${RESPONSE_TIMES.central.short} |
+| Morningside / Bruntsfield | EH10 | ${RESPONSE_TIMES.central.short} |
+| Corstorphine / Murrayfield | EH12 | ${RESPONSE_TIMES.central.short} |
+| Newington / Southside | EH9 | ${RESPONSE_TIMES.central.short} |
+| A720 City Bypass | EH10–EH17 | ${RESPONSE_TIMES.central.short} |
+| Musselburgh | EH21 | ${RESPONSE_TIMES.central.short} |
+| Dalkeith | EH22 | ${RESPONSE_TIMES.central.short} |
 
 We dispatch from our Glasgow base via the M8, and our fitters know the Edinburgh road network well.
 
@@ -1237,7 +1237,7 @@ A TPMS warning can mean a slow puncture, low pressure, or a faulty sensor. Our f
     slug: 'mobile-tyre-fitting-hamilton-lanarkshire',
     title: 'Mobile Tyre Fitting in Hamilton & Lanarkshire: Fast Local Service',
     description:
-      `Mobile tyre fitting in Hamilton, Motherwell, East Kilbride and all ML postcodes. Emergency and scheduled service — ${SEO_RESPONSE_TIME_MINUTES} min average response. Call 0333 015 2519.`,
+      `Mobile tyre fitting in Hamilton, Motherwell, East Kilbride and all ML postcodes. Emergency and scheduled service — ${RESPONSE_TIMES.glasgow.short} average response. Call 0333 015 2519.`,
     category: 'fitting',
     publishDate: '2026-08-01',
     lastModified: '2026-12-04',
@@ -1259,7 +1259,7 @@ A TPMS warning can mean a slow puncture, low pressure, or a faulty sensor. Our f
 
 Lanarkshire is one of our busiest service areas outside Glasgow. With easy M74 and M8 access from our Parkhead depot, we cover Hamilton, Motherwell, East Kilbride, Wishaw, Bellshill, and all surrounding ML and G74 postcodes.
 
-**Quick answer:** Call 0333 015 2519. Most Lanarkshire locations are reached within ${SEO_RESPONSE_TIME_LABEL}. The rates are the same as Glasgow; travel is priced by distance.
+**Quick answer:** Call 0333 015 2519. Most Lanarkshire locations are reached within ${RESPONSE_TIMES.glasgow.label}. The rates are the same as Glasgow; travel is priced by distance.
 
 ## Areas Covered in Lanarkshire
 
@@ -1282,15 +1282,15 @@ East Kilbride is served via the M77 and A725. We cover the town centre, Hairmyre
 
 | Town | Distance from Base | Avg Response |
 |------|------------------|--------------|
-| Rutherglen | 4 miles | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Cambuslang | 6 miles | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Hamilton | 11 miles | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Motherwell | 12 miles | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Bellshill | 10 miles | ${SEO_RESPONSE_TIME_MINUTES} min |
-| East Kilbride | 10 miles | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Wishaw | 15 miles | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Carluke | 18 miles | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Larkhall | 17 miles | ${SEO_RESPONSE_TIME_MINUTES} min |
+| Rutherglen | 4 miles | ${RESPONSE_TIMES.glasgow.short} |
+| Cambuslang | 6 miles | ${RESPONSE_TIMES.glasgow.short} |
+| Hamilton | 11 miles | ${RESPONSE_TIMES.glasgow.short} |
+| Motherwell | 12 miles | ${RESPONSE_TIMES.glasgow.short} |
+| Bellshill | 10 miles | ${RESPONSE_TIMES.glasgow.short} |
+| East Kilbride | 10 miles | ${RESPONSE_TIMES.glasgow.short} |
+| Wishaw | 15 miles | ${RESPONSE_TIMES.glasgow.short} |
+| Carluke | 18 miles | ${RESPONSE_TIMES.glasgow.short} |
+| Larkhall | 17 miles | ${RESPONSE_TIMES.glasgow.short} |
 
 ## Tyre Fitting Prices in Lanarkshire
 
@@ -1313,10 +1313,10 @@ ${PRICE_ROWS}
 ## Frequently Asked Questions
 
 ### How quickly can you reach Hamilton from Glasgow?
-Our average response time in Hamilton is ${SEO_RESPONSE_TIME_LABEL}. We dispatch the nearest available fitter from our Parkhead base via the M74.
+Our average response time in Hamilton is ${RESPONSE_TIMES.glasgow.label}. We dispatch the nearest available fitter from our Parkhead base via the M74.
 
 ### Do you cover Lanarkshire villages?
-Yes — we cover Stonehouse, Quarter, Larkhall, Strathaven, Forth, Lanark and Carstairs on request. Response times for outlying areas are typically ${SEO_RESPONSE_TIME_LABEL}.
+Yes — we cover Stonehouse, Quarter, Larkhall, Strathaven, Forth, Lanark and Carstairs on request. Response times for outlying areas are typically ${RESPONSE_TIMES.glasgow.label}.
 
 ### Can you fit tyres at the Strathclyde Country Park?
 Yes — we regularly assist drivers at Strathclyde Park and the Hamilton Water Palace. Just give us your exact parking location.
@@ -1328,7 +1328,7 @@ Yes. We carry van tyres for Transit, Sprinter, Vivaro, Transporter, and other co
     slug: 'mobile-tyre-fitting-livingston-west-lothian',
     title: 'Mobile Tyre Fitting in Livingston & West Lothian: Same-Day Service',
     description:
-      `Mobile tyre fitting in Livingston, Bathgate, Broxburn and all EH54 postcodes. ${SEO_RESPONSE_TIME_MINUTES} min average response. Emergency and scheduled. Call 0333 015 2519.`,
+      `Mobile tyre fitting in Livingston, Bathgate, Broxburn and all EH54 postcodes. ${RESPONSE_TIMES.central.short} average response. Emergency and scheduled. Call 0333 015 2519.`,
     category: 'fitting',
     publishDate: '2026-08-05',
     lastModified: '2026-12-04',
@@ -1348,7 +1348,7 @@ Yes. We carry van tyres for Transit, Sprinter, Vivaro, Transporter, and other co
     featured: false,
     content: `## Mobile Tyre Fitting in Livingston and West Lothian
 
-Livingston sits midway along the M8 between Glasgow and Edinburgh, making it one of the easiest Tyre Rescue dispatch points in central Scotland. Our typical response target in Livingston is ${SEO_RESPONSE_TIME_LABEL}. Our Glasgow and Edinburgh operations also cover West Lothian.
+Livingston sits midway along the M8 between Glasgow and Edinburgh, making it one of the easiest Tyre Rescue dispatch points in central Scotland. Our typical response target in Livingston is ${RESPONSE_TIMES.central.label}. Our Glasgow and Edinburgh operations also cover West Lothian.
 
 **Quick answer:** Call 0333 015 2519. We cover all of Livingston and West Lothian with travel priced by distance.
 
@@ -1434,9 +1434,9 @@ We dispatch whichever fitter is closer and available. During busy periods, West 
     featured: true,
     content: `## Mobile Tyre Fitting in Aberdeen — Fast, Professional, Scotland-Wide
 
-Aberdeen is Scotland's third-largest city and one of our major service hubs in the north-east. Whether you have a flat tyre on the A90, a slow puncture in Westhill, or a blowout on the A96 out of the city, Tyre Rescue dispatches a mobile fitter to your exact location — 24 hours a day, 7 days a week.
+Aberdeen is Scotland's third-largest city and one of our major service hubs in the north-east. Whether you have a flat tyre on the A90, a slow puncture in Westhill, or a blowout on the A96 out of the city, Tyre Rescue dispatches a mobile fitter to your exact location — seven days a week, with night callouts by arrangement.
 
-**Quick answer:** Call 0333 015 2519. A fitter reaches most Aberdeen city centre locations within ${SEO_RESPONSE_TIME_LABEL}. A fitting visit starts from ${VISIT} plus the tyre, and travel is priced by distance.
+**Quick answer:** Call 0333 015 2519. A fitter reaches most Aberdeen city centre locations within ${RESPONSE_TIMES.northeast.label}. A fitting visit starts from ${VISIT} plus the tyre, and travel is priced by distance.
 
 ## Response Times Across Aberdeen
 
@@ -1444,16 +1444,16 @@ Aberdeen's road network — the A90 dual carriageway, the Western Peripheral Rou
 
 | Area | Postcode | Avg Response |
 |------|----------|-------------|
-| City Centre / Union Street | AB10–AB11 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| West End / Rubislaw | AB15 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Bridge of Don / Danestone | AB22–AB23 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Dyce / Airport area | AB21 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Westhill (Aberdeenshire) | AB32 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Stonehaven | AB39 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Inverurie | AB51 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Banchory | AB31 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Peterhead | AB42 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Fraserburgh | AB43 | ${SEO_RESPONSE_TIME_MINUTES} min |
+| City Centre / Union Street | AB10–AB11 | ${RESPONSE_TIMES.northeast.short} |
+| West End / Rubislaw | AB15 | ${RESPONSE_TIMES.northeast.short} |
+| Bridge of Don / Danestone | AB22–AB23 | ${RESPONSE_TIMES.northeast.short} |
+| Dyce / Airport area | AB21 | ${RESPONSE_TIMES.northeast.short} |
+| Westhill (Aberdeenshire) | AB32 | ${RESPONSE_TIMES.northeast.short} |
+| Stonehaven | AB39 | ${RESPONSE_TIMES.northeast.short} |
+| Inverurie | AB51 | ${RESPONSE_TIMES.northeast.short} |
+| Banchory | AB31 | ${RESPONSE_TIMES.northeast.short} |
+| Peterhead | AB42 | ${RESPONSE_TIMES.northeast.short} |
+| Fraserburgh | AB43 | ${RESPONSE_TIMES.northeast.short} |
 
 Response times may vary during the morning and evening rush hours on the A90 and AWPR.
 
@@ -1507,17 +1507,17 @@ Aberdeen's road conditions create specific tyre problems:
 
 ## How to Book in Aberdeen
 
-**Emergency:** Call 0333 015 2519 — available 24/7. Give us your location (street, industrial estate, or nearest A road junction), vehicle details, and which tyre is affected.
+**Emergency:** Call 0333 015 2519 — answered 24/7; night callouts by arrangement. Give us your location (street, industrial estate, or nearest A road junction), vehicle details, and which tyre is affected.
 
 **Scheduled fitting:** Book online at tyrerescue.uk/book. Choose your tyre size, pick a time slot, and we confirm a 2-hour arrival window. Advance booking recommended for Aberdeen to ensure stock is on the van.
 
 ## Frequently Asked Questions
 
 ### How long does it take to get a tyre fitter to Aberdeen from Glasgow?
-Our fitters based in or near Aberdeen typically respond within ${SEO_RESPONSE_TIME_LABEL} for city centre locations. For outlying AB postcodes like Peterhead or Fraserburgh, response may be ${SEO_RESPONSE_TIME_LABEL} — we always give an accurate ETA when you call.
+Our fitters based in or near Aberdeen typically respond within ${RESPONSE_TIMES.northeast.label} for city centre locations. For outlying AB postcodes like Peterhead or Fraserburgh, it can take longer, up to ${RESPONSE_TIMES.highlands.label} — we always give an accurate ETA when you call.
 
 ### Do you cover Royal Deeside?
-Yes — Banchory (AB31), Aboyne, Ballater and even Braemar are in our coverage area. Response times for rural Deeside locations are typically ${SEO_RESPONSE_TIME_LABEL}. For locations beyond Braemar, we recommend advance scheduling.
+Yes — Banchory (AB31), Aboyne, Ballater and even Braemar are in our coverage area. Response times for rural Deeside locations are typically ${RESPONSE_TIMES.northeast.label}. For locations beyond Braemar, we recommend advance scheduling.
 
 ### Do you carry run-flat tyres for Aberdeen BMWs?
 Yes. Aberdeen has a high proportion of BMW and Land Rover vehicles (oil industry) — we carry common run-flat sizes and TPMS reset equipment on our vans.
@@ -1558,9 +1558,9 @@ Ready to book? Visit our [Aberdeen mobile tyre fitting](/mobile-tyre-fitting/abe
     featured: true,
     content: `## Mobile Tyre Fitting in Inverness and the Scottish Highlands
 
-Inverness is the capital of the Highlands and our northernmost major service hub. From the city itself to the Great Glen, the Black Isle, and the shores of Loch Ness, Tyre Rescue covers the Highlands with professional mobile tyre fitting — available 24 hours a day.
+Inverness is the capital of the Highlands and our northernmost major service hub. From the city itself to the Great Glen, the Black Isle, and the shores of Loch Ness, Tyre Rescue covers the Highlands with professional mobile tyre fitting — seven days a week, with night callouts by arrangement.
 
-**Quick answer:** Call 0333 015 2519. Inverness city centre locations typically reached within ${SEO_RESPONSE_TIME_LABEL}. For remote Highland locations, advance booking is recommended. Travel is priced by distance.
+**Quick answer:** Call 0333 015 2519. Inverness city centre locations typically reached ${RESPONSE_TIMES.highlands.label}. For remote Highland locations, advance booking is recommended. Travel is priced by distance.
 
 ## Response Times Across Inverness and the Highlands
 
@@ -1568,18 +1568,18 @@ The Highlands have long distances and some single-track roads. We're honest abou
 
 | Area | Postcode | Avg Response |
 |------|----------|-------------|
-| Inverness City Centre | IV1–IV2 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Inverness Crown / Dalneigh | IV2–IV3 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Culloden / Balloch | IV2 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Beauly / Muir of Ord | IV4–IV6 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Dingwall | IV15 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Nairn | IV12 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Forres | IV36 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Aviemore / Cairngorms | PH22 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Drumnadrochit (Loch Ness) | IV63 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Fort Augustus | PH32 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Grantown-on-Spey | PH26 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Thurso | KW14 | ${SEO_RESPONSE_TIME_LABEL} |
+| Inverness City Centre | IV1–IV2 | ${RESPONSE_TIMES.highlands.short} |
+| Inverness Crown / Dalneigh | IV2–IV3 | ${RESPONSE_TIMES.highlands.short} |
+| Culloden / Balloch | IV2 | ${RESPONSE_TIMES.highlands.short} |
+| Beauly / Muir of Ord | IV4–IV6 | ${RESPONSE_TIMES.highlands.short} |
+| Dingwall | IV15 | ${RESPONSE_TIMES.highlands.short} |
+| Nairn | IV12 | ${RESPONSE_TIMES.highlands.short} |
+| Forres | IV36 | ${RESPONSE_TIMES.highlands.short} |
+| Aviemore / Cairngorms | PH22 | ${RESPONSE_TIMES.highlands.short} |
+| Drumnadrochit (Loch Ness) | IV63 | ${RESPONSE_TIMES.highlands.short} |
+| Fort Augustus | PH32 | ${RESPONSE_TIMES.highlands.short} |
+| Grantown-on-Spey | PH26 | ${RESPONSE_TIMES.highlands.short} |
+| Thurso | KW14 | ${RESPONSE_TIMES.highlands.short} |
 
 For very remote locations such as Thurso, Wick, Cape Wrath or the far north-west, we recommend booking in advance (minimum 24 hours notice).
 
@@ -1634,14 +1634,14 @@ The North Coast 500 is spectacular but remote. Some sections of the route are 30
 
 1. **Check all four tyres** — tread depth minimum 3mm recommended for Highland driving
 2. **Check spare wheel** — some modern cars don't have one; check for run-flat tyres or inflator kit
-3. **Save our number:** 0333 015 2519 — available 24/7 for NC500 emergencies
+3. **Save our number:** 0333 015 2519 — answered 24/7 for NC500 emergencies
 4. **Consider your route** — some of the most remote sections (Durness to Thurso) have very limited mobile signal
 
 We have dispatched fitters to NC500 emergencies on the A838 near Durness, the A894 in Assynt, and the A835 through Ullapool. Call us — we'll do our best to get to you wherever you are.
 
 ## How to Book in Inverness
 
-**Emergency:** Call 0333 015 2519 — 24/7. Tell us your exact location (postcode, road name, or nearest landmark), vehicle details, and which tyre is affected. For remote Highland locations, a GPS pin is very helpful.
+**Emergency:** Call 0333 015 2519 — answered 24/7, and we confirm your arrival time on the call. Tell us your exact location (postcode, road name, or nearest landmark), vehicle details, and which tyre is affected. For remote Highland locations, a GPS pin is very helpful.
 
 **Scheduled fitting:** Book at tyrerescue.uk/book. For Inverness and nearby areas, same-day booking is often possible. For locations beyond 30 miles from Inverness, please book at least 24 hours in advance to ensure stock availability.
 
@@ -1651,7 +1651,7 @@ We have dispatched fitters to NC500 emergencies on the A838 near Durness, the A8
 Call 0333 015 2519 immediately. Pull safely off the road, turn on hazard lights, and tell us your exact location as precisely as possible — postcode, road number, nearest village, or what3words address. We'll dispatch the nearest available fitter and give you a realistic ETA.
 
 ### Do you cover Aviemore and the Cairngorm National Park?
-Yes — Aviemore, Kingussie, Newtonmore, and the Cairngorm ski resort area are within our coverage. Response times from Inverness are typically ${SEO_RESPONSE_TIME_LABEL}.
+Yes — Aviemore, Kingussie, Newtonmore, and the Cairngorm ski resort area are within our coverage. Response times from Inverness are typically ${RESPONSE_TIMES.highlands.label}.
 
 ### Can you fit winter tyres in Inverness?
 Yes. We stock winter tyres for common sizes. Winter tyre fitting appointments are recommended for September–October before winter conditions arrive.
@@ -1660,7 +1660,7 @@ Yes. We stock winter tyres for common sizes. Winter tyre fitting appointments ar
 The A82 is one of our most scenic and most hazardous routes. Pull off the road as far as possible, turn on hazard lights, and call 0333 015 2519. The A82 has limited stopping places in some sections — stay with your vehicle and await assistance.
 
 ### Do you cover the Black Isle and Cromarty?
-Yes — Muir of Ord, Fortrose, Rosemarkie, Cromarty, and the Cromarty ferry crossing area are in our coverage. Response time is approximately ${SEO_RESPONSE_TIME_LABEL}.
+Yes — Muir of Ord, Fortrose, Rosemarkie, Cromarty, and the Cromarty ferry crossing area are in our coverage. Response time is usually ${RESPONSE_TIMES.highlands.label}.
 
 ## Book Mobile Tyre Fitting in Inverness
 
@@ -1670,7 +1670,7 @@ Visit our [Inverness mobile tyre fitting](/mobile-tyre-fitting/inverness) page f
     slug: 'mobile-tyre-fitting-dundee-guide',
     title: 'Mobile Tyre Fitting in Dundee: Emergency & Scheduled Service',
     description:
-      'Mobile tyre fitting in Dundee and Angus. Fast response across all DD postcodes — emergency and scheduled. Call 0333 015 2519 for Dundee tyre fitting 24/7.',
+      'Mobile tyre fitting in Dundee and Angus. Fast response across all DD postcodes — emergency and scheduled. Call 0333 015 2519 for Dundee tyre fitting.',
     category: 'fitting',
     publishDate: '2026-09-01',
     lastModified: '2026-12-04',
@@ -1691,23 +1691,23 @@ Visit our [Inverness mobile tyre fitting](/mobile-tyre-fitting/inverness) page f
     featured: false,
     content: `## Mobile Tyre Fitting in Dundee and Tayside
 
-Dundee is Scotland's fourth-largest city and a key centre for our east Scotland operations. From the Waterfront and city centre to Broughty Ferry, Monifieth, and the Angus commuter belt, Tyre Rescue dispatches a mobile fitter to your exact location — 24 hours a day, 7 days a week.
+Dundee is Scotland's fourth-largest city and a key centre for our east Scotland operations. From the Waterfront and city centre to Broughty Ferry, Monifieth, and the Angus commuter belt, Tyre Rescue dispatches a mobile fitter to your exact location — seven days a week, with night callouts by arrangement.
 
-**Quick answer:** Call 0333 015 2519. Most Dundee city locations reached within ${SEO_RESPONSE_TIME_LABEL}. A fitting visit starts from ${VISIT} plus the tyre, with travel priced by distance.
+**Quick answer:** Call 0333 015 2519. Most Dundee city locations reached within ${RESPONSE_TIMES.northeast.label}. A fitting visit starts from ${VISIT} plus the tyre, with travel priced by distance.
 
 ## Response Times Across Dundee and Angus
 
 | Area | Postcode | Avg Response |
 |------|----------|-------------|
-| City Centre / Overgate | DD1 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| West End / Ninewells | DD2 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Lochee / Menzieshill | DD2 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Stobswell / Craigie | DD3–DD4 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Broughty Ferry | DD5 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Monifieth | DD5 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Arbroath | DD11 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Forfar | DD8 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Kirriemuir | DD8 | ${SEO_RESPONSE_TIME_MINUTES} min |
+| City Centre / Overgate | DD1 | ${RESPONSE_TIMES.northeast.short} |
+| West End / Ninewells | DD2 | ${RESPONSE_TIMES.northeast.short} |
+| Lochee / Menzieshill | DD2 | ${RESPONSE_TIMES.northeast.short} |
+| Stobswell / Craigie | DD3–DD4 | ${RESPONSE_TIMES.northeast.short} |
+| Broughty Ferry | DD5 | ${RESPONSE_TIMES.northeast.short} |
+| Monifieth | DD5 | ${RESPONSE_TIMES.northeast.short} |
+| Arbroath | DD11 | ${RESPONSE_TIMES.northeast.short} |
+| Forfar | DD8 | ${RESPONSE_TIMES.northeast.short} |
+| Kirriemuir | DD8 | ${RESPONSE_TIMES.northeast.short} |
 
 ## Areas We Cover in Dundee
 
@@ -1741,23 +1741,23 @@ ${TRAVEL_NOTE}
 
 ## How to Book in Dundee
 
-**Emergency:** Call 0333 015 2519 — 24/7. Tell us your location, vehicle registration, and which tyre is flat or damaged.
+**Emergency:** Call 0333 015 2519 — answered 24/7, and we confirm your arrival time on the call. Tell us your location, vehicle registration, and which tyre is flat or damaged.
 
 **Scheduled:** Book at tyrerescue.uk/book. Same-day slots often available for Dundee city locations.
 
 ## Frequently Asked Questions
 
 ### How quickly can you reach Dundee city centre?
-Our average response time for Dundee DD1 is ${SEO_RESPONSE_TIME_LABEL} from dispatch. We dispatch via the A90 from our Central Belt base, or from available fitters already working in the Tayside area.
+Our average response time for Dundee DD1 is ${RESPONSE_TIMES.northeast.label} from dispatch. We dispatch via the A90 from our Central Belt base, or from available fitters already working in the Tayside area.
 
 ### Do you cover Arbroath and Forfar?
-Yes — Arbroath (DD11) and Forfar (DD8) are in our coverage area. Response times are typically ${SEO_RESPONSE_TIME_LABEL}.
+Yes — Arbroath (DD11) and Forfar (DD8) are in our coverage area. Response times are typically ${RESPONSE_TIMES.northeast.label}.
 
 ### Can you fit tyres at Ninewells Hospital car park?
 Yes — we regularly assist patients and hospital staff at Ninewells. The large hospital car parks provide ideal safe working conditions for mobile fitting.
 
 ### Do you cover Carnoustie and the Angus coast?
-Yes — Carnoustie, Monifieth and the Angus coastal towns as far as Arbroath are covered. Response from our nearest available fitter is typically ${SEO_RESPONSE_TIME_LABEL}.
+Yes — Carnoustie, Monifieth and the Angus coastal towns as far as Arbroath are covered. Response from our nearest available fitter is typically ${RESPONSE_TIMES.northeast.label}.
 
 ### What about the V&A Dundee area?
 Yes — the Waterfront, Slessor Gardens and the V&A car parks are easily accessible. Parking arrangements in the Waterfront area can be complex; tell us your exact position when booking.
@@ -1770,7 +1770,7 @@ Visit our [Dundee mobile tyre fitting](/mobile-tyre-fitting/dundee) page for loc
     slug: 'mobile-tyre-fitting-ayr-ayrshire',
     title: 'Mobile Tyre Fitting in Ayr, Kilmarnock & Ayrshire: Fast Local Service',
     description:
-      'Mobile tyre fitting across Ayrshire — Ayr, Kilmarnock, Irvine, Troon and all KA postcodes. Emergency and scheduled service, 24/7. Call 0333 015 2519.',
+      'Mobile tyre fitting across Ayrshire — Ayr, Kilmarnock, Irvine, Troon and all KA postcodes. Emergency and scheduled service, 7 days a week. Call 0333 015 2519.',
     category: 'fitting',
     publishDate: '2026-09-01',
     lastModified: '2026-12-04',
@@ -1792,22 +1792,22 @@ Visit our [Dundee mobile tyre fitting](/mobile-tyre-fitting/dundee) page for loc
     featured: false,
     content: `## Mobile Tyre Fitting Across Ayrshire
 
-Ayrshire is one of our busiest service areas south of Glasgow. With quick M77 access from our Parkhead depot, we cover Kilmarnock, Ayr, Irvine, Troon, Prestwick and all KA postcodes — typically within ${SEO_RESPONSE_TIME_LABEL}.
+Ayrshire is one of our busiest service areas south of Glasgow. With quick M77 access from our Parkhead depot, we cover Kilmarnock, Ayr, Irvine, Troon, Prestwick and all KA postcodes — typically within ${RESPONSE_TIMES.southwest.label}.
 
-**Quick answer:** Call 0333 015 2519. Most Ayrshire locations are reached within ${SEO_RESPONSE_TIME_LABEL}. The rates are the same as Glasgow; travel is priced by distance.
+**Quick answer:** Call 0333 015 2519. Most Ayrshire locations are reached within ${RESPONSE_TIMES.southwest.label}. The rates are the same as Glasgow; travel is priced by distance.
 
 ## Response Times Across Ayrshire
 
 | Town | Postcode | Avg Response |
 |------|----------|-------------|
-| Kilmarnock | KA1–KA3 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Irvine | KA11–KA12 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Troon | KA10 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Prestwick | KA9 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Ayr Town Centre | KA7–KA8 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Saltcoats / Ardrossan | KA21–KA22 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Largs | KA30 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Girvan | KA26 | ${SEO_RESPONSE_TIME_MINUTES} min |
+| Kilmarnock | KA1–KA3 | ${RESPONSE_TIMES.southwest.short} |
+| Irvine | KA11–KA12 | ${RESPONSE_TIMES.southwest.short} |
+| Troon | KA10 | ${RESPONSE_TIMES.southwest.short} |
+| Prestwick | KA9 | ${RESPONSE_TIMES.southwest.short} |
+| Ayr Town Centre | KA7–KA8 | ${RESPONSE_TIMES.southwest.short} |
+| Saltcoats / Ardrossan | KA21–KA22 | ${RESPONSE_TIMES.southwest.short} |
+| Largs | KA30 | ${RESPONSE_TIMES.southwest.short} |
+| Girvan | KA26 | ${RESPONSE_TIMES.southwest.short} |
 
 ## Areas Covered in Ayrshire
 
@@ -1847,20 +1847,20 @@ ${TRAVEL_NOTE}
 
 Ayrshire is home to some of the world's finest golf courses, and we regularly assist visiting golfers and club members:
 
-- **Royal Troon** (KA10) — average response ${SEO_RESPONSE_TIME_LABEL}
-- **Turnberry / Trump Turnberry** (KA26) — average response ${SEO_RESPONSE_TIME_LABEL}
-- **Prestwick Golf Club** (KA9) — average response ${SEO_RESPONSE_TIME_LABEL}
-- **Western Gailes** (KA11) — average response ${SEO_RESPONSE_TIME_LABEL}
+- **Royal Troon** (KA10) — average response ${RESPONSE_TIMES.southwest.label}
+- **Turnberry / Trump Turnberry** (KA26) — average response ${RESPONSE_TIMES.southwest.label}
+- **Prestwick Golf Club** (KA9) — average response ${RESPONSE_TIMES.southwest.label}
+- **Western Gailes** (KA11) — average response ${RESPONSE_TIMES.southwest.label}
 
 If you're at a golf club with a flat tyre, we can usually meet you at the club car park while you continue your round.
 
 ## Frequently Asked Questions
 
 ### How quickly can you get to Ayr from Glasgow?
-Our typical response target in Ayr is ${SEO_RESPONSE_TIME_LABEL}. We serve the area via the M77 and A77. Our fastest Ayr response times are to Prestwick and Ayr town centre.
+Our typical response target in Ayr is ${RESPONSE_TIMES.southwest.label}. We serve the area via the M77 and A77. Our fastest Ayr response times are to Prestwick and Ayr town centre.
 
 ### Do you cover Girvan and south Ayrshire?
-Yes — Girvan (KA26) is in our coverage area, with a typical response of ${SEO_RESPONSE_TIME_LABEL}. We also cover Ballantrae and south of Girvan; call us to confirm availability and your exact ETA.
+Yes — Girvan (KA26) is in our coverage area, with a typical response of ${RESPONSE_TIMES.southwest.label}. We also cover Ballantrae and south of Girvan; call us to confirm availability and your exact ETA.
 
 ### Can you come to Ayr Racecourse?
 Yes — race day callouts at Ayr are among our regular Ayrshire jobs. The racecourse car parks are large and flat — ideal for mobile tyre fitting.
@@ -1869,13 +1869,13 @@ Yes — race day callouts at Ayr are among our regular Ayrshire jobs. The raceco
 Yes — Ardrossan Harbour and the surrounding KA22 postcode are covered. If you have a flat tyre before or after the Arran ferry, call us at 0333 015 2519.
 
 ### What about Largs and the Clyde Coast?
-Largs (KA30) and the entire North Ayrshire Clyde coast from Fairlie to Saltcoats are in our coverage. Our typical response target is ${SEO_RESPONSE_TIME_LABEL}.`,
+Largs (KA30) and the entire North Ayrshire Clyde coast from Fairlie to Saltcoats are in our coverage. Our typical response target is ${RESPONSE_TIMES.southwest.label}.`,
   },
   {
     slug: 'mobile-tyre-fitting-perth-perthshire',
     title: 'Mobile Tyre Fitting in Perth & Perthshire: Local & Rural Coverage',
     description:
-      'Mobile tyre fitting in Perth, Pitlochry, Crieff and across Perthshire. Emergency and scheduled service for PH postcodes. Call 0333 015 2519, 24/7.',
+      'Mobile tyre fitting in Perth, Pitlochry, Crieff and across Perthshire. Emergency and scheduled service for PH postcodes. Call 0333 015 2519.',
     category: 'fitting',
     publishDate: '2026-09-01',
     lastModified: '2026-12-04',
@@ -1898,24 +1898,24 @@ Largs (KA30) and the entire North Ayrshire Clyde coast from Fairlie to Saltcoats
 
 Perth is the gateway to the Scottish Highlands, and Tyre Rescue serves the city and the wide county of Perthshire — from the M90 to Pitlochry, from Crieff to the outskirts of the Cairngorms. Whether you're on the A9 northbound, exploring Loch Lomond and The Trossachs, or driving through Strathtay, our mobile fitters reach you with professional tyres and equipment.
 
-**Quick answer:** Call 0333 015 2519. Perth city centre typically reached within ${SEO_RESPONSE_TIME_LABEL}. Pitlochry and mid-Perthshire within ${SEO_RESPONSE_TIME_LABEL}.
+**Quick answer:** Call 0333 015 2519. Perth city centre typically reached within ${RESPONSE_TIMES.northeast.label}. Pitlochry and mid-Perthshire within ${RESPONSE_TIMES.northeast.label} or ${RESPONSE_TIMES.highlands.label}.
 
 ## Response Times Across Perthshire
 
 | Area | Postcode | Avg Response |
 |------|----------|-------------|
-| Perth City Centre | PH1–PH2 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Scone / Bridgend | PH2 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Kinnoull / Cherrybank | PH2 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Crieff | PH7 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Auchterarder | PH3 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Dunkeld | PH8 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Pitlochry | PH16 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Aberfeldy | PH15 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Kenmore / Loch Tay | PH15 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Killin | FK21 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Blairgowrie | PH10 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Coupar Angus | PH13 | ${SEO_RESPONSE_TIME_MINUTES} min |
+| Perth City Centre | PH1–PH2 | ${RESPONSE_TIMES.northeast.short} |
+| Scone / Bridgend | PH2 | ${RESPONSE_TIMES.northeast.short} |
+| Kinnoull / Cherrybank | PH2 | ${RESPONSE_TIMES.northeast.short} |
+| Crieff | PH7 | ${RESPONSE_TIMES.northeast.short} |
+| Auchterarder | PH3 | ${RESPONSE_TIMES.northeast.short} |
+| Dunkeld | PH8 | ${RESPONSE_TIMES.northeast.short} |
+| Pitlochry | PH16 | ${RESPONSE_TIMES.northeast.short} |
+| Aberfeldy | PH15 | ${RESPONSE_TIMES.northeast.short} |
+| Kenmore / Loch Tay | PH15 | ${RESPONSE_TIMES.northeast.short} |
+| Killin | FK21 | ${RESPONSE_TIMES.northeast.short} |
+| Blairgowrie | PH10 | ${RESPONSE_TIMES.northeast.short} |
+| Coupar Angus | PH13 | ${RESPONSE_TIMES.northeast.short} |
 
 ## Areas We Cover in Perthshire
 
@@ -1956,26 +1956,26 @@ ${TRAVEL_NOTE} For the most remote Highland Perthshire locations the travel part
 
 Perthshire is home to Gleneagles, one of the world's finest golf and resort destinations:
 
-- **Gleneagles Hotel and Golf Courses** (PH3) — average response ${SEO_RESPONSE_TIME_LABEL}
-- **Blairgowrie Golf Club** (PH10) — average response ${SEO_RESPONSE_TIME_LABEL}
-- **Dunkeld & Birnam Golf Club** (PH8) — average response ${SEO_RESPONSE_TIME_LABEL}
+- **Gleneagles Hotel and Golf Courses** (PH3) — average response ${RESPONSE_TIMES.northeast.label}
+- **Blairgowrie Golf Club** (PH10) — average response ${RESPONSE_TIMES.northeast.label}
+- **Dunkeld & Birnam Golf Club** (PH8) — average response ${RESPONSE_TIMES.northeast.label}
 
 ## How to Book in Perth
 
-**Emergency:** Call 0333 015 2519 — 24/7. Tell us your location, vehicle, and which tyre needs attention.
+**Emergency:** Call 0333 015 2519 — answered 24/7, and we confirm your arrival time on the call. Tell us your location, vehicle, and which tyre needs attention.
 
 **Scheduled:** Book at tyrerescue.uk/book. Same-day appointments often available for Perth city. For Highland Perthshire, 24 hours' advance notice is preferred.
 
 ## Frequently Asked Questions
 
 ### How long does it take to reach Perth from Glasgow?
-Our typical response in Perth city centre is ${SEO_RESPONSE_TIME_LABEL}. Traffic on the M90 can affect the actual ETA, which we confirm when you call.
+Our typical response in Perth city centre is ${RESPONSE_TIMES.northeast.label}. Traffic on the M90 can affect the actual ETA, which we confirm when you call.
 
 ### Do you cover Gleneagles Hotel?
 Yes — Gleneagles and the surrounding PH3 area are in our regular coverage. We provide a professional, discreet service appropriate for the setting.
 
 ### Can you reach Pitlochry on the same day?
-Usually yes for Pitlochry (PH16) — response time is approximately ${SEO_RESPONSE_TIME_LABEL}. For locations beyond Pitlochry (Blair Atholl, Killiecrankie, Calvine), call to confirm availability and your exact ETA, or book in advance.
+Usually yes for Pitlochry (PH16) — response time is approximately ${RESPONSE_TIMES.northeast.label}. For locations beyond Pitlochry (Blair Atholl, Killiecrankie, Calvine), call to confirm availability and your exact ETA, or book in advance.
 
 ### What about the route to Glenshee ski centre?
 The A93 Glenshee road is in our coverage area. In winter, please be aware that road conditions may affect our fitters' travel time and ability to work safely at altitude. We'll always give you a realistic assessment when you call.`,
@@ -1984,7 +1984,7 @@ The A93 Glenshee road is in our coverage area. In winter, please be aware that r
     slug: 'mobile-tyre-fitting-stirling-falkirk',
     title: 'Mobile Tyre Fitting in Stirling & Falkirk: Central Scotland Service',
     description:
-      `Mobile tyre fitting in Stirling, Falkirk, Alloa and across Central Scotland. Fast emergency response — ${SEO_RESPONSE_TIME_LABEL}. Call 0333 015 2519, available 24/7.`,
+      `Mobile tyre fitting in Stirling, Falkirk, Alloa and across Central Scotland. Fast emergency response — ${RESPONSE_TIMES.central.label}. Call 0333 015 2519, available 24/7.`,
     category: 'fitting',
     publishDate: '2026-09-01',
     lastModified: '2026-12-04',
@@ -2007,23 +2007,23 @@ The A93 Glenshee road is in our coverage area. In winter, please be aware that r
 
 Stirling and Falkirk sit at the heart of Scotland's motorway network — the M9, M80, M876 and A9 all meet near Stirling, making it one of our fastest dispatch points in Central Scotland. Whether you're on the M80 near Bonnybridge, driving through Stirling's historic centre, or stuck on the Kincardine Bridge road, we reach you quickly.
 
-**Quick answer:** Call 0333 015 2519. Our typical response target in Falkirk, Stirling city centre and Alloa is ${SEO_RESPONSE_TIME_LABEL}. Travel is priced by distance.
+**Quick answer:** Call 0333 015 2519. Our typical response target in Falkirk, Stirling city centre and Alloa is ${RESPONSE_TIMES.central.label}. Travel is priced by distance.
 
 ## Response Times Across Central Scotland
 
 | Area | Postcode | Avg Response |
 |------|----------|-------------|
-| Falkirk Town Centre | FK1–FK2 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Grangemouth | FK3 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Bo'ness | FK4 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Stenhousemuir / Larbert | FK5 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Denny | FK6 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Stirling City Centre | FK7–FK8 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Bridge of Allan | FK9 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Alloa | FK10 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Tillicoultry / Clackmannan | FK13–FK14 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Callander | FK17 | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Trossachs | FK17–FK21 | ${SEO_RESPONSE_TIME_MINUTES} min |
+| Falkirk Town Centre | FK1–FK2 | ${RESPONSE_TIMES.central.short} |
+| Grangemouth | FK3 | ${RESPONSE_TIMES.central.short} |
+| Bo'ness | FK4 | ${RESPONSE_TIMES.central.short} |
+| Stenhousemuir / Larbert | FK5 | ${RESPONSE_TIMES.central.short} |
+| Denny | FK6 | ${RESPONSE_TIMES.central.short} |
+| Stirling City Centre | FK7–FK8 | ${RESPONSE_TIMES.central.short} |
+| Bridge of Allan | FK9 | ${RESPONSE_TIMES.central.short} |
+| Alloa | FK10 | ${RESPONSE_TIMES.central.short} |
+| Tillicoultry / Clackmannan | FK13–FK14 | ${RESPONSE_TIMES.central.short} |
+| Callander | FK17 | ${RESPONSE_TIMES.central.short} |
+| Trossachs | FK17–FK21 | ${RESPONSE_TIMES.central.short} |
 
 ## Areas Covered
 
@@ -2065,7 +2065,7 @@ This area has Scotland's densest motorway network outside Glasgow. We cover emer
 ## Frequently Asked Questions
 
 ### How quickly can you reach Falkirk?
-Our typical response target in Falkirk town centre and Grangemouth is ${SEO_RESPONSE_TIME_LABEL}. We serve these areas via the M80 from our Glasgow operations.
+Our typical response target in Falkirk town centre and Grangemouth is ${RESPONSE_TIMES.central.label}. We serve these areas via the M80 from our Glasgow operations.
 
 ### Do you cover the Falkirk Wheel?
 Yes — the Falkirk Wheel and the Helix (with the Kelpies) are popular visitor destinations. Tyre incidents in the car parks and approach roads are covered. Tell us your exact parking location when calling.
@@ -2074,15 +2074,15 @@ Yes — the Falkirk Wheel and the Helix (with the Kelpies) are popular visitor d
 Yes — Stirling historic centre and the castle esplanade car parks are covered. The old town area has some narrow streets; our fitters know how to navigate to you efficiently.
 
 ### Do you cover Callander and the Trossachs?
-Yes — Callander (FK17) is in our coverage at approximately ${SEO_RESPONSE_TIME_LABEL}. For locations deeper in the Trossachs (Brig o'Turk, Glen Finglas), call us and we'll advise on realistic response times.
+Yes — Callander (FK17) is in our coverage at approximately ${RESPONSE_TIMES.central.label}. For locations deeper in the Trossachs (Brig o'Turk, Glen Finglas), call us and we'll advise on realistic response times.
 
 ### What about Dunblane?
-Dunblane (FK15) and its surrounding areas are covered, with a typical response target of ${SEO_RESPONSE_TIME_LABEL}. The A9 Dunblane junction is one of our most frequent Central Scotland emergency locations.`,
+Dunblane (FK15) and its surrounding areas are covered, with a typical response target of ${RESPONSE_TIMES.central.label}. The A9 Dunblane junction is one of our most frequent Central Scotland emergency locations.`,
   },
   {
     slug: '24-hour-emergency-tyre-fitting-scotland',
     title: '24-Hour Emergency Tyre Fitting in Scotland: What to Expect & How to Book',
-    description: `Emergency tyre fitting available 24 hours a day across all of Scotland. Average ${SEO_RESPONSE_TIME_MINUTES}-minute response in Glasgow and Edinburgh. Call 0333 015 2519 anytime — day or night.`,
+    description: `Emergency tyre fitting across all of Scotland, 24 hours a day in ${ROUND_THE_CLOCK_AREA}. Usually ${RESPONSE_TIMES.glasgow.label} in Glasgow and ${RESPONSE_TIMES.central.label} in Edinburgh. Call 0333 015 2519 anytime — day or night.`,
     category: 'emergency',
     publishDate: '2025-08-01',
     lastModified: '2026-12-04',
@@ -2092,7 +2092,7 @@ Dunblane (FK15) and its surrounding areas are covered, with a typical response t
     keywords: ['24 hour tyre fitting scotland', 'emergency tyre fitting near me', 'mobile tyre fitting 24 7', 'emergency tyre change scotland', '24 hour puncture repair', 'night time tyre fitting', 'out of hours tyre service'],
     content: `# 24-Hour Emergency Tyre Fitting in Scotland: What to Expect
 
-Getting a flat tyre is stressful enough. Getting one at 3am on the M8, or on a dark Highland road, adds another layer of anxiety. The good news: Tyre Rescue operates a genuine 24/7 emergency mobile tyre fitting service across all of Scotland — no after-hours surcharge, no answerphone, just a real fitter dispatched to your location.
+Getting a flat tyre is stressful enough. Getting one at 3am on the M8, or on a dark Highland road, adds another layer of anxiety. The good news: Tyre Rescue operates a genuine 24/7 emergency mobile tyre fitting service in ${ROUND_THE_CLOCK_AREA}, and covers the rest of Scotland — no after-hours surcharge, no answerphone, just a real fitter dispatched to your location.
 
 **Quick answer:** Call **0333 015 2519**. We answer 24 hours a day, 7 days a week, 365 days a year. Give your location, tyre size (or vehicle registration), and we'll dispatch a fitter immediately.
 
@@ -2107,21 +2107,21 @@ Many companies advertise "24-hour service" but rely on a callback system, an ans
 
 ## Response Times Across Scotland
 
-Our typical response is ${SEO_RESPONSE_TIME_LABEL}. We confirm your exact ETA based on your location and current fitter availability:
+Our typical response depends on where you are. We confirm your exact ETA based on your location and current fitter availability:
 
 | Location | Peak hours (7am–9am, 4pm–7pm) | Off-peak / night |
 |---|---|---|
-| Glasgow city centre | ${SEO_RESPONSE_TIME_MINUTES} min | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Edinburgh city centre | ${SEO_RESPONSE_TIME_MINUTES} min | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Dundee | ${SEO_RESPONSE_TIME_MINUTES} min | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Perth | ${SEO_RESPONSE_TIME_MINUTES} min | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Stirling | ${SEO_RESPONSE_TIME_MINUTES} min | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Aberdeen | ${SEO_RESPONSE_TIME_MINUTES} min | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Inverness | ${SEO_RESPONSE_TIME_MINUTES} min | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Fort William | ${SEO_RESPONSE_TIME_MINUTES} min | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Isle of Skye | ${SEO_RESPONSE_TIME_MINUTES} min | ${SEO_RESPONSE_TIME_MINUTES} min |
+| Glasgow city centre | ${RESPONSE_TIMES.glasgow.short} | ${RESPONSE_TIMES.glasgow.short} |
+| Edinburgh city centre | ${RESPONSE_TIMES.central.short} | ${RESPONSE_TIMES.central.short} |
+| Dundee | ${RESPONSE_TIMES.northeast.short} | By arrangement |
+| Perth | ${RESPONSE_TIMES.northeast.short} | By arrangement |
+| Stirling | ${RESPONSE_TIMES.central.short} | ${RESPONSE_TIMES.central.short} |
+| Aberdeen | ${RESPONSE_TIMES.northeast.short} | By arrangement |
+| Inverness | ${RESPONSE_TIMES.highlands.short} | By arrangement |
+| Fort William | ${RESPONSE_TIMES.highlands.short} | By arrangement |
+| Isle of Skye | ${RESPONSE_TIMES.highlands.short} | By arrangement |
 
-*Night-time response is often faster than peak hours because there is less traffic. A 3am callout in Glasgow often reaches you in ${SEO_RESPONSE_TIME_LABEL}.*
+*Night callouts run round the clock in ${ROUND_THE_CLOCK_AREA}, where less traffic often means a quicker arrival. Elsewhere, night callouts are by arrangement, so call and we will confirm your time.*
 
 ## What Happens When You Call
 
@@ -2341,7 +2341,7 @@ We cover all of Scotland — [Glasgow](/mobile-tyre-fitting/glasgow), [Edinburgh
   {
     slug: 'mobile-tyre-fitting-paisley-renfrewshire',
     title: 'Mobile Tyre Fitting in Paisley & Renfrewshire: Same-Day Service, PA Postcodes',
-    description: `Mobile tyre fitting in Paisley, Renfrew, Johnstone, Linwood and all Renfrewshire PA postcodes. Same-day fitting, 24/7 emergency callout. Typical response target: ${SEO_RESPONSE_TIME_LABEL}. Call 0333 015 2519.`,
+    description: `Mobile tyre fitting in Paisley, Renfrew, Johnstone, Linwood and all Renfrewshire PA postcodes. Same-day fitting, 24/7 emergency callout. Typical response target: ${RESPONSE_TIMES.glasgow.label}. Call 0333 015 2519.`,
     category: 'fitting',
     publishDate: '2025-08-15',
     lastModified: '2026-12-04',
@@ -2361,14 +2361,14 @@ We dispatch from our Glasgow base and reach most of Renfrewshire quickly:
 
 | Location | Average Response |
 |---|---|
-| Paisley town centre (PA1) | ${SEO_RESPONSE_TIME_LABEL} |
-| Renfrew (PA4) | ${SEO_RESPONSE_TIME_LABEL} |
-| Johnstone (PA5) | ${SEO_RESPONSE_TIME_LABEL} |
-| Linwood (PA3) | ${SEO_RESPONSE_TIME_LABEL} |
-| Erskine (PA8) | ${SEO_RESPONSE_TIME_LABEL} |
-| Glasgow Airport / PA3 | ${SEO_RESPONSE_TIME_LABEL} |
-| Bridge of Weir (PA11) | ${SEO_RESPONSE_TIME_LABEL} |
-| Bishopton (PA7) | ${SEO_RESPONSE_TIME_LABEL} |
+| Paisley town centre (PA1) | ${RESPONSE_TIMES.glasgow.label} |
+| Renfrew (PA4) | ${RESPONSE_TIMES.glasgow.label} |
+| Johnstone (PA5) | ${RESPONSE_TIMES.glasgow.label} |
+| Linwood (PA3) | ${RESPONSE_TIMES.glasgow.label} |
+| Erskine (PA8) | ${RESPONSE_TIMES.glasgow.label} |
+| Glasgow Airport / PA3 | ${RESPONSE_TIMES.glasgow.label} |
+| Bridge of Weir (PA11) | ${RESPONSE_TIMES.glasgow.label} |
+| Bishopton (PA7) | ${RESPONSE_TIMES.glasgow.label} |
 
 *Response times are approximate. Traffic on the M8/M77 can affect your actual ETA during peak hours (7–9am, 4–7pm).*
 
@@ -2442,7 +2442,7 @@ Or [book online](/book) for same-day or next-day scheduled fitting.
   {
     slug: 'tyre-blowout-emergency-guide-scotland',
     title: 'Tyre Blowout: What to Do, How to Stay Safe & When to Call for Help',
-    description: `What to do if a tyre blows out on a Scottish road or motorway. Step-by-step safety guide plus how to get emergency mobile tyre fitting across Scotland in ${SEO_RESPONSE_TIME_LABEL}. Call 0333 015 2519.`,
+    description: `What to do if a tyre blows out on a Scottish road or motorway. Step-by-step safety guide plus how to get emergency mobile tyre fitting across Scotland, usually within ${RESPONSE_TIMES.glasgow.label} around Glasgow. Call 0333 015 2519.`,
     category: 'safety',
     publishDate: '2025-08-20',
     lastModified: '2025-08-20',
@@ -2519,10 +2519,10 @@ Tyre Rescue can assess both the tyre and the rim at the roadside. In most cases,
 
 ## Emergency Tyre Fitting After a Blowout
 
-Call **0333 015 2519** — we operate 24/7 across all of Scotland:
-- Average ${SEO_RESPONSE_TIME_MINUTES}-minute response in Glasgow and Edinburgh
-- Average ${SEO_RESPONSE_TIME_LABEL} in Dundee, Perth, and Stirling
-- Average ${SEO_RESPONSE_TIME_LABEL} in Aberdeen and Inverness
+Call **0333 015 2519** — we cover all of Scotland, 24/7 in ${ROUND_THE_CLOCK_AREA}:
+- Usually ${RESPONSE_TIMES.glasgow.label} in Glasgow and ${RESPONSE_TIMES.central.label} in Edinburgh
+- Usually ${RESPONSE_TIMES.central.label} in Stirling and ${RESPONSE_TIMES.northeast.label} in Dundee and Perth
+- Usually ${RESPONSE_TIMES.northeast.label} in Aberdeen and the same day in Inverness
 - Coverage on all Scottish motorways and major A-roads
 
 We carry full roadside safety equipment, warning cones, and a comprehensive range of tyre sizes. No appointment needed — just call.
@@ -2552,7 +2552,7 @@ Yes — check tyre pressures monthly (including the spare), inspect for cracks o
   {
     slug: 'mobile-tyre-fitting-east-kilbride',
     title: 'Mobile Tyre Fitting in East Kilbride: Fast Response, G74 & G75 Coverage',
-    description: `Mobile tyre fitting in East Kilbride, Nerston, Hairmyres and all G74/G75 postcodes. Glasgow-based operations — typical response target ${SEO_RESPONSE_TIME_LABEL}. 24/7 emergency callout. Call 0333 015 2519.`,
+    description: `Mobile tyre fitting in East Kilbride, Nerston, Hairmyres and all G74/G75 postcodes. Glasgow-based operations — typical response target ${RESPONSE_TIMES.glasgow.label}. 24/7 emergency callout. Call 0333 015 2519.`,
     category: 'fitting',
     publishDate: '2025-08-25',
     lastModified: '2026-12-04',
@@ -2570,11 +2570,11 @@ East Kilbride is Scotland's largest new town with a population of around 75,000 
 
 | Location | Average Response |
 |---|---|
-| East Kilbride town centre (G74 1) | ${SEO_RESPONSE_TIME_LABEL} |
-| Hairmyres / Kingsgate (G75 8) | ${SEO_RESPONSE_TIME_LABEL} |
-| Nerston / Stewartfield (G74 4) | ${SEO_RESPONSE_TIME_LABEL} |
-| Calderwood / St Leonards (G74 3) | ${SEO_RESPONSE_TIME_LABEL} |
-| Westwood (G75 9) | ${SEO_RESPONSE_TIME_LABEL} |
+| East Kilbride town centre (G74 1) | ${RESPONSE_TIMES.glasgow.label} |
+| Hairmyres / Kingsgate (G75 8) | ${RESPONSE_TIMES.glasgow.label} |
+| Nerston / Stewartfield (G74 4) | ${RESPONSE_TIMES.glasgow.label} |
+| Calderwood / St Leonards (G74 3) | ${RESPONSE_TIMES.glasgow.label} |
+| Westwood (G75 9) | ${RESPONSE_TIMES.glasgow.label} |
 
 *Traffic on East Kilbride bypasses (A726, A749) can affect your actual ETA during peak hours (7–9am, 4–7pm).*
 
@@ -2601,10 +2601,10 @@ East Kilbride's road layout — a combination of ring roads, dual carriageways a
 ## Tyre Fitting for South Lanarkshire
 
 East Kilbride is our primary dispatch point for South Lanarkshire. From here we also cover:
-- **Strathaven** (ML10): ${SEO_RESPONSE_TIME_LABEL}
-- **Lesmahagow** (ML11): ${SEO_RESPONSE_TIME_LABEL}
-- **Biggar** (ML12): ${SEO_RESPONSE_TIME_LABEL}
-- **Lanark** (ML11): ${SEO_RESPONSE_TIME_LABEL}
+- **Strathaven** (ML10): ${RESPONSE_TIMES.glasgow.label}
+- **Lesmahagow** (ML11): ${RESPONSE_TIMES.glasgow.label}
+- **Biggar** (ML12): ${RESPONSE_TIMES.glasgow.label}
+- **Lanark** (ML11): ${RESPONSE_TIMES.glasgow.label}
 
 For [Hamilton and Lanarkshire](/blog/mobile-tyre-fitting-hamilton-lanarkshire) callouts, see our dedicated Hamilton coverage page.
 
@@ -2632,7 +2632,7 @@ Or [book online](/book) for same-day or next-day scheduled fitting.
   {
     slug: 'mobile-tyre-fitting-greenock-inverclyde',
     title: 'Mobile Tyre Fitting in Greenock & Inverclyde: PA15–PA19 Coverage',
-    description: `Mobile tyre fitting in Greenock, Port Glasgow, Gourock, Inverkip and all Inverclyde PA15–PA19 postcodes. Fast dispatch, 24/7 emergency callout. Typical response target: ${SEO_RESPONSE_TIME_LABEL}. Call 0333 015 2519.`,
+    description: `Mobile tyre fitting in Greenock, Port Glasgow, Gourock, Inverkip and all Inverclyde PA15–PA19 postcodes. Fast dispatch, 24/7 emergency callout. Typical response target: ${RESPONSE_TIMES.glasgow.label}. Call 0333 015 2519.`,
     category: 'fitting',
     publishDate: '2025-08-28',
     lastModified: '2026-12-04',
@@ -2642,7 +2642,7 @@ Or [book online](/book) for same-day or next-day scheduled fitting.
     keywords: ['mobile tyre fitting greenock', 'tyre fitting inverclyde', 'emergency tyre greenock', 'mobile tyre port glasgow', 'puncture repair greenock', '24 hour tyre greenock', 'mobile tyre fitting gourock'],
     content: `# Mobile Tyre Fitting in Greenock & Inverclyde
 
-Tyre Rescue covers all of Inverclyde — Greenock, Port Glasgow, Gourock, Inverkip and Wemyss Bay. Our coverage routes include the A8/M8 and the A78 coastal road from Glasgow. Our typical response target in Greenock town centre is ${SEO_RESPONSE_TIME_LABEL}.
+Tyre Rescue covers all of Inverclyde — Greenock, Port Glasgow, Gourock, Inverkip and Wemyss Bay. Our coverage routes include the A8/M8 and the A78 coastal road from Glasgow. Our typical response target in Greenock town centre is ${RESPONSE_TIMES.glasgow.label}.
 
 **Call 0333 015 2519** for immediate emergency response, or [book online](/book) for same-day fitting.
 
@@ -2650,12 +2650,12 @@ Tyre Rescue covers all of Inverclyde — Greenock, Port Glasgow, Gourock, Inverk
 
 | Location | Average Response |
 |---|---|
-| Greenock town centre (PA15/PA16) | ${SEO_RESPONSE_TIME_LABEL} |
-| Port Glasgow (PA14) | ${SEO_RESPONSE_TIME_LABEL} |
-| Gourock (PA19) | ${SEO_RESPONSE_TIME_LABEL} |
-| Inverkip (PA16) | ${SEO_RESPONSE_TIME_LABEL} |
-| Wemyss Bay (PA18) | ${SEO_RESPONSE_TIME_LABEL} |
-| Kilmacolm (PA13) | ${SEO_RESPONSE_TIME_LABEL} |
+| Greenock town centre (PA15/PA16) | ${RESPONSE_TIMES.glasgow.label} |
+| Port Glasgow (PA14) | ${RESPONSE_TIMES.glasgow.label} |
+| Gourock (PA19) | ${RESPONSE_TIMES.glasgow.label} |
+| Inverkip (PA16) | ${RESPONSE_TIMES.glasgow.label} |
+| Wemyss Bay (PA18) | ${RESPONSE_TIMES.glasgow.label} |
+| Kilmacolm (PA13) | ${RESPONSE_TIMES.glasgow.label} |
 
 ## Postcode Coverage
 
@@ -2688,13 +2688,13 @@ Standard tyre range for hatchbacks, saloons, SUVs and light vans. Popular sizes 
 ## Frequently Asked Questions
 
 ### Do you cover Wemyss Bay and the Rothesay ferry area?
-Yes — we reach Wemyss Bay (PA18) in approximately ${SEO_RESPONSE_TIME_LABEL}. We cover the ferry terminal car park and the surrounding roads. If you're catching the Rothesay ferry and have a tyre problem, call us as soon as possible.
+Yes — we reach Wemyss Bay (PA18) in approximately ${RESPONSE_TIMES.glasgow.label}. We cover the ferry terminal car park and the surrounding roads. If you're catching the Rothesay ferry and have a tyre problem, call us as soon as possible.
 
 ### Can you come to James Watt Dock?
 Yes — the development and marina area are accessible and a regular callout location.
 
 ### Is Kilmacolm covered?
-Yes. Kilmacolm (PA13) is approximately ${SEO_RESPONSE_TIME_LABEL}. The A761 approach can add time in morning traffic.
+Yes. Kilmacolm (PA13) is approximately ${RESPONSE_TIMES.glasgow.label}. The A761 approach can add time in morning traffic.
 
 ### Is there a surcharge for Inverclyde vs Glasgow?
 ${NO_AREA_SURCHARGE}
@@ -2709,7 +2709,7 @@ Or [book online](/book) for same-day or next-day scheduled fitting.
   {
     slug: 'mobile-tyre-fitting-kirkcaldy-fife',
     title: 'Mobile Tyre Fitting in Kirkcaldy & Fife: KY Postcodes, Fast Response',
-    description: `Mobile tyre fitting in Kirkcaldy, Glenrothes, Dunfermline, St Andrews and all Fife KY postcodes. Fast dispatch — typically ${SEO_RESPONSE_TIME_LABEL}. 24/7 emergency callout. Call 0333 015 2519.`,
+    description: `Mobile tyre fitting in Kirkcaldy, Glenrothes, Dunfermline, St Andrews and all Fife KY postcodes. Fast dispatch — typically ${RESPONSE_TIMES.central.label}, or ${RESPONSE_TIMES.northeast.label} for St Andrews. 24/7 callouts in most of Fife. Call 0333 015 2519.`,
     category: 'fitting',
     publishDate: '2025-09-01',
     lastModified: '2026-12-04',
@@ -2727,14 +2727,14 @@ Tyre Rescue covers the whole of Fife — all KY postcodes from KY1 (Kirkcaldy) t
 
 | Location | Average Response |
 |---|---|
-| Kirkcaldy town centre (KY1) | ${SEO_RESPONSE_TIME_LABEL} |
-| Glenrothes (KY6–KY7) | ${SEO_RESPONSE_TIME_LABEL} |
-| Dunfermline (KY11–KY12) | ${SEO_RESPONSE_TIME_LABEL} |
-| St Andrews (KY16) | ${SEO_RESPONSE_TIME_LABEL} |
-| Cupar (KY15) | ${SEO_RESPONSE_TIME_LABEL} |
-| Burntisland (KY3) | ${SEO_RESPONSE_TIME_LABEL} |
-| Leven / Methil (KY8) | ${SEO_RESPONSE_TIME_LABEL} |
-| Anstruther / Pittenweem (KY10) | ${SEO_RESPONSE_TIME_LABEL} |
+| Kirkcaldy town centre (KY1) | ${RESPONSE_TIMES.central.label} |
+| Glenrothes (KY6–KY7) | ${RESPONSE_TIMES.central.label} |
+| Dunfermline (KY11–KY12) | ${RESPONSE_TIMES.central.label} |
+| St Andrews (KY16) | ${RESPONSE_TIMES.northeast.label} |
+| Cupar (KY15) | ${RESPONSE_TIMES.central.label} |
+| Burntisland (KY3) | ${RESPONSE_TIMES.central.label} |
+| Leven / Methil (KY8) | ${RESPONSE_TIMES.central.label} |
+| Anstruther / Pittenweem (KY10) | ${RESPONSE_TIMES.central.label} |
 
 ## Fife Postcode Coverage
 
@@ -2761,7 +2761,7 @@ Kirkcaldy is the Fife county town and our primary Fife dispatch. The A92 Kirkcal
 
 ## St Andrews Coverage
 
-St Andrews (KY16) is covered, with a typical response target of ${SEO_RESPONSE_TIME_LABEL}. The historic town attracts significant tourist traffic and golf visitors, many in hire cars. We're a frequent callout for visitors who have driven from Edinburgh or Glasgow and encountered a puncture on Fife's rural roads.
+St Andrews (KY16) is covered, with a typical response target of ${RESPONSE_TIMES.northeast.label}. The historic town attracts significant tourist traffic and golf visitors, many in hire cars. We're a frequent callout for visitors who have driven from Edinburgh or Glasgow and encountered a puncture on Fife's rural roads.
 
 The A91 between St Andrews and Cupar, and the A917 coastal road through Crail and Anstruther, are common puncture locations due to the road surface condition and rural debris.
 
@@ -2771,12 +2771,12 @@ Dunfermline (KY11/KY12) is served via the M90/Queensferry Crossing from Glasgow 
 
 ## The Kincardine Bridge Route
 
-The Kincardine Bridge (A876) connects Stirling to Fife and is an alternative to the Queensferry Crossing during congestion. We use this route for Central Fife callouts (Cowdenbeath, Lochgelly, Kelty area). If you're broken down between Kincardine and Glenrothes, call us — response times from this direction are typically ${SEO_RESPONSE_TIME_LABEL}.
+The Kincardine Bridge (A876) connects Stirling to Fife and is an alternative to the Queensferry Crossing during congestion. We use this route for Central Fife callouts (Cowdenbeath, Lochgelly, Kelty area). If you're broken down between Kincardine and Glenrothes, call us — response times from this direction are typically ${RESPONSE_TIMES.central.label}.
 
 ## Frequently Asked Questions
 
 ### Do you cover the East Neuk of Fife?
-Yes — Anstruther (KY10), Pittenweem, St Monans, Crail and Elie are all covered. Our typical response target is ${SEO_RESPONSE_TIME_LABEL}. Advance booking is recommended if you know you'll be in the East Neuk.
+Yes — Anstruther (KY10), Pittenweem, St Monans, Crail and Elie are all covered. Our typical response target is ${RESPONSE_TIMES.central.label}. Advance booking is recommended if you know you'll be in the East Neuk.
 
 ### Can you come to St Andrews Golf Course hotels?
 Yes — we cover all St Andrews hotels, B&Bs and the Old Course Hotel car park area. Golf visitors with hire car tyre problems are a regular callout.
@@ -2785,7 +2785,7 @@ Yes — we cover all St Andrews hotels, B&Bs and the Old Course Hotel car park a
 ${NO_AREA_SURCHARGE}
 
 ### Do you cover Kinross (KY13)?
-Yes. Kinross is at the junction of the M90 and sits between Glasgow and Perth. Response time is approximately ${SEO_RESPONSE_TIME_LABEL}.
+Yes. Kinross is at the junction of the M90 and sits between Glasgow and Perth. Response time is usually ${RESPONSE_TIMES.central.label}.
 
 ## Book Mobile Tyre Fitting in Kirkcaldy & Fife
 
@@ -2807,7 +2807,7 @@ Or [book online](/book) for same-day or next-day scheduled fitting.
     keywords: ['mobile tyre fitting dumfries', 'tyre fitting galloway', 'emergency tyre dumfries', 'mobile tyre stranraer', 'puncture repair dumfries', 'mobile tyre DG postcodes', 'tyre fitting south scotland'],
     content: `# Mobile Tyre Fitting in Dumfries & Galloway
 
-Tyre Rescue covers the whole of Dumfries & Galloway — all DG postcodes from DG1 (Dumfries town) to DG16 (Gretna area). Our coverage follows the A74(M) from Glasgow, with a typical response target of ${SEO_RESPONSE_TIME_LABEL} in Dumfries town. For more remote areas of the region — Stranraer, Newton Stewart, Kirkudbright — advance booking is strongly recommended.
+Tyre Rescue covers the whole of Dumfries & Galloway — all DG postcodes from DG1 (Dumfries town) to DG16 (Gretna area). Our coverage follows the A74(M) from Glasgow, with a typical response target of ${RESPONSE_TIMES.southwest.label} in Dumfries town. For more remote areas of the region — Stranraer, Newton Stewart, Kirkudbright — advance booking is strongly recommended.
 
 **Call 0333 015 2519** for emergency response or [book online](/book) for scheduled fitting.
 
@@ -2815,14 +2815,14 @@ Tyre Rescue covers the whole of Dumfries & Galloway — all DG postcodes from DG
 
 | Location | Average Response |
 |---|---|
-| Dumfries town centre (DG1) | ${SEO_RESPONSE_TIME_LABEL} |
-| Annan (DG12) | ${SEO_RESPONSE_TIME_LABEL} |
-| Lockerbie (DG11) | ${SEO_RESPONSE_TIME_LABEL} |
-| Gretna / Gretna Green (DG16) | ${SEO_RESPONSE_TIME_LABEL} |
-| Castle Douglas (DG7) | ${SEO_RESPONSE_TIME_LABEL} |
-| Kirkcudbright (DG6) | ${SEO_RESPONSE_TIME_LABEL} |
-| Newton Stewart (DG8) | ${SEO_RESPONSE_TIME_LABEL} |
-| Stranraer (DG9) | ${SEO_RESPONSE_TIME_LABEL} |
+| Dumfries town centre (DG1) | ${RESPONSE_TIMES.southwest.label} |
+| Annan (DG12) | ${RESPONSE_TIMES.southwest.label} |
+| Lockerbie (DG11) | ${RESPONSE_TIMES.southwest.label} |
+| Gretna / Gretna Green (DG16) | ${RESPONSE_TIMES.southwest.label} |
+| Castle Douglas (DG7) | ${RESPONSE_TIMES.southwest.label} |
+| Kirkcudbright (DG6) | ${RESPONSE_TIMES.southwest.label} |
+| Newton Stewart (DG8) | ${RESPONSE_TIMES.southwest.label} |
+| Stranraer (DG9) | ${RESPONSE_TIMES.southwest.label} |
 
 *For Stranraer and the Rhins of Galloway, advance booking is essential. Same-day emergency service may not always be possible in very remote areas.*
 
@@ -2848,20 +2848,20 @@ Tyre Rescue covers the whole of Dumfries & Galloway — all DG postcodes from DG
 
 The A74(M) / M74 is Scotland's main southbound motorway, running from Glasgow through Lockerbie to the English border at Gretna. It's one of Scotland's busiest freight routes and generates a significant number of tyre callouts, especially from HGVs and motorhomes.
 
-If you break down on the A74(M), use a motorway emergency phone or call 999 first if in immediate danger. Then call us on 0333 015 2519. Our typical response target in the Lockerbie area is ${SEO_RESPONSE_TIME_LABEL}.
+If you break down on the A74(M), use a motorway emergency phone or call 999 first if in immediate danger. Then call us on 0333 015 2519. Our typical response target in the Lockerbie area is ${RESPONSE_TIMES.southwest.label}.
 
 ## Stranraer and the Cairnryan Ferry
 
-The P&O and Stena Line ferries from Cairnryan (DG9) to Belfast serve thousands of passengers each week. We cover the ferry terminal and Stranraer town, though response times here are ${SEO_RESPONSE_TIME_LABEL}. If you're heading for an early ferry, we recommend booking the night before to ensure your vehicle is road-ready.
+The P&O and Stena Line ferries from Cairnryan (DG9) to Belfast serve thousands of passengers each week. We cover the ferry terminal and Stranraer town, though response times here are ${RESPONSE_TIMES.southwest.label}. If you're heading for an early ferry, we recommend booking the night before to ensure your vehicle is road-ready.
 
 ## Gretna Green — A Special Location
 
-Gretna Green (DG16) is just over the Scottish border and one of Scotland's most visited tourist destinations. Located right on the A74(M)/M6 junction, response time is approximately ${SEO_RESPONSE_TIME_LABEL}. Hire car and motorhome callouts are particularly common here.
+Gretna Green (DG16) is just over the Scottish border and one of Scotland's most visited tourist destinations. Located right on the A74(M)/M6 junction, response time is approximately ${RESPONSE_TIMES.southwest.label}. Hire car and motorhome callouts are particularly common here.
 
 ## Frequently Asked Questions
 
 ### Can you come to Stranraer for a ferry connection?
-We can, but with a ${SEO_RESPONSE_TIME_MINUTES}-minute response time. If you have a ferry booking, call us as soon as you discover the problem and we will do our best to get to you in time. If there's a risk of missing the ferry, we'll tell you honestly.
+We can, but with a ${RESPONSE_TIMES.southwest.adjective} response time. If you have a ferry booking, call us as soon as you discover the problem and we will do our best to get to you in time. If there's a risk of missing the ferry, we'll tell you honestly.
 
 ### Do you cover the A75 Euroroute?
 Yes. The A75 from Dumfries to Stranraer passes through Castle Douglas, Newton Stewart and Glenluce. This road — Scotland's main ferry route to Northern Ireland — is covered. Callouts on the A75 are common, particularly near Castle Douglas and Newton Stewart.
@@ -2871,7 +2871,7 @@ ${NO_AREA_SURCHARGE} For remote locations — Stranraer, Kirkcudbright, Whithorn
 
 ## Book Mobile Tyre Fitting in Dumfries & Galloway
 
-Call **0333 015 2519** — 24 hours a day, every day.
+Call **0333 015 2519** — answered 24 hours a day; night callouts are by arrangement.
 Or [book online](/book) for same-day or next-day scheduled fitting.
 
 [Ayrshire coverage](/mobile-tyre-fitting/ayr) | [All service areas](/service-areas)`,
@@ -2891,7 +2891,7 @@ Or [book online](/book) for same-day or next-day scheduled fitting.
 
 Fort William is the gateway to the Scottish Highlands — Ben Nevis, Glencoe, the Great Glen, and the start of the North Coast 500 tourist route. It's also one of Scotland's most important outdoor recreation centres, drawing hundreds of thousands of visitors each year in campervans, motorhomes, and hire cars on narrow Highland roads.
 
-Tyre Rescue covers Fort William and the full Lochaber area. Our typical response target in Fort William town centre is ${SEO_RESPONSE_TIME_LABEL}.
+Tyre Rescue covers Fort William and the full Lochaber area. Our typical response target in Fort William town centre is ${RESPONSE_TIMES.highlands.label}.
 
 **Call 0333 015 2519** or [book in advance](/book) — advance booking is recommended for this area.
 
@@ -2899,14 +2899,14 @@ Tyre Rescue covers Fort William and the full Lochaber area. Our typical response
 
 | Location | Average Response |
 |---|---|
-| Fort William town centre (PH33 6) | ${SEO_RESPONSE_TIME_LABEL} |
-| Spean Bridge (PH34) | ${SEO_RESPONSE_TIME_LABEL} |
-| Roy Bridge / Tulloch (PH31) | ${SEO_RESPONSE_TIME_LABEL} |
-| Glencoe village (PH49) | ${SEO_RESPONSE_TIME_LABEL} |
-| Ballachulish (PH49) | ${SEO_RESPONSE_TIME_LABEL} |
-| Kinlochleven (PH50) | ${SEO_RESPONSE_TIME_LABEL} |
-| Mallaig (PH41) | ${SEO_RESPONSE_TIME_LABEL} |
-| Acharacle (PH36) | ${SEO_RESPONSE_TIME_LABEL} |
+| Fort William town centre (PH33 6) | ${RESPONSE_TIMES.highlands.short} |
+| Spean Bridge (PH34) | ${RESPONSE_TIMES.highlands.short} |
+| Roy Bridge / Tulloch (PH31) | ${RESPONSE_TIMES.highlands.short} |
+| Glencoe village (PH49) | ${RESPONSE_TIMES.highlands.short} |
+| Ballachulish (PH49) | ${RESPONSE_TIMES.highlands.short} |
+| Kinlochleven (PH50) | ${RESPONSE_TIMES.highlands.short} |
+| Mallaig (PH41) | ${RESPONSE_TIMES.highlands.short} |
+| Acharacle (PH36) | ${RESPONSE_TIMES.highlands.short} |
 
 *For Mallaig, Acharacle and the more remote parts of Ardnamurchan and Morvern, advance booking is essential and same-day emergency service may not always be achievable.*
 
@@ -2919,7 +2919,7 @@ The A82 from Glasgow to Inverness via Glencoe and Fort William is one of Scotlan
 - Glencoe Pass and the A82 Devil's Staircase section
 - Ballachulish Bridge → Fort William (A82)
 
-If you break down on the A82 in Glencoe, pull into one of the layby areas, switch on hazards, and call us. Our typical response target in Glencoe is ${SEO_RESPONSE_TIME_LABEL}.
+If you break down on the A82 in Glencoe, pull into one of the layby areas, switch on hazards, and call us. Our typical response target in Glencoe is ${RESPONSE_TIMES.highlands.label}.
 
 ## Ben Nevis Visitor Area
 
@@ -2933,25 +2933,25 @@ While the NC500 officially starts and ends in Inverness, many drivers begin thei
 
 The A830 from Fort William to Mallaig serves the Jacobite Steam Train route and the Skye and Outer Hebrides ferry connections at Mallaig. It's a single-track road for much of its length and a frequent location for tyre incidents with hire cars unaccustomed to passing places.
 
-We cover the A830 corridor. For Mallaig callouts, response time is ${SEO_RESPONSE_TIME_LABEL} — advance booking is strongly recommended.
+We cover the A830 corridor. For Mallaig callouts, response time is ${RESPONSE_TIMES.highlands.label} — advance booking is strongly recommended.
 
 ## Frequently Asked Questions
 
 ### Do you cover Glencoe Pass?
-Yes. We cover the full A82 through Glencoe including the National Trust for Scotland ranger station area. If broken down in Glencoe, use a safe layby and switch on hazards. Our typical response target is ${SEO_RESPONSE_TIME_LABEL}.
+Yes. We cover the full A82 through Glencoe including the National Trust for Scotland ranger station area. If broken down in Glencoe, use a safe layby and switch on hazards. Our typical response target is ${RESPONSE_TIMES.highlands.label}.
 
 ### Can you come to the Ben Nevis car park?
-Yes. The Glen Nevis car parks and Ben Nevis visitor area are accessible for our vans. Response time is approximately ${SEO_RESPONSE_TIME_LABEL}.
+Yes. The Glen Nevis car parks and Ben Nevis visitor area are accessible for our vans. Response time is usually ${RESPONSE_TIMES.highlands.label}.
 
 ### What about Ardnamurchan and Morvern?
-These very remote peninsulas are covered, with a typical response of ${SEO_RESPONSE_TIME_LABEL}. Advance booking is strongly recommended. We'll always confirm availability and your exact ETA.
+These very remote peninsulas are covered, usually reached ${RESPONSE_TIMES.highlands.label}. Advance booking is strongly recommended. We'll always confirm availability and your exact ETA.
 
 ### Is there a surcharge for Fort William?
 There is no separate area surcharge, but travel is priced by the distance our fitter drives, and for the Fort William area and beyond that part of the price is large. We confirm all costs before dispatching.
 
 ## Book Mobile Tyre Fitting in Fort William
 
-Call **0333 015 2519** — 24 hours a day, every day.
+Call **0333 015 2519** — answered 24 hours a day; night callouts are by arrangement.
 Or [book in advance](/book) for scheduled Highland fitting.
 
 [Inverness & Highlands](/mobile-tyre-fitting/inverness) | [All service areas](/service-areas)`,
@@ -2959,7 +2959,7 @@ Or [book in advance](/book) for scheduled Highland fitting.
   {
     slug: 'mobile-tyre-fitting-east-lothian',
     title: 'Mobile Tyre Fitting in East Lothian: EH39–EH42 Postcodes, Fast Edinburgh Dispatch',
-    description: `Mobile tyre fitting in Haddington, North Berwick, Dunbar, Musselburgh and all East Lothian EH postcodes. Fast ${SEO_RESPONSE_TIME_MINUTES}-minute response from Edinburgh. 24/7 emergency callout. Call 0333 015 2519.`,
+    description: `Mobile tyre fitting in Haddington, North Berwick, Dunbar, Musselburgh and all East Lothian EH postcodes. Fast ${RESPONSE_TIMES.central.adjective} response from Edinburgh. 24/7 emergency callout. Call 0333 015 2519.`,
     category: 'fitting',
     publishDate: '2025-09-01',
     lastModified: '2026-12-04',
@@ -2969,7 +2969,7 @@ Or [book in advance](/book) for scheduled Highland fitting.
     keywords: ['mobile tyre fitting east lothian', 'tyre fitting haddington', 'emergency tyre north berwick', 'mobile tyre dunbar', 'puncture repair east lothian', 'mobile tyre EH postcodes', 'tyre fitting musselburgh'],
     content: `# Mobile Tyre Fitting in East Lothian
 
-East Lothian is Edinburgh's eastern commuter belt — a mix of affluent coastal towns, golf resorts, retail parks and busy main roads. Tyre Rescue covers all of East Lothian dispatching from Edinburgh, typically reaching Haddington in ${SEO_RESPONSE_TIME_LABEL} and North Berwick in ${SEO_RESPONSE_TIME_LABEL}.
+East Lothian is Edinburgh's eastern commuter belt — a mix of affluent coastal towns, golf resorts, retail parks and busy main roads. Tyre Rescue covers all of East Lothian dispatching from Edinburgh, typically reaching Haddington in ${RESPONSE_TIMES.central.label} and North Berwick in ${RESPONSE_TIMES.central.label}.
 
 **Call 0333 015 2519** for immediate emergency response, or [book online](/book) for same-day fitting.
 
@@ -2977,14 +2977,14 @@ East Lothian is Edinburgh's eastern commuter belt — a mix of affluent coastal 
 
 | Location | Average Response |
 |---|---|
-| Musselburgh (EH21) | ${SEO_RESPONSE_TIME_LABEL} |
-| Tranent (EH33) | ${SEO_RESPONSE_TIME_LABEL} |
-| Prestonpans (EH32) | ${SEO_RESPONSE_TIME_LABEL} |
-| Haddington (EH41) | ${SEO_RESPONSE_TIME_LABEL} |
-| North Berwick (EH39) | ${SEO_RESPONSE_TIME_LABEL} |
-| Dunbar (EH42) | ${SEO_RESPONSE_TIME_LABEL} |
-| East Linton (EH40) | ${SEO_RESPONSE_TIME_LABEL} |
-| Gullane / Aberlady (EH31/EH32) | ${SEO_RESPONSE_TIME_LABEL} |
+| Musselburgh (EH21) | ${RESPONSE_TIMES.central.label} |
+| Tranent (EH33) | ${RESPONSE_TIMES.central.label} |
+| Prestonpans (EH32) | ${RESPONSE_TIMES.central.label} |
+| Haddington (EH41) | ${RESPONSE_TIMES.central.label} |
+| North Berwick (EH39) | ${RESPONSE_TIMES.central.label} |
+| Dunbar (EH42) | ${RESPONSE_TIMES.central.label} |
+| East Linton (EH40) | ${RESPONSE_TIMES.central.label} |
+| Gullane / Aberlady (EH31/EH32) | ${RESPONSE_TIMES.central.label} |
 
 ## Postcode Coverage
 
@@ -3013,18 +3013,18 @@ North Berwick is home to some of Scotland's finest golf courses — North Berwic
 
 ## Musselburgh — Eastern Edinburgh Gateway
 
-Musselburgh (EH21) is East Lothian's largest town and sits on Edinburgh's eastern boundary. The A1 flyover, the Newcraighall Retail Park, and Musselburgh Racecourse are common callout locations. Response from Edinburgh to Musselburgh is ${SEO_RESPONSE_TIME_LABEL} — among our fastest East Lothian responses.
+Musselburgh (EH21) is East Lothian's largest town and sits on Edinburgh's eastern boundary. The A1 flyover, the Newcraighall Retail Park, and Musselburgh Racecourse are common callout locations. Response from Edinburgh to Musselburgh is ${RESPONSE_TIMES.central.label} — among our fastest East Lothian responses.
 
 ## Frequently Asked Questions
 
 ### Do you cover Musselburgh from Edinburgh or from Glasgow?
-We dispatch the nearest available fitter from our Edinburgh and Glasgow operations, with a typical response of ${SEO_RESPONSE_TIME_LABEL}. We confirm your exact ETA when you call.
+We dispatch the nearest available fitter from our Edinburgh and Glasgow operations, with a typical response of ${RESPONSE_TIMES.central.label}. We confirm your exact ETA when you call.
 
 ### Can you come to Dunbar for A1 motorway breakdowns?
-Yes. Dunbar (EH42) is typically ${SEO_RESPONSE_TIME_LABEL}. The A1 dual carriageway section near Dunbar is a common callout location.
+Yes. Dunbar (EH42) is typically ${RESPONSE_TIMES.central.label}. The A1 dual carriageway section near Dunbar is a common callout location.
 
 ### Do you cover Gifford and Humbie in the Lammermuirs?
-Yes — Gifford (EH41) and Humbie (EH36) are in our coverage area. Response is ${SEO_RESPONSE_TIME_LABEL}. Advance booking is recommended for very rural East Lothian locations.
+Yes — Gifford (EH41) and Humbie (EH36) are in our coverage area. Response is ${RESPONSE_TIMES.central.label}. Advance booking is recommended for very rural East Lothian locations.
 
 ### Is there a surcharge for East Lothian compared to Edinburgh?
 ${NO_AREA_SURCHARGE}
@@ -3039,7 +3039,7 @@ Or [book online](/book) for same-day or next-day scheduled fitting.
   {
     slug: 'mobile-tyre-fitting-elgin-moray',
     title: 'Mobile Tyre Fitting in Elgin & Moray: IV30 and AB Postcode Coverage',
-    description: `Mobile tyre fitting in Elgin, Forres, Keith, Buckie and all Moray IV30-IV36 postcodes. Advance booking recommended. Emergency response ${SEO_RESPONSE_TIME_LABEL} from Aberdeen. Call 0333 015 2519.`,
+    description: `Mobile tyre fitting in Elgin, Forres, Keith, Buckie and all Moray IV30-IV36 postcodes. Advance booking recommended. Emergency response ${RESPONSE_TIMES.highlands.label} from Aberdeen. Call 0333 015 2519.`,
     category: 'fitting',
     publishDate: '2025-09-01',
     lastModified: '2026-12-04',
@@ -3059,14 +3059,14 @@ Dispatch is from both our Aberdeen base via the A96 and our Inverness network vi
 
 | Location | Approx. Response (Aberdeen route) |
 |---|---|
-| Elgin town centre (IV30) | ${SEO_RESPONSE_TIME_LABEL} |
-| Forres (IV36) | ${SEO_RESPONSE_TIME_LABEL} |
-| Keith (AB55) | ${SEO_RESPONSE_TIME_LABEL} |
-| Buckie (AB56) | ${SEO_RESPONSE_TIME_LABEL} |
-| Lossiemouth (IV31) | ${SEO_RESPONSE_TIME_LABEL} |
-| Burghead / Hopeman (IV30) | ${SEO_RESPONSE_TIME_LABEL} |
-| Aberlour / Craigellachie (AB38) | ${SEO_RESPONSE_TIME_LABEL} |
-| Rothes (AB38) | ${SEO_RESPONSE_TIME_LABEL} |
+| Elgin town centre (IV30) | ${RESPONSE_TIMES.highlands.short} |
+| Forres (IV36) | ${RESPONSE_TIMES.highlands.short} |
+| Keith (AB55) | ${RESPONSE_TIMES.highlands.label} |
+| Buckie (AB56) | ${RESPONSE_TIMES.northeast.label} |
+| Lossiemouth (IV31) | ${RESPONSE_TIMES.highlands.short} |
+| Burghead / Hopeman (IV30) | ${RESPONSE_TIMES.highlands.short} |
+| Aberlour / Craigellachie (AB38) | ${RESPONSE_TIMES.northeast.label} |
+| Rothes (AB38) | ${RESPONSE_TIMES.northeast.label} |
 
 ## Postcode Coverage
 
@@ -3099,17 +3099,17 @@ RAF Lossiemouth (IV31) is one of Scotland's busiest military airbases. Civilian 
 Yes — we cover the Dufftown (AB55), Rothes (AB38) and Craigellachie areas. For very remote distillery access roads (single-track, no passing places), meet us at the nearest public road.
 
 ### Do you cover Burghead and Findhorn?
-Yes. Burghead (IV30) and Findhorn (IV36) are in our coverage. Findhorn Bay and the Findhorn Village area are covered — response approximately ${SEO_RESPONSE_TIME_LABEL}.
+Yes. Burghead (IV30) and Findhorn (IV36) are in our coverage. Findhorn Bay and the Findhorn Village area are covered — response usually ${RESPONSE_TIMES.highlands.label}.
 
 ### Is there a surcharge for Moray?
 ${NO_AREA_SURCHARGE} For more remote Moray locations — Dufftown, Tomintoul — the travel part is larger. We always confirm before dispatching.
 
 ### Do you cover Keith and the AB55 area?
-Yes. Keith sits between Aberdeen and Elgin and is accessible from both directions. Response time is approximately ${SEO_RESPONSE_TIME_LABEL}.
+Yes. Keith sits between Aberdeen and Elgin and is accessible from both directions. Response time is usually ${RESPONSE_TIMES.highlands.label}.
 
 ## Book Mobile Tyre Fitting in Elgin & Moray
 
-Call **0333 015 2519** — 24 hours a day, every day.
+Call **0333 015 2519** — answered 24 hours a day; night callouts are by arrangement.
 Or [book in advance](/book) for scheduled Moray fitting.
 
 [Aberdeen coverage](/mobile-tyre-fitting/aberdeen) | [Inverness & Highlands](/mobile-tyre-fitting/inverness) | [All service areas](/service-areas)`,
@@ -3162,10 +3162,10 @@ More rural parts of North Lanarkshire are covered too. We serve these areas with
 North Lanarkshire sits at the junction of the M8 and M74 — two of Scotland's busiest motorways. A blowout or slow puncture on these routes is stressful. Tyre Rescue responds faster than a traditional garage because we come to you — no towing, no waiting room.
 
 ### Response Times in North Lanarkshire
-- **Motherwell/Wishaw**: typically ${SEO_RESPONSE_TIME_LABEL}
-- **Coatbridge/Airdrie**: typically ${SEO_RESPONSE_TIME_LABEL}
-- **Bellshill**: typically ${SEO_RESPONSE_TIME_LABEL} (close to M74 junction)
-- **Shotts/Carluke**: typically ${SEO_RESPONSE_TIME_LABEL}
+- **Motherwell/Wishaw**: typically ${RESPONSE_TIMES.glasgow.label}
+- **Coatbridge/Airdrie**: typically ${RESPONSE_TIMES.glasgow.label}
+- **Bellshill**: typically ${RESPONSE_TIMES.glasgow.label} (close to M74 junction)
+- **Shotts/Carluke**: typically ${RESPONSE_TIMES.glasgow.label}
 
 All times are indicative and depend on traffic conditions on the M74, M8, and A723.
 
@@ -3265,9 +3265,9 @@ Dunfermline has several tyre garages — but mobile fitting offers:
 
 ## Response Times in West Fife
 
-- **Dunfermline town centre**: typically ${SEO_RESPONSE_TIME_LABEL}
-- **Rosyth / Inverkeithing**: typically ${SEO_RESPONSE_TIME_LABEL}
-- **Cowdenbeath / Lochgelly**: typically ${SEO_RESPONSE_TIME_LABEL}
+- **Dunfermline town centre**: typically ${RESPONSE_TIMES.central.label}
+- **Rosyth / Inverkeithing**: typically ${RESPONSE_TIMES.central.label}
+- **Cowdenbeath / Lochgelly**: typically ${RESPONSE_TIMES.central.label}
 
 Times depend on traffic through the Forth crossing and on the M90.
 
@@ -3339,16 +3339,16 @@ The A78 runs from Greenock to Ayr along the Firth of Clyde coast. It's a busy co
 
 ## Response Times in North Ayrshire
 
-- **Irvine**: typically ${SEO_RESPONSE_TIME_LABEL}
-- **Kilwinning**: typically ${SEO_RESPONSE_TIME_LABEL}
-- **Saltcoats / Ardrossan**: typically ${SEO_RESPONSE_TIME_LABEL}
-- **Largs**: typically ${SEO_RESPONSE_TIME_LABEL}
+- **Irvine**: typically ${RESPONSE_TIMES.southwest.label}
+- **Kilwinning**: typically ${RESPONSE_TIMES.southwest.label}
+- **Saltcoats / Ardrossan**: typically ${RESPONSE_TIMES.southwest.label}
+- **Largs**: typically ${RESPONSE_TIMES.southwest.label}
 
 Traffic on the A737 and A78 affects response times.
 
 ## Emergency Callout in North Ayrshire
 
-For immediate help with a flat or blowout, call **0333 015 2519** — 24 hours a day. We confirm the price (from ${EMERGENCY} plus the tyre) before dispatch and arrive with your tyre on board.
+For immediate help with a flat or blowout, call **0333 015 2519** — answered 24 hours a day; night callouts here are by arrangement. We confirm the price (from ${EMERGENCY} plus the tyre) before dispatch and arrive with your tyre on board.
 
 Can't identify the exact fault? We'll check the tyre on arrival and advise whether a repair (${REPAIR} plus travel) or replacement is the right option.
 
@@ -3419,17 +3419,17 @@ The southern tip of Skye is covered. Home to Armadale and the Mallaig ferry term
 
 ## Response Times on Skye
 
-Our typical response on Skye is ${SEO_RESPONSE_TIME_LABEL}; we confirm availability and your exact ETA when you call:
-- **Portree**: typically ${SEO_RESPONSE_TIME_LABEL} from dispatch
-- **Broadford**: typically ${SEO_RESPONSE_TIME_LABEL}
-- **Kyle of Lochalsh**: typically ${SEO_RESPONSE_TIME_LABEL}
-- **Dunvegan / Uig**: typically ${SEO_RESPONSE_TIME_LABEL}
+Our typical response on Skye is ${RESPONSE_TIMES.highlands.label}; we confirm availability and your exact ETA when you call:
+- **Portree**: typically ${RESPONSE_TIMES.highlands.label} from dispatch
+- **Broadford**: typically ${RESPONSE_TIMES.highlands.label}
+- **Kyle of Lochalsh**: typically ${RESPONSE_TIMES.highlands.label}
+- **Dunvegan / Uig**: typically ${RESPONSE_TIMES.highlands.label}
 
 We'll always give you an honest estimate when you call. Response times depend on traffic on the A87 and ferry availability.
 
 ## Emergency Tyre Help on Skye
 
-If you have a flat on Skye right now, call **0333 015 2519**. We're available 24 hours a day. Given the distances involved, please call as soon as you notice a problem rather than waiting to see if the tyre deflates further.
+If you have a flat on Skye right now, call **0333 015 2519**. We answer 24 hours a day; night callouts are by arrangement. Given the distances involved, please call as soon as you notice a problem rather than waiting to see if the tyre deflates further.
 
 We'll confirm the callout fee before dispatch and aim to reach you with a replacement tyre.
 
@@ -3513,17 +3513,17 @@ Tyre damage from road debris and agricultural vehicles is common on these routes
 
 ## Response Times in the Scottish Borders
 
-- **Galashiels**: typical response target ${SEO_RESPONSE_TIME_LABEL}; covered by our Glasgow and Edinburgh operations
-- **Peebles**: typically ${SEO_RESPONSE_TIME_LABEL}
-- **Hawick**: typically ${SEO_RESPONSE_TIME_LABEL}
-- **Jedburgh / Kelso**: typically ${SEO_RESPONSE_TIME_LABEL}
-- **Duns / Eyemouth**: typically ${SEO_RESPONSE_TIME_LABEL}
+- **Galashiels**: typical response target ${RESPONSE_TIMES.southwest.label}; covered by our Glasgow and Edinburgh operations
+- **Peebles**: typically ${RESPONSE_TIMES.southwest.label}
+- **Hawick**: typically ${RESPONSE_TIMES.southwest.label}
+- **Jedburgh / Kelso**: typically ${RESPONSE_TIMES.southwest.label}
+- **Duns / Eyemouth**: typically ${RESPONSE_TIMES.southwest.label}
 
 The A68 and A7 are generally clear roads, but winter conditions and agricultural vehicles can slow progress.
 
 ## Emergency Help in the Borders
 
-Call **0333 015 2519** any time — 24 hours a day. We serve the Borders from both our Glasgow and Edinburgh-area operations, whichever is closer to your location.
+Call **0333 015 2519** any time — night callouts in the Borders are by arrangement. We serve the Borders from both our Glasgow and Edinburgh-area operations, whichever is closer to your location.
 
 If you're broken down on a rural road with no reception, try to drive slowly to the nearest town or layby before calling. Many single-track roads in the Borders have no mobile coverage.
 
@@ -3596,11 +3596,11 @@ We cover both routes and respond to roadside callouts along them.
 
 ## Response Times in Argyll
 
-- **Oban**: typical response target ${SEO_RESPONSE_TIME_LABEL}; covered by our Glasgow operations
-- **Inveraray**: typically ${SEO_RESPONSE_TIME_LABEL}
-- **Lochgilphead**: typically ${SEO_RESPONSE_TIME_LABEL}
-- **Campbeltown**: typically ${SEO_RESPONSE_TIME_LABEL} (very remote — please call ahead)
-- **Dunoon**: typically ${SEO_RESPONSE_TIME_LABEL}
+- **Oban**: typical response target ${RESPONSE_TIMES.highlands.label}; covered by our Glasgow operations
+- **Inveraray**: typically ${RESPONSE_TIMES.highlands.label}
+- **Lochgilphead**: typically ${RESPONSE_TIMES.highlands.label}
+- **Campbeltown**: typically ${RESPONSE_TIMES.highlands.label} (very remote — please call ahead)
+- **Dunoon**: typically ${RESPONSE_TIMES.highlands.label}
 
 We always give an honest ETA when you call. For Campbeltown, we recommend calling as soon as a fault is noticed.
 
@@ -3610,7 +3610,7 @@ If you're heading to an Oban ferry and discover a problem, call immediately. We'
 
 ## Emergency Help in Argyll
 
-Call **0333 015 2519** — 24 hours a day. We cover Argyll from our Glasgow operations and can coordinate with our Highland team for northern Argyll areas.
+Call **0333 015 2519** — answered 24 hours a day; night callouts are by arrangement. We cover Argyll from our Glasgow operations and can coordinate with our Highland team for northern Argyll areas.
 
 For slow leaks on long Argyll journeys, foam tyre sealant can buy you extra miles to reach a safer location — but always call us to arrange a proper repair or replacement.
 
@@ -3673,9 +3673,9 @@ The M80 is the main link between Glasgow and Stirling, passing through Cumbernau
 
 ## Response Times
 
-- **Cumbernauld town centre**: typically ${SEO_RESPONSE_TIME_LABEL}
-- **Kilsyth**: typically ${SEO_RESPONSE_TIME_LABEL}
-- **Bonnybridge**: typically ${SEO_RESPONSE_TIME_LABEL}
+- **Cumbernauld town centre**: typically ${RESPONSE_TIMES.glasgow.label}
+- **Kilsyth**: typically ${RESPONSE_TIMES.glasgow.label}
+- **Bonnybridge**: typically ${RESPONSE_TIMES.central.label}
 
 Cumbernauld's proximity to Glasgow makes it one of our faster response areas outside the city.
 
@@ -3762,16 +3762,16 @@ Thurso is the gateway for the NorthLink ferry to Orkney from Scrabster. If you'r
 
 ## Response Times in Caithness
 
-Our typical response is ${SEO_RESPONSE_TIME_LABEL}; call to confirm availability and your exact ETA:
-- **Wick / Thurso**: typically ${SEO_RESPONSE_TIME_LABEL}
-- **John o'Groats**: typically ${SEO_RESPONSE_TIME_LABEL}
-- **Dunbeath / Lybster**: typically ${SEO_RESPONSE_TIME_LABEL}
+Our typical response is ${RESPONSE_TIMES.highlands.label}; call to confirm availability and your exact ETA:
+- **Wick / Thurso**: typically ${RESPONSE_TIMES.highlands.label}
+- **John o'Groats**: typically ${RESPONSE_TIMES.highlands.label}
+- **Dunbeath / Lybster**: typically ${RESPONSE_TIMES.highlands.label}
 
 We're transparent about these times. For remote callouts, we recommend calling the moment you notice a fault rather than waiting.
 
 ## Emergency Help in the Far North
 
-Call **0333 015 2519** — 24 hours a day. For Caithness callouts, we coordinate through our Highland operations to dispatch the nearest available fitter.
+Call **0333 015 2519** — answered 24 hours a day; night callouts are by arrangement. For Caithness callouts, we coordinate through our Highland operations to dispatch the nearest available fitter.
 
 We always confirm the callout fee before dispatch. For very remote locations, a premium distance surcharge may apply — we'll always tell you before sending anyone.
 
@@ -3846,16 +3846,16 @@ Montrose has a significant offshore oil support sector. Workers and supply vehic
 
 ## Response Times in Angus
 
-- **Carnoustie / Arbroath**: typically ${SEO_RESPONSE_TIME_LABEL} from Dundee area
-- **Forfar**: typically ${SEO_RESPONSE_TIME_LABEL}
-- **Montrose**: typically ${SEO_RESPONSE_TIME_LABEL}
-- **Brechin**: typically ${SEO_RESPONSE_TIME_LABEL}
+- **Carnoustie / Arbroath**: typically ${RESPONSE_TIMES.northeast.label} from Dundee area
+- **Forfar**: typically ${RESPONSE_TIMES.northeast.label}
+- **Montrose**: typically ${RESPONSE_TIMES.northeast.label}
+- **Brechin**: typically ${RESPONSE_TIMES.northeast.label}
 
 Traffic on the A90 and A92 affects all times.
 
 ## Emergency Callout in Angus
 
-Flat tyre in Angus right now? Call **0333 015 2519** — available 24 hours a day. We dispatch from both Dundee and Aberdeen to cover Angus, ensuring the nearest fitter reaches you.
+Flat tyre in Angus right now? Call **0333 015 2519** — answered 24 hours a day; night callouts are by arrangement. We dispatch from both Dundee and Aberdeen to cover Angus, ensuring the nearest fitter reaches you.
 
 Can the tyre be repaired? We check on arrival. A repair costs ${REPAIR} plus travel and is only done where the tyre meets legal safety standards.
 
@@ -3933,17 +3933,17 @@ For emergency callouts on Lewis or Harris, call to confirm fitter availability a
 
 ## Response Times in the Western Isles
 
-Our typical response is ${SEO_RESPONSE_TIME_LABEL}; call to confirm availability and your exact ETA:
-- **Stornoway (Lewis)**: typically ${SEO_RESPONSE_TIME_LABEL}
-- **Harris**: typically ${SEO_RESPONSE_TIME_LABEL}
-- **North Uist / Benbecula / South Uist**: typically ${SEO_RESPONSE_TIME_LABEL}
-- **Barra**: typically ${SEO_RESPONSE_TIME_LABEL}
+Visits are pre-booked with ${RESPONSE_TIMES.islands.label}; call to confirm availability and your exact ETA:
+- **Stornoway (Lewis)**: pre-booked, ${RESPONSE_TIMES.islands.label}
+- **Harris**: pre-booked, ${RESPONSE_TIMES.islands.label}
+- **North Uist / Benbecula / South Uist**: pre-booked, ${RESPONSE_TIMES.islands.label}
+- **Barra**: pre-booked, ${RESPONSE_TIMES.islands.label}
 
 We'll always give you an honest timeline when you call. Ferry schedules and weather can affect these times significantly.
 
 ## Emergency Help in the Western Isles
 
-Call **0333 015 2519** — 24 hours a day. For island callouts, we'll assess the quickest route (whether that's dispatching via Stornoway airport or the Ullapool–Stornoway ferry) and give you a realistic timeline.
+Call **0333 015 2519** — answered 24 hours a day; island visits are pre-booked. For island callouts, we'll assess the quickest route (whether that's dispatching via Stornoway airport or the Ullapool–Stornoway ferry) and give you a realistic timeline.
 
 For drivers on Lewis or Harris who know a local tyre fitter, we recommend combining a local repair with our supply of the correct tyre size if stocking is limited on-island.
 
@@ -4020,17 +4020,17 @@ Shetland is connected to Aberdeen and Orkney via the NorthLink ferry (Aberdeen�
 
 ## Response Times in Shetland
 
-Our typical response is ${SEO_RESPONSE_TIME_LABEL}; call to confirm availability and your exact ETA:
-- **Lerwick town**: typically ${SEO_RESPONSE_TIME_LABEL}
-- **South Mainland**: typically ${SEO_RESPONSE_TIME_LABEL}
-- **North Mainland**: typically ${SEO_RESPONSE_TIME_LABEL}
-- **Outer islands (Yell, Unst)**: typically ${SEO_RESPONSE_TIME_LABEL} — please contact us in advance to confirm availability
+Visits are pre-booked with ${RESPONSE_TIMES.islands.label}; call to confirm availability and your exact ETA:
+- **Lerwick town**: pre-booked, ${RESPONSE_TIMES.islands.label}
+- **South Mainland**: pre-booked, ${RESPONSE_TIMES.islands.label}
+- **North Mainland**: pre-booked, ${RESPONSE_TIMES.islands.label}
+- **Outer islands (Yell, Unst)**: pre-booked, ${RESPONSE_TIMES.islands.label} — please contact us in advance to confirm availability
 
 We will always give you an honest assessment when you call. For genuine breakdowns, we explore all options including local partnerships.
 
 ## Emergency Tyre Help in Shetland
 
-Call **0333 015 2519** — 24 hours a day. For Shetland callouts, we'll assess the fastest route to you (we maintain a local partner network for island emergencies) and give you a realistic timeline.
+Call **0333 015 2519** — answered 24 hours a day; Shetland visits are pre-booked. For Shetland callouts, we'll assess the fastest route to you (we maintain a local partner network for island emergencies) and give you a realistic timeline.
 
 For drivers in Lerwick itself, response is typically fastest as we maintain a local stock presence in the capital.
 
@@ -4240,11 +4240,11 @@ Classic Defenders often use 235/85R16 (mud terrain) or 265/75R16 — less common
 
 Highland breakdown? Estate road flat? We cover all of Scotland — from the M8 to the NC500. Land Rover and Range Rover breakdowns on remote routes are a common callout for our team.
 
-- **Glasgow and Edinburgh**: ${SEO_RESPONSE_TIME_LABEL}
-- **Aberdeen and Inverness**: ${SEO_RESPONSE_TIME_LABEL}
+- **Glasgow**: ${RESPONSE_TIMES.glasgow.label}; **Edinburgh**: ${RESPONSE_TIMES.central.label}
+- **Aberdeen**: ${RESPONSE_TIMES.northeast.label}; **Inverness**: ${RESPONSE_TIMES.highlands.label}
 - **Highland and remote routes**: Call immediately and we will confirm an accurate ETA
 
-Call **0333 015 2519** — 24 hours a day, all of Scotland.
+Call **0333 015 2519** — all of Scotland, 24 hours a day in ${ROUND_THE_CLOCK_AREA}.
 
 [4x4 and SUV tyres Scotland](/blog/4x4-suv-tyres-scotland-highlands) | [Mobile tyre fitting Scotland](/mobile-tyre-fitting) | [Emergency tyre fitting near me](/emergency-tyre-fitting-near-me)`,
   },
@@ -4343,7 +4343,7 @@ Flat BMW tyre on the M8, M74, A9, or anywhere else in Scotland? Call **0333 015 
 
 Tesla is Scotland's most popular electric vehicle, with high adoption particularly in Edinburgh, Glasgow, and Aberdeen. Teslas have specific tyre requirements that differ from conventional cars — higher load ratings, acoustic foam, and no spare wheel. Getting the wrong tyre on a Tesla is a safety risk.
 
-Tyre Rescue fits tyres on all Tesla models across Scotland, 24 hours a day.
+Tyre Rescue fits tyres on all Tesla models across Scotland, 24 hours a day in ${ROUND_THE_CLOCK_AREA}.
 
 ## Why Tesla Tyres Are Different
 
@@ -4425,18 +4425,18 @@ Falkirk sits at the exact centre of Scotland's motorway network — the M9, M80,
 
 The M9 (Edinburgh–Stirling) and M80 (Glasgow–Stirling) both pass through the Falkirk area. We attend motorway breakdowns across the full Falkirk section of both routes.
 
-For M9 or M80 callouts: move to the hard shoulder at the first safe opportunity, exit left, stand behind the barrier, then call **0333 015 2519**. Response to M9/M80 Falkirk sections is typically ${SEO_RESPONSE_TIME_LABEL}.
+For M9 or M80 callouts: move to the hard shoulder at the first safe opportunity, exit left, stand behind the barrier, then call **0333 015 2519**. Response to M9/M80 Falkirk sections is typically ${RESPONSE_TIMES.central.label}.
 
 ## Response Times
 
 | Location | Typical Response |
 |----------|-----------------|
-| Falkirk town centre (FK1) | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Grangemouth (FK3) | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Larbert, Stenhousemuir | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Bo'ness (EH51) | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Denny (FK6) | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Polmont (FK2) | ${SEO_RESPONSE_TIME_MINUTES} min |
+| Falkirk town centre (FK1) | ${RESPONSE_TIMES.central.short} |
+| Grangemouth (FK3) | ${RESPONSE_TIMES.central.short} |
+| Larbert, Stenhousemuir | ${RESPONSE_TIMES.central.short} |
+| Bo'ness (EH51) | ${RESPONSE_TIMES.central.short} |
+| Denny (FK6) | ${RESPONSE_TIMES.central.short} |
+| Polmont (FK2) | ${RESPONSE_TIMES.central.short} |
 
 **Call 0333 015 2519** for immediate tyre fitting in Falkirk and Central Scotland, or [book online](/book).
 
@@ -4446,7 +4446,7 @@ For M9 or M80 callouts: move to the hard shoulder at the first safe opportunity,
     slug: 'mobile-tyre-fitting-hamilton-south-lanarkshire',
     title: 'Mobile Tyre Fitting in Hamilton & South Lanarkshire | Tyre Rescue',
     description:
-      `Mobile tyre fitting across Hamilton, East Kilbride, Rutherglen and South Lanarkshire. Coverage via M74, with a typical response target of ${SEO_RESPONSE_TIME_LABEL}. Call 0333 015 2519.`,
+      `Mobile tyre fitting across Hamilton, East Kilbride, Rutherglen and South Lanarkshire. Coverage via M74, with a typical response target of ${RESPONSE_TIMES.glasgow.label}. Call 0333 015 2519.`,
     category: 'fitting',
     publishDate: '2026-02-01',
     lastModified: '2026-02-01',
@@ -4489,12 +4489,12 @@ The M74 between Glasgow and Hamilton (Junction 5) is among the busiest sections 
 
 | Location | Typical Response |
 |----------|-----------------|
-| Hamilton town centre (ML3) | ${SEO_RESPONSE_TIME_MINUTES} min |
-| East Kilbride (G74–G75) | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Rutherglen (G73) | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Motherwell (ML1) | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Wishaw (ML2) | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Lanark (ML11) | ${SEO_RESPONSE_TIME_MINUTES} min |
+| Hamilton town centre (ML3) | ${RESPONSE_TIMES.glasgow.short} |
+| East Kilbride (G74–G75) | ${RESPONSE_TIMES.glasgow.short} |
+| Rutherglen (G73) | ${RESPONSE_TIMES.glasgow.short} |
+| Motherwell (ML1) | ${RESPONSE_TIMES.glasgow.short} |
+| Wishaw (ML2) | ${RESPONSE_TIMES.glasgow.short} |
+| Lanark (ML11) | ${RESPONSE_TIMES.glasgow.short} |
 
 **Call 0333 015 2519** for immediate emergency tyre fitting in Hamilton and South Lanarkshire. [Book online](/book) for scheduled appointments.
 
@@ -4504,7 +4504,7 @@ The M74 between Glasgow and Hamilton (Junction 5) is among the busiest sections 
     slug: 'mobile-tyre-fitting-kilmarnock-ayrshire',
     title: 'Mobile Tyre Fitting in Kilmarnock & Ayrshire | Tyre Rescue',
     description:
-      `Mobile tyre fitting across Kilmarnock, Ayr, Irvine, Troon and all of Ayrshire. Coverage via M77, with a typical response target of ${SEO_RESPONSE_TIME_LABEL}. Emergency 24/7 cover. Call 0333 015 2519.`,
+      `Mobile tyre fitting across Kilmarnock, Ayr, Irvine, Troon and all of Ayrshire. Coverage via M77, with a typical response target of ${RESPONSE_TIMES.southwest.label}. Emergency cover 7 days a week. Call 0333 015 2519.`,
     category: 'fitting',
     publishDate: '2026-02-01',
     lastModified: '2026-02-01',
@@ -4535,16 +4535,16 @@ The M77 gives direct motorway access from Glasgow to the Ayrshire towns. Our typ
 
 | Location | Typical Response |
 |----------|-----------------|
-| Kilmarnock (KA1–KA3) | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Ayr (KA7–KA8) | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Troon (KA10) | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Prestwick (KA9) | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Irvine (KA11–KA12) | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Stewarton (KA3) | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Galston (KA4) | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Maybole (KA19) | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Girvan (KA26) | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Largs (KA30) | ${SEO_RESPONSE_TIME_MINUTES} min |
+| Kilmarnock (KA1–KA3) | ${RESPONSE_TIMES.southwest.short} |
+| Ayr (KA7–KA8) | ${RESPONSE_TIMES.southwest.short} |
+| Troon (KA10) | ${RESPONSE_TIMES.southwest.short} |
+| Prestwick (KA9) | ${RESPONSE_TIMES.southwest.short} |
+| Irvine (KA11–KA12) | ${RESPONSE_TIMES.southwest.short} |
+| Stewarton (KA3) | ${RESPONSE_TIMES.southwest.short} |
+| Galston (KA4) | ${RESPONSE_TIMES.southwest.short} |
+| Maybole (KA19) | ${RESPONSE_TIMES.southwest.short} |
+| Girvan (KA26) | ${RESPONSE_TIMES.southwest.short} |
+| Largs (KA30) | ${RESPONSE_TIMES.southwest.short} |
 
 ## Ayrshire Road Coverage
 
@@ -5071,10 +5071,10 @@ For damage on trunk roads (A9, A82, M8, M74 etc.), the claim goes to Transport S
 If your tyre is damaged beyond use and you cannot drive, call **0333 015 2519**. Tyre Rescue attends pothole-related tyre emergencies across all of Scotland — from city streets to remote Highland roads. We carry replacement tyres and will assess whether the wheel itself needs attention before fitting.
 
 **Typical response times after a pothole emergency:**
-- Glasgow and Central Belt: ${SEO_RESPONSE_TIME_LABEL}
-- Edinburgh: ${SEO_RESPONSE_TIME_LABEL}
-- Dundee and Perth: ${SEO_RESPONSE_TIME_LABEL}
-- Aberdeen and Inverness: ${SEO_RESPONSE_TIME_LABEL}
+- Glasgow: ${RESPONSE_TIMES.glasgow.label}; rest of the Central Belt: ${RESPONSE_TIMES.central.label}
+- Edinburgh: ${RESPONSE_TIMES.central.label}
+- Dundee and Perth: ${RESPONSE_TIMES.northeast.label}
+- Aberdeen: ${RESPONSE_TIMES.northeast.label}; Inverness: ${RESPONSE_TIMES.highlands.label}
 
 [Emergency tyre fitting near me](/emergency-tyre-fitting-near-me) | [Mobile tyre fitting Scotland](/mobile-tyre-fitting) | [Tyre tread depth guide](/blog/tyre-tread-depth-guide-scotland)`,
   },
@@ -5260,7 +5260,7 @@ The traditional solution. Some vehicles — particularly large SUVs and pickup t
 1. **Assess the tyre**: Is it slowly losing air (puncture) or rapidly flat (blowout/sidewall)?
 2. **Check for a repair kit**: If your car has one and the puncture is in the tread, attempt inflation and sealant
 3. **Do not drive on a flat tyre**: Driving even 100 metres on a completely flat tyre can destroy the tyre, the rim, and potentially the brake caliper
-4. **Call Tyre Rescue**: 0333 015 2519 — we come to you anywhere in Scotland, 24 hours a day
+4. **Call Tyre Rescue**: 0333 015 2519 — we come to you anywhere in Scotland, 24 hours a day in ${ROUND_THE_CLOCK_AREA}
 
 If you are on a remote Highland road, Argyll coast, or island route, call immediately. Do not wait to see if the sealant works on a serious puncture — losing pressure on a remote road is the more dangerous outcome.
 
@@ -5270,13 +5270,13 @@ If your vehicle does not include a space-saver or full-size spare, you can purch
 
 - **Space-saver spare + correct jack and wrench**: Typically £80–£150. Requires checking that the space-saver is the correct bolt pattern for your vehicle.
 - **Full-size spare**: £150–£350 for tyre + matching steel wheel. Requires boot space for storage.
-- **Continue with run-flat/sealant and rely on mobile tyre fitting**: The correct choice for most Central Belt drivers where response times are ${SEO_RESPONSE_TIME_LABEL}.
+- **Continue with run-flat/sealant and rely on mobile tyre fitting**: The correct choice for most Central Belt drivers where response times are ${RESPONSE_TIMES.central.label}.
 
 For **Highland and remote Scottish drivers**, carrying a space-saver spare is strongly recommended if your vehicle does not include one. 50 miles from help is a very different situation from 5 miles.
 
 ## Emergency Tyre Help Anywhere in Scotland
 
-Whether you have a spare tyre or not, Tyre Rescue can reach you with a replacement tyre anywhere in Scotland. Call **0333 015 2519** — 24 hours a day, 7 days a week.
+Whether you have a spare tyre or not, Tyre Rescue can reach you with a replacement tyre anywhere in Scotland. Call **0333 015 2519** — 24 hours a day, 7 days a week in ${ROUND_THE_CLOCK_AREA}.
 
 [Emergency tyre fitting near me](/emergency-tyre-fitting-near-me) | [Run-flat tyres guide](/blog/run-flat-tyres-scotland-guide) | [What to do flat tyre motorway](/blog/what-to-do-flat-tyre-motorway)`,
   },
@@ -5547,14 +5547,14 @@ For less common sizes, call **0333 015 2519** with your registration number. We 
 
 ## Emergency Van Tyre Fitting Scotland
 
-For tradespeople, delivery drivers, and anyone whose income depends on their van being on the road, waiting until the next day for a tyre is not an option. Tyre Rescue provides 24/7 emergency van tyre fitting across Scotland.
+For tradespeople, delivery drivers, and anyone whose income depends on their van being on the road, waiting until the next day for a tyre is not an option. Tyre Rescue provides emergency van tyre fitting across Scotland, 24/7 in ${ROUND_THE_CLOCK_AREA}.
 
 **Typical response times:**
-- Glasgow and Central Belt: ${SEO_RESPONSE_TIME_LABEL}
-- Edinburgh: ${SEO_RESPONSE_TIME_LABEL}
-- Aberdeen: ${SEO_RESPONSE_TIME_LABEL}
-- Inverness: ${SEO_RESPONSE_TIME_LABEL}
-- Highlands and rural Scotland: ${SEO_RESPONSE_TIME_LABEL} (call ahead)
+- Glasgow: ${RESPONSE_TIMES.glasgow.label}; rest of the Central Belt: ${RESPONSE_TIMES.central.label}
+- Edinburgh: ${RESPONSE_TIMES.central.label}
+- Aberdeen: ${RESPONSE_TIMES.northeast.label}
+- Inverness: ${RESPONSE_TIMES.highlands.label}
+- Highlands and rural Scotland: ${RESPONSE_TIMES.highlands.label} (call ahead)
 
 We come to your van — whether you are at a job site, a delivery stop, a motorway lay-by, or your home depot.
 
@@ -6322,7 +6322,7 @@ Tyre Rescue carries and can fit TPMS sensors across Scotland. If you are unsure 
 - Sensor replacement cost: from £25 per corner
 - TPMS reset after tyre change: included free with all Tyre Rescue fittings
 
-Need help with a TPMS warning, flat tyre, or tyre pressure issue in Scotland? Call **0333 015 2519** — 24/7, all of Scotland.
+Need help with a TPMS warning, flat tyre, or tyre pressure issue in Scotland? Call **0333 015 2519** — all of Scotland, 24/7 in ${ROUND_THE_CLOCK_AREA}.
 
 [Mobile tyre fitting Scotland](/mobile-tyre-fitting) | [Run-flat tyres guide](/blog/run-flat-tyres-scotland-guide) | [Emergency tyre fitting](/emergency-tyre-fitting-near-me)`,
   },
@@ -6668,7 +6668,7 @@ If you have a flat Ford tyre anywhere in Scotland:
 3. **Call 0333 015 2519** — we'll confirm your tyre size from your registration number and give you an ETA
 4. We carry Focus, Fiesta, Kuga, Puma, and Transit tyres on every van
 
-Response times: Glasgow ${SEO_RESPONSE_TIME_MINUTES} min, Edinburgh ${SEO_RESPONSE_TIME_MINUTES} min, Aberdeen ${SEO_RESPONSE_TIME_MINUTES} min, Inverness ${SEO_RESPONSE_TIME_MINUTES} min.
+Response times: Glasgow ${RESPONSE_TIMES.glasgow.short}, Edinburgh ${RESPONSE_TIMES.central.short}, Aberdeen ${RESPONSE_TIMES.northeast.short}, Inverness ${RESPONSE_TIMES.highlands.short}.
 
 ## Why Use Tyre Rescue for Your Ford?
 
@@ -6837,7 +6837,7 @@ If you have a flat tyre on your Volkswagen anywhere in Scotland:
 3. **Call 0333 015 2519** — we confirm tyre size from your VW registration and give you an ETA
 4. We carry Golf, Polo, Tiguan, ID.4, and Transporter tyres across all service areas
 
-Response times: Glasgow ${SEO_RESPONSE_TIME_MINUTES} min, Edinburgh ${SEO_RESPONSE_TIME_MINUTES} min, Aberdeen ${SEO_RESPONSE_TIME_MINUTES} min.
+Response times: Glasgow ${RESPONSE_TIMES.glasgow.short}, Edinburgh ${RESPONSE_TIMES.central.short}, Aberdeen ${RESPONSE_TIMES.northeast.short}.
 
 ## Why Use Tyre Rescue for Your Volkswagen?
 
@@ -6986,7 +6986,7 @@ If you have a flat tyre on your Vauxhall anywhere in Scotland:
 3. We'll confirm an ETA and price before dispatching
 4. We carry Corsa, Astra, Mokka, Grandland, and Vivaro tyres across all areas
 
-Response times: Glasgow ${SEO_RESPONSE_TIME_MINUTES} min, Edinburgh ${SEO_RESPONSE_TIME_MINUTES} min, Aberdeen ${SEO_RESPONSE_TIME_MINUTES} min, Inverness ${SEO_RESPONSE_TIME_MINUTES} min.
+Response times: Glasgow ${RESPONSE_TIMES.glasgow.short}, Edinburgh ${RESPONSE_TIMES.central.short}, Aberdeen ${RESPONSE_TIMES.northeast.short}, Inverness ${RESPONSE_TIMES.highlands.short}.
 
 ## Why Use Tyre Rescue for Your Vauxhall?
 
@@ -7132,7 +7132,7 @@ If you have a flat tyre on your Nissan anywhere in Scotland:
 3. **Call 0333 015 2519** — give your registration number; we will identify the tyre spec instantly
 4. **Nissan Leaf / Ariya owners**: No spare wheel in the car — mobile fitting is your only option
 
-Response times: Glasgow ${SEO_RESPONSE_TIME_MINUTES} min, Edinburgh ${SEO_RESPONSE_TIME_MINUTES} min, Aberdeen ${SEO_RESPONSE_TIME_MINUTES} min, Inverness ${SEO_RESPONSE_TIME_MINUTES} min.
+Response times: Glasgow ${RESPONSE_TIMES.glasgow.short}, Edinburgh ${RESPONSE_TIMES.central.short}, Aberdeen ${RESPONSE_TIMES.northeast.short}, Inverness ${RESPONSE_TIMES.highlands.short}.
 
 ## Why Use Tyre Rescue for Your Nissan?
 
@@ -7288,7 +7288,7 @@ If you have a flat tyre on your Toyota anywhere in Scotland:
 
 Call **0333 015 2519** — give us your registration number and we will identify your tyre specification and confirm an ETA.
 
-Response times: Glasgow ${SEO_RESPONSE_TIME_MINUTES} min, Edinburgh ${SEO_RESPONSE_TIME_MINUTES} min, Aberdeen ${SEO_RESPONSE_TIME_MINUTES} min, Inverness ${SEO_RESPONSE_TIME_MINUTES} min.
+Response times: Glasgow ${RESPONSE_TIMES.glasgow.short}, Edinburgh ${RESPONSE_TIMES.central.short}, Aberdeen ${RESPONSE_TIMES.northeast.short}, Inverness ${RESPONSE_TIMES.highlands.short}.
 
 ## Why Use Tyre Rescue for Your Toyota?
 
@@ -7458,7 +7458,7 @@ If you have a flat tyre on your Audi anywhere in Scotland:
 3. **RS models**: Performance tyres are not run-flats; stop safely and call us
 4. **Call 0333 015 2519** — give your registration number for instant tyre identification
 
-Response times: Glasgow ${SEO_RESPONSE_TIME_MINUTES} min, Edinburgh ${SEO_RESPONSE_TIME_MINUTES} min, Aberdeen ${SEO_RESPONSE_TIME_MINUTES} min.
+Response times: Glasgow ${RESPONSE_TIMES.glasgow.short}, Edinburgh ${RESPONSE_TIMES.central.short}, Aberdeen ${RESPONSE_TIMES.northeast.short}.
 
 ## Why Use Tyre Rescue for Your Audi?
 
@@ -7633,7 +7633,7 @@ If you have a flat tyre on your Mercedes anywhere in Scotland:
 4. **AMG staggered fitments**: Confirm whether you need front or rear when you call
 5. **Call 0333 015 2519** — give your registration number for instant tyre identification
 
-Response times: Glasgow ${SEO_RESPONSE_TIME_MINUTES} min, Edinburgh ${SEO_RESPONSE_TIME_MINUTES} min, Aberdeen ${SEO_RESPONSE_TIME_MINUTES} min.
+Response times: Glasgow ${RESPONSE_TIMES.glasgow.short}, Edinburgh ${RESPONSE_TIMES.central.short}, Aberdeen ${RESPONSE_TIMES.northeast.short}.
 
 ## Why Use Tyre Rescue for Your Mercedes?
 
@@ -7783,7 +7783,7 @@ If you have a flat tyre on your Kia anywhere in Scotland:
 2. **Sportage, Sorento, Ceed**: May have a space-saver spare — check your boot
 3. **Call 0333 015 2519** — give your registration number and we will identify your tyre specification
 
-Response times: Glasgow ${SEO_RESPONSE_TIME_MINUTES} min, Edinburgh ${SEO_RESPONSE_TIME_MINUTES} min, Aberdeen ${SEO_RESPONSE_TIME_MINUTES} min, Inverness ${SEO_RESPONSE_TIME_MINUTES} min.
+Response times: Glasgow ${RESPONSE_TIMES.glasgow.short}, Edinburgh ${RESPONSE_TIMES.central.short}, Aberdeen ${RESPONSE_TIMES.northeast.short}, Inverness ${RESPONSE_TIMES.highlands.short}.
 
 ## Why Use Tyre Rescue for Your Kia?
 
@@ -7941,7 +7941,7 @@ If you have a flat tyre on your Hyundai anywhere in Scotland:
 3. **i30, i10, i20**: Likely has a space-saver spare — check before calling
 4. **Call 0333 015 2519** — give your registration for instant tyre identification
 
-Response times: Glasgow ${SEO_RESPONSE_TIME_MINUTES} min, Edinburgh ${SEO_RESPONSE_TIME_MINUTES} min, Aberdeen ${SEO_RESPONSE_TIME_MINUTES} min, Inverness ${SEO_RESPONSE_TIME_MINUTES} min.
+Response times: Glasgow ${RESPONSE_TIMES.glasgow.short}, Edinburgh ${RESPONSE_TIMES.central.short}, Aberdeen ${RESPONSE_TIMES.northeast.short}, Inverness ${RESPONSE_TIMES.highlands.short}.
 
 ## Why Use Tyre Rescue for Your Hyundai?
 
@@ -8073,7 +8073,7 @@ Tyre Rescue carries Peugeot-compatible TPMS reset tools. Reset is included at no
 2. **208, 2008, 3008, 308**: May have a space-saver spare or tyre inflation kit — check your boot
 3. **Call 0333 015 2519** — we identify your tyre specification from your registration number
 
-Response times: Glasgow ${SEO_RESPONSE_TIME_MINUTES} min, Edinburgh ${SEO_RESPONSE_TIME_MINUTES} min, Aberdeen ${SEO_RESPONSE_TIME_MINUTES} min.
+Response times: Glasgow ${RESPONSE_TIMES.glasgow.short}, Edinburgh ${RESPONSE_TIMES.central.short}, Aberdeen ${RESPONSE_TIMES.northeast.short}.
 
 Call **0333 015 2519** or [book online](/book) for mobile Peugeot tyre fitting at your location.
 
@@ -8221,7 +8221,7 @@ Tyre Rescue carries compatible TPMS reset tools for all Renault and Dacia models
 3. **Clio, Captur, Sandero**: Likely has a tyre inflation kit only — call us for a proper fitting
 4. **Call 0333 015 2519** — give your registration number for instant identification
 
-Response times: Glasgow ${SEO_RESPONSE_TIME_MINUTES} min, Edinburgh ${SEO_RESPONSE_TIME_MINUTES} min, Aberdeen ${SEO_RESPONSE_TIME_MINUTES} min.
+Response times: Glasgow ${RESPONSE_TIMES.glasgow.short}, Edinburgh ${RESPONSE_TIMES.central.short}, Aberdeen ${RESPONSE_TIMES.northeast.short}.
 
 Call **0333 015 2519** or [book online](/book) for mobile Renault or Dacia tyre fitting at your location.
 
@@ -8344,7 +8344,7 @@ Tyre Rescue carries Volvo-compatible TPMS reset tools. Reset is included at no a
 2. **XC60, XC90, V60, V90**: May have a space-saver spare or puncture kit — check your boot
 3. **Call 0333 015 2519** — give your registration number for instant tyre identification
 
-Response times: Glasgow ${SEO_RESPONSE_TIME_MINUTES} min, Edinburgh ${SEO_RESPONSE_TIME_MINUTES} min, Aberdeen ${SEO_RESPONSE_TIME_MINUTES} min.
+Response times: Glasgow ${RESPONSE_TIMES.glasgow.short}, Edinburgh ${RESPONSE_TIMES.central.short}, Aberdeen ${RESPONSE_TIMES.northeast.short}.
 
 Call **0333 015 2519** or [book online](/book) for mobile Volvo tyre fitting at your location.
 
@@ -8477,7 +8477,7 @@ Tyre Rescue carries Skoda-compatible (VW Group) TPMS reset tools. Reset is inclu
 2. **Octavia, Karoq, Kodiaq**: May have a space-saver spare — check your boot
 3. **Call 0333 015 2519** — give your registration number for instant tyre identification
 
-Response times: Glasgow ${SEO_RESPONSE_TIME_MINUTES} min, Edinburgh ${SEO_RESPONSE_TIME_MINUTES} min, Aberdeen ${SEO_RESPONSE_TIME_MINUTES} min.
+Response times: Glasgow ${RESPONSE_TIMES.glasgow.short}, Edinburgh ${RESPONSE_TIMES.central.short}, Aberdeen ${RESPONSE_TIMES.northeast.short}.
 
 Call **0333 015 2519** or [book online](/book) for mobile Skoda tyre fitting at your location.
 
@@ -8592,7 +8592,7 @@ Tyre Rescue carries MINI/BMW-compatible TPMS reset tools. Reset is included at n
 3. **JCW models**: Performance tyres are not run-flat — stop safely and call us
 4. **Call 0333 015 2519** — give your registration for instant identification
 
-Response times: Glasgow ${SEO_RESPONSE_TIME_MINUTES} min, Edinburgh ${SEO_RESPONSE_TIME_MINUTES} min, Aberdeen ${SEO_RESPONSE_TIME_MINUTES} min.
+Response times: Glasgow ${RESPONSE_TIMES.glasgow.short}, Edinburgh ${RESPONSE_TIMES.central.short}, Aberdeen ${RESPONSE_TIMES.northeast.short}.
 
 Call **0333 015 2519** or [book online](/book) for mobile MINI tyre fitting at your location.
 
@@ -8709,7 +8709,7 @@ Tyre Rescue carries Honda-compatible TPMS reset tools. Reset is included at no a
 3. **CR-V**: Likely has a space-saver spare in the boot beneath the floor
 4. **Call 0333 015 2519** — give your registration for instant tyre identification
 
-Response times: Glasgow ${SEO_RESPONSE_TIME_MINUTES} min, Edinburgh ${SEO_RESPONSE_TIME_MINUTES} min, Aberdeen ${SEO_RESPONSE_TIME_MINUTES} min.
+Response times: Glasgow ${RESPONSE_TIMES.glasgow.short}, Edinburgh ${RESPONSE_TIMES.central.short}, Aberdeen ${RESPONSE_TIMES.northeast.short}.
 
 Call **0333 015 2519** or [book online](/book) for mobile Honda tyre fitting at your location.
 
@@ -8847,7 +8847,7 @@ Tyre Rescue carries VW Group-compatible TPMS reset tools for all SEAT and CUPRA 
 3. **SEAT Ibiza, Arona, Leon**: Check boot for space-saver spare
 4. **Call 0333 015 2519** — give your registration for instant identification
 
-Response times: Glasgow ${SEO_RESPONSE_TIME_MINUTES} min, Edinburgh ${SEO_RESPONSE_TIME_MINUTES} min, Aberdeen ${SEO_RESPONSE_TIME_MINUTES} min.
+Response times: Glasgow ${RESPONSE_TIMES.glasgow.short}, Edinburgh ${RESPONSE_TIMES.central.short}, Aberdeen ${RESPONSE_TIMES.northeast.short}.
 
 Call **0333 015 2519** or [book online](/book) for mobile SEAT or CUPRA tyre fitting at your location.
 
@@ -8970,7 +8970,7 @@ This is shared with the Peugeot/Stellantis group procedure. Tyre Rescue carries 
 3. **Berlingo van**: Check if it has a spare under the floor panel
 4. **Call 0333 015 2519** — give your registration for instant identification
 
-Response times: Glasgow ${SEO_RESPONSE_TIME_MINUTES} min, Edinburgh ${SEO_RESPONSE_TIME_MINUTES} min, Aberdeen ${SEO_RESPONSE_TIME_MINUTES} min.
+Response times: Glasgow ${RESPONSE_TIMES.glasgow.short}, Edinburgh ${RESPONSE_TIMES.central.short}, Aberdeen ${RESPONSE_TIMES.northeast.short}.
 
 Call **0333 015 2519** or [book online](/book) for mobile Citroen tyre fitting at your location.
 
@@ -9102,7 +9102,7 @@ Tyre Rescue carries Mazda-compatible TPMS reset tools. Reset is included at no a
 3. **MX-5**: Typically has no spare due to the small boot — check for an inflation kit
 4. **Call 0333 015 2519** — give your registration for instant tyre identification
 
-Response times: Glasgow ${SEO_RESPONSE_TIME_MINUTES} min, Edinburgh ${SEO_RESPONSE_TIME_MINUTES} min, Aberdeen ${SEO_RESPONSE_TIME_MINUTES} min.
+Response times: Glasgow ${RESPONSE_TIMES.glasgow.short}, Edinburgh ${RESPONSE_TIMES.central.short}, Aberdeen ${RESPONSE_TIMES.northeast.short}.
 
 Call **0333 015 2519** or [book online](/book) for mobile Mazda tyre fitting at your location.
 
@@ -9233,7 +9233,7 @@ If you have a flat tyre on your Suzuki anywhere in Scotland:
 
 **Highlands note**: If you're in a remote Highland location with a flat Jimny, call us. We cover all of Scotland including rural areas. If you have a full-size spare, fit it safely off the road and then call us when you reach your destination for a replacement.
 
-Response times: Glasgow ${SEO_RESPONSE_TIME_MINUTES} min, Edinburgh ${SEO_RESPONSE_TIME_MINUTES} min, Aberdeen ${SEO_RESPONSE_TIME_MINUTES} min, Inverness ${SEO_RESPONSE_TIME_MINUTES} min.
+Response times: Glasgow ${RESPONSE_TIMES.glasgow.short}, Edinburgh ${RESPONSE_TIMES.central.short}, Aberdeen ${RESPONSE_TIMES.northeast.short}, Inverness ${RESPONSE_TIMES.highlands.short}.
 
 Call **0333 015 2519** or [book online](/book) for mobile Suzuki tyre fitting at your location.
 
@@ -9339,7 +9339,7 @@ Tyre Rescue carries Mitsubishi-compatible TPMS reset tools. Reset is included at
 3. **ASX, Eclipse Cross**: Check boot for a space-saver spare
 4. **Call 0333 015 2519** — give your registration for instant tyre identification
 
-Response times: Glasgow ${SEO_RESPONSE_TIME_MINUTES} min, Edinburgh ${SEO_RESPONSE_TIME_MINUTES} min, Aberdeen ${SEO_RESPONSE_TIME_MINUTES} min, Inverness ${SEO_RESPONSE_TIME_MINUTES} min.
+Response times: Glasgow ${RESPONSE_TIMES.glasgow.short}, Edinburgh ${RESPONSE_TIMES.central.short}, Aberdeen ${RESPONSE_TIMES.northeast.short}, Inverness ${RESPONSE_TIMES.highlands.short}.
 
 Call **0333 015 2519** or [book online](/book) for mobile Mitsubishi tyre fitting at your location.
 
@@ -9462,7 +9462,7 @@ This applies to: Outback, Forester, XV, Legacy, Impreza AWD, Levorg, and WRX (no
 2. **Check for a spare** — most Subaru models have a full-size or space-saver spare in the boot
 3. **Call 0333 015 2519** — explain it's a Subaru AWD and we will advise on matching before ordering
 
-Response times: Glasgow ${SEO_RESPONSE_TIME_MINUTES} min, Edinburgh ${SEO_RESPONSE_TIME_MINUTES} min, Aberdeen ${SEO_RESPONSE_TIME_MINUTES} min, Inverness ${SEO_RESPONSE_TIME_MINUTES} min.
+Response times: Glasgow ${RESPONSE_TIMES.glasgow.short}, Edinburgh ${RESPONSE_TIMES.central.short}, Aberdeen ${RESPONSE_TIMES.northeast.short}, Inverness ${RESPONSE_TIMES.highlands.short}.
 
 Call **0333 015 2519** or [book online](/book) for mobile Subaru tyre fitting at your location.
 
@@ -9881,7 +9881,7 @@ Tyre Rescue carries Stellantis-compatible TPMS reset tools. Reset is included at
 3. **Fiat 500, Panda**: Often have a space-saver spare or inflation kit
 4. **Call 0333 015 2519** — give your registration for instant identification
 
-Response times: Glasgow ${SEO_RESPONSE_TIME_MINUTES} min, Edinburgh ${SEO_RESPONSE_TIME_MINUTES} min, Aberdeen ${SEO_RESPONSE_TIME_MINUTES} min.
+Response times: Glasgow ${RESPONSE_TIMES.glasgow.short}, Edinburgh ${RESPONSE_TIMES.central.short}, Aberdeen ${RESPONSE_TIMES.northeast.short}.
 
 Call **0333 015 2519** or [book online](/book) for mobile Fiat or Alfa Romeo tyre fitting at your location.
 
@@ -10016,7 +10016,7 @@ Tyre Rescue carries Porsche-compatible TPMS reset tools. Reset is included at no
 3. **911, Boxster, Cayman**: Typically no spare — run-flat N-rated tyres on some models, otherwise call us
 4. **Call 0333 015 2519** — give your registration number; we identify Porsche tyre specifications immediately
 
-Response times: Glasgow ${SEO_RESPONSE_TIME_MINUTES} min, Edinburgh ${SEO_RESPONSE_TIME_MINUTES} min, Aberdeen ${SEO_RESPONSE_TIME_MINUTES} min.
+Response times: Glasgow ${RESPONSE_TIMES.glasgow.short}, Edinburgh ${RESPONSE_TIMES.central.short}, Aberdeen ${RESPONSE_TIMES.northeast.short}.
 
 ## Why Use Tyre Rescue for Your Porsche?
 
@@ -10153,7 +10153,7 @@ Tyre Rescue carries Lexus-compatible TPMS reset tools. Reset is included at no a
 3. **IS, LC**: Check boot for space-saver spare
 4. **Call 0333 015 2519** — give your registration number; we identify your Lexus tyre specification immediately
 
-Response times: Glasgow ${SEO_RESPONSE_TIME_MINUTES} min, Edinburgh ${SEO_RESPONSE_TIME_MINUTES} min, Aberdeen ${SEO_RESPONSE_TIME_MINUTES} min.
+Response times: Glasgow ${RESPONSE_TIMES.glasgow.short}, Edinburgh ${RESPONSE_TIMES.central.short}, Aberdeen ${RESPONSE_TIMES.northeast.short}.
 
 ## Why Use Tyre Rescue for Your Lexus?
 
@@ -10285,7 +10285,7 @@ Tyre Rescue carries JLR-compatible TPMS reset tools. Reset is included at no add
 3. **XE, XF, F-Type**: May have a run-flat (check for Jaguar run-flat marking on tyre sidewall) or a space-saver spare
 4. **Call 0333 015 2519** — give your registration number; we identify your Jaguar's tyre specification immediately
 
-Response times: Glasgow ${SEO_RESPONSE_TIME_MINUTES} min, Edinburgh ${SEO_RESPONSE_TIME_MINUTES} min, Aberdeen ${SEO_RESPONSE_TIME_MINUTES} min.
+Response times: Glasgow ${RESPONSE_TIMES.glasgow.short}, Edinburgh ${RESPONSE_TIMES.central.short}, Aberdeen ${RESPONSE_TIMES.northeast.short}.
 
 Call **0333 015 2519** or [book online](/book) for mobile Jaguar tyre fitting at your location.
 
@@ -10357,7 +10357,7 @@ A fixed garage typically charges a fitting fee of £8–£15 per tyre. Our fitti
 - **Your time** — no drive to a garage, no wait, no drive back.
 - **Vehicle downtime** — for a flat tyre, mobile fitting gets you back on the road without a tow truck (£150–£300 for roadside recovery in Scotland).
 - **Convenience** — fitting happens at your home, office, or roadside. No disruption to your day.
-- **Emergency premium** — we dispatch to your location within ${SEO_RESPONSE_TIME_LABEL} depending on where in Scotland you are.
+- **Emergency premium** — we dispatch to your location, usually within ${RESPONSE_TIMES.glasgow.label} around Glasgow and longer depending on where in Scotland you are.
 
 ## Budget Tyre Brands in Scotland
 
@@ -10478,18 +10478,18 @@ Response time depends on your precise location and current fitter availability. 
 
 | Glasgow Area | Typical Response |
 |---|---|
-| City centre (G1–G5, G11–G14) | ${SEO_RESPONSE_TIME_MINUTES} min |
-| West End (G11, G12, G13) | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Southside (G41, G42, G43, G44) | ${SEO_RESPONSE_TIME_MINUTES} min |
-| East End (G31, G32, G33, G40) | ${SEO_RESPONSE_TIME_MINUTES} min |
-| North Glasgow (G20, G21, G22) | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Paisley / Renfrewshire (PA1–PA5) | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Bearsden / Milngavie (G61, G62) | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Newton Mearns (G77) | ${SEO_RESPONSE_TIME_MINUTES} min |
-| Rutherglen / Cambuslang (G73) | ${SEO_RESPONSE_TIME_MINUTES} min |
-| M8 motorway | ${SEO_RESPONSE_TIME_MINUTES} min (hard shoulder or junction layby) |
-| M77 motorway | ${SEO_RESPONSE_TIME_MINUTES} min |
-| M74 motorway | ${SEO_RESPONSE_TIME_MINUTES} min |
+| City centre (G1–G5, G11–G14) | ${RESPONSE_TIMES.glasgow.short} |
+| West End (G11, G12, G13) | ${RESPONSE_TIMES.glasgow.short} |
+| Southside (G41, G42, G43, G44) | ${RESPONSE_TIMES.glasgow.short} |
+| East End (G31, G32, G33, G40) | ${RESPONSE_TIMES.glasgow.short} |
+| North Glasgow (G20, G21, G22) | ${RESPONSE_TIMES.glasgow.short} |
+| Paisley / Renfrewshire (PA1–PA5) | ${RESPONSE_TIMES.glasgow.short} |
+| Bearsden / Milngavie (G61, G62) | ${RESPONSE_TIMES.glasgow.short} |
+| Newton Mearns (G77) | ${RESPONSE_TIMES.glasgow.short} |
+| Rutherglen / Cambuslang (G73) | ${RESPONSE_TIMES.glasgow.short} |
+| M8 motorway | ${RESPONSE_TIMES.glasgow.short} (hard shoulder or junction layby) |
+| M77 motorway | ${RESPONSE_TIMES.glasgow.short} |
+| M74 motorway | ${RESPONSE_TIMES.glasgow.short} |
 
 ## Glasgow Postcodes We Cover
 
@@ -10866,7 +10866,7 @@ Our tyre recommendation for MG4 and MG ZS EV owners: **Michelin Pilot Sport EV**
 
 ## Book Mobile Tyre Fitting for Your MG in Scotland
 
-Tyre Rescue carries MG4, ZS EV, and MG5 tyre sizes as standard van stock. Call **0333 015 2519** or [book online](/book) — we cover all of Scotland 24 hours a day.
+Tyre Rescue carries MG4, ZS EV, and MG5 tyre sizes as standard van stock. Call **0333 015 2519** or [book online](/book) — we cover all of Scotland, 24 hours a day in ${ROUND_THE_CLOCK_AREA}.
 
 [EV tyre guide Scotland](/blog/electric-vehicle-tyres-scotland) | [Tyre prices Scotland 2026](/blog/tyre-prices-scotland-guide-2026) | [TPMS warning light guide](/blog/tpms-warning-light-scotland-guide)`,
   },
@@ -11166,12 +11166,12 @@ Arrival time depends on your location and current fitter availability:
 
 | Location | Typical same-day response |
 |---|---|
-| Glasgow city / M8 corridor | Typically ${SEO_RESPONSE_TIME_LABEL} |
-| Edinburgh city | Typically ${SEO_RESPONSE_TIME_LABEL} |
-| Aberdeen city | Typically ${SEO_RESPONSE_TIME_LABEL}, or a scheduled same-day appointment |
-| Dundee / Perth | Typically ${SEO_RESPONSE_TIME_LABEL} |
-| Inverness and Highland areas | Typically ${SEO_RESPONSE_TIME_LABEL}; confirm availability when calling |
-| Islands (Skye, Mull, Islay) | Typically ${SEO_RESPONSE_TIME_LABEL}; confirm availability when calling |
+| Glasgow city / M8 corridor | Typically ${RESPONSE_TIMES.glasgow.label} |
+| Edinburgh city | Typically ${RESPONSE_TIMES.central.label} |
+| Aberdeen city | Typically ${RESPONSE_TIMES.northeast.label}, or a scheduled same-day appointment |
+| Dundee / Perth | Typically ${RESPONSE_TIMES.northeast.label} |
+| Inverness and Highland areas | Typically ${RESPONSE_TIMES.highlands.label}; confirm availability when calling |
+| Islands (Skye, Mull, Islay) | Skye ${RESPONSE_TIMES.highlands.label}; Mull and Islay pre-booked with ${RESPONSE_TIMES.islands.label}; confirm availability when calling |
 
 These are estimates. Call us and we will confirm the actual availability for your specific location.
 
@@ -15485,7 +15485,7 @@ If you are not sure whether your car has run-flat tyres, assume it does not — 
 
 **Option 1: If you have a spare tyre** — use it. A full-size spare can be fitted at the roadside. A space-saver spare is for temporary use only — maximum 50 mph, up to 50 miles. Replace with a proper tyre as soon as possible.
 
-**Option 2: Call for mobile tyre fitting** — Tyre Rescue attends locations across all of Scotland. Response times in cities: ${SEO_RESPONSE_TIME_LABEL}. If you are on a safe verge, in a car park, or in a layby — calling for fitting is the right choice. You will have a fully functional tyre fitted at your location in under an hour.
+**Option 2: Call for mobile tyre fitting** — Tyre Rescue attends locations across all of Scotland. Response times: usually ${RESPONSE_TIMES.glasgow.label} around Glasgow and ${RESPONSE_TIMES.central.label} in Edinburgh. If you are on a safe verge, in a car park, or in a layby — calling for fitting is the right choice. You will have a fully functional tyre fitted at your location in under an hour.
 
 **Option 3: Use an inflation kit** (if you have one and the puncture is in the tread area, not the sidewall) — inflate enough to reach a safe location. Maximum 50 mph after inflation. Get to a tyre centre or call Tyre Rescue as soon as possible.
 
@@ -15553,7 +15553,7 @@ Mobile tyre fitting can seem mysterious if you have never used the service befor
 - Whether you want a specific brand or just the best available at your budget
 - For emergency callouts: your exact location as a postcode + landmark description
 
-**Response time**: emergency callouts (stranded) typically ${SEO_RESPONSE_TIME_LABEL} to most Scottish cities. Scheduled appointments can be booked same-day or in advance for a convenient time.
+**Response time**: emergency callouts (stranded) typically ${RESPONSE_TIMES.glasgow.label} around Glasgow and ${RESPONSE_TIMES.central.label} in Edinburgh; further north it is usually the same day. Scheduled appointments can be booked same-day or in advance for a convenient time.
 
 ## Step 2: Technician Arrives
 
@@ -15776,7 +15776,7 @@ Hybrid vehicles now make up a significant proportion of new car sales in Scotlan
 
 Tyre Rescue fits tyres for all hybrid types across Scotland. We confirm the correct load index before any fitting and carry a broad range of common hybrid sizes in our mobile vans.
 
-Call **0333 015 2519** or [book online](/book) — cover all of Scotland 24 hours.
+Call **0333 015 2519** or [book online](/book) — we cover all of Scotland, 24 hours a day in ${ROUND_THE_CLOCK_AREA}.
 
 [EV tyre guide Scotland](/blog/electric-vehicle-tyres-scotland) | [Tyre buying guide Scotland](/blog/tyre-buying-guide-scotland) | [Kia tyre fitting Scotland](/blog/kia-tyre-fitting-scotland)`,
   },
@@ -16316,7 +16316,7 @@ If your vehicle has only an inflation kit (no spare): understand its limitations
 | Applecross / Torridon | No tyre centres | Remote — full recovery may be needed |
 | Kyle of Lochalsh | Local garage | 80 miles from Inverness |
 
-**Tyre Rescue NC500 coverage**: we cover all of Scotland, including the NC500 route. Response times for remote areas (Tongue, Durness, Lochinver, Bealach na Bà) are significant — plan for ${SEO_RESPONSE_TIME_LABEL} minimum. Call **0333 015 2519** and we will dispatch the nearest available technician.
+**Tyre Rescue NC500 coverage**: we cover all of Scotland, including the NC500 route. Response times for remote areas (Tongue, Durness, Lochinver, Bealach na Bà) are significant — plan for a visit ${RESPONSE_TIMES.highlands.label} rather than a quick callout. Call **0333 015 2519** and we will dispatch the nearest available technician.
 
 **Practical tip**: if you are on the NC500 with a tyre problem in a remote area, call us and then continue driving slowly to the nearest settlement (5–15 mph on a damaged tyre will cause less damage than a 2-hour wait in place). Most tyre damage that cannot be repaired will not worsen significantly at very low speed.
 
@@ -16828,7 +16828,7 @@ In most Scottish situations, calling Tyre Rescue for mobile tyre fitting is fast
 | Maximum 50 mph after use | Full-speed capability immediately |
 | May make repair impossible | Clean repair possible |
 | Requires tyre centre visit afterward | Complete solution on-site |
-| Response time: 0 minutes | Response time: ${SEO_RESPONSE_TIME_LABEL} |
+| Response time: 0 minutes | Response time: ${RESPONSE_TIMES.glasgow.label} around Glasgow |
 
 If the tyre is still inflated or can be driven slowly to a safe stopping point, using sealant to move the car before calling us is reasonable. If the tyre is completely flat or if you are on a motorway or A-road, call immediately — do not attempt sealant on a live road.
 
@@ -16966,7 +16966,7 @@ Call **0333 015 2519** or [book online](/book). We cover Glasgow, Edinburgh, Abe
 
 BYD (Build Your Dreams) is China's largest EV manufacturer and one of the world's biggest electric vehicle producers. The BYD Atto 3, Seal, Dolphin, and Sealion range have launched in the UK market and are rapidly gaining registrations in Scotland. As EV-only vehicles, BYD cars have specific tyre requirements that differ from petrol equivalents.
 
-Tyre Rescue fits tyres for all BYD models across Scotland, 24 hours a day.
+Tyre Rescue fits tyres for all BYD models across Scotland, 24 hours a day in ${ROUND_THE_CLOCK_AREA}.
 
 ## BYD Atto 3 Tyre Guide (2022–present)
 
@@ -18303,7 +18303,7 @@ A vehicle involved in a collision where a defective tyre is found may also affec
 
 ## Getting a Replacement Tyre in Scotland
 
-If you are stranded with sidewall damage, Tyre Rescue can attend your location across all of Scotland — typically in ${SEO_RESPONSE_TIME_LABEL}. Call to confirm availability and your exact ETA.
+If you are stranded with sidewall damage, Tyre Rescue can attend your location across all of Scotland — usually within ${RESPONSE_TIMES.glasgow.label} around Glasgow, longer further out. Call to confirm availability and your exact ETA.
 
 - **Stranded on the roadside**: switch on hazard lights, move away from the vehicle if it is on a live road, and call **0333 015 2519**.
 - **Stranded in a car park or at home**: call or [book online](/book) and we will come to you at a scheduled time.
@@ -18496,7 +18496,7 @@ Managing tyres across a Scottish business fleet — whether you run five deliver
 
 Fleet tyre management with Tyre Rescue covers:
 
-- **Emergency callout** — flat tyre anywhere in Scotland, day or night, prioritised for account customers
+- **Emergency callout** — flat tyre anywhere in Scotland (day or night in ${ROUND_THE_CLOCK_AREA}), prioritised for account customers
 - **Scheduled tyre replacement** — planned tyre changes at your depot, driver's home, or any company location
 - **Tyre inspections** — we can carry out tyre condition checks as part of scheduled visits
 - **TPMS reset on every fitting** — no warning lights left on in your fleet vehicles
@@ -18558,10 +18558,10 @@ To enquire about a fleet account, call **0333 015 2519** and ask to speak to our
 
 When a fleet vehicle has a flat tyre and needs to return to service quickly, our response times are:
 
-- Greater Glasgow: ${SEO_RESPONSE_TIME_LABEL}
-- Central Belt (Edinburgh, Falkirk, Stirling): ${SEO_RESPONSE_TIME_LABEL}
-- Dundee, Perth, Kirkcaldy: ${SEO_RESPONSE_TIME_LABEL}
-- Aberdeen, Inverness: approximately ${SEO_RESPONSE_TIME_LABEL}
+- Greater Glasgow: ${RESPONSE_TIMES.glasgow.label}
+- Central Belt (Edinburgh, Falkirk, Stirling): ${RESPONSE_TIMES.central.label}
+- Kirkcaldy: ${RESPONSE_TIMES.central.label}; Dundee and Perth: ${RESPONSE_TIMES.northeast.label}
+- Aberdeen: ${RESPONSE_TIMES.northeast.label}; Inverness: ${RESPONSE_TIMES.highlands.label}
 - Rural Highland locations: honest ETA given based on exact postcode
 
 Fleet account customers are prioritised in dispatch — if your driver calls and quotes the account reference, they get faster access to the nearest available fitter.
@@ -18593,7 +18593,7 @@ Call **0333 015 2519** to speak to our team about fleet tyre management for your
 - Emergency callout requirements
 - Account billing preferences
 
-We cover all of Scotland — G to ZE postcodes — and operate 24 hours a day, 7 days a week.
+We cover all of Scotland — G to ZE postcodes — and operate 24 hours a day, 7 days a week in ${ROUND_THE_CLOCK_AREA}.
 
 [Van tyre fitting Scotland](/blog/van-tyre-fitting-scotland) | [24 hour tyre fitting Scotland](/24-hour-tyre-fitting) | [All service areas](/service-areas)`,
   },

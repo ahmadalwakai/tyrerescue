@@ -375,7 +375,7 @@ function SectionHeading({
 }
 
 function MarqueeStrip() {
-  const text = '24/7 EMERGENCY MOBILE TYRE FITTING - GLASGOW - EDINBURGH - DUNDEE';
+  const text = '24/7 EMERGENCY MOBILE TYRE FITTING - GLASGOW - EDINBURGH';
   const items = Array.from({ length: 6 }, () => `${text}   `).join('');
 
   return (
@@ -1500,7 +1500,7 @@ function Footer() {
               </Heading>
             </HStack>
             <Text color={DUKE.muted} fontSize="14px" lineHeight={1.6}>
-              24/7 mobile tyre fitting across Glasgow, Edinburgh, Dundee and nearby Scotland coverage areas. Cars, vans and 4x4s. Average response {RESPONSE_TIME}.
+              24/7 mobile tyre fitting across Glasgow and Edinburgh, with Dundee and nearby Scotland coverage areas by arrangement. Cars, vans and 4x4s. Average response {RESPONSE_TIME} around Glasgow.
             </Text>
           </Stack>
 
