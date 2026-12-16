@@ -20,7 +20,12 @@ import { z } from 'zod';
  * - 'typed': the booking only has a placeholder email (a phone or location
  *   link booking), so the customer typed one. A typo, or whoever holds a
  *   forwarded booking link, could send it to a stranger, so completing it
- *   also needs the mobile number the booking was made with.
+ *   also needs the mobile number the booking was made with. A booking made
+ *   with no real number either (the staff app's placeholder) asks for one
+ *   next to the email. The token carries only a keyed digest of that number
+ *   (`ph`), never the number: anyone holding a JWT can read its payload, so a
+ *   stranger who gets the email must not be able to read the number out of
+ *   the link. Completing the link needs the number whose digest matches.
  */
 
 const CLAIM_PURPOSE = 'booking_account_claim';
@@ -36,7 +41,30 @@ export interface BookingClaim {
   /** Lowercased and trimmed. */
   email: string;
   mode: ClaimMode;
+  /**
+   * 'typed' only: keyed digest of the mobile number the customer gave with
+   * the email, for a booking that has no real number. Completing the link
+   * must give a number with the same digest (see claimPhoneDigestMatches).
+   */
+  phoneDigest?: string;
 }
+
+/** What signing takes: the number itself, which only its digest leaves. */
+export interface BookingClaimInput extends Omit<BookingClaim, 'phoneDigest'> {
+  phone?: string;
+}
+
+/** Longest phone text accepted with the email. */
+const MAX_CLAIM_PHONE_LENGTH = 32;
+
+/** users.phone is varchar(20). */
+const MAX_ACCOUNT_PHONE_LENGTH = 20;
+
+/** Separates phone digests from every other use of the signing secret. */
+const CLAIM_PHONE_DIGEST_CONTEXT = 'tyrerescue:booking-claim-phone:v1:';
+
+/** A SHA-256 HMAC, base64url without padding. */
+const PHONE_DIGEST_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 function signingKey() {
   const secret = process.env.CUSTOMER_BOOKING_ACCESS_SECRET
@@ -53,12 +81,19 @@ export function normalizeClaimRef(refNumber: string): string {
   return refNumber.trim().toUpperCase();
 }
 
-export async function signBookingClaimToken(input: BookingClaim): Promise<string> {
+export async function signBookingClaimToken(input: BookingClaimInput): Promise<string> {
+  let phoneDigest: string | null = null;
+  if (input.phone !== undefined) {
+    if (input.mode !== 'typed') throw new Error('Only a typed claim carries a phone');
+    phoneDigest = await claimPhoneDigest(input.phone);
+    if (!phoneDigest) throw new Error('Unusable claim phone');
+  }
   return new SignJWT({
     purpose: CLAIM_PURPOSE,
     refNumber: normalizeClaimRef(input.refNumber),
     email: normalizeClaimEmail(input.email),
     m: input.mode,
+    ...(phoneDigest ? { ph: phoneDigest } : {}),
   })
     .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
     .setIssuer(CLAIM_ISSUER)
@@ -76,7 +111,7 @@ export async function verifyBookingClaimToken(token: unknown): Promise<BookingCl
     const { payload } = await jwtVerify(token, signingKey(), {
       algorithms: ['HS256'], issuer: CLAIM_ISSUER, audience: CLAIM_AUDIENCE,
     });
-    const { sub, refNumber, email, m: mode, iat, exp } = payload;
+    const { sub, refNumber, email, m: mode, ph: phoneDigest, iat, exp } = payload;
     if (payload.purpose !== CLAIM_PURPOSE) return null;
     if (typeof sub !== 'string' || !sub) return null;
     if (typeof refNumber !== 'string' || !refNumber || refNumber !== normalizeClaimRef(refNumber)) return null;
@@ -84,7 +119,11 @@ export async function verifyBookingClaimToken(token: unknown): Promise<BookingCl
     if (mode !== 'booking' && mode !== 'typed') return null;
     if (typeof iat !== 'number' || typeof exp !== 'number' || exp <= iat) return null;
     if (exp - iat > BOOKING_CLAIM_LIFETIME_SECONDS) return null;
-    return { bookingId: sub, refNumber, email, mode };
+    // A readable number is never accepted in a link.
+    if (payload.p !== undefined) return null;
+    if (phoneDigest === undefined) return { bookingId: sub, refNumber, email, mode };
+    if (mode !== 'typed' || typeof phoneDigest !== 'string' || !PHONE_DIGEST_PATTERN.test(phoneDigest)) return null;
+    return { bookingId: sub, refNumber, email, mode, phoneDigest };
   } catch {
     return null;
   }
@@ -126,14 +165,58 @@ export const claimPasswordSchema = z
 /**
  * A UK phone number reduced to what identifies it: digits only, +44 / 0044
  * read as 0, then the last 10 digits (the whole number when shorter). Null
- * when too short to be a phone number.
+ * when too short to be a phone number, or all zeros: the staff app saves
+ * "0000000000" when the customer's number was not taken.
  */
 export function claimPhoneKey(phone: string | null | undefined): string | null {
   let digits = (phone ?? '').replace(/\D/g, '');
   if (digits.startsWith('00')) digits = digits.slice(2);
   if (digits.startsWith('44')) digits = `0${digits.slice(2)}`;
-  if (digits.length < 7) return null;
+  if (digits.length < 7 || /^0+$/.test(digits)) return null;
   return digits.length > 10 ? digits.slice(-10) : digits;
+}
+
+/** A typed mobile number fit to sign into a claim, or null. */
+export function claimPhoneInput(phone: unknown): string | null {
+  if (typeof phone !== 'string') return null;
+  const trimmed = phone.trim();
+  return trimmed.length <= MAX_CLAIM_PHONE_LENGTH && hasUsableClaimPhone(trimmed) ? trimmed : null;
+}
+
+/**
+ * Keyed digest of what identifies a phone number (claimPhoneKey), or null for
+ * a number that is not usable. Needs the server secret, so a link's digest
+ * cannot be turned back into the number by trying every number.
+ */
+export async function claimPhoneDigest(phone: string | null | undefined): Promise<string | null> {
+  const key = claimPhoneKey(phone);
+  if (!key) return null;
+  const hmacKey = await crypto.subtle.importKey('raw', signingKey(), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', hmacKey, new TextEncoder().encode(CLAIM_PHONE_DIGEST_CONTEXT + key)));
+  let binary = '';
+  for (const byte of mac) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/** The number typed when completing the link is the one given with the email. */
+export async function claimPhoneDigestMatches(typed: string | null | undefined, phoneDigest: string): Promise<boolean> {
+  const digest = await claimPhoneDigest(typed);
+  if (!digest || digest.length !== phoneDigest.length) return false;
+  let diff = 0;
+  for (let i = 0; i < digest.length; i += 1) diff |= digest.charCodeAt(i) ^ phoneDigest.charCodeAt(i);
+  return diff === 0;
+}
+
+/**
+ * The phone a new account keeps: as written when it fits the column, else
+ * without spaces and brackets, else none. Never the all-zeros placeholder.
+ */
+export function claimAccountPhone(phone: string | null | undefined): string | null {
+  if (!hasUsableClaimPhone(phone)) return null;
+  const trimmed = (phone ?? '').trim();
+  if (trimmed.length <= MAX_ACCOUNT_PHONE_LENGTH) return trimmed;
+  const compact = trimmed.replace(/[^\d+]/g, '');
+  return compact.length <= MAX_ACCOUNT_PHONE_LENGTH ? compact : null;
 }
 
 /** Whether a booking's phone is good enough to check a 'typed' claim against. */

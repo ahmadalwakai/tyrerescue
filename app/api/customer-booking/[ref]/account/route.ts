@@ -8,7 +8,7 @@ import { createNotificationAndSend } from '@/lib/email/resend';
 import { validateRecipientEmail } from '@/lib/email/validate-recipient';
 import { bookingAccountClaim } from '@/lib/email/templates/booking-account-claim';
 import {
-  CLAIM_CLOSED_STATUSES, CLAIM_SUPPORT_PHONE, hasUsableClaimPhone, maskEmail, normalizeClaimRef, signBookingClaimToken,
+  CLAIM_CLOSED_STATUSES, CLAIM_SUPPORT_PHONE, claimPhoneInput, hasUsableClaimPhone, maskEmail, normalizeClaimRef, signBookingClaimToken,
   type ClaimMode,
 } from '@/lib/account/booking-claim';
 import { findAccountByEmail } from '@/lib/account/booking-claim-store';
@@ -22,7 +22,7 @@ const ROUTE = '/api/customer-booking/[ref]/account';
 const notFound = () => NextResponse.json({ error: 'Booking not found', code: 'NOT_FOUND' }, { status: 404 });
 
 /**
- * POST /api/customer-booking/[ref]/account  { email?: string }
+ * POST /api/customer-booking/[ref]/account  { email?: string, phone?: string }
  *
  * "Create account" for a booking made without one. Emails a link; the booking
  * joins an account only when that link is completed, never here. The answer
@@ -33,7 +33,10 @@ const notFound = () => NextResponse.json({ error: 'Booking not found', code: 'NO
  * - The booking has the placeholder email (phone and location-link bookings):
  *   the typed address is used, and completing the link will also need the
  *   booking's mobile number, so a typo cannot hand the booking to a stranger.
- *   No usable phone on the booking: no link, the customer calls instead.
+ * - The booking has neither (the staff app saved placeholders): the customer
+ *   gives an email and a mobile number together. The number is signed into
+ *   the link and completing it needs the same number. `needsPhone: true` on
+ *   an INVALID_EMAIL / INVALID_PHONE answer tells the page to ask for both.
  */
 export async function POST(request: Request, props: { params: Promise<{ ref: string }> }) {
   const { ref } = await props.params;
@@ -50,6 +53,7 @@ export async function POST(request: Request, props: { params: Promise<{ ref: str
   try {
     const body: unknown = await request.json().catch(() => null);
     const requestedEmail = body && typeof body === 'object' ? (body as { email?: unknown }).email : undefined;
+    const requestedPhone = body && typeof body === 'object' ? (body as { phone?: unknown }).phone : undefined;
 
     const [booking] = await db
       .select({
@@ -73,19 +77,22 @@ export async function POST(request: Request, props: { params: Promise<{ ref: str
     const bookingEmail = validateRecipientEmail(booking.customerEmail);
     let email: string;
     let mode: ClaimMode;
+    let phone: string | undefined;
     if (bookingEmail.ok) {
       email = bookingEmail.email;
       mode = 'booking';
     } else {
-      if (!hasUsableClaimPhone(booking.customerPhone)) {
-        return NextResponse.json({
-          error: `We cannot set up an account for this booking online. Please call us on ${CLAIM_SUPPORT_PHONE}.`,
-          code: 'NOT_AVAILABLE',
-        }, { status: 409 });
-      }
+      const needsPhone = !hasUsableClaimPhone(booking.customerPhone);
       const typed = validateRecipientEmail(requestedEmail);
       if (!typed.ok || typed.email.length > 255) {
-        return NextResponse.json({ error: 'Enter a valid email address.', code: 'INVALID_EMAIL' }, { status: 400 });
+        return NextResponse.json({ error: 'Enter a valid email address.', code: 'INVALID_EMAIL', needsPhone }, { status: 400 });
+      }
+      if (needsPhone) {
+        const typedPhone = claimPhoneInput(requestedPhone);
+        if (!typedPhone) {
+          return NextResponse.json({ error: 'Enter your mobile number.', code: 'INVALID_PHONE', needsPhone }, { status: 400 });
+        }
+        phone = typedPhone;
       }
       email = typed.email;
       mode = 'typed';
@@ -99,7 +106,7 @@ export async function POST(request: Request, props: { params: Promise<{ ref: str
 
     // Decides the wording only. The reply below never depends on it.
     const account = await findAccountByEmail(email);
-    const token = await signBookingClaimToken({ bookingId: booking.id, refNumber: booking.refNumber, email, mode });
+    const token = await signBookingClaimToken({ bookingId: booking.id, refNumber: booking.refNumber, email, mode, phone });
     const claimUrl = `${getOutboundUrl(booking.sourceApp)}/account/claim?token=${encodeURIComponent(token)}`;
     const message = bookingAccountClaim({
       variant: account ? 'existing' : 'new',

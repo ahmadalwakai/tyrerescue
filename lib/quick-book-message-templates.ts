@@ -145,27 +145,12 @@ The Tyre Rescue Team
 }
 
 /**
- * Plain text template for clipboard (used when copying to paste elsewhere)
+ * Message the admin copies to paste anywhere (WhatsApp from another phone,
+ * Messenger, a text). It is the same message as the WhatsApp button sends, so
+ * the customer sees one message whichever way it reaches them.
  */
 export function buildLocationCopyMessage(ctx: LocationMessageContext): string {
-  const firstName = greetingName(ctx.customerName);
-  const service = formatServiceType(ctx.serviceType);
-  const expiry = ctx.expiryHours ?? 2;
-  const what = asksTyreSize(ctx.serviceType)
-    ? 'share your location, send your tyre size and see your price'
-    : 'share your location and see your price';
-
-  return `Hi ${firstName},
-
-Tyre Rescue here! You can book your ${service} in about a minute. Tap this link to ${what}, then pay securely on the same page:
-
-${ctx.locationLink}
-
-This link expires in ${expiry} hours.
-
-Thanks,
-Tyre Rescue
-0333 015 2519`;
+  return buildLocationWhatsAppMessage(ctx);
 }
 
 /**

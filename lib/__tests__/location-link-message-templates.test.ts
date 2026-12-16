@@ -40,17 +40,22 @@ describe('the location link messages', () => {
 
   it('tells the customer the link is the whole booking', () => {
     const copy = buildLocationCopyMessage({ customerName: 'Sam Smith', locationLink: link, serviceType: 'fit', expiryHours: 2 });
-    expect(copy).toBe(`Hi Sam,
+    expect(copy).toBe(`Hi Sam 👋
 
-Tyre Rescue here! You can book your mobile tyre fitting in about a minute. Tap this link to share your location, send your tyre size and see your price, then pay securely on the same page:
+This is Tyre Rescue. You can book your mobile tyre fitting in about a minute on this link:
 
-${link}
+📍 Share your location
+🛞 Send your tyre size
+💷 See your price and pay securely
 
-This link expires in 2 hours.
+👉 ${link}
+
+The link is valid for 2 hours. Reply to this message if you have any questions.
 
 Thanks,
-Tyre Rescue
-0333 015 2519`);
+Tyre Rescue 🛞`);
+    // Copy and WhatsApp send the same message, so the customer never gets the old wording.
+    expect(copy).toBe(buildLocationWhatsAppMessage({ customerName: 'Sam Smith', locationLink: link, serviceType: 'fit', expiryHours: 2 }));
     expect(buildLocationWhatsAppMessage({ customerName: 'Sam', locationLink: link, serviceType: 'fit' })).toContain('🛞 Send your tyre size');
   });
 

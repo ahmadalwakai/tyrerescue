@@ -57,16 +57,16 @@ export type CreateAndAttachResult =
  * New account for the claim's email, attached to the booking, in one
  * statement. Nothing is written unless the booking is still in no account and
  * no account uses the email. The email was proven by the link, so the account
- * starts verified. The booking's phone is copied in: the caller has already
- * checked the claimer's number for a 'typed' claim.
+ * starts verified. The caller picks the account's phone (claimAccountPhone)
+ * and has already checked the claimer's number for a 'typed' claim.
  */
 export async function createAccountAndAttach(
   claim: BookingClaim,
-  input: { name: string; passwordHash: string },
+  input: { name: string; passwordHash: string; phone: string | null },
 ): Promise<CreateAndAttachResult> {
   const result = await db.execute<{ id: string }>(sql`
     WITH target AS MATERIALIZED (
-      SELECT id, NULLIF(btrim(customer_phone), '') AS phone FROM bookings
+      SELECT id, ${input.phone}::text AS phone FROM bookings
       WHERE id = ${claim.bookingId}::uuid AND upper(ref_number) = ${claim.refNumber} AND user_id IS NULL
       FOR UPDATE
     ), created AS (

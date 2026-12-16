@@ -44,7 +44,7 @@ export function bookingAccountClaim(data: BookingAccountClaimData): BrandedEmail
     <div class="info-box">
       <ul style="margin: 0; padding-left: 20px; color: #666666; font-size: 14px;">
         <li>This link works for 7 days.</li>${data.needsPhone ? `
-        <li>You will need the mobile number you booked with.</li>` : ''}
+        <li>You will need the mobile number you gave us for this booking.</li>` : ''}
         <li>If you did not ask for this, ignore this email. Nothing changes until the link is used.</li>
       </ul>
     </div>

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useSyncExternalStore } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import {
   Box,
@@ -18,6 +18,8 @@ import { colorTokens as c } from '@/lib/design-tokens';
 import { anim } from '@/lib/animations';
 import { trackBookingConversion } from '@/lib/analytics/gtag';
 import type { BookingConversionPayload } from '@/lib/analytics/booking-conversion';
+import type { SummaryPriceLines } from '@/lib/booking/success-summary';
+import { CUSTOMER_APP_STORE_ID } from '@/lib/app-store/types';
 import {
   BookingReference,
   CreateAccountCard,
@@ -33,6 +35,20 @@ const TRACKING_STATUSES = [
   'in_progress',
   'completed',
 ];
+
+/** A paid booking waits on this page for its driver: how often to look, and for how long. */
+const DRIVER_CHECK_MS = 20_000;
+const DRIVER_CHECK_FOR_MS = 6 * 60 * 60_000;
+const CLOSED_STATUSES = ['cancelled', 'cancelled_refund_pending', 'refunded', 'refunded_partial'];
+const CUSTOMER_APP_URL = `https://apps.apple.com/gb/app/tyre-rescue/id${CUSTOMER_APP_STORE_ID}`;
+const DRIVER_POPUP_SEEN_KEY = (refNumber: string) => `tr-driver-popup-seen:${refNumber}`;
+
+const DRIVER_HEADLINES: Record<string, string> = {
+  driver_assigned: 'Your driver has been assigned',
+  en_route: 'Your driver is on the way',
+  arrived: 'Your driver has arrived',
+  in_progress: 'Your driver is working on your car',
+};
 
 interface TyreDetail {
   brand: string;
@@ -57,7 +73,13 @@ interface BookingData {
   status: string;
   bookingType: 'emergency' | 'scheduled';
   serviceType: string;
+  /** "Emergency · Tyre replacement". */
+  serviceLabel: string;
   addressLine: string;
+  /** The address, or "Your shared location" with a map link for a GPS share. */
+  location: { text: string; mapsHref: string | null };
+  /** Fitting and call-out, and any discount; null shows tyres and totals only. */
+  priceLines: SummaryPriceLines | null;
   distanceMiles: number | null;
   customerName: string;
   customerEmail: string;
@@ -159,6 +181,52 @@ export function SuccessContent({ booking }: SuccessContentProps) {
     }, 3000);
     return () => clearInterval(interval);
   }, [isPaid, booking.status, router]);
+
+  // Paid emergency job waiting for a driver: keep looking, so the tracking
+  // button and the driver pop-up appear without the customer reloading. Only
+  // while the page is on screen, and again as soon as they come back to it,
+  // for up to DRIVER_CHECK_FOR_MS. A scheduled job gets its driver near the
+  // appointment, maybe days later: the page shows the pop-up when it is next
+  // opened instead.
+  const waitingForDriver = isPaid
+    && booking.bookingType === 'emergency'
+    && !isTrackingAvailable
+    && !CLOSED_STATUSES.includes(confirmedStatus);
+  useEffect(() => {
+    if (!waitingForDriver) return;
+    const startedAt = Date.now();
+    function look() {
+      if (Date.now() - startedAt > DRIVER_CHECK_FOR_MS) { stop(); return; }
+      if (document.visibilityState === 'visible') router.refresh();
+    }
+    const interval = setInterval(look, DRIVER_CHECK_MS);
+    function stop() {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', look);
+    }
+    document.addEventListener('visibilitychange', look);
+    return stop;
+  }, [waitingForDriver, router]);
+
+  // Once a driver is on the job: a pop-up with the booking number, tracking
+  // and the iPhone app, shown once per booking on this device.
+  const driverHeadline = isPaid ? DRIVER_HEADLINES[confirmedStatus] ?? null : null;
+  // The server renders it as seen, so the pop-up only ever opens in the browser.
+  const driverPopupSeen = useSyncExternalStore(
+    subscribeToStorage,
+    () => readDriverPopupSeen(booking.refNumber),
+    () => true,
+  );
+  const [driverPopupClosed, setDriverPopupClosed] = useState(false);
+  const driverPopupOpen = Boolean(driverHeadline) && !driverPopupSeen && !driverPopupClosed;
+  const closeDriverPopup = () => {
+    setDriverPopupClosed(true);
+    try {
+      localStorage.setItem(DRIVER_POPUP_SEEN_KEY(booking.refNumber), String(Date.now()));
+    } catch {
+      // Nothing to keep: it may show again on the next visit.
+    }
+  };
 
   useEffect(() => {
     if (!serverConversion) return;
@@ -397,7 +465,9 @@ export function SuccessContent({ booking }: SuccessContentProps) {
               etaMinutes={etaMinutes}
             />
             <Text fontSize="sm" color={c.muted} mt={2}>
-              A driver will be assigned shortly and head to your location
+              {driverHeadline
+                ? `${driverHeadline}. Tap Track Your Driver to follow them live.`
+                : 'A driver will be assigned shortly and head to your location'}
             </Text>
           </Box>
         )}
@@ -443,17 +513,24 @@ export function SuccessContent({ booking }: SuccessContentProps) {
             {/* Service Type */}
             <HStack justify="space-between" p={4} borderBottomWidth="1px" borderColor={c.border}>
               <Text color={c.muted}>Service Type</Text>
-              <Text fontWeight="500" textTransform="capitalize" color={c.text}>
-                {booking.bookingType} - {booking.serviceType}
+              <Text fontWeight="500" textAlign="right" color={c.text}>
+                {booking.serviceLabel}
               </Text>
             </HStack>
 
             {/* Location */}
             <HStack justify="space-between" p={4} borderBottomWidth="1px" borderColor={c.border}>
               <Text color={c.muted}>Location</Text>
-              <Text fontWeight="500" textAlign="right" maxW="60%" color={c.text}>
-                {booking.addressLine}
-              </Text>
+              <VStack gap={0} align="end" maxW="60%">
+                <Text fontWeight="500" textAlign="right" color={c.text}>
+                  {booking.location.text}
+                </Text>
+                {booking.location.mapsHref ? (
+                  <a href={booking.location.mapsHref} target="_blank" rel="noopener noreferrer" style={{ color: c.accent, fontSize: '14px', fontWeight: 600 }}>
+                    View on map
+                  </a>
+                ) : null}
+              </VStack>
             </HStack>
 
             {/* Tyres */}
@@ -480,11 +557,33 @@ export function SuccessContent({ booking }: SuccessContentProps) {
               </Box>
             )}
 
+            {/* Fitting and call-out, then any discount, so the rows add up to the total. */}
+            {booking.priceLines ? (
+              <HStack justify="space-between" p={4} borderBottomWidth="1px" borderColor={c.border}>
+                <Text color={c.muted}>Fitting &amp; call-out</Text>
+                <Text color={c.text}>{formatPrice(booking.priceLines.fittingAndCallout)}</Text>
+              </HStack>
+            ) : null}
+            {booking.priceLines && booking.priceLines.adjustment !== 0 ? (
+              <HStack justify="space-between" p={4} borderBottomWidth="1px" borderColor={c.border}>
+                <Text color={booking.priceLines.adjustment < 0 ? 'green.400' : c.muted}>
+                  {booking.priceLines.adjustment < 0 ? 'Discount' : 'Price adjustment'}
+                </Text>
+                <Text color={booking.priceLines.adjustment < 0 ? 'green.400' : c.text}>
+                  {booking.priceLines.adjustment < 0
+                    ? `−${formatPrice(Math.abs(booking.priceLines.adjustment))}`
+                    : `+${formatPrice(booking.priceLines.adjustment)}`}
+                </Text>
+              </HStack>
+            ) : null}
+
             {/* Pricing */}
-            <HStack justify="space-between" p={4} borderBottomWidth="1px" borderColor={c.border}>
-              <Text color={c.muted}>Subtotal</Text>
-              <Text color={c.text}>{formatPrice(booking.subtotal)}</Text>
-            </HStack>
+            {Math.abs(booking.subtotal - booking.totalAmount) > 0.005 || !booking.priceLines ? (
+              <HStack justify="space-between" p={4} borderBottomWidth="1px" borderColor={c.border}>
+                <Text color={c.muted}>Subtotal</Text>
+                <Text color={c.text}>{formatPrice(booking.subtotal)}</Text>
+              </HStack>
+            ) : null}
 
             <HStack justify="space-between" p={4} bg={isPaid ? c.accent : c.surface} borderTopWidth={isPaid ? '0' : '1px'} borderColor={c.border}>
               <Text fontWeight="600" color={isPaid ? c.bg : c.text}>
@@ -506,15 +605,22 @@ export function SuccessContent({ booking }: SuccessContentProps) {
               </Button>
             </Link>
           ) : (
-            <Button
-              variant="outline"
-              width="full"
-              size="lg"
-              disabled
-              style={{ color: '#ffffff' }}
-            >
-              Live Tracking - Available Once Driver Assigned
-            </Button>
+            <VStack gap={2} align="stretch">
+              <Button
+                variant="outline"
+                width="full"
+                size="lg"
+                disabled
+                style={{ color: '#ffffff' }}
+              >
+                Live Tracking - Available Once Driver Assigned
+              </Button>
+              {waitingForDriver ? (
+                <Text fontSize="xs" color={c.muted} textAlign="center">
+                  Keep this page open: it updates by itself when your driver is assigned.
+                </Text>
+              ) : null}
+            </VStack>
           )}
         </Box>
 
@@ -529,7 +635,105 @@ export function SuccessContent({ booking }: SuccessContentProps) {
         </VStack>
       </VStack>
       <FloatingWhatsAppButton refNumber={booking.refNumber} phone={brand.whatsappPhone} />
+      {driverPopupOpen && driverHeadline ? (
+        <DriverAssignedPopup
+          headline={driverHeadline}
+          refNumber={booking.refNumber}
+          trackingHref={trackingHref}
+          showApp={isIosDevice()}
+          onClose={closeDriverPopup}
+        />
+      ) : null}
     </Container>
+  );
+}
+
+function subscribeToStorage(onChange: () => void) {
+  window.addEventListener('storage', onChange);
+  return () => window.removeEventListener('storage', onChange);
+}
+
+function readDriverPopupSeen(refNumber: string): boolean {
+  try {
+    return Boolean(localStorage.getItem(DRIVER_POPUP_SEEN_KEY(refNumber)));
+  } catch {
+    return false;
+  }
+}
+
+/** The customer app is iPhone only. Called only in the browser (the pop-up never renders on the server). */
+function isIosDevice(): boolean {
+  return /iPhone|iPad|iPod/i.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
+/**
+ * Shown once a driver is on the job: the booking number to copy (the app
+ * asks for it), live tracking, and the customer iPhone app.
+ */
+function DriverAssignedPopup({ headline, refNumber, trackingHref, showApp, onClose }: {
+  headline: string;
+  refNumber: string;
+  trackingHref: string;
+  showApp: boolean;
+  onClose: () => void;
+}) {
+  return (
+    <Box
+      position="fixed"
+      inset="0"
+      zIndex={1500}
+      bg="rgba(9,9,11,0.72)"
+      backdropFilter="blur(10px)"
+      display="flex"
+      alignItems="center"
+      justifyContent="center"
+      px={4}
+      role="dialog"
+      aria-modal="true"
+      aria-label={headline}
+    >
+      <Box
+        w="full"
+        maxW="440px"
+        bg="linear-gradient(145deg, rgba(39,39,42,0.98), rgba(9,9,11,0.98))"
+        borderRadius="14px"
+        borderWidth="1px"
+        borderColor="rgba(249,115,22,0.38)"
+        boxShadow="0 28px 90px rgba(0,0,0,0.52)"
+        p={5}
+        style={anim.scaleIn('0.35s')}
+      >
+        <VStack gap={4} align="stretch">
+          <Box textAlign="center">
+            <Text fontSize="xl" fontWeight="800" color={c.text}>{headline}</Text>
+            <Text fontSize="sm" color={c.muted} mt={1}>Follow your driver live on the map.</Text>
+          </Box>
+          <BookingReference refNumber={refNumber} />
+          <Link href={trackingHref} onClick={onClose}>
+            <Button colorPalette="orange" width="full" size="lg">
+              Track Your Driver
+            </Button>
+          </Link>
+          {showApp ? (
+            <Box borderWidth="1px" borderColor={c.border} borderRadius="12px" p={4}>
+              <Text fontWeight="700" color={c.text}>Get the Tyre Rescue app</Text>
+              <Text fontSize="sm" color={c.muted} mt={1}>
+                The smoothest live tracking and updates. Open the app and enter your booking number.
+              </Text>
+              <a href={CUSTOMER_APP_URL} onClick={onClose} style={{ display: 'block', marginTop: '12px' }}>
+                <Button variant="outline" width="full" borderColor={c.border} color={c.text}>
+                  Download on the App Store
+                </Button>
+              </a>
+            </Box>
+          ) : null}
+          <Button variant="ghost" color={c.muted} onClick={onClose}>
+            Close
+          </Button>
+        </VStack>
+      </Box>
+    </Box>
   );
 }
 

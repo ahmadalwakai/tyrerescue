@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { authMobile } from '@/lib/auth';
 import { hashPassword } from '@/lib/password-hashing';
 import {
-  CLAIM_SUPPORT_PHONE, claimNameSchema, claimPasswordSchema, claimPhoneMatches, verifyBookingClaimToken,
+  CLAIM_SUPPORT_PHONE, claimAccountPhone, claimNameSchema, claimPasswordSchema, claimPhoneDigestMatches, claimPhoneMatches,
+  verifyBookingClaimToken,
 } from '@/lib/account/booking-claim';
 import { attachToExistingAccount, createAccountAndAttach, findClaimBooking } from '@/lib/account/booking-claim-store';
 import { looksMachineMadeName, MACHINE_NAME_MESSAGE } from '@/lib/security/signup-abuse';
@@ -69,10 +70,15 @@ export async function POST(request: Request) {
         logSecurityRejection({ req: request, reason: 'rate_limited', route: ROUTE, status: 429, routeKey: 'accountClaimBooking' });
         return rateLimitedResponse(perBooking);
       }
-      if (!claimPhoneMatches(phone, booking.customerPhone)) {
+      // A booking that had no real number: the one given with the email,
+      // which the link carries only as a keyed digest.
+      const phoneMatches = claim.phoneDigest
+        ? await claimPhoneDigestMatches(phone, claim.phoneDigest)
+        : claimPhoneMatches(phone, booking.customerPhone);
+      if (!phoneMatches) {
         logSecurityRejection({ req: request, reason: 'phone_mismatch', route: ROUTE, status: 400, routeKey: 'accountClaim' });
         return fail(400, 'PHONE_MISMATCH',
-          `That mobile number does not match booking ${booking.refNumber}. Enter the number you booked with, or call us on ${CLAIM_SUPPORT_PHONE}.`);
+          `That mobile number does not match booking ${booking.refNumber}. Enter the number you gave us for this booking, or call us on ${CLAIM_SUPPORT_PHONE}.`);
       }
     }
 
@@ -85,7 +91,10 @@ export async function POST(request: Request) {
       if (!checkedPassword.success) return fail(400, 'INVALID_INPUT', checkedPassword.error.issues[0].message);
 
       const passwordHash = await hashPassword(checkedPassword.data);
-      const created = await createAccountAndAttach(claim, { name: checkedName.data, passwordHash });
+      // The number just checked against the link when the booking had none,
+      // else the booking's own (never its all-zeros placeholder).
+      const accountPhone = claimAccountPhone(claim.phoneDigest ? phone : booking.customerPhone);
+      const created = await createAccountAndAttach(claim, { name: checkedName.data, passwordHash, phone: accountPhone });
       if (!created.ok) {
         if (created.reason === 'NOT_FOUND') return invalidLink();
         if (created.reason === 'ALREADY_LINKED') return alreadyLinked();

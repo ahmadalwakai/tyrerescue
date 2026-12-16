@@ -17,6 +17,7 @@ import { SuccessContent } from './SuccessContent';
 import { getBrandBySourceApp } from '@/lib/config/site';
 import { buildBookingConversionPayload } from '@/lib/analytics/booking-conversion';
 import { getBookingPaymentSummary, isPaymentFullySettledForInvoice } from '@/lib/payments/payment-summary';
+import { customerLocationLabel, serviceTypeLabel, summaryPriceLines } from '@/lib/booking/success-summary';
 
 export const dynamic = 'force-dynamic';
 
@@ -189,6 +190,16 @@ export default async function SuccessPage({ params, searchParams }: PageProps) {
   const greeting = greetingName(booking.customerName);
   const realEmail = validateRecipientEmail(booking.customerEmail);
 
+  const tyres = tyreDetails.map((t) => ({
+    brand: t.brand || '',
+    pattern: t.pattern || '',
+    sizeDisplay: t.sizeDisplay || '',
+    quantity: t.quantity,
+    unitPrice: t.unitPrice ? parseFloat(t.unitPrice) : 0,
+  }));
+  const subtotal = parseFloat(booking.subtotal);
+  const tyresTotal = tyres.reduce((sum, tyre) => sum + tyre.unitPrice * tyre.quantity, 0);
+
   // Transform booking data for client component
   const bookingData = {
     firstName: greeting === 'there' ? null : greeting,
@@ -201,24 +212,21 @@ export default async function SuccessPage({ params, searchParams }: PageProps) {
     status: booking.status,
     bookingType: booking.bookingType as 'emergency' | 'scheduled',
     serviceType: booking.serviceType,
+    serviceLabel: serviceTypeLabel(booking.bookingType, booking.serviceType),
     addressLine: booking.addressLine,
+    location: customerLocationLabel(booking.addressLine),
+    priceLines: summaryPriceLines(booking.priceSnapshot, tyresTotal, subtotal),
     distanceMiles: booking.distanceMiles ? parseFloat(booking.distanceMiles) : null,
     customerName: booking.customerName,
     customerEmail: booking.customerEmail,
     scheduledAt: booking.scheduledAt?.toISOString() || null,
     createdAt: booking.createdAt?.toISOString() || new Date().toISOString(),
-    subtotal: parseFloat(booking.subtotal),
+    subtotal,
     vatAmount: parseFloat(booking.vatAmount),
     totalAmount: parseFloat(booking.totalAmount),
     paymentSucceeded,
     conversion,
-    tyres: tyreDetails.map((t) => ({
-      brand: t.brand || '',
-      pattern: t.pattern || '',
-      sizeDisplay: t.sizeDisplay || '',
-      quantity: t.quantity,
-      unitPrice: t.unitPrice ? parseFloat(t.unitPrice) : 0,
-    })),
+    tyres,
   };
 
   return (

@@ -30,7 +30,8 @@ vi.mock('@/lib/email/resend', () => ({ createNotificationAndSend: (...args: unkn
 import { POST as requestLink } from '@/app/api/customer-booking/[ref]/account/route';
 import { POST as claimPost } from '@/app/api/account/claim/route';
 import {
-  BOOKING_CLAIM_LIFETIME_SECONDS, claimNamePrefill, claimPhoneMatches, maskEmail, signBookingClaimToken, verifyBookingClaimToken,
+  BOOKING_CLAIM_LIFETIME_SECONDS, claimAccountPhone, claimNamePrefill, claimPhoneDigest, claimPhoneDigestMatches, claimPhoneMatches,
+  maskEmail, signBookingClaimToken, verifyBookingClaimToken,
   type ClaimMode,
 } from '@/lib/account/booking-claim';
 import { attachToExistingAccount, resolveClaimView } from '@/lib/account/booking-claim-store';
@@ -186,6 +187,45 @@ describe('claim token', () => {
     expect(claimPhoneMatches(undefined, '07700900123')).toBe(false);
     expect(claimPhoneMatches('123', '123')).toBe(false);
     expect(claimPhoneMatches('07700900123', '')).toBe(false);
+    // The staff app's placeholder is never anyone's number.
+    expect(claimPhoneMatches('0000000000', '0000000000')).toBe(false);
+    expect(claimPhoneMatches('00000000', '00000000')).toBe(false);
+  });
+
+  it('signs only a keyed digest of a typed number, never the number', async () => {
+    const base = { bookingId: '11111111-1111-4111-8111-111111111111', refNumber: 'TYR-2026-ABC', email: 'a@gmail.com' };
+    const token = await signBookingClaimToken({ ...base, mode: 'typed', phone: ' 07700 900123 ' });
+    const digest = await claimPhoneDigest('07700900123');
+    expect(digest).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(await verifyBookingClaimToken(token)).toEqual({ ...base, mode: 'typed', phoneDigest: digest });
+    // Anyone holding the link can read its payload without the key: no number in it.
+    const payload = Buffer.from(token.split('.')[1], 'base64url').toString('utf8');
+    expect(payload.replace(/\D/g, '')).not.toContain('7700900123');
+    expect(payload).not.toMatch(/"p"/);
+    // The same number however it is written; a different one does not match.
+    for (const same of ['+44 7700 900123', '0044 (0)7700-900123', '07700900123']) {
+      expect(await claimPhoneDigestMatches(same, digest!)).toBe(true);
+    }
+    for (const other of ['07700900124', '', '0000000000', undefined]) {
+      expect(await claimPhoneDigestMatches(other, digest!)).toBe(false);
+    }
+    await expect(signBookingClaimToken({ ...base, mode: 'booking', phone: '07700900123' })).rejects.toThrow();
+    await expect(signBookingClaimToken({ ...base, mode: 'typed', phone: '0000000000' })).rejects.toThrow();
+    const key = new TextEncoder().encode(SECRET);
+    const forge = (claims: Record<string, unknown>) => new SignJWT({ purpose: 'booking_account_claim', refNumber: base.refNumber, email: base.email, ...claims })
+      .setProtectedHeader({ alg: 'HS256' }).setIssuer('tyrerescue').setAudience('booking-account-claim')
+      .setSubject(base.bookingId).setIssuedAt().setExpirationTime('1h').sign(key);
+    for (const claims of [
+      { m: 'booking', p: '07700900123' },
+      { m: 'typed', p: '07700900123' },
+      { m: 'typed', p: '0000000000' },
+      { m: 'booking', ph: digest },
+      { m: 'typed', ph: 'short' },
+      { m: 'typed', ph: 7700900123 },
+      { m: 'typed', ph: digest, p: '07700900123' },
+    ]) {
+      expect(await verifyBookingClaimToken(await forge(claims))).toBeNull();
+    }
   });
 });
 
@@ -225,7 +265,7 @@ describe('POST /api/customer-booking/[ref]/account', () => {
     expect(mail.html).toContain(`https://www.tyrerescue.uk/account/claim?token=`);
     expect(mail.html).not.toContain('1 Private Road');
     expect(await verifyBookingClaimToken(sentLinkToken())).toEqual({ bookingId: booking.id, refNumber: booking.refNumber, email: 'sam.smith@gmail.com', mode: 'booking' });
-    expect(mail.html).not.toContain('mobile number you booked with');
+    expect(mail.html).not.toContain('mobile number you gave us');
     expect(await allUsers()).toHaveLength(0);
     expect(await bookingOwner(booking.id)).toBeNull();
   });
@@ -248,8 +288,10 @@ describe('POST /api/customer-booking/[ref]/account', () => {
     const response = await askForLink(booking.refNumber, { email: '  New.Person@Outlook.COM ' }, await accessHeaders(booking));
     expect(await response.json()).toEqual({ sent: true, email: 'ne***@outlook.com' });
     expect(state.send.mock.calls[0][0].to).toBe('new.person@outlook.com');
-    expect(state.send.mock.calls[0][0].html).toContain('mobile number you booked with');
-    expect(await verifyBookingClaimToken(sentLinkToken())).toMatchObject({ email: 'new.person@outlook.com', mode: 'typed' });
+    expect(state.send.mock.calls[0][0].html).toContain('mobile number you gave us for this booking');
+    const signed = await verifyBookingClaimToken(sentLinkToken());
+    expect(signed).toMatchObject({ email: 'new.person@outlook.com', mode: 'typed' });
+    expect(signed).not.toHaveProperty('phoneDigest');
   });
 
   it.each<[string, { customerEmail?: string }, string | undefined, string | undefined]>([
@@ -287,12 +329,36 @@ describe('POST /api/customer-booking/[ref]/account', () => {
     expect(state.send).not.toHaveBeenCalled();
   });
 
-  it.each(['', '   ', 'none', '12345', '+44 12'])('sends no link for a placeholder booking without a usable phone (%j)', async (customerPhone) => {
-    const booking = await seedBooking({ customerEmail: 'phone-booking@tyrerescue.uk', customerPhone });
-    const response = await askForLink(booking.refNumber, { email: 'sam.smith@gmail.com' }, await accessHeaders(booking));
-    expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({ code: 'NOT_AVAILABLE', error: expect.stringContaining('0333 015 2519') });
-    expect(state.send).not.toHaveBeenCalled();
+  it.each(['', '   ', 'none', '12345', '+44 12', '0000000000', '00000000'])(
+    'asks a booking with no usable phone (%j) for a mobile number next to the email', async (customerPhone) => {
+      const booking = await seedBooking({ customerEmail: 'phone-booking@tyrerescue.uk', customerPhone });
+      const headers = await accessHeaders(booking);
+      const first = await askForLink(booking.refNumber, {}, headers);
+      expect(first.status).toBe(400);
+      expect(await first.json()).toMatchObject({ code: 'INVALID_EMAIL', needsPhone: true });
+      for (const phone of [undefined, '', '0123', '0000000000', 7700900123]) {
+        _resetRateLimitForTests(); // 5 asks an hour per caller and booking
+        const response = await askForLink(booking.refNumber, { email: 'sam.smith@gmail.com', phone }, headers);
+        expect(response.status).toBe(400);
+        expect(await response.json()).toMatchObject({ code: 'INVALID_PHONE', needsPhone: true });
+      }
+      expect(state.send).not.toHaveBeenCalled();
+    });
+
+  it('signs the number typed into the link for a booking with no number', async () => {
+    const booking = await seedBooking({ customerEmail: 'phone-booking@tyrerescue.uk', customerPhone: '0000000000' });
+    const response = await askForLink(booking.refNumber, { email: 'sam.smith@gmail.com', phone: '07700 900456' }, await accessHeaders(booking));
+    expect(await response.json()).toEqual({ sent: true, email: 'sa***@gmail.com' });
+    expect(state.send.mock.calls[0][0].html).toContain('mobile number you gave us for this booking');
+    expect(await verifyBookingClaimToken(sentLinkToken())).toMatchObject({
+      email: 'sam.smith@gmail.com', mode: 'typed', phoneDigest: await claimPhoneDigest('07700 900456'),
+    });
+  });
+
+  it('does not ask a booking with a real number for another one', async () => {
+    const booking = await seedBooking({ customerEmail: 'phone-booking@tyrerescue.uk' });
+    const response = await askForLink(booking.refNumber, {}, await accessHeaders(booking));
+    expect(await response.json()).toMatchObject({ code: 'INVALID_EMAIL', needsPhone: false });
   });
 
   it('refuses a booking already in an account, even for its owner', async () => {
@@ -515,6 +581,52 @@ describe('POST /api/account/claim: link sent to a typed address', () => {
     expect(await bookingOwner(booking.id)).toBeNull();
     expect((await claim({ token, phone: '+447700900123' })).status).toBe(200);
     expect(await bookingOwner(booking.id)).toBe(user.id);
+  });
+
+  it('checks the number signed into the link when the booking had none, and gives it to the account', async () => {
+    const booking = await seedBooking({ ...placeholder, customerPhone: '0000000000' });
+    const token = await signBookingClaimToken({
+      bookingId: booking.id, refNumber: booking.refNumber, email: 'typed.person@gmail.com', mode: 'typed', phone: '07700 900456',
+    });
+    for (const phone of ['0000000000', '07700900123', '']) {
+      const response = await claim({ token, name: 'Sam Smith', password: 'NewPass123', phone });
+      expect((await response.json()).code).toBe('PHONE_MISMATCH');
+    }
+    expect(await allUsers()).toHaveLength(0);
+    const response = await claim({ token, name: 'Sam Smith', password: 'NewPass123', phone: '+44 7700 900456' });
+    expect(response.status).toBe(200);
+    const [user] = await allUsers();
+    // The number just checked, as the customer wrote it.
+    expect(user).toMatchObject({ email: 'typed.person@gmail.com', phone: '+44 7700 900456' });
+    expect(await bookingOwner(booking.id)).toBe(user.id);
+  });
+
+  it.each(['0000000000', '000 000 0000', '00000-000000', '+44 0000000000'])(
+    'never copies the placeholder number %s into a new account', async (customerPhone) => {
+      const booking = await seedBooking({ customerPhone });
+      const token = await signBookingClaimToken({ bookingId: booking.id, refNumber: booking.refNumber, email: 'sam.smith@gmail.com', mode: 'booking' });
+      expect((await claim({ token, name: 'Sam Smith', password: 'NewPass123' })).status).toBe(200);
+      const [user] = await allUsers();
+      expect(user.phone).toBeNull();
+    });
+
+  it('creates the account when the number typed is longer than the phone column', async () => {
+    const booking = await seedBooking({ ...placeholder, customerPhone: '0000000000' });
+    const token = await signBookingClaimToken({
+      bookingId: booking.id, refNumber: booking.refNumber, email: 'typed.person@gmail.com', mode: 'typed', phone: '07700 900456',
+    });
+    const response = await claim({ token, name: 'Sam Smith', password: 'NewPass123', phone: '0044 (0) 7700 900 456' });
+    expect(response.status).toBe(200);
+    const [user] = await allUsers();
+    expect(user.phone).toBe('004407700900456');
+  });
+
+  it('keeps an account phone within the column', () => {
+    expect(claimAccountPhone('07700 900123')).toBe('07700 900123');
+    expect(claimAccountPhone('0044 (0) 7700 900 123')).toBe('004407700900123');
+    expect(claimAccountPhone('+44 (0) 7700 - 900 - 123 ext')).toBe('+4407700900123');
+    expect(claimAccountPhone(`${'1'.repeat(25)}`)).toBeNull();
+    for (const none of ['000 000 0000', '+44 0000000000', '', null, undefined]) expect(claimAccountPhone(none)).toBeNull();
   });
 
   it('does not need the phone for a link sent to the booking\'s own address', async () => {

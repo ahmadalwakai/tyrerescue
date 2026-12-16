@@ -44,7 +44,7 @@ function ErrorBox({ message }: { message: string }) {
 function PhoneField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   return (
     <Field.Root>
-      <Field.Label>Mobile number you booked with</Field.Label>
+      <Field.Label>Your mobile number</Field.Label>
       <Input
         {...inputProps}
         type="tel"
@@ -55,7 +55,7 @@ function PhoneField({ value, onChange }: { value: string; onChange: (value: stri
         autoComplete="tel"
         required
       />
-      <Text fontSize="xs" color={c.muted} mt={1}>So we know this booking is yours.</Text>
+      <Text fontSize="xs" color={c.muted} mt={1}>The one you gave us for this booking, so we know it is yours.</Text>
     </Field.Root>
   );
 }

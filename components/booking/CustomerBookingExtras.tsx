@@ -152,27 +152,39 @@ type AccountState =
 /**
  * One tap: the server emails a link to the booking's address (or the one
  * typed), and the booking joins the account only when that link is used.
+ * A booking taken without the customer's email or number asks for both.
  */
 export function CreateAccountCard({ booking }: { booking: CustomerBookingAccess }) {
   const [state, setState] = useState<AccountState>({ kind: 'idle' });
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  // Set once the server says this booking has no number to check against.
+  const [askPhone, setAskPhone] = useState(false);
 
-  async function request(withEmail: string | null) {
+  async function request(withEmail: string | null, withPhone: string | null) {
     setState({ kind: 'sending', withEmail: withEmail !== null });
     try {
       const res = await fetch(`/api/customer-booking/${encodeURIComponent(booking.refNumber)}/account`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-booking-access': booking.accessToken },
-        body: JSON.stringify(withEmail ? { email: withEmail } : {}),
+        body: JSON.stringify({ ...(withEmail ? { email: withEmail } : {}), ...(withPhone ? { phone: withPhone } : {}) }),
       });
-      const payload = await res.json().catch(() => null) as { sent?: unknown; email?: unknown; code?: unknown; error?: unknown } | null;
+      const payload = await res.json().catch(() => null) as {
+        sent?: unknown; email?: unknown; code?: unknown; error?: unknown; needsPhone?: unknown;
+      } | null;
       if (res.ok && payload?.sent === true) {
         setState({ kind: 'sent', email: typeof payload.email === 'string' ? payload.email : withEmail ?? 'your email' });
         return;
       }
       if (payload?.code === 'ALREADY_LINKED') { setState({ kind: 'linked' }); return; }
-      if (payload?.code === 'INVALID_EMAIL') {
-        setState({ kind: 'needs_email', message: withEmail ? 'Please check the email address.' : null });
+      if (payload?.code === 'INVALID_EMAIL' || payload?.code === 'INVALID_PHONE') {
+        const needsPhone = payload.needsPhone === true;
+        setAskPhone(needsPhone);
+        // The first tap sends nothing: no message, just the fields.
+        const message = payload.code === 'INVALID_PHONE'
+          ? (withPhone ? 'Please check the mobile number.' : null)
+          : (withEmail ? 'Please check the email address.' : null);
+        setState({ kind: 'needs_email', message });
         return;
       }
       const message = res.status === 404
@@ -184,6 +196,7 @@ export function CreateAccountCard({ booking }: { booking: CustomerBookingAccess 
     }
   }
   const showEmail = state.kind === 'needs_email' || ((state.kind === 'error' || state.kind === 'sending') && state.withEmail);
+  const showPhone = showEmail && askPhone;
 
   return (
     <Box w="100%" bg="linear-gradient(135deg, rgba(249,115,22,0.12), rgba(24,24,27,1) 60%)" border="1px solid #3F3F46" borderRadius="14px" p={5} textAlign="left">
@@ -223,6 +236,25 @@ export function CreateAccountCard({ booking }: { booking: CustomerBookingAccess 
                 borderRadius="10px"
                 aria-label="Email address"
               />
+              {showPhone ? (
+                <Input
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  placeholder="Mobile number, 07..."
+                  value={phone}
+                  onChange={(event) => setPhone(event.target.value)}
+                  bg="#09090B"
+                  borderColor="#3F3F46"
+                  color="#FAFAFA"
+                  h="48px"
+                  borderRadius="10px"
+                  aria-label="Mobile number"
+                />
+              ) : null}
+              {showPhone ? (
+                <Text color="#A1A1AA" fontSize="xs">We&apos;ll ask for this number again when you open the email link, so only you can add this booking.</Text>
+              ) : null}
               {state.kind === 'needs_email' && state.message ? <Text color="red.300" fontSize="sm">{state.message}</Text> : null}
             </>
           ) : null}
@@ -235,8 +267,8 @@ export function CreateAccountCard({ booking }: { booking: CustomerBookingAccess 
             borderRadius="10px"
             _hover={{ bg: '#EA580C' }}
             loading={state.kind === 'sending'}
-            disabled={state.kind === 'sending' || (showEmail && !email.trim())}
-            onClick={() => { void request(showEmail ? email.trim() : null); }}
+            disabled={state.kind === 'sending' || (showEmail && !email.trim()) || (showPhone && !phone.trim())}
+            onClick={() => { void request(showEmail ? email.trim() : null, showPhone ? phone.trim() : null); }}
           >
             Create my account
           </Button>
