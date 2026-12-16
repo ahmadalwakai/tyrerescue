@@ -1,0 +1,12 @@
+{
+  "version": "1.0.32",
+  "buildNumber": "76",
+  "bundleIdentifier": "uk.tyrerescue.assistedchat",
+  "teamId": "BXK52CMHR2",
+  "appStoreAppId": "6786223270",
+  "sourceManifestSha256": "5465e960c8561ac2c521c7c8b4c5f11c227ed79b28f731182b35c8871d534729",
+  "sourceFiles": 399,
+  "packageLockSha256": "dcda8d243305009080bad6c3fc5a3e22f0a311103adc58ef984c274b391f6055",
+  "externalNotificationSoundSha256": "0479a7f42bbb815ba38f824c9b619fd70ace09ea381aa4c80ea692b723628ea2",
+  "locationSharedSoundSha256": "e3c4e12d50939a90f88f6418fd8df03ae5b7a9d864c77be9864f9b5d2782335d"
+}
