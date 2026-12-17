@@ -74,6 +74,11 @@ export function mobileWhisperNcco(
   ];
 }
 
+/** An iPhone that answered after the call was taken, ended, or went to voicemail. */
+export function callOverNcco(): Ncco {
+  return [{ action: 'talk', text: 'This call has already been answered, or it has ended.', ...VOICE }];
+}
+
 export function alreadyTakenNcco(): Ncco {
   return [{ action: 'talk', text: 'This call has already been answered, or the caller has gone. Goodbye.', ...VOICE }];
 }

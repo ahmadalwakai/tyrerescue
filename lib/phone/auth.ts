@@ -51,6 +51,26 @@ const PANEL_ACL = {
 
 export const PANEL_TOKEN_TTL_SECONDS = 8 * 60 * 60;
 
+/** Each admin in Assisted Chat is their own Vonage user, so we know who answered. */
+const STAFF_USER_PREFIX = 'staff-';
+
+export function staffUserName(userId: string): string {
+  return `${STAFF_USER_PREFIX}${userId.toLowerCase()}`;
+}
+
+/** The admin's user id behind a Vonage user name, or null for anyone else. */
+export function staffUserId(name: string | null | undefined): string | null {
+  const match = /^staff-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.exec(name ?? '');
+  return match ? match[1] : null;
+}
+
+export const STAFF_TOKEN_TTL_SECONDS = 60 * 60;
+
+/** Signs an admin's iPhone in to Vonage as that admin, for an hour (it signs in afresh per call). */
+export function createStaffUserJwt(config: PhoneConfig, userId: string, ttlSeconds = STAFF_TOKEN_TTL_SECONDS): Promise<string> {
+  return sign(config, ttlSeconds, { acl: PANEL_ACL }, staffUserName(userId));
+}
+
 /** Signs an admin browser in to Vonage as the panel user, for one working day. */
 export function createPanelUserJwt(config: PhoneConfig, ttlSeconds = PANEL_TOKEN_TTL_SECONDS): Promise<string> {
   return sign(config, ttlSeconds, { acl: PANEL_ACL }, PANEL_USER);

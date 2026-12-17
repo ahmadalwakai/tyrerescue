@@ -5,9 +5,10 @@ import { db } from '@/lib/db';
 
 export type CallDirection = 'inbound' | 'outbound';
 export type CallStatus = 'ringing' | 'answered' | 'completed' | 'voicemail' | 'missed' | 'failed';
-export type LegKind = 'panel' | 'mobile' | 'transfer' | 'callee';
+/** panel: the web panel; mobile: a staff SIM; app: the Assisted Chat iPhones; callee: a number the panel dialled. */
+export type LegKind = 'panel' | 'mobile' | 'app' | 'transfer' | 'callee';
 
-export const LEG_KINDS: readonly LegKind[] = ['panel', 'mobile', 'transfer', 'callee'];
+export const LEG_KINDS: readonly LegKind[] = ['panel', 'mobile', 'app', 'transfer', 'callee'];
 
 /** Leg states after which Vonage sends nothing more for that leg. */
 export const TERMINAL_LEG_STATUSES = new Set(['completed', 'busy', 'timeout', 'failed', 'rejected', 'unanswered', 'cancelled']);
@@ -263,7 +264,7 @@ export async function startVoicemailIfUnanswered(callId: string): Promise<{ call
     WHERE id = ${callId}::uuid AND direction = 'inbound' AND status = 'ringing' AND ended_at IS NULL
       AND NOT EXISTS (
         SELECT 1 FROM phone_call_legs
-        WHERE call_id = ${callId}::uuid AND kind IN ('panel', 'mobile') AND ended_at IS NULL
+        WHERE call_id = ${callId}::uuid AND kind IN ('panel', 'mobile', 'app') AND ended_at IS NULL
       )
     RETURNING caller_leg_uuid, from_number
   `);
@@ -292,6 +293,22 @@ function toRef(row: Row): CallRef {
     answeredBy: (row.answered_by as string | null) ?? null,
     ended: row.ended_at !== null && row.ended_at !== undefined,
   };
+}
+
+/** One of our legs by its Vonage uuid: how an iPhone's own leg is found from its events. */
+export async function findLegByUuid(legUuid: string): Promise<{ callId: string; slot: string; kind: LegKind; staffId: string | null } | null> {
+  const [row] = await rows<{ call_id: string; slot: string; kind: LegKind; staff_id: string | null }>(sql`
+    SELECT call_id, slot, kind, staff_id FROM phone_call_legs WHERE leg_uuid = ${legUuid} LIMIT 1
+  `);
+  return row ? { callId: String(row.call_id), slot: row.slot, kind: row.kind, staffId: row.staff_id } : null;
+}
+
+/** The iPhones stop ringing (ring time is up): unless someone took it, voicemail is next. */
+export async function endAppRing(callId: string): Promise<void> {
+  await db.execute(sql`
+    UPDATE phone_call_legs SET status = 'timeout', ended_at = clock_timestamp()
+    WHERE call_id = ${callId}::uuid AND slot = 'app' AND ended_at IS NULL
+  `);
 }
 
 export async function findCallByCallerLeg(legUuid: string): Promise<CallRef | null> {
@@ -475,6 +492,85 @@ export async function activeAnsweredCalls(): Promise<LiveCallItem[]> {
 }
 
 // ---------------------------------------------------------------------------
+// The Assisted Chat iPhones that ring for calls.
+
+export interface AppDevice {
+  id: string;
+  userId: string;
+  voipToken: string;
+  environment: 'production' | 'sandbox';
+}
+
+/** An iPhone's VoIP token, now belonging to whoever signed in on it last. */
+export async function registerAppDevice(input: {
+  userId: string;
+  voipToken: string;
+  environment: 'production' | 'sandbox';
+  deviceName: string | null;
+  appVersion: string | null;
+}): Promise<void> {
+  await db.execute(sql`
+    INSERT INTO phone_app_devices (user_id, voip_token, environment, device_name, app_version)
+    VALUES (${input.userId}::uuid, ${input.voipToken}, ${input.environment}, ${input.deviceName?.slice(0, 80) ?? null},
+      ${input.appVersion?.slice(0, 32) ?? null})
+    ON CONFLICT (voip_token) DO UPDATE SET
+      user_id = EXCLUDED.user_id, environment = EXCLUDED.environment, device_name = EXCLUDED.device_name,
+      app_version = EXCLUDED.app_version, updated_at = clock_timestamp(), disabled_at = NULL, disabled_reason = NULL
+  `);
+}
+
+/** Signed out on that iPhone: it stops ringing. */
+export async function removeAppDevice(userId: string, voipToken: string): Promise<boolean> {
+  const removed = await rows(sql`
+    DELETE FROM phone_app_devices WHERE user_id = ${userId}::uuid AND voip_token = ${voipToken} RETURNING id
+  `);
+  return removed.length === 1;
+}
+
+/** Apple says the token is no good (app deleted, or a token for another build). */
+export async function disableAppDevice(voipToken: string, reason: string): Promise<void> {
+  await db.execute(sql`
+    UPDATE phone_app_devices SET disabled_at = clock_timestamp(), disabled_reason = ${reason.slice(0, 40)}
+    WHERE voip_token = ${voipToken} AND disabled_at IS NULL
+  `);
+}
+
+/** iPhones to ring: registered by someone who is still an admin. Only one admin's when given. */
+export async function ringableAppDevices(userId?: string): Promise<AppDevice[]> {
+  const result = await rows<{ id: string; user_id: string; voip_token: string; environment: 'production' | 'sandbox' }>(sql`
+    SELECT d.id, d.user_id, d.voip_token, d.environment
+    FROM phone_app_devices d JOIN users u ON u.id = d.user_id
+    WHERE d.disabled_at IS NULL AND u.role = 'admin'
+      ${userId ? sql`AND d.user_id = ${userId}::uuid` : sql``}
+    ORDER BY d.updated_at DESC
+    LIMIT 25
+  `);
+  return result.map((row) => ({ id: String(row.id), userId: String(row.user_id), voipToken: row.voip_token, environment: row.environment }));
+}
+
+export async function markAppDevicesRang(deviceIds: string[]): Promise<void> {
+  for (const id of deviceIds) {
+    await db.execute(sql`UPDATE phone_app_devices SET last_rang_at = clock_timestamp() WHERE id = ${id}::uuid`);
+  }
+}
+
+export async function staffName(userId: string): Promise<string | null> {
+  const [row] = await rows<{ name: string | null }>(sql`SELECT name FROM users WHERE id = ${userId}::uuid`);
+  return row?.name?.trim() || null;
+}
+
+/** For the test page: is anything reaching the system at all. */
+export async function phoneLineSummary(): Promise<{ lastCallAt: string | null; callsToday: number; appDevices: number }> {
+  const [row] = await rows<{ last_call_at: unknown; calls_today: number | string; app_devices: number | string }>(sql`
+    SELECT
+      (SELECT max(started_at) FROM phone_calls) AS last_call_at,
+      (SELECT count(*) FROM phone_calls WHERE started_at >= date_trunc('day', clock_timestamp() AT TIME ZONE 'Europe/London') AT TIME ZONE 'Europe/London') AS calls_today,
+      (SELECT count(*) FROM phone_app_devices d JOIN users u ON u.id = d.user_id WHERE d.disabled_at IS NULL AND u.role = 'admin') AS app_devices
+  `);
+  return { lastCallAt: iso(row?.last_call_at), callsToday: Number(row?.calls_today ?? 0), appDevices: Number(row?.app_devices ?? 0) };
+}
+
+// ---------------------------------------------------------------------------
 // The sweep: calls a lost webhook or a failed Vonage request left hanging.
 
 /** Inbound calls still ringing well after every leg should have stopped. */
@@ -493,7 +589,7 @@ export async function closeRingLegs(callId: string): Promise<OpenLeg[]> {
   const result = await rows<{ slot: string; kind: LegKind; leg_uuid: string | null }>(sql`
     UPDATE phone_call_legs
     SET ended_at = clock_timestamp(), status = CASE WHEN status = 'creating' THEN 'not_started' ELSE status END
-    WHERE call_id = ${callId}::uuid AND kind IN ('panel', 'mobile') AND ended_at IS NULL
+    WHERE call_id = ${callId}::uuid AND kind IN ('panel', 'mobile', 'app') AND ended_at IS NULL
       AND EXISTS (SELECT 1 FROM phone_calls c WHERE c.id = ${callId}::uuid AND c.status = 'ringing' AND c.ended_at IS NULL)
     RETURNING slot, kind, leg_uuid
   `);

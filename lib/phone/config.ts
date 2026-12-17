@@ -12,7 +12,12 @@ import { SITE_URL } from '@/lib/config/site';
  * VONAGE_NUMBER           our number, e.g. 441312877618
  * VONAGE_API_BASE         optional, default https://api-eu.vonage.com (the app runs in eu-west)
  * PHONE_STAFF             "Ahmad=07700900123, Sam=+447700900456": who calls can go to
- * PHONE_RING_STAFF        which of them ring on every inbound call: names, "all" (default) or "none"
+ * PHONE_RING_STAFF        which of their SIMs also ring on every inbound call: names, "all" or
+ *                         "none" (default: calls ring the Assisted Chat iPhones and the panel)
+ * PHONE_APNS_KEY_ID / PHONE_APNS_TEAM_ID / PHONE_APNS_PRIVATE_KEY
+ *                         Apple push key for ringing the iPhones (VoIP push); falls back to
+ *                         the CUSTOMER_APNS_* key of the same Apple team
+ * PHONE_APP_BUNDLE_ID     optional, default uk.tyrerescue.assistedchat
  * PHONE_RING_SECONDS      how long to ring before voicemail, 10..60, default 25
  * PHONE_WEBHOOK_BASE_URL  optional, default the public site
  */
@@ -38,6 +43,8 @@ export interface PhoneConfig {
   ringSeconds: number;
   staff: PhoneStaff[];
   baseUrl: string;
+  /** The Assisted Chat app; its VoIP pushes go to "<bundle id>.voip". */
+  appBundleId: string;
 }
 
 const DEFAULT_RING_SECONDS = 25;
@@ -82,7 +89,7 @@ function slug(label: string): string {
 
 /** Parses PHONE_STAFF and PHONE_RING_STAFF. Entries that are not a UK number are dropped. */
 export function parseStaff(raw: string | undefined, ringRaw: string | undefined): PhoneStaff[] {
-  const ringValue = (ringRaw ?? 'all').trim().toLowerCase();
+  const ringValue = (ringRaw ?? 'none').trim().toLowerCase();
   const ringNames = new Set(ringValue.split(',').map((name) => name.trim()).filter(Boolean));
   const staff: PhoneStaff[] = [];
   const ids = new Set<string>();
@@ -129,6 +136,9 @@ export function getPhoneConfig(env: NodeJS.ProcessEnv = process.env): PhoneConfi
     ringSeconds: parseRingSeconds(env.PHONE_RING_SECONDS),
     staff: parseStaff(env.PHONE_STAFF, env.PHONE_RING_STAFF),
     baseUrl: httpsBase(env.PHONE_WEBHOOK_BASE_URL, SITE_URL),
+    appBundleId: /^[a-z0-9.-]{3,100}$/i.test(env.PHONE_APP_BUNDLE_ID?.trim() ?? '')
+      ? env.PHONE_APP_BUNDLE_ID!.trim()
+      : 'uk.tyrerescue.assistedchat',
   };
 }
 

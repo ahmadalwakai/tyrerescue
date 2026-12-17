@@ -1,11 +1,13 @@
 import type { AdminOpsPushInput } from '@/lib/notifications/admin-ops-push';
+import { staffUserId } from './auth';
 import { PANEL_USER, formatUkNumber, isDiallableUkNumber, normaliseUkNumber, webhookUrl, type PhoneConfig } from './config';
 import {
-  agentJoinNcco, alreadyTakenNcco, callerWaitNcco, dialOutNcco, mobileWhisperNcco, rejectedDialNcco,
+  agentJoinNcco, alreadyTakenNcco, callOverNcco, callerWaitNcco, dialOutNcco, mobileWhisperNcco, rejectedDialNcco,
   voicemailNcco, type Ncco,
 } from './ncco';
 import * as store from './store';
 import { isGoneLeg, isRejected, type VoiceApi } from './vonage-api';
+import type { VoipPusher } from './voip-push';
 
 /**
  * What happens on each webhook from Vonage. The routes check the signature
@@ -21,6 +23,8 @@ export interface FlowDeps {
   defer: (task: () => Promise<void>) => void;
   /** Waits. Tests pass one that returns at once. */
   sleep?: (ms: number) => Promise<void>;
+  /** Rings the Assisted Chat iPhones; null when no Apple push key is set up. */
+  voip?: VoipPusher | null;
 }
 
 function wait(deps: FlowDeps, ms: number): Promise<void> {
@@ -53,7 +57,15 @@ export async function handleAnswer(deps: FlowDeps, body: Body): Promise<Ncco> {
   const legUuid = str(body.uuid);
   if (!legUuid) return [];
   const customData = (body.custom_data && typeof body.custom_data === 'object' ? body.custom_data : {}) as Body;
-  if (str(body.from_user) === PANEL_USER || customData.origin === 'panel') return dialFromPanel(deps, body, legUuid);
+  // One of ours calling out: the web panel, or an admin's iPhone. Vonage vouches
+  // for from_user, and only we hand out tokens for these users.
+  const fromUser = str(body.from_user);
+  const appUserId = staffUserId(fromUser);
+  if (appUserId) {
+    const join = str(customData.join);
+    return join ? joinFromApp(deps, legUuid, appUserId, join) : dialFromPanel(deps, body, legUuid);
+  }
+  if (fromUser === PANEL_USER) return dialFromPanel(deps, body, legUuid);
   return answerInbound(deps, body, legUuid);
 }
 
@@ -81,18 +93,83 @@ async function answerInbound(deps: FlowDeps, body: Body, legUuid: string): Promi
   // loop), and a number calling again and again rings the panel only.
   const repeating = from !== null && (await store.countRecentCallsFrom(from, REPEAT_WINDOW_SECONDS)) >= REPEAT_CALLS;
   const ringing = repeating ? [] : config.staff.filter((member) => member.rings && member.number !== fromNumber);
+  const devices = deps.voip ? await store.ringableAppDevices() : [];
   const slots: store.LegSlot[] = [
     { slot: 'panel', kind: 'panel' },
+    // All the iPhones ring together as one slot, ended by the ring timer.
+    ...(devices.length > 0 ? [{ slot: 'app', kind: 'app' as const }] : []),
     ...ringing.map((member) => ({ slot: `mobile:${member.id}`, kind: 'mobile' as const, staffId: member.id })),
   ];
   // Saved before anything rings, so the voicemail check counts every leg.
   await store.addLegSlots(call.id, slots);
 
   deps.defer(async () => {
-    await Promise.all(slots.map((slot) => ringLeg(deps, call.id, slot, from)));
+    await Promise.all(slots.map((slot) => (slot.kind === 'app'
+      ? ringApps(deps, call.id, from, devices)
+      : ringLeg(deps, call.id, slot, from))));
   });
 
   return callerWaitNcco(config, call.id);
+}
+
+/**
+ * Rings every admin's iPhone with a VoIP push, then, once the ring time is up,
+ * lets the call go to voicemail unless one of them (or the panel) took it.
+ */
+async function ringApps(deps: FlowDeps, callId: string, from: string | null, devices: store.AppDevice[]): Promise<void> {
+  let delivered = 0;
+  try {
+    const results = await deps.voip!.ring(devices, {
+      kind: 'call', callId, caller: callerLabel(from), callerNumber: normaliseUkNumber(from), ringSeconds: deps.config.ringSeconds,
+    });
+    for (const result of results) {
+      const device = devices.find((item) => item.id === result.deviceId);
+      if (result.dead && device) await store.disableAppDevice(device.voipToken, result.reason ?? 'dead');
+      if (!result.delivered) logFailure(`ringing an iPhone (${result.reason ?? 'unknown'})`, null);
+    }
+    const rang = results.filter((result) => result.delivered).map((result) => result.deviceId);
+    delivered = rang.length;
+    await store.markAppDevicesRang(rang);
+  } catch (error) {
+    logFailure('ringing the iPhones', error);
+  }
+  if (delivered > 0) await wait(deps, deps.config.ringSeconds * 1000);
+  await store.endAppRing(callId);
+  await sendToVoicemailIfUnanswered(deps, callId);
+}
+
+/**
+ * An admin answered on their iPhone: the app calls in as that admin and asks
+ * to join the waiting customer. First to answer takes the call.
+ */
+async function joinFromApp(deps: FlowDeps, legUuid: string, userId: string, callId: string): Promise<Ncco> {
+  const call = await store.findCall(callId);
+  if (!call || call.direction !== 'inbound' || call.ended) return callOverNcco();
+  // One slot per answering leg: a repeat of this webhook is the same slot, so it joins again.
+  const slot = `app:${userId}:${legUuid.slice(0, 12)}`;
+  await store.addLegSlots(call.id, [{ slot, kind: 'app', staffId: userId }]);
+  await store.setLegUuid(call.id, slot, legUuid);
+  const name = (await store.staffName(userId)) ?? 'Assisted Chat';
+  const steps = await takeCall(deps, call.id, slot, name);
+  return steps === ALREADY_TAKEN ? callOverNcco() : steps;
+}
+
+/** Rings only this admin's iPhones, with nobody on the line: checks the whole path to the call screen. */
+export async function sendTestRing(deps: FlowDeps, userId: string): Promise<{ devices: number; delivered: number; reasons: string[] }> {
+  const devices = deps.voip ? await store.ringableAppDevices(userId) : [];
+  if (!deps.voip || devices.length === 0) return { devices: devices.length, delivered: 0, reasons: [] };
+  const results = await deps.voip.ring(devices, {
+    kind: 'test', callId: `test-${Date.now()}`, caller: 'Tyre Rescue test call', callerNumber: null, ringSeconds: deps.config.ringSeconds,
+  });
+  for (const result of results) {
+    const device = devices.find((item) => item.id === result.deviceId);
+    if (result.dead && device) await store.disableAppDevice(device.voipToken, result.reason ?? 'dead');
+  }
+  return {
+    devices: devices.length,
+    delivered: results.filter((result) => result.delivered).length,
+    reasons: results.flatMap((result) => (result.reason ? [result.reason] : [])),
+  };
 }
 
 async function ringLeg(deps: FlowDeps, callId: string, slot: store.LegSlot, from: string | null): Promise<void> {
@@ -161,9 +238,11 @@ export async function handleLegAnswer(deps: FlowDeps, query: Query): Promise<Ncc
   return takeCall(deps, callId, slot, 'Office (panel)');
 }
 
+const ALREADY_TAKEN: Ncco = alreadyTakenNcco();
+
 async function takeCall(deps: FlowDeps, callId: string, slot: string, answeredBy: string): Promise<Ncco> {
-  if (!(await store.findCall(callId))) return alreadyTakenNcco();
-  if (!(await store.claimCall(callId, slot, answeredBy))) return alreadyTakenNcco();
+  if (!(await store.findCall(callId))) return ALREADY_TAKEN;
+  if (!(await store.claimCall(callId, slot, answeredBy))) return ALREADY_TAKEN;
   deps.defer(() => hangUpOtherLegs(deps, callId, slot));
   return agentJoinNcco(callId);
 }
@@ -205,6 +284,12 @@ export async function handleEvent(deps: FlowDeps, query: Query, body: Body): Pro
   if (!uuid || !store.TERMINAL_LEG_STATUSES.has(status)) return;
   let call = await store.findCallByCallerLeg(uuid);
   if (!call) {
+    // An admin's iPhone leg: it called in to join, so its events come here.
+    const leg = await store.findLegByUuid(uuid);
+    if (leg) {
+      await legEvent(deps, leg, uuid, status, body);
+      return;
+    }
     // The caller hung up while the answer webhook was still on its way (a slow
     // start). Saved as a missed call so that webhook, when it lands, rings nobody.
     const from = str(body.from);

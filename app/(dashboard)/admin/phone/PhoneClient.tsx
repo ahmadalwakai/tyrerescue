@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge, Box, Button, Flex, Heading, HStack, Input, Spinner, Text, VStack } from '@chakra-ui/react';
 import type { VonageClient } from '@vonage/client-sdk';
+import NextLink from 'next/link';
 import { colorTokens as c, inputProps } from '@/lib/design-tokens';
 
 type Connection = 'off' | 'connecting' | 'ready' | 'error';
@@ -385,7 +386,8 @@ export function PhoneClient() {
         <Box>
           <Heading size="lg" color={c.text}>Phone</Heading>
           <Text color={c.muted} mt={1}>
-            {info ? `Line ${info.number}. ` : ''}Calls ring here and on the staff mobiles together; after {info?.ringSeconds ?? 25} seconds they go to voicemail.
+            {info ? `Line ${info.number}. ` : ''}Calls ring here and on the Assisted Chat iPhones together; after {info?.ringSeconds ?? 25} seconds they go to voicemail.
+            {' '}<NextLink href="/admin/phone/test" style={{ color: c.accent }}>Test page</NextLink>
           </Text>
         </Box>
         <HStack gap={3}>

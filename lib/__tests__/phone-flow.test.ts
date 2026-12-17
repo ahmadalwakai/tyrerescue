@@ -10,10 +10,11 @@ const state = vi.hoisted(() => ({ execute: null as null | ((query: unknown) => P
 vi.mock('@/lib/db', () => ({ db: { execute: (query: unknown) => state.execute!(query) } }));
 
 import {
-  handleAnswer, handleEvent, handleInput, handleLegAnswer, handleRecording, handleTranscription, sweepStuckCalls,
-  transferToStaff, TransferError, transcriptText, type FlowDeps,
+  handleAnswer, handleEvent, handleInput, handleLegAnswer, handleRecording, handleTranscription, sendTestRing,
+  sweepStuckCalls, transferToStaff, TransferError, transcriptText, type FlowDeps,
 } from '@/lib/phone/flow';
-import { listCalls } from '@/lib/phone/store';
+import { listCalls, registerAppDevice } from '@/lib/phone/store';
+import type { VoipPayload } from '@/lib/phone/voip-push';
 import { VonageApiError, type CreateCallBody, type VoiceApi } from '@/lib/phone/vonage-api';
 
 let pg: PGlite;
@@ -26,6 +27,7 @@ const config: PhoneConfig = {
   apiBase: 'https://api-eu.vonage.com',
   ringSeconds: 25,
   baseUrl: 'https://www.tyrerescue.uk',
+  appBundleId: 'uk.tyrerescue.assistedchat',
   staff: [
     { id: 'ahmad', label: 'Ahmad', number: '447700900123', rings: true },
     { id: 'sam', label: 'Sam', number: '447700900456', rings: true },
@@ -50,6 +52,10 @@ interface Harness {
   transferTries: number;
   /** Legs Vonage no longer has. */
   goneLegs: Set<string>;
+  /** VoIP pushes sent to iPhones. */
+  rings: { tokens: string[]; payload: VoipPayload }[];
+  /** iPhone tokens Apple says are dead. */
+  deadTokens: Set<string>;
 }
 
 function harness(): Harness {
@@ -61,6 +67,8 @@ function harness(): Harness {
   const failFor = new Set<string>();
   const unclear = new Set<string>();
   const goneLegs = new Set<string>();
+  const rings: { tokens: string[]; payload: VoipPayload }[] = [];
+  const deadTokens = new Set<string>();
   let counter = 0;
   const h = { transferErrors: [] as number[], transferTries: 0 };
   const api: VoiceApi = {
@@ -87,6 +95,7 @@ function harness(): Harness {
     async fetchFile() {
       return new Response(JSON.stringify({ channels: [{ transcript: [{ sentence: 'Hi, flat tyre on the M8.' }, { sentence: 'Call me back.' }] }] }));
     },
+    async ensureUser() { /* not used by the flow */ },
   };
   return {
     deps: {
@@ -95,8 +104,19 @@ function harness(): Harness {
       push: async (input) => { pushes.push(input); },
       defer: (task) => { pending.push(task); },
       sleep: async () => undefined,
+      voip: {
+        async ring(devices, payload) {
+          rings.push({ tokens: devices.map((device) => device.voipToken), payload });
+          return devices.map((device) => ({
+            deviceId: device.id,
+            delivered: !deadTokens.has(device.voipToken),
+            dead: deadTokens.has(device.voipToken),
+            reason: deadTokens.has(device.voipToken) ? 'Unregistered' : null,
+          }));
+        },
+      },
     },
-    created, hungUp, transfers, pushes, failFor, unclear, goneLegs,
+    created, hungUp, transfers, pushes, failFor, unclear, goneLegs, rings, deadTokens,
     get transferErrors() { return h.transferErrors; },
     get transferTries() { return h.transferTries; },
     flush: async () => { while (pending.length) await pending.shift()!(); },
@@ -134,14 +154,36 @@ beforeAll(async () => {
   pg = new PGlite();
   const database = drizzle(pg);
   state.execute = (q) => database.execute(q as Parameters<typeof database.execute>[0]);
+  await pg.exec('CREATE TABLE users (id uuid PRIMARY KEY, name text NOT NULL, role text NOT NULL)');
   const migration = readFileSync(resolve('scripts/vonage-phone-calls.sql'), 'utf8');
+  const appMigration = readFileSync(resolve('scripts/vonage-phone-app.sql'), 'utf8');
+  // Both migrations must be safely repeatable.
   await pg.exec(migration);
-  // The migration must be safely repeatable.
   await pg.exec(migration);
+  await pg.exec(appMigration);
+  await pg.exec(appMigration);
 });
 
 beforeEach(async () => {
-  await pg.exec('DELETE FROM phone_call_legs; DELETE FROM phone_calls;');
+  await pg.exec('DELETE FROM phone_call_legs; DELETE FROM phone_calls; DELETE FROM phone_app_devices; DELETE FROM users;');
+});
+
+const ADMIN_A = 'aaaaaaaa-0000-4000-8000-000000000001';
+const ADMIN_B = 'bbbbbbbb-0000-4000-8000-000000000002';
+const CUSTOMER = 'cccccccc-0000-4000-8000-000000000003';
+const token = (char: string) => char.repeat(64);
+
+/** Ahmad and Sam are admins with Assisted Chat on an iPhone; a customer has a token too. */
+async function iphones() {
+  await pg.query(`INSERT INTO users (id, name, role) VALUES ($1, 'Ahmad', 'admin'), ($2, 'Sam', 'admin'), ($3, 'Customer', 'customer')`, [ADMIN_A, ADMIN_B, CUSTOMER]);
+  await registerAppDevice({ userId: ADMIN_A, voipToken: token('a'), environment: 'production', deviceName: 'Ahmad iPhone', appVersion: '1.0.34' });
+  await registerAppDevice({ userId: ADMIN_B, voipToken: token('b'), environment: 'production', deviceName: 'Sam iPhone', appVersion: '1.0.34' });
+  await registerAppDevice({ userId: CUSTOMER, voipToken: token('c'), environment: 'production', deviceName: null, appVersion: null });
+}
+
+/** What Vonage sends when an admin's iPhone calls in to join a waiting caller. */
+const appJoin = (userId: string, callId: string, uuid: string) => ({
+  uuid, conversation_uuid: `CON-${uuid}`, from_user: `staff-${userId}`, custom_data: { join: callId },
 });
 
 afterAll(async () => {
@@ -482,6 +524,96 @@ describe('the sweep', () => {
     await pg.query(`UPDATE phone_calls SET started_at = now() - interval '5 hours' WHERE id = $1`, [callId]);
     expect(await sweepStuckCalls(h.deps)).toEqual({ sentToVoicemail: 0, callersEnded: 0, closed: 1 });
     expect((await callRow(callId)).status).toBe('completed');
+  });
+});
+
+describe('the Assisted Chat iPhones', () => {
+  it('ring for admins only, and the call goes to whoever answers first', async () => {
+    const h = harness();
+    await iphones();
+    const { callId } = await ringInbound(h);
+    expect(h.rings).toHaveLength(1);
+    expect(h.rings[0].tokens.sort()).toEqual([token('a'), token('b')]);
+    expect(h.rings[0].payload).toMatchObject({ kind: 'call', callId, caller: '07911 123456', callerNumber: '447911123456', ringSeconds: 25 });
+
+    const join = await handleAnswer(h.deps, appJoin(ADMIN_A, callId, 'app-leg-a'));
+    expect(join).toEqual([{ action: 'conversation', name: `tr-${callId}`, startOnEnter: true, endOnExit: false }]);
+    expect(await callRow(callId)).toMatchObject({ status: 'answered', answered_by: 'Ahmad' });
+    await h.flush();
+    // The panel and the staff SIMs stop ringing.
+    expect(h.hungUp.sort()).toEqual(['leg-447700900123-2', 'leg-447700900456-3', 'leg-app-1'].sort());
+    // Vonage repeats Ahmad's webhook: he still joins. Sam is too late.
+    expect(await handleAnswer(h.deps, appJoin(ADMIN_A, callId, 'app-leg-a'))).toEqual(join);
+    expect(JSON.stringify(await handleAnswer(h.deps, appJoin(ADMIN_B, callId, 'app-leg-b')))).toContain('already been answered, or it has ended');
+
+    // Ahmad hangs up on his iPhone: the customer's leg ends too.
+    await handleEvent(h.deps, {}, { uuid: 'app-leg-a', status: 'completed', duration: '61', price: '0.005' });
+    expect(h.hungUp).toContain('caller-1');
+    expect(h.transfers).toHaveLength(0);
+  });
+
+  it('keep the customer ringing until the ring time is up, then voicemail', async () => {
+    const h = harness();
+    await iphones();
+    let release: () => void = () => undefined;
+    h.deps.sleep = () => new Promise((resolve) => { release = resolve; });
+    await handleAnswer(h.deps, inbound());
+    const ringing = h.flush();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const [panel, ahmad, sam] = h.created;
+    await legEvent(h, panel, 'leg-app-1', 'timeout');
+    await legEvent(h, ahmad, 'leg-447700900123-2', 'timeout');
+    await legEvent(h, sam, 'leg-447700900456-3', 'timeout');
+    // Every leg Vonage rang is over, but the iPhones are still ringing.
+    expect(h.transfers).toHaveLength(0);
+    release();
+    await ringing;
+    expect(h.transfers.map((item) => item.uuid)).toEqual(['caller-1']);
+  });
+
+  it('stop ringing an iPhone Apple says is gone', async () => {
+    const h = harness();
+    await iphones();
+    h.deadTokens.add(token('b'));
+    await ringInbound(h, 'caller-x');
+    await ringInbound(h, 'caller-y');
+    expect(h.rings.map((ring) => ring.tokens.length)).toEqual([2, 1]);
+  });
+
+  it('answering after the call went to voicemail does not join it', async () => {
+    const h = harness();
+    await iphones();
+    h.failFor.add('app');
+    h.failFor.add('447700900123');
+    h.failFor.add('447700900456');
+    const { callId } = await ringInbound(h);
+    expect((await callRow(callId)).status).toBe('voicemail');
+    expect(JSON.stringify(await handleAnswer(h.deps, appJoin(ADMIN_A, callId, 'app-late')))).toContain('or it has ended');
+  });
+
+  it('dial out from our number as the admin', async () => {
+    const h = harness();
+    await iphones();
+    const ncco = await handleAnswer(h.deps, { uuid: 'app-out', conversation_uuid: 'CON-o', from_user: `staff-${ADMIN_A}`, to: '07700 900999' });
+    expect(ncco[0]).toMatchObject({ action: 'connect', from: '441312877618', endpoint: [{ type: 'phone', number: '447700900999' }] });
+    expect(await callRow()).toMatchObject({ direction: 'outbound', to_number: '447700900999' });
+  });
+
+  it('test ring goes to that admin only, with nobody on the line', async () => {
+    const h = harness();
+    await iphones();
+    expect(await sendTestRing(h.deps, ADMIN_B)).toEqual({ devices: 1, delivered: 1, reasons: [] });
+    expect(h.rings[0]).toMatchObject({ tokens: [token('b')], payload: { kind: 'test', caller: 'Tyre Rescue test call' } });
+    expect(await callRow()).toBeUndefined();
+  });
+
+  it('are not rung without an Apple push key', async () => {
+    const h = harness();
+    await iphones();
+    h.deps.voip = null;
+    await ringInbound(h);
+    expect(h.rings).toHaveLength(0);
+    expect(h.created).toHaveLength(3);
   });
 });
 

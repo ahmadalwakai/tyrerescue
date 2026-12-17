@@ -12,6 +12,8 @@ export interface VoiceApi {
   transfer(legUuid: string, ncco: Ncco): Promise<void>;
   /** Downloads a recording or transcription Vonage made for us. */
   fetchFile(url: string): Promise<Response>;
+  /** Creates the Vonage user an app signs in as; one that already exists is fine. */
+  ensureUser(name: string, displayName: string): Promise<void>;
 }
 
 export type CallEndpoint = { type: 'phone'; number: string } | { type: 'app'; user: string };
@@ -88,6 +90,18 @@ export function vonageVoiceApi(config: PhoneConfig): VoiceApi {
         method: 'PUT',
         body: JSON.stringify({ action: 'transfer', destination: { type: 'ncco', ncco } }),
       });
+    },
+    async ensureUser(name, displayName) {
+      try {
+        await request('create user', '/v1/users', {
+          method: 'POST',
+          body: JSON.stringify({ name, display_name: displayName.slice(0, 60) }),
+        });
+      } catch (error) {
+        // 409: the user is already there, which is all we wanted.
+        if (error instanceof VonageApiError && error.status === 409) return;
+        throw error;
+      }
     },
     async fetchFile(url) {
       if (!isVonageApiUrl(url)) throw new VonageApiError(400, 'fetch file');

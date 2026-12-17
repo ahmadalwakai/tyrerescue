@@ -8,6 +8,7 @@ import {
 } from './flow';
 import { unavailableNcco, type Ncco } from './ncco';
 import { vonageVoiceApi } from './vonage-api';
+import { apnsVoipPusher } from './voip-push';
 
 export const VONAGE_HOOKS = ['answer', 'event', 'leg-answer', 'input', 'recording', 'transcription'] as const;
 export type VonageHook = (typeof VONAGE_HOOKS)[number];
@@ -20,6 +21,7 @@ export function productionDeps(config: PhoneConfig): FlowDeps {
     config,
     api: vonageVoiceApi(config),
     push: sendAdminOpsPush,
+    voip: apnsVoipPusher(config.appBundleId),
     defer: (task) => after(() => task().catch((error: unknown) => {
       console.error('[phone] background step failed', error instanceof Error ? error.message : 'unknown error');
     })),

@@ -52,6 +52,7 @@ beforeAll(async () => {
   vi.stubEnv('VONAGE_SIGNATURE_SECRET', SECRET);
   vi.stubEnv('VONAGE_NUMBER', '441312877618');
   vi.stubEnv('PHONE_STAFF', 'Ahmad=07700900123');
+  vi.stubEnv('PHONE_RING_STAFF', 'all');
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const headers = new Headers(init?.headers);
     fetchCalls.push({ url: String(input), body: init?.body ? JSON.parse(String(init.body)) : null, auth: headers.get('authorization') });
