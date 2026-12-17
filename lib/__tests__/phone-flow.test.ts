@@ -10,7 +10,7 @@ const state = vi.hoisted(() => ({ execute: null as null | ((query: unknown) => P
 vi.mock('@/lib/db', () => ({ db: { execute: (query: unknown) => state.execute!(query) } }));
 
 import {
-  appAnswering, handleAnswer, handleEvent, handleInput, handleLegAnswer, handleRecording, handleTranscription, sendTestRing,
+  appAnswering, clientCustomData, handleAnswer, handleEvent, handleInput, handleLegAnswer, handleRecording, handleTranscription, sendTestRing,
   sweepStuckCalls, transferToStaff, TransferError, transcriptText, type FlowDeps,
 } from '@/lib/phone/flow';
 import { listCalls, registerAppDevice } from '@/lib/phone/store';
@@ -187,9 +187,9 @@ async function iphones() {
   await registerAppDevice({ userId: CUSTOMER, deviceSessionId: null, voipToken: token('c'), environment: 'production', deviceName: null, appVersion: null });
 }
 
-/** What Vonage sends when an admin's iPhone calls in to join a waiting caller. */
+/** What Vonage sends when an admin's iPhone calls in to join a waiting caller: the app's data as a JSON string. */
 const appJoin = (userId: string, callId: string, uuid: string) => ({
-  uuid, conversation_uuid: `CON-${uuid}`, from_user: `staff-${userId}`, custom_data: { join: callId },
+  uuid, conversation_uuid: `CON-${uuid}`, from_user: `staff-${userId}`, custom_data: JSON.stringify({ join: callId }),
 });
 
 afterAll(async () => {
@@ -557,6 +557,46 @@ describe('the Assisted Chat iPhones', () => {
     await handleEvent(h.deps, {}, { uuid: 'app-leg-a', status: 'completed', duration: '61', price: '0.005' });
     expect(h.hungUp).toContain('caller-1');
     expect(h.transfers).toHaveLength(0);
+  });
+
+  it('join whether Vonage sends the app data as a JSON string or as an object', async () => {
+    expect(clientCustomData('{"join":"abc"}')).toEqual({ join: 'abc' });
+    expect(clientCustomData({ join: 'abc' })).toEqual({ join: 'abc' });
+    for (const junk of ['', 'join=abc', '{not json', '[1,2]', 42, null, undefined, ['x']]) expect(clientCustomData(junk)).toEqual({});
+    const h = harness();
+    await iphones();
+    const { callId } = await ringInbound(h);
+    const join = await handleAnswer(h.deps, { ...appJoin(ADMIN_A, callId, 'app-leg-a'), custom_data: { join: callId } });
+    expect(join[0]).toMatchObject({ action: 'conversation', name: `tr-${callId}` });
+    expect(await callRow(callId)).toMatchObject({ status: 'answered', answered_by: 'Ahmad' });
+  });
+
+  it('join the call they pressed Answer on even when the app data goes missing', async () => {
+    const h = harness();
+    await iphones();
+    const { callId } = await ringInbound(h);
+    expect(await appAnswering(callId, ADMIN_A)).toBe(true);
+    const bare = { uuid: 'app-leg-a', conversation_uuid: 'CON-a', from_user: `staff-${ADMIN_A}` };
+    const join = await handleAnswer(h.deps, bare);
+    expect(join[0]).toMatchObject({ action: 'conversation', name: `tr-${callId}`, startOnEnter: true });
+    expect(await callRow(callId)).toMatchObject({ status: 'answered', answered_by: 'Ahmad' });
+    // Vonage repeats that webhook: the same leg joins again.
+    expect(await handleAnswer(h.deps, bare)).toEqual(join);
+    // Sam never pressed Answer: a bare call from his iPhone dials nobody and joins nothing.
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    expect(JSON.stringify(await handleAnswer(h.deps, { uuid: 'app-leg-b', from_user: `staff-${ADMIN_B}` }))).toContain('cannot be called from here');
+    warn.mockRestore();
+    expect((await callRow(callId)).answered_by).toBe('Ahmad');
+  });
+
+  it('dial out from the iPhone as before: a number is never taken for a join', async () => {
+    const h = harness();
+    await iphones();
+    const { callId } = await ringInbound(h);
+    await appAnswering(callId, ADMIN_A);
+    const ncco = await handleAnswer(h.deps, { uuid: 'app-out', conversation_uuid: 'CON-o', from_user: `staff-${ADMIN_A}`, to: '07700 900999' });
+    expect(ncco[0]).toMatchObject({ action: 'connect', endpoint: [{ type: 'phone', number: '447700900999' }] });
+    expect((await callRow(callId)).status).toBe('ringing');
   });
 
   it('keep the customer ringing until the ring time is up, then voicemail', async () => {

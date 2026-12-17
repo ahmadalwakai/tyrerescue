@@ -46,6 +46,21 @@ function logFailure(what: string, error: unknown): void {
   console.error(`[phone] ${what} failed`, error instanceof Error ? error.message : 'unknown error');
 }
 
+/**
+ * What an app sent with its call (the Client SDK's serverCall data, less `to`).
+ * Vonage sends it as a JSON-encoded string; an object is taken as well.
+ */
+export function clientCustomData(value: unknown): Body {
+  if (value && typeof value === 'object' && !Array.isArray(value)) return value as Body;
+  if (typeof value !== 'string' || !value.trim().startsWith('{')) return {};
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Body : {};
+  } catch {
+    return {};
+  }
+}
+
 function callerLabel(number: string | null): string {
   return normaliseUkNumber(number) ? formatUkNumber(normaliseUkNumber(number)) : 'A withheld number';
 }
@@ -56,17 +71,31 @@ function callerLabel(number: string | null): string {
 export async function handleAnswer(deps: FlowDeps, body: Body): Promise<Ncco> {
   const legUuid = str(body.uuid);
   if (!legUuid) return [];
-  const customData = (body.custom_data && typeof body.custom_data === 'object' ? body.custom_data : {}) as Body;
+  const customData = clientCustomData(body.custom_data);
   // One of ours calling out: the web panel, or an admin's iPhone. Vonage vouches
   // for from_user, and only we hand out tokens for these users.
   const fromUser = str(body.from_user);
   const appUserId = staffUserId(fromUser);
   if (appUserId) {
-    const join = str(customData.join);
+    const join = str(customData.join) ?? (str(body.to) ? null : await answeringCall(legUuid, appUserId, body));
     return join ? joinFromApp(deps, legUuid, appUserId, join) : dialFromPanel(deps, body, legUuid);
   }
   if (fromUser === PANEL_USER) return dialFromPanel(deps, body, legUuid);
   return answerInbound(deps, body, legUuid);
+}
+
+/**
+ * An admin's iPhone calling in with no number and no call to join: the call
+ * that admin just pressed Answer on (or joined on this same leg before), so a
+ * join whose data went missing still reaches the customer.
+ */
+async function answeringCall(legUuid: string, userId: string, body: Body): Promise<string | null> {
+  const earlier = await store.findLegByUuid(legUuid);
+  const callId = earlier?.kind === 'app' ? earlier.callId : await store.answeringCallFor(userId);
+  if (!callId) {
+    console.warn('[phone] an iPhone call with no number and no call to join', typeof body.custom_data);
+  }
+  return callId;
 }
 
 async function answerInbound(deps: FlowDeps, body: Body, legUuid: string): Promise<Ncco> {

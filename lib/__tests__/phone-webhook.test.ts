@@ -47,6 +47,11 @@ beforeAll(async () => {
   const database = drizzle(pg);
   state.execute = (q) => database.execute(q as Parameters<typeof database.execute>[0]);
   await pg.exec(readFileSync(resolve('scripts/vonage-phone-calls.sql'), 'utf8'));
+  await pg.exec(`
+    CREATE TABLE users (id uuid PRIMARY KEY, name text NOT NULL, role text NOT NULL DEFAULT 'admin', email_verified boolean NOT NULL DEFAULT TRUE);
+    CREATE TABLE admin_device_sessions (id uuid PRIMARY KEY, user_id uuid NOT NULL, revoked_at timestamptz);
+  `);
+  await pg.exec(readFileSync(resolve('scripts/vonage-phone-app.sql'), 'utf8'));
   vi.stubEnv('VONAGE_APPLICATION_ID', APP_ID);
   vi.stubEnv('VONAGE_PRIVATE_KEY', privateKey);
   vi.stubEnv('VONAGE_SIGNATURE_SECRET', SECRET);
@@ -108,6 +113,18 @@ describe('Vonage voice webhooks', () => {
     expect((await ok.json())[0]).toMatchObject({ action: 'conversation', startOnEnter: true });
     // Let the "stop the other legs" step finish inside this test.
     await Promise.all(state.deferred);
+  });
+
+  it('reads the iPhone join request in the shape Vonage sends it (data as a JSON string)', async () => {
+    await call(await signed('answer', answer), 'answer');
+    await Promise.all(state.deferred);
+    const callId = String((await pg.query<{ id: string }>('SELECT id FROM phone_calls')).rows[0].id);
+    const join = { uuid: 'app-leg-1', conversation_uuid: 'CON-app', from_user: 'staff-aaaaaaaa-0000-4000-8000-000000000001', custom_data: JSON.stringify({ join: callId }) };
+    const response = await call(await signed('answer', join), 'answer');
+    expect(response.status).toBe(200);
+    expect((await response.json())[0]).toMatchObject({ action: 'conversation', name: `tr-${callId}`, startOnEnter: true });
+    await Promise.all(state.deferred);
+    expect((await pg.query('SELECT status FROM phone_calls WHERE id = $1', [callId])).rows[0]).toEqual({ status: 'answered' });
   });
 
   it('refuses anything not signed by Vonage, and rings nobody', async () => {

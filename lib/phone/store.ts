@@ -330,6 +330,18 @@ export async function hasAppAnswering(callId: string): Promise<boolean> {
   return result.length > 0;
 }
 
+/** The ringing call this admin pressed Answer on in the last minute, if any. */
+export async function answeringCallFor(userId: string): Promise<string | null> {
+  const [row] = await rows<{ call_id: string }>(sql`
+    SELECT l.call_id FROM phone_call_legs l JOIN phone_calls c ON c.id = l.call_id
+    WHERE l.slot = ${`answering:${userId}`} AND l.ended_at IS NULL
+      AND l.created_at > clock_timestamp() - interval '1 minute'
+      AND c.direction = 'inbound' AND c.status = 'ringing' AND c.ended_at IS NULL
+    ORDER BY l.created_at DESC LIMIT 1
+  `);
+  return row ? String(row.call_id) : null;
+}
+
 /** Ends the hold an Answer put on voicemail: one admin's, or everyone's. */
 export async function endAppAnswering(callId: string, userId?: string): Promise<void> {
   await db.execute(sql`
