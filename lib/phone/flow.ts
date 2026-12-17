@@ -583,7 +583,7 @@ export async function handleTranscription(deps: FlowDeps, query: Query, body: Bo
   await deps.push({
     kind: 'phone_voicemail',
     title: `Voicemail from ${callerLabel(call.from)}`,
-    body: `${pressed}${text ? `"${text}"` : 'No transcript. Listen to it in the admin panel, Phone.'}`,
+    body: `${pressed}${text ? `"${text}"` : 'No transcript. Listen to it in the app, Phone line.'}`,
     data: { callId: call.id },
   });
 }

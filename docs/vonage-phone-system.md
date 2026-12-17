@@ -98,7 +98,7 @@ ring, what is ready and what is not, and a "Ring my iPhone" button.
 | `scripts/vonage-phone-app.sql` | Table `phone_app_devices`, leg kind `app` (additive, repeatable) |
 | `scripts/vonage-phone-menu.sql` | Columns `phone_calls.department` and `rang_at` for the menu (additive, repeatable) |
 | `lib/phone/voip-push.ts` | VoIP pushes to the iPhones (APNs over HTTP/2) |
-| `app/api/mobile/admin/phone/line/*` | The app's API: device, session, status, test ring, calls |
+| `app/api/mobile/admin/phone/line/*` | The app's API: device, session, status, test ring, calls, voicemail audio (`calls/<id>/voicemail`, in the byte ranges the iPhone player asks for) |
 | `lib/phone/config.ts` | Settings from the environment, UK number rules |
 | `lib/phone/auth.ts` | Application JWTs, panel user JWT, webhook signature check |
 | `lib/phone/ncco.ts` | The call scripts (NCCOs) |
