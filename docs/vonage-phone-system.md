@@ -49,7 +49,7 @@ What keeps a caller from being stuck:
   voicemail that ran past 5 minutes or a customer left alone on an answered call for a
   minute, and closes any call still open after 4 hours.
 - Our own number calling in (a staff mobile that diverts to this line) is dropped, the phone
-  that is calling is never rung, and a number calling 3 times in 2 minutes rings the panel only.
+  that is calling is never rung, and a number calling 5 times in 2 minutes rings the panel only.
 
 From the panel: **Make a call** dials any UK landline, mobile or freephone number from
 0131 287 7618 (premium, personal and foreign numbers are refused). **Pass the call to**
@@ -63,7 +63,7 @@ then hang up. Every call is logged with who answered, how long, and what Vonage 
   Only admins ring, and an iPhone whose sign-in was revoked (Devices) stops ringing at once.
   An iPhone that has not allowed the microphone is not registered: the admin would answer
   and the customer would hear nothing.
-- A number calling 3 times in 2 minutes does not ring the iPhones.
+- A number calling 5 times in 2 minutes does not ring the iPhones.
 - A call sends each iPhone a VoIP push (`apns-push-type: voip`, topic
   `uk.tyrerescue.assistedchat.voip`, expires after the ring time). iOS wakes the app, which
   shows the call on the iPhone's own call screen (CallKit). Apple requires every VoIP push to

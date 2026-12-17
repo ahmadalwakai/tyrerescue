@@ -32,7 +32,9 @@ function wait(deps: FlowDeps, ms: number): Promise<void> {
 }
 
 /** A number that calls this often within two minutes rings the panel only. */
-const REPEAT_CALLS = 3;
+// A customer whose calls went unanswered may well call back a few times: only the
+// fifth call in two minutes from one number stops ringing the iPhones.
+const REPEAT_CALLS = 5;
 const REPEAT_WINDOW_SECONDS = 120;
 /** Longer than any ring leg can ring (ringing_timer), with room for late events. */
 const RING_GRACE_SECONDS = 20;

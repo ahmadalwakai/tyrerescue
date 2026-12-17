@@ -507,11 +507,11 @@ describe('the menu', () => {
   it('does not count a caller who hung up at the menu as calling again and again', async () => {
     const h = harness();
     await iphones();
-    for (const uuid of ['quit-1', 'quit-2', 'quit-3']) {
+    for (const uuid of ['quit-1', 'quit-2', 'quit-3', 'quit-4', 'quit-5']) {
       await handleAnswer(h.deps, inbound(uuid));
       await handleEvent(h.deps, {}, { uuid, status: 'completed', duration: '4' });
     }
-    await ringInbound(h, 'caller-4', '1');
+    await ringInbound(h, 'caller-6', '1');
     // Everyone rings: the panel, the iPhones and both staff mobiles.
     expect(h.created).toHaveLength(3);
     expect(h.rings).toHaveLength(1);
@@ -654,13 +654,13 @@ describe('when something goes wrong', () => {
 
   it('rings only the panel for a number calling again and again', async () => {
     const h = harness();
-    await callIn(h, inbound('again-1'));
-    await callIn(h, inbound('again-2'));
+    // A customer calling back up to four times in two minutes still rings everyone.
+    for (const uuid of ['again-1', 'again-2', 'again-3', 'again-4']) await callIn(h, inbound(uuid));
     await h.flush();
-    expect(h.created).toHaveLength(6);
-    await callIn(h, inbound('again-3'));
+    expect(h.created).toHaveLength(12);
+    await callIn(h, inbound('again-5'));
     await h.flush();
-    expect(h.created.slice(6).map((body) => body.to[0])).toEqual([{ type: 'app', user: 'office' }]);
+    expect(h.created.slice(12).map((body) => body.to[0])).toEqual([{ type: 'app', user: 'office' }]);
   });
 
   it('rings nobody for a caller who hung up before the call was saved', async () => {
@@ -948,10 +948,12 @@ describe('the Assisted Chat iPhones', () => {
   it('do not ring for a number calling again and again', async () => {
     const h = harness();
     await iphones();
-    await ringInbound(h, 'caller-1');
-    await ringInbound(h, 'caller-2');
-    await ringInbound(h, 'caller-3');
-    expect(h.rings).toHaveLength(2);
+    for (const uuid of ['caller-1', 'caller-2', 'caller-3']) await ringInbound(h, uuid);
+    // The third call in two minutes still rings: a customer calling back is not spam.
+    expect(h.rings).toHaveLength(3);
+    await ringInbound(h, 'caller-4');
+    await ringInbound(h, 'caller-5');
+    expect(h.rings).toHaveLength(4);
   });
 
   it('are not rung without an Apple push key', async () => {
