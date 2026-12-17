@@ -52,6 +52,7 @@ beforeAll(async () => {
     CREATE TABLE admin_device_sessions (id uuid PRIMARY KEY, user_id uuid NOT NULL, revoked_at timestamptz);
   `);
   await pg.exec(readFileSync(resolve('scripts/vonage-phone-app.sql'), 'utf8'));
+  await pg.exec(readFileSync(resolve('scripts/vonage-phone-menu.sql'), 'utf8'));
   vi.stubEnv('VONAGE_APPLICATION_ID', APP_ID);
   vi.stubEnv('VONAGE_PRIVATE_KEY', privateKey);
   vi.stubEnv('VONAGE_SIGNATURE_SECRET', SECRET);
@@ -81,12 +82,22 @@ afterAll(async () => {
 describe('Vonage voice webhooks', () => {
   const answer = { uuid: 'caller-1', conversation_uuid: 'CON-1', from: '447911123456', to: '441312877618' };
 
-  it('answers a signed call and rings the panel and staff through the EU API', async () => {
-    const response = await call(await signed('answer', answer), 'answer');
+  /** A caller rings in, hears the menu and presses a key, as Vonage would send it. */
+  async function callAndPress(key: string) {
+    const menu = await (await call(await signed('answer', answer), 'answer')).json() as Record<string, unknown>[];
+    const input = new URL((menu[1] as { eventUrl: string[] }).eventUrl[0]);
+    const response = await call(await signed('input', { uuid: 'caller-1', dtmf: { digits: key, timed_out: false } }, SECRET, input.search), 'input');
+    await Promise.all(state.deferred);
+    return { menu, response };
+  }
+
+  it('answers a signed call with the menu, then rings the panel and staff through the EU API', async () => {
+    const { menu, response } = await callAndPress('1');
+    expect(menu[0]).toMatchObject({ action: 'talk', bargeIn: true });
+    expect(menu[1]).toMatchObject({ action: 'input', type: ['dtmf'] });
     expect(response.status).toBe(200);
     const ncco = await response.json();
     expect(ncco[1]).toMatchObject({ action: 'conversation', startOnEnter: false });
-    await Promise.all(state.deferred);
     expect(fetchCalls).toHaveLength(2);
     expect(fetchCalls.every((item) => item.url === 'https://api-eu.vonage.com/v1/calls')).toBe(true);
     expect(fetchCalls.every((item) => item.auth?.startsWith('Bearer ey'))).toBe(true);
@@ -98,8 +109,7 @@ describe('Vonage voice webhooks', () => {
   });
 
   it('acts on the call, leg and staff in a webhook url only as we signed them', async () => {
-    await call(await signed('answer', answer), 'answer');
-    await Promise.all(state.deferred);
+    await callAndPress('3');
     const panel = fetchCalls.find((item) => (item.body as { to: { type: string }[] }).to[0].type === 'app')!;
     const legAnswer = new URL((panel.body as { answer_url: string[] }).answer_url[0]);
     expect(legAnswer.searchParams.get('sig')).toBeTruthy();
@@ -115,9 +125,39 @@ describe('Vonage voice webhooks', () => {
     await Promise.all(state.deferred);
   });
 
-  it('reads the iPhone join request in the shape Vonage sends it (data as a JSON string)', async () => {
-    await call(await signed('answer', answer), 'answer');
+  it('takes a menu key only for the call and step we signed', async () => {
+    const menu = await (await call(await signed('answer', answer), 'answer')).json() as { eventUrl?: string[] }[];
+    const input = new URL(menu[1].eventUrl![0]);
+    expect(input.searchParams.get('mode')).toBe('menu');
+    // Skipping straight to "put through" by changing the step: refused, and nothing rings.
+    const skipped = new URLSearchParams(input.search);
+    skipped.set('mode', 'menu-again');
+    const body = { uuid: 'caller-1', dtmf: { digits: '', timed_out: true } };
+    expect((await call(await signed('input', body, SECRET, `?${skipped}`), 'input')).status).toBe(401);
     await Promise.all(state.deferred);
+    expect(fetchCalls).toHaveLength(0);
+    expect((await pg.query('SELECT rang_at FROM phone_calls')).rows[0]).toEqual({ rang_at: null });
+  });
+
+  it('tells a caller at the menu to try again, rather than hang up on them, when the server fails', async () => {
+    const menu = await (await call(await signed('answer', answer), 'answer')).json() as { eventUrl?: string[] }[];
+    const input = new URL(menu[1].eventUrl![0]);
+    const working = state.execute;
+    state.execute = async () => { throw new Error('database unreachable'); };
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const response = await call(await signed('input', { uuid: 'caller-1', dtmf: { digits: '1', timed_out: false } }, SECRET, input.search), 'input');
+      expect(response.status).toBe(200);
+      expect(JSON.stringify(await response.json())).toContain('Sorry, we cannot take your call right now');
+    } finally {
+      state.execute = working;
+      errors.mockRestore();
+    }
+    expect(fetchCalls).toHaveLength(0);
+  });
+
+  it('reads the iPhone join request in the shape Vonage sends it (data as a JSON string)', async () => {
+    await callAndPress('1');
     const callId = String((await pg.query<{ id: string }>('SELECT id FROM phone_calls')).rows[0].id);
     const join = { uuid: 'app-leg-1', conversation_uuid: 'CON-app', from_user: 'staff-aaaaaaaa-0000-4000-8000-000000000001', custom_data: JSON.stringify({ join: callId }) };
     const response = await call(await signed('answer', join), 'answer');

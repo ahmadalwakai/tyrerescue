@@ -2,8 +2,8 @@ import type { AdminOpsPushInput } from '@/lib/notifications/admin-ops-push';
 import { staffUserId } from './auth';
 import { PANEL_USER, formatUkNumber, isDiallableUkNumber, normaliseUkNumber, webhookUrl, type PhoneConfig } from './config';
 import {
-  agentJoinNcco, alreadyTakenNcco, callOverNcco, callerWaitNcco, dialOutNcco, mobileWhisperNcco, rejectedDialNcco,
-  voicemailNcco, type Ncco,
+  DEPARTMENT_LABELS, MENU_WAIT_SECONDS, agentJoinNcco, alreadyTakenNcco, callOverNcco, callerWaitNcco, dialOutNcco,
+  menuDepartment, menuNcco, mobileWhisperNcco, rejectedDialNcco, voicemailNcco, type Department, type Ncco,
 } from './ncco';
 import * as store from './store';
 import { isGoneLeg, isRejected, type VoiceApi } from './vonage-api';
@@ -36,6 +36,11 @@ const REPEAT_CALLS = 3;
 const REPEAT_WINDOW_SECONDS = 120;
 /** Longer than any ring leg can ring (ringing_timer), with room for late events. */
 const RING_GRACE_SECONDS = 20;
+/**
+ * Longer than the menu can take: spoken twice (about 12 s each) with the wait
+ * for a key after each. A caller still at the menu after this is put right by the sweep.
+ */
+const MENU_LIMIT_SECONDS = 2 * (15 + MENU_WAIT_SECONDS) + 20;
 
 type Body = Record<string, unknown>;
 type Query = Record<string, string | undefined>;
@@ -63,6 +68,11 @@ export function clientCustomData(value: unknown): Body {
 
 function callerLabel(number: string | null): string {
   return normaliseUkNumber(number) ? formatUkNumber(normaliseUkNumber(number)) : 'A withheld number';
+}
+
+/** "07911 123456 (Emergency mobile fitting)": who called, and what they pressed. */
+function callerWithDepartment(number: string | null, department: Department | null): string {
+  return department ? `${callerLabel(number)} (${DEPARTMENT_LABELS[department]})` : callerLabel(number);
 }
 
 // ---------------------------------------------------------------------------
@@ -115,8 +125,39 @@ async function answerInbound(deps: FlowDeps, body: Body, legUuid: string): Promi
   });
   // The caller had already hung up by the time we got here.
   if (call.ended) return [];
-  // A repeated answer webhook must not ring everyone a second time.
-  if (!call.inserted) return callerWaitNcco(config, call.id);
+  // A repeated answer webhook: the caller heard nothing from the first, so the
+  // same again, and never ring everyone a second time.
+  if (!call.inserted && call.rang) return callerWaitNcco(config, call.id, call.department);
+  return menuNcco(config, call.id, false);
+}
+
+/**
+ * The caller pressed a key at the menu, or none. No key (or one not on the
+ * menu) hears it once more, then is put through anyway with no department.
+ */
+async function menuChoice(deps: FlowDeps, callId: string, again: boolean, body: Body): Promise<Ncco> {
+  const dtmf = (body.dtmf && typeof body.dtmf === 'object' ? body.dtmf : {}) as Body;
+  const department = menuDepartment(str(dtmf.digits));
+  if (!department && !again) {
+    const call = await store.findCall(callId);
+    if (!call || call.ended || call.direction !== 'inbound' || call.rang) return [];
+    return menuNcco(deps.config, callId, true);
+  }
+  return putThrough(deps, callId, department);
+}
+
+/** Rings our phones for a caller who has been through the menu, and keeps them waiting meanwhile. */
+async function putThrough(deps: FlowDeps, callId: string, department: Department | null): Promise<Ncco> {
+  const { config } = deps;
+  const started = await store.startRinging(callId, department);
+  if (!started) {
+    // A repeat of this webhook (the call is already ringing), or a caller who has gone.
+    const call = await store.findCall(callId);
+    if (!call || call.ended || call.direction !== 'inbound' || !call.rang) return [];
+    return call.status === 'ringing' || call.status === 'answered' ? callerWaitNcco(config, callId, call.department) : [];
+  }
+  const { from } = started;
+  const fromNumber = normaliseUkNumber(from);
 
   // Never ring the phone that is calling (a staff mobile diverting here would
   // loop), and a number calling again and again rings the panel only.
@@ -133,26 +174,29 @@ async function answerInbound(deps: FlowDeps, body: Body, legUuid: string): Promi
     ...ringing.map((member) => ({ slot: `mobile:${member.id}`, kind: 'mobile' as const, staffId: member.id })),
   ];
   // Saved before anything rings, so the voicemail check counts every leg.
-  await store.addLegSlots(call.id, slots);
+  await store.addLegSlots(callId, slots);
 
   deps.defer(async () => {
     await Promise.all(slots.map((slot) => (slot.kind === 'app'
-      ? ringApps(deps, call.id, from, devices)
-      : ringLeg(deps, call.id, slot, from))));
+      ? ringApps(deps, callId, from, devices, department)
+      : ringLeg(deps, callId, slot, from, department))));
   });
 
-  return callerWaitNcco(config, call.id);
+  return callerWaitNcco(config, callId, department);
 }
 
 /**
  * Rings every admin's iPhone with a VoIP push, then, once the ring time is up,
  * lets the call go to voicemail unless one of them (or the panel) took it.
  */
-async function ringApps(deps: FlowDeps, callId: string, from: string | null, devices: store.AppDevice[]): Promise<void> {
+async function ringApps(
+  deps: FlowDeps, callId: string, from: string | null, devices: store.AppDevice[], department: Department | null,
+): Promise<void> {
   let delivered = 0;
   try {
     const results = await deps.voip!.ring(devices, {
       kind: 'call', callId, caller: callerLabel(from), callerNumber: normaliseUkNumber(from), ringSeconds: deps.config.ringSeconds,
+      department,
     });
     for (const result of results) {
       const device = devices.find((item) => item.id === result.deviceId);
@@ -194,7 +238,7 @@ export async function appAnswering(callId: string, userId: string): Promise<bool
  */
 async function joinFromApp(deps: FlowDeps, legUuid: string, userId: string, callId: string): Promise<Ncco> {
   const call = await store.findCall(callId);
-  if (!call || call.direction !== 'inbound' || call.ended) return callOverNcco();
+  if (!call || call.direction !== 'inbound' || call.ended || !call.rang) return callOverNcco();
   // One slot per answering leg: a repeat of this webhook is the same slot, so it joins again.
   const slot = `app:${userId}:${legUuid.slice(0, 12)}`;
   await store.addLegSlots(call.id, [{ slot, kind: 'app', staffId: userId }]);
@@ -214,6 +258,7 @@ export async function sendTestRing(deps: FlowDeps, userId: string): Promise<{ de
   if (!deps.voip || devices.length === 0) return { devices: devices.length, delivered: 0, reasons: [] };
   const results = await deps.voip.ring(devices, {
     kind: 'test', callId: `test-${Date.now()}`, caller: 'Tyre Rescue test call', callerNumber: null, ringSeconds: deps.config.ringSeconds,
+    department: null,
   });
   for (const result of results) {
     const device = devices.find((item) => item.id === result.deviceId);
@@ -226,7 +271,9 @@ export async function sendTestRing(deps: FlowDeps, userId: string): Promise<{ de
   };
 }
 
-async function ringLeg(deps: FlowDeps, callId: string, slot: store.LegSlot, from: string | null): Promise<void> {
+async function ringLeg(
+  deps: FlowDeps, callId: string, slot: store.LegSlot, from: string | null, department: Department | null,
+): Promise<void> {
   const { config } = deps;
   const member = config.staff.find((item) => item.id === slot.staffId);
   if (slot.kind === 'mobile' && !member) {
@@ -246,7 +293,7 @@ async function ringLeg(deps: FlowDeps, callId: string, slot: store.LegSlot, from
       : await deps.api.createCall({
         to: [{ type: 'phone', number: member.number }],
         from: { type: 'phone', number: config.number },
-        ncco: mobileWhisperNcco(config, callId, member.id, from, 'ring'),
+        ncco: mobileWhisperNcco(config, callId, member.id, from, 'ring', department),
         event_url: [webhookUrl(config, 'event', { call: callId, slot: slot.slot, kind: slot.kind, staff: member.id })],
         ringing_timer: config.ringSeconds,
       });
@@ -306,6 +353,8 @@ async function takeCall(deps: FlowDeps, callId: string, slot: string, answeredBy
 
 export async function handleInput(deps: FlowDeps, query: Query, body: Body): Promise<Ncco> {
   const callId = query.call ?? '';
+  // The caller at the menu.
+  if (query.mode === 'menu' || query.mode === 'menu-again') return menuChoice(deps, callId, query.mode === 'menu-again', body);
   const staffId = query.staff ?? '';
   const member = deps.config.staff.find((item) => item.id === staffId);
   const dtmf = (body.dtmf && typeof body.dtmf === 'object' ? body.dtmf : {}) as Body;
@@ -370,7 +419,9 @@ export async function handleEvent(deps: FlowDeps, query: Query, body: Body): Pro
     await deps.push({
       kind: 'phone_missed',
       title: 'Missed call',
-      body: `${callerLabel(call.from)} hung up after ${finished.secondsRinging}s, before anyone answered.`,
+      body: finished.rang
+        ? `${callerWithDepartment(call.from, call.department)} hung up after ${finished.secondsRinging}s, before anyone answered.`
+        : `${callerLabel(call.from)} hung up at the menu, before choosing.`,
       data: { callId: call.id },
     });
   }
@@ -420,12 +471,12 @@ async function sendToVoicemailIfUnanswered(deps: FlowDeps, callId: string): Prom
   if (voicemail) await startVoicemail(deps, callId, voicemail);
 }
 
-async function startVoicemail(deps: FlowDeps, callId: string, voicemail: { callerLegUuid: string; from: string | null }): Promise<void> {
+async function startVoicemail(deps: FlowDeps, callId: string, voicemail: store.VoicemailStart): Promise<void> {
   const moved = await moveToVoicemail(deps, callId, voicemail.callerLegUuid);
   await deps.push({
     kind: 'phone_missed',
     title: 'Missed call',
-    body: `${callerLabel(voicemail.from)}: nobody answered${moved ? ', sent to voicemail' : ''}.`,
+    body: `${callerWithDepartment(voicemail.from, voicemail.department)}: nobody answered${moved ? ', sent to voicemail' : ''}.`,
     data: { callId },
   });
 }
@@ -526,10 +577,11 @@ export async function handleTranscription(deps: FlowDeps, query: Query, body: Bo
   await store.saveVoicemailTranscript(call.id, status, text);
   // Vonage may send this webhook more than once: one alert per message.
   if (!(await store.claimVoicemailAlert(call.id))) return;
+  const pressed = call.department ? `${DEPARTMENT_LABELS[call.department]}: ` : '';
   await deps.push({
     kind: 'phone_voicemail',
     title: `Voicemail from ${callerLabel(call.from)}`,
-    body: text ? `"${text}"` : 'No transcript. Listen to it in the admin panel, Phone.',
+    body: `${pressed}${text ? `"${text}"` : 'No transcript. Listen to it in the admin panel, Phone.'}`,
     data: { callId: call.id },
   });
 }
@@ -585,7 +637,7 @@ export async function sweepStuckCalls(deps: FlowDeps): Promise<SweepResult> {
   const result: SweepResult = { sentToVoicemail: 0, callersEnded: 0, closed: 0 };
 
   // Ringing for longer than any leg can ring: give up on the legs, go to voicemail.
-  for (const callId of await store.stuckRingingCallIds(deps.config.ringSeconds + RING_GRACE_SECONDS)) {
+  for (const callId of await store.stuckRingingCallIds(deps.config.ringSeconds + RING_GRACE_SECONDS, MENU_LIMIT_SECONDS)) {
     const legs = await store.closeRingLegs(callId);
     await Promise.all(legs.map((leg) => (leg.legUuid
       ? deps.api.hangup(leg.legUuid).catch((error) => logFailure('stopping a stuck leg', error))

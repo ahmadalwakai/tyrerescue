@@ -1,5 +1,6 @@
 import { connect, type ClientHttp2Session } from 'node:http2';
 import { importPKCS8, SignJWT } from 'jose';
+import type { Department } from './ncco';
 import type { AppDevice } from './store';
 
 /**
@@ -17,6 +18,8 @@ export interface VoipPayload {
   caller: string;
   callerNumber: string | null;
   ringSeconds: number;
+  /** What the caller pressed at the menu; the app shows it on the wheel. */
+  department: Department | null;
 }
 
 export interface VoipResult {

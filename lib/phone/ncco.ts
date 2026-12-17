@@ -5,7 +5,9 @@ import { formatUkNumber, normaliseUkNumber, webhookUrl, type PhoneConfig } from 
  * wait in a conversation, record, collect a key press.
  *
  * How an inbound call goes:
- *  - the caller waits in a conversation of their own, hearing a ringing tone;
+ *  - the caller hears the menu and presses 1, 2 or 3 (no key, twice: put
+ *    through anyway, with no department);
+ *  - then waits in a conversation of their own, hearing a ringing tone;
  *  - meanwhile the panel and the staff mobiles are rung, each on its own leg;
  *  - the panel joins on answer; a mobile hears who is calling and joins on 1
  *    (so a mobile's own voicemail can never take the call);
@@ -15,6 +17,35 @@ import { formatUkNumber, normaliseUkNumber, webhookUrl, type PhoneConfig } from 
 export type Ncco = Record<string, unknown>[];
 
 const VOICE = { language: 'en-GB', style: 0 } as const;
+
+/** What the caller chose at the menu. */
+export type Department = 'emergency' | 'garage' | 'enquiry';
+
+/** The key pressed at the menu, as a department; null for no key or any other key. */
+export function menuDepartment(digits: string | null): Department | null {
+  if (digits === '1') return 'emergency';
+  if (digits === '2') return 'garage';
+  if (digits === '3') return 'enquiry';
+  return null;
+}
+
+/** The same names the Assisted Chat app shows. */
+export const DEPARTMENT_LABELS: Readonly<Record<Department, string>> = {
+  emergency: 'Emergency mobile fitting',
+  garage: 'Garage appointment',
+  enquiry: 'General enquiry',
+};
+
+export function isDepartment(value: unknown): value is Department {
+  return value === 'emergency' || value === 'garage' || value === 'enquiry';
+}
+
+/** How long the menu waits for a key once it has finished speaking. */
+export const MENU_WAIT_SECONDS = 5;
+
+const MENU_OPTIONS = 'For emergency mobile tyre fitting, press 1. '
+  + 'To book an appointment at our garage, press 2. '
+  + 'For general enquiries, press 3.';
 
 export function conversationName(callId: string): string {
   return `tr-${callId}`;
@@ -30,10 +61,38 @@ export function spokenNumber(e164: string | null | undefined): string {
     .join(', ');
 }
 
-/** The customer: a short hello, then a ringing tone until someone joins. */
-export function callerWaitNcco(config: PhoneConfig, callId: string): Ncco {
+/**
+ * The customer, first: the menu. A key pressed while it speaks counts. The
+ * second time round says it did not catch a key.
+ */
+export function menuNcco(config: PhoneConfig, callId: string, again: boolean): Ncco {
   return [
-    { action: 'talk', text: 'Thanks for calling Tyre Rescue. Connecting you now.', ...VOICE },
+    {
+      action: 'talk',
+      text: again ? `Sorry, we did not catch that. ${MENU_OPTIONS}` : `Thanks for calling Tyre Rescue. ${MENU_OPTIONS}`,
+      bargeIn: true,
+      ...VOICE,
+    },
+    {
+      action: 'input',
+      type: ['dtmf'],
+      dtmf: { maxDigits: 1, timeOut: MENU_WAIT_SECONDS },
+      eventUrl: [webhookUrl(config, 'input', { call: callId, mode: again ? 'menu-again' : 'menu' })],
+      eventMethod: 'POST',
+    },
+  ];
+}
+
+function connectingText(department: Department | null): string {
+  if (department === 'emergency') return 'Connecting you to our emergency team now.';
+  if (department === 'garage') return 'Connecting you to the garage now.';
+  return 'Connecting you now.';
+}
+
+/** The customer, once they have chosen: a ringing tone until someone joins. */
+export function callerWaitNcco(config: PhoneConfig, callId: string, department: Department | null): Ncco {
+  return [
+    { action: 'talk', text: connectingText(department), ...VOICE },
     {
       action: 'conversation',
       name: conversationName(callId),
@@ -55,8 +114,12 @@ export function mobileWhisperNcco(
   staffId: string,
   callerNumber: string | null,
   mode: 'ring' | 'transfer',
+  department: Department | null = null,
 ): Ncco {
-  const intro = mode === 'transfer' ? 'Tyre Rescue. A call is being passed to you' : 'Tyre Rescue call';
+  const intro = mode === 'transfer' ? 'Tyre Rescue. A call is being passed to you'
+    : department === 'emergency' ? 'Tyre Rescue emergency call'
+      : department === 'garage' ? 'Tyre Rescue garage booking call'
+        : 'Tyre Rescue call';
   return [
     {
       action: 'talk',

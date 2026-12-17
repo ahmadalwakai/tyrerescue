@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
+import { isDepartment, type Department } from './ncco';
 
 /** Storage for the phone system: scripts/vonage-phone-calls.sql. */
 
@@ -37,21 +38,45 @@ function int(value: unknown): number | null {
   return parsed === null ? null : Math.max(0, Math.round(parsed));
 }
 
-/** A new call, or the one already made for this leg (Vonage may send the answer webhook twice). */
+/**
+ * A new call, or the one already made for this leg (Vonage may send the answer
+ * webhook twice). An inbound call starts at the menu: nothing rings yet.
+ */
 export async function createCall(input: {
   direction: CallDirection;
   callerLegUuid: string;
   conversationUuid: string | null;
   from: string | null;
   to: string | null;
-}): Promise<{ id: string; inserted: boolean; ended: boolean }> {
-  const [row] = await rows<{ id: string; inserted: boolean; ended: boolean }>(sql`
-    INSERT INTO phone_calls (direction, caller_leg_uuid, conversation_uuid, from_number, to_number)
-    VALUES (${input.direction}, ${input.callerLegUuid}, ${input.conversationUuid}, ${input.from}, ${input.to})
+}): Promise<{ id: string; inserted: boolean; ended: boolean; rang: boolean; department: Department | null }> {
+  const rangAt = input.direction === 'inbound' ? sql`NULL` : sql`clock_timestamp()`;
+  const [row] = await rows<{ id: string; inserted: boolean; ended: boolean; rang: boolean; department: string | null }>(sql`
+    INSERT INTO phone_calls (direction, caller_leg_uuid, conversation_uuid, from_number, to_number, rang_at)
+    VALUES (${input.direction}, ${input.callerLegUuid}, ${input.conversationUuid}, ${input.from}, ${input.to}, ${rangAt})
     ON CONFLICT (caller_leg_uuid) DO UPDATE SET updated_at = clock_timestamp()
-    RETURNING id, (xmax = 0) AS inserted, ended_at IS NOT NULL AS ended
+    RETURNING id, (xmax = 0) AS inserted, ended_at IS NOT NULL AS ended, rang_at IS NOT NULL AS rang, department
   `);
-  return { id: row.id, inserted: row.inserted === true, ended: row.ended === true };
+  return {
+    id: row.id,
+    inserted: row.inserted === true,
+    ended: row.ended === true,
+    rang: row.rang === true,
+    department: isDepartment(row.department) ? row.department : null,
+  };
+}
+
+/**
+ * The caller has chosen at the menu (or not, twice): our phones start ringing.
+ * Exactly once per call; null for a repeat, or a caller who has gone.
+ */
+export async function startRinging(callId: string, department: Department | null): Promise<{ from: string | null } | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(callId)) return null;
+  const [row] = await rows<{ from_number: string | null }>(sql`
+    UPDATE phone_calls SET rang_at = clock_timestamp(), department = ${department}, updated_at = clock_timestamp()
+    WHERE id = ${callId}::uuid AND direction = 'inbound' AND status = 'ringing' AND ended_at IS NULL AND rang_at IS NULL
+    RETURNING from_number
+  `);
+  return row ? { from: row.from_number } : null;
 }
 
 /**
@@ -69,21 +94,24 @@ export async function recordEarlyEnd(input: {
 }): Promise<boolean> {
   const inserted = await rows(sql`
     INSERT INTO phone_calls (direction, status, caller_leg_uuid, conversation_uuid, from_number, to_number,
-      ended_at, duration_seconds, price)
+      ended_at, duration_seconds, price, rang_at)
     VALUES ('inbound', 'missed', ${input.callerLegUuid}, ${input.conversationUuid}, ${input.from}, ${input.to},
-      clock_timestamp(), ${int(input.duration)}, ${num(input.price)})
+      clock_timestamp(), ${int(input.duration)}, ${num(input.price)}, NULL)
     ON CONFLICT (caller_leg_uuid) DO NOTHING
     RETURNING id
   `);
   return inserted.length === 1;
 }
 
-/** Calls from this number that started in the last few seconds, this one included. */
+/**
+ * Calls from this number that rang our phones in the last few seconds, this
+ * one included. Hanging up at the menu and calling again does not count.
+ */
 export async function countRecentCallsFrom(from: string, seconds: number): Promise<number> {
   const [row] = await rows<{ count: number | string }>(sql`
     SELECT count(*) AS count FROM phone_calls
-    WHERE direction = 'inbound' AND from_number = ${from}
-      AND started_at > clock_timestamp() - make_interval(secs => ${seconds})
+    WHERE direction = 'inbound' AND from_number = ${from} AND rang_at IS NOT NULL
+      AND rang_at > clock_timestamp() - make_interval(secs => ${seconds})
   `);
   return Number(row?.count ?? 0);
 }
@@ -200,7 +228,7 @@ export async function claimCall(callId: string, slot: string, answeredBy: string
       SET status = 'answered', answered_at = COALESCE(answered_at, clock_timestamp()),
         answered_by = COALESCE(answered_by, ${answeredBy.slice(0, 80)}),
         answered_slot = ${slot}, updated_at = clock_timestamp()
-      WHERE id = ${callId}::uuid AND ended_at IS NULL
+      WHERE id = ${callId}::uuid AND ended_at IS NULL AND rang_at IS NOT NULL
         AND (status = 'ringing' OR (status = 'answered' AND answered_slot = ${slot}))
       RETURNING id
     ), leg AS (
@@ -258,17 +286,29 @@ export async function hasOpenAgentLegs(callId: string): Promise<boolean> {
  * Once every rung leg has ended with nobody taking the call, the call goes to
  * voicemail. Exactly one caller of this wins; the rest get null.
  */
-export async function startVoicemailIfUnanswered(callId: string): Promise<{ callerLegUuid: string; from: string | null } | null> {
-  const [row] = await rows<{ caller_leg_uuid: string; from_number: string | null }>(sql`
+export interface VoicemailStart {
+  callerLegUuid: string;
+  from: string | null;
+  department: Department | null;
+}
+
+function toVoicemailStart(row: { caller_leg_uuid: string; from_number: string | null; department: string | null } | undefined): VoicemailStart | null {
+  return row
+    ? { callerLegUuid: row.caller_leg_uuid, from: row.from_number, department: isDepartment(row.department) ? row.department : null }
+    : null;
+}
+
+export async function startVoicemailIfUnanswered(callId: string): Promise<VoicemailStart | null> {
+  const [row] = await rows<{ caller_leg_uuid: string; from_number: string | null; department: string | null }>(sql`
     UPDATE phone_calls SET status = 'voicemail', voicemail_at = clock_timestamp(), updated_at = clock_timestamp()
     WHERE id = ${callId}::uuid AND direction = 'inbound' AND status = 'ringing' AND ended_at IS NULL
       AND NOT EXISTS (
         SELECT 1 FROM phone_call_legs
         WHERE call_id = ${callId}::uuid AND kind IN ('panel', 'mobile', 'app') AND ended_at IS NULL
       )
-    RETURNING caller_leg_uuid, from_number
+    RETURNING caller_leg_uuid, from_number, department
   `);
-  return row ? { callerLegUuid: row.caller_leg_uuid, from: row.from_number } : null;
+  return toVoicemailStart(row);
 }
 
 export interface CallRef {
@@ -280,6 +320,10 @@ export interface CallRef {
   to: string | null;
   answeredBy: string | null;
   ended: boolean;
+  /** What the caller pressed at the menu. */
+  department: Department | null;
+  /** Our phones have started ringing (false while the caller is at the menu). */
+  rang: boolean;
 }
 
 function toRef(row: Row): CallRef {
@@ -292,6 +336,8 @@ function toRef(row: Row): CallRef {
     to: (row.to_number as string | null) ?? null,
     answeredBy: (row.answered_by as string | null) ?? null,
     ended: row.ended_at !== null && row.ended_at !== undefined,
+    department: isDepartment(row.department) ? row.department : null,
+    rang: row.rang_at !== null && row.rang_at !== undefined,
   };
 }
 
@@ -312,7 +358,7 @@ export async function markAppAnswering(callId: string, userId: string): Promise<
   const result = await rows(sql`
     INSERT INTO phone_call_legs (call_id, slot, kind, staff_id, status)
     SELECT id, ${`answering:${userId}`}, 'app', ${userId}, 'answering' FROM phone_calls
-    WHERE id = ${callId}::uuid AND direction = 'inbound' AND status = 'ringing' AND ended_at IS NULL
+    WHERE id = ${callId}::uuid AND direction = 'inbound' AND status = 'ringing' AND ended_at IS NULL AND rang_at IS NOT NULL
     ON CONFLICT (call_id, slot) DO UPDATE SET status = phone_call_legs.status
     RETURNING call_id
   `);
@@ -355,15 +401,15 @@ export async function endAppAnswering(callId: string, userId?: string): Promise<
  * The admin who just took the call dropped within seconds (a failed join, a
  * lost signal): the customer goes to voicemail instead of being hung up on.
  */
-export async function reopenForVoicemail(callId: string, withinSeconds: number): Promise<{ callerLegUuid: string; from: string | null } | null> {
-  const [row] = await rows<{ caller_leg_uuid: string; from_number: string | null }>(sql`
+export async function reopenForVoicemail(callId: string, withinSeconds: number): Promise<VoicemailStart | null> {
+  const [row] = await rows<{ caller_leg_uuid: string; from_number: string | null; department: string | null }>(sql`
     UPDATE phone_calls SET status = 'voicemail', voicemail_at = clock_timestamp(), answered_by = NULL,
       answered_slot = NULL, answered_at = NULL, updated_at = clock_timestamp()
     WHERE id = ${callId}::uuid AND direction = 'inbound' AND status = 'answered' AND ended_at IS NULL
       AND answered_at > clock_timestamp() - make_interval(secs => ${withinSeconds})
-    RETURNING caller_leg_uuid, from_number
+    RETURNING caller_leg_uuid, from_number, department
   `);
-  return row ? { callerLegUuid: row.caller_leg_uuid, from: row.from_number } : null;
+  return toVoicemailStart(row);
 }
 
 /** The iPhones stop ringing (ring time is up): unless someone took it, voicemail is next. */
@@ -391,11 +437,13 @@ export async function findCall(callId: string): Promise<CallRef | null> {
  */
 export async function finishCall(callId: string, input: { duration: unknown; price: unknown }): Promise<{
   previousStatus: CallStatus; status: CallStatus; secondsRinging: number;
+  /** False: the caller hung up at the menu, before anything rang. */
+  rang: boolean;
 } | null> {
   // The new status is worked out from the row as it is when this update gets it
   // (after any claim or voicemail that got there first), so it also says what
   // the call was doing: missed/failed means it was still ringing.
-  const [row] = await rows<{ status: CallStatus; seconds_ringing: number }>(sql`
+  const [row] = await rows<{ status: CallStatus; seconds_ringing: number; rang: boolean }>(sql`
     UPDATE phone_calls SET
       status = CASE status
         WHEN 'ringing' THEN CASE direction WHEN 'inbound' THEN 'missed' ELSE 'failed' END
@@ -406,12 +454,13 @@ export async function finishCall(callId: string, input: { duration: unknown; pri
       price = COALESCE(${num(input.price)}, price),
       updated_at = clock_timestamp()
     WHERE id = ${callId}::uuid AND ended_at IS NULL
-    RETURNING status, GREATEST(0, EXTRACT(EPOCH FROM (clock_timestamp() - started_at)))::int AS seconds_ringing
+    RETURNING status, rang_at IS NOT NULL AS rang,
+      GREATEST(0, EXTRACT(EPOCH FROM (clock_timestamp() - COALESCE(rang_at, started_at))))::int AS seconds_ringing
   `);
   if (!row) return null;
   const previousStatus: CallStatus = row.status === 'missed' || row.status === 'failed' ? 'ringing'
     : row.status === 'completed' ? 'answered' : row.status;
-  return { previousStatus, status: row.status, secondsRinging: Number(row.seconds_ringing) };
+  return { previousStatus, status: row.status, secondsRinging: Number(row.seconds_ringing), rang: row.rang === true };
 }
 
 export async function saveVoicemailRecording(callId: string, recordingUrl: string, seconds: number | null): Promise<void> {
@@ -471,6 +520,8 @@ export interface CallListItem {
   transcript: string | null;
   transcriptStatus: string | null;
   handledAt: string | null;
+  /** What the caller pressed at the menu: null for no key, outgoing calls, and calls from before the menu. */
+  department: Department | null;
 }
 
 const iso = (value: unknown): string | null => (value ? new Date(value as string).toISOString() : null);
@@ -507,6 +558,7 @@ export async function listCalls(filter: CallFilter, limit = 50): Promise<CallLis
     transcript: (row.voicemail_transcript as string | null) ?? null,
     transcriptStatus: (row.voicemail_transcript_status as string | null) ?? null,
     handledAt: iso(row.handled_at),
+    department: isDepartment(row.department) ? row.department : null,
   }));
 }
 
@@ -517,6 +569,7 @@ export interface LiveCallItem {
   /** The leg that rang the panel: the browser's own call id for this call. */
   panelLegUuid: string | null;
   answeredSlot: string | null;
+  department: Department | null;
 }
 
 function toLive(row: Row): LiveCallItem {
@@ -525,18 +578,19 @@ function toLive(row: Row): LiveCallItem {
     from: (row.from_number as string | null) ?? null,
     panelLegUuid: (row.panel_leg_uuid as string | null) ?? null,
     answeredSlot: (row.answered_slot as string | null) ?? null,
+    department: isDepartment(row.department) ? row.department : null,
   };
 }
 
 /** Inbound calls ringing now, newest first: what the panel shows when it rings. */
 export async function ringingCalls(): Promise<LiveCallItem[]> {
   const result = await rows(sql`
-    SELECT c.id, c.from_number, c.answered_slot,
+    SELECT c.id, c.from_number, c.answered_slot, c.department,
       (SELECT l.leg_uuid FROM phone_call_legs l WHERE l.call_id = c.id AND l.slot = 'panel') AS panel_leg_uuid
     FROM phone_calls c
-    WHERE c.direction = 'inbound' AND c.status = 'ringing' AND c.ended_at IS NULL
-      AND c.started_at > clock_timestamp() - interval '3 minutes'
-    ORDER BY c.started_at DESC LIMIT 5
+    WHERE c.direction = 'inbound' AND c.status = 'ringing' AND c.ended_at IS NULL AND c.rang_at IS NOT NULL
+      AND c.rang_at > clock_timestamp() - interval '3 minutes'
+    ORDER BY c.rang_at DESC LIMIT 5
   `);
   return result.map(toLive);
 }
@@ -544,7 +598,7 @@ export async function ringingCalls(): Promise<LiveCallItem[]> {
 /** Answered calls in progress, for passing one on. */
 export async function activeAnsweredCalls(): Promise<LiveCallItem[]> {
   const result = await rows(sql`
-    SELECT c.id, c.from_number, c.answered_slot,
+    SELECT c.id, c.from_number, c.answered_slot, c.department,
       (SELECT l.leg_uuid FROM phone_call_legs l WHERE l.call_id = c.id AND l.slot = 'panel') AS panel_leg_uuid
     FROM phone_calls c
     WHERE c.direction = 'inbound' AND c.status = 'answered' AND c.ended_at IS NULL
@@ -655,12 +709,17 @@ export async function phoneLineSummary(): Promise<{ lastCallAt: string | null; c
 // ---------------------------------------------------------------------------
 // The sweep: calls a lost webhook or a failed Vonage request left hanging.
 
-/** Inbound calls still ringing well after every leg should have stopped. */
-export async function stuckRingingCallIds(olderThanSeconds: number): Promise<string[]> {
+/**
+ * Inbound calls still ringing well after every leg should have stopped,
+ * counted from when the ringing started. A caller still at the menu counts
+ * from the end of the longest the menu can take.
+ */
+export async function stuckRingingCallIds(olderThanSeconds: number, menuSeconds: number): Promise<string[]> {
   const result = await rows<{ id: string }>(sql`
     SELECT id FROM phone_calls
     WHERE direction = 'inbound' AND status = 'ringing' AND ended_at IS NULL
-      AND started_at < clock_timestamp() - make_interval(secs => ${olderThanSeconds})
+      AND COALESCE(rang_at, started_at + make_interval(secs => ${menuSeconds}))
+        < clock_timestamp() - make_interval(secs => ${olderThanSeconds})
     LIMIT 20
   `);
   return result.map((row) => String(row.id));

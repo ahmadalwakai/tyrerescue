@@ -32,7 +32,17 @@ interface CallItem {
   transcript: string | null;
   transcriptStatus: string | null;
   handledAt: string | null;
+  department: Department | null;
 }
+
+type Department = 'emergency' | 'garage' | 'enquiry';
+
+/** What the caller pressed at the menu. */
+const DEPARTMENTS: Record<Department, string> = {
+  emergency: 'Pressed 1: Emergency mobile fitting',
+  garage: 'Pressed 2: Garage appointment',
+  enquiry: 'Pressed 3: General enquiry',
+};
 
 interface LiveCall {
   id: string;
@@ -40,6 +50,7 @@ interface LiveCall {
   /** The leg that rang this panel: the same id the browser's call has. */
   panelLegUuid: string | null;
   answeredSlot: string | null;
+  department: Department | null;
 }
 
 interface Invite { callId: string; from: string }
@@ -413,6 +424,10 @@ export function PhoneClient() {
         <Box bg="#14532D" borderWidth="2px" borderColor="#22C55E" borderRadius="lg" p={5} mb={4} role="alert">
           <Text color="#BBF7D0" fontSize="sm">Incoming call</Text>
           <Text color="white" fontSize="2xl" fontWeight="700" mt={1}>{formatNumber(ringingCallFor(invite.callId)?.from ?? null)}</Text>
+          {(() => {
+            const department = ringingCallFor(invite.callId)?.department;
+            return department ? <Text color="#FDE68A" fontSize="md" fontWeight="700" mt={1}>{DEPARTMENTS[department]}</Text> : null;
+          })()}
           <HStack gap={3} mt={4}>
             <Button bg="#22C55E" color="#052E16" fontWeight="700" size="lg" onClick={() => void answer()}>Answer</Button>
             <Button bg="#7F1D1D" color="white" size="lg" onClick={() => void decline()}>Decline</Button>
@@ -506,6 +521,9 @@ export function PhoneClient() {
                       <Text color={c.text} fontWeight="700">{formatNumber(other)}</Text>
                       <Badge bg="transparent" color={status.color} borderWidth="1px" borderColor={status.color}>{status.label}</Badge>
                     </HStack>
+                    {call.department && (
+                      <Text color={c.text} fontSize="sm" mt={1}>{DEPARTMENTS[call.department]}</Text>
+                    )}
                     <Text color={c.muted} fontSize="sm" mt={1}>
                       {call.direction === 'inbound' ? 'In' : 'Out'} · {when(call.startedAt)}
                       {call.durationSeconds ? ` · ${clock(call.durationSeconds)}` : ''}

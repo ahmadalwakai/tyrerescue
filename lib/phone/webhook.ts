@@ -75,8 +75,9 @@ export async function handleVonageWebhook(hook: VonageHook, request: Request): P
     return new NextResponse(null, { status: 204 });
   } catch (error) {
     console.error(`[phone] ${hook} webhook failed`, error instanceof Error ? error.message : 'unknown error');
-    // A caller must hear something rather than dead air.
+    // A caller must hear something rather than dead air: at the start, and at the menu.
     if (hook === 'answer') return ncco(unavailableNcco());
+    if (hook === 'input' && (query.mode === 'menu' || query.mode === 'menu-again')) return ncco(unavailableNcco());
     if (NCCO_HOOKS.has(hook)) return ncco([]);
     return new NextResponse(null, { status: 500 });
   }

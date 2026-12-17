@@ -13,7 +13,8 @@ import {
   appAnswering, clientCustomData, handleAnswer, handleEvent, handleInput, handleLegAnswer, handleRecording, handleTranscription, sendTestRing,
   sweepStuckCalls, transferToStaff, TransferError, transcriptText, type FlowDeps,
 } from '@/lib/phone/flow';
-import { listCalls, registerAppDevice } from '@/lib/phone/store';
+import type { Ncco } from '@/lib/phone/ncco';
+import { listCalls, registerAppDevice, ringingCalls } from '@/lib/phone/store';
 import type { VoipPayload } from '@/lib/phone/voip-push';
 import { VonageApiError, type CreateCallBody, type VoiceApi } from '@/lib/phone/vonage-api';
 
@@ -137,9 +138,30 @@ async function callRow(id?: string) {
   return result.rows[0];
 }
 
-/** Rings a new inbound call through and returns its id and the legs we started. */
-async function ringInbound(h: Harness, uuid = 'caller-1') {
-  const ncco = await handleAnswer(h.deps, inbound(uuid));
+/** The key press Vonage sends from the menu: a key, or none before the wait ran out. */
+const pressed = (key: string | null) => ({ dtmf: key ? { digits: key, timed_out: false } : { digits: '', timed_out: true } });
+
+/** The menu step in some steps, as the query Vonage will call back with. */
+function menuQuery(ncco: Ncco): Record<string, string> | null {
+  const input = ncco.find((step) => step.action === 'input') as { eventUrl: string[] } | undefined;
+  return input ? query(input.eventUrl[0]) : null;
+}
+
+/**
+ * A caller rings in and goes through the menu: the key given, or no key at
+ * all (asked twice, then put through). Returns the steps they end on.
+ */
+async function callIn(h: Harness, body: Record<string, unknown>, key: string | null = null): Promise<Ncco> {
+  let ncco = await handleAnswer(h.deps, body);
+  for (let menu = menuQuery(ncco); menu; menu = menuQuery(ncco)) {
+    ncco = await handleInput(h.deps, menu, pressed(key));
+  }
+  return ncco;
+}
+
+/** Rings a new inbound call through (no key at the menu) and returns its id and the steps the caller ends on. */
+async function ringInbound(h: Harness, uuid = 'caller-1', key: string | null = null) {
+  const ncco = await callIn(h, inbound(uuid), key);
   await h.flush();
   const call = await callRow();
   return { ncco, callId: String(call.id) };
@@ -160,11 +182,14 @@ beforeAll(async () => {
   `);
   const migration = readFileSync(resolve('scripts/vonage-phone-calls.sql'), 'utf8');
   const appMigration = readFileSync(resolve('scripts/vonage-phone-app.sql'), 'utf8');
-  // Both migrations must be safely repeatable.
+  const menuMigration = readFileSync(resolve('scripts/vonage-phone-menu.sql'), 'utf8');
+  // Every migration must be safely repeatable.
   await pg.exec(migration);
   await pg.exec(migration);
   await pg.exec(appMigration);
   await pg.exec(appMigration);
+  await pg.exec(menuMigration);
+  await pg.exec(menuMigration);
 });
 
 beforeEach(async () => {
@@ -358,6 +383,189 @@ describe('an inbound call', () => {
   });
 });
 
+describe('the menu', () => {
+  it('plays before anything rings, and the key says which department', async () => {
+    const h = harness();
+    const menu = await handleAnswer(h.deps, inbound());
+    const callId = String((await callRow()).id);
+    expect(menu[0]).toMatchObject({ action: 'talk', bargeIn: true });
+    expect(String(menu[0].text)).toBe('Thanks for calling Tyre Rescue. For emergency mobile tyre fitting, press 1. '
+      + 'To book an appointment at our garage, press 2. For general enquiries, press 3.');
+    expect(menu[1]).toMatchObject({ action: 'input', type: ['dtmf'], dtmf: { maxDigits: 1, timeOut: 5 } });
+    expect(menuQuery(menu)).toMatchObject({ call: callId, mode: 'menu' });
+    await h.flush();
+    expect(h.created).toHaveLength(0);
+    // Nobody is rung, so the panel shows nothing ringing yet.
+    expect(await ringingCalls()).toEqual([]);
+
+    const wait = await handleInput(h.deps, menuQuery(menu)!, pressed('1'));
+    expect(wait[0]).toMatchObject({ action: 'talk', text: 'Connecting you to our emergency team now.' });
+    expect(wait[1]).toMatchObject({ action: 'conversation', name: `tr-${callId}`, startOnEnter: false });
+    await h.flush();
+    expect(h.created).toHaveLength(3);
+    expect(JSON.stringify(h.created[1].ncco)).toContain('Tyre Rescue emergency call from 0 7 9 1 1, 1 2 3 4 5 6. Press 1 to answer.');
+    expect(await callRow(callId)).toMatchObject({ department: 'emergency', status: 'ringing' });
+    expect((await callRow(callId)).rang_at).not.toBeNull();
+    expect(await ringingCalls()).toEqual([expect.objectContaining({ id: callId, department: 'emergency' })]);
+    expect((await listCalls('all'))[0]).toMatchObject({ id: callId, department: 'emergency' });
+  });
+
+  it('puts 2 through to the garage and 3 as an enquiry', async () => {
+    const h = harness();
+    expect((await callIn(h, inbound('garage-1'), '2'))[0]).toMatchObject({ text: 'Connecting you to the garage now.' });
+    expect((await callIn(h, inbound('enquiry-1'), '3'))[0]).toMatchObject({ text: 'Connecting you now.' });
+    await h.flush();
+    expect(JSON.stringify(h.created[1].ncco)).toContain('Tyre Rescue garage booking call from');
+    expect(JSON.stringify(h.created[4].ncco)).toContain('"Tyre Rescue call from');
+    expect((await listCalls('all')).map((call) => call.department).sort()).toEqual(['enquiry', 'garage']);
+  });
+
+  it('asks once more after no key or a key not on the menu, then puts the caller through anyway', async () => {
+    const h = harness();
+    const menu = await handleAnswer(h.deps, inbound());
+    const again = await handleInput(h.deps, menuQuery(menu)!, pressed('9'));
+    expect(String(again[0].text)).toMatch(/^Sorry, we did not catch that\. For emergency mobile tyre fitting, press 1\./);
+    expect(menuQuery(again)).toMatchObject({ mode: 'menu-again' });
+    await h.flush();
+    expect(h.created).toHaveLength(0);
+    // Still nothing: put through to everyone, with no department.
+    const wait = await handleInput(h.deps, menuQuery(again)!, pressed(null));
+    expect(wait[0]).toMatchObject({ text: 'Connecting you now.' });
+    await h.flush();
+    expect(h.created).toHaveLength(3);
+    expect(await callRow()).toMatchObject({ department: null, status: 'ringing' });
+  });
+
+  it('takes a key on the second time round', async () => {
+    const h = harness();
+    const menu = await handleAnswer(h.deps, inbound());
+    const again = await handleInput(h.deps, menuQuery(menu)!, pressed(null));
+    await handleInput(h.deps, menuQuery(again)!, pressed('2'));
+    await h.flush();
+    expect(await callRow()).toMatchObject({ department: 'garage' });
+    expect(h.created).toHaveLength(3);
+  });
+
+  it('rings once however often Vonage repeats the key press or the answer webhook', async () => {
+    const h = harness();
+    const menu = await handleAnswer(h.deps, inbound());
+    await handleInput(h.deps, menuQuery(menu)!, pressed('2'));
+    const repeat = await handleInput(h.deps, menuQuery(menu)!, pressed('2'));
+    expect(repeat[0]).toMatchObject({ text: 'Connecting you to the garage now.' });
+    // A repeated answer webhook after the choice keeps them waiting, not back at the menu.
+    const answerAgain = await handleAnswer(h.deps, inbound());
+    expect(answerAgain[1]).toMatchObject({ action: 'conversation' });
+    await h.flush();
+    expect(h.created).toHaveLength(3);
+  });
+
+  it('is a missed call, with nothing rung, when the caller hangs up at the menu', async () => {
+    const h = harness();
+    const menu = await handleAnswer(h.deps, inbound());
+    await handleEvent(h.deps, {}, { uuid: 'caller-1', status: 'completed', duration: '6' });
+    expect(h.pushes).toEqual([expect.objectContaining({ kind: 'phone_missed', body: '07911 123456 hung up at the menu, before choosing.' })]);
+    expect(await callRow()).toMatchObject({ status: 'missed', rang_at: null });
+    // A key press that arrives after they hung up rings nobody.
+    expect(await handleInput(h.deps, menuQuery(menu)!, pressed('1'))).toEqual([]);
+    await h.flush();
+    expect(h.created).toHaveLength(0);
+    expect((await listCalls('missed')).length).toBe(1);
+  });
+
+  it('tells the iPhones and the alerts what the caller pressed', async () => {
+    const h = harness();
+    await iphones();
+    await ringInbound(h, 'caller-1', '1');
+    expect(h.rings.map((ring) => ring.payload.department)).toEqual(['emergency']);
+    const [panel, ahmad, sam] = h.created;
+    await legEvent(h, panel, 'leg-app-1', 'timeout');
+    await legEvent(h, ahmad, 'leg-447700900123-2', 'timeout');
+    await legEvent(h, sam, 'leg-447700900456-3', 'timeout');
+    expect(h.pushes).toEqual([expect.objectContaining({
+      kind: 'phone_missed', body: '07911 123456 (Emergency mobile fitting): nobody answered, sent to voicemail.',
+    })]);
+    const callId = String((await callRow()).id);
+    await handleTranscription(h.deps, { call: callId }, { status: 'transcribed', transcription_url: 'https://api-eu-3.vonage.com/v1/files/tr-1' });
+    expect(h.pushes[1]).toMatchObject({
+      kind: 'phone_voicemail', title: 'Voicemail from 07911 123456', body: 'Emergency mobile fitting: "Hi, flat tyre on the M8. Call me back."',
+    });
+  });
+
+  it('cannot be taken while the caller is still at the menu', async () => {
+    const h = harness();
+    await iphones();
+    const menu = await handleAnswer(h.deps, inbound());
+    const callId = String((await callRow()).id);
+    expect(JSON.stringify(await handleLegAnswer(h.deps, { call: callId, slot: 'panel' }))).toContain('already been answered');
+    expect(await appAnswering(callId, ADMIN_A)).toBe(false);
+    expect(JSON.stringify(await handleAnswer(h.deps, appJoin(ADMIN_A, callId, 'app-early')))).toContain('or it has ended');
+    expect(await callRow(callId)).toMatchObject({ status: 'ringing', answered_by: null });
+    // The caller then chooses and is put through as usual.
+    expect((await handleInput(h.deps, menuQuery(menu)!, pressed('3')))[1]).toMatchObject({ action: 'conversation' });
+  });
+
+  it('does not count a caller who hung up at the menu as calling again and again', async () => {
+    const h = harness();
+    await iphones();
+    for (const uuid of ['quit-1', 'quit-2', 'quit-3']) {
+      await handleAnswer(h.deps, inbound(uuid));
+      await handleEvent(h.deps, {}, { uuid, status: 'completed', duration: '4' });
+    }
+    await ringInbound(h, 'caller-4', '1');
+    // Everyone rings: the panel, the iPhones and both staff mobiles.
+    expect(h.created).toHaveLength(3);
+    expect(h.rings).toHaveLength(1);
+  });
+
+  it('counts the ring time from when the phones started, not from the menu', async () => {
+    const h = harness();
+    const { callId } = await ringInbound(h, 'caller-1', '1');
+    // A slow caller: 40 s at the menu, ringing for 10 s so far.
+    await pg.query(`UPDATE phone_calls SET started_at = now() - interval '50 seconds', rang_at = now() - interval '10 seconds' WHERE id = $1`, [callId]);
+    expect(await sweepStuckCalls(h.deps)).toEqual({ sentToVoicemail: 0, callersEnded: 0, closed: 0 });
+    expect(h.transfers).toHaveLength(0);
+  });
+
+  it('is left alone by the sweep while the caller listens, and goes to voicemail if stuck there', async () => {
+    const h = harness();
+    await handleAnswer(h.deps, inbound());
+    // 90 s: past the ring time plus grace, but not past the menu's own limit.
+    await pg.query(`UPDATE phone_calls SET started_at = now() - interval '90 seconds'`);
+    expect(await sweepStuckCalls(h.deps)).toEqual({ sentToVoicemail: 0, callersEnded: 0, closed: 0 });
+    await pg.query(`UPDATE phone_calls SET started_at = now() - interval '3 minutes'`);
+    expect(await sweepStuckCalls(h.deps)).toEqual({ sentToVoicemail: 1, callersEnded: 0, closed: 0 });
+    expect(h.transfers.map((item) => item.uuid)).toEqual(['caller-1']);
+  });
+});
+
+describe('the menu migration', () => {
+  it('marks calls from before the menu as rung, keeps working for the old code, and can run again', async () => {
+    const db = new PGlite();
+    try {
+      await db.exec(readFileSync(resolve('scripts/vonage-phone-calls.sql'), 'utf8'));
+      const oldInsert = (uuid: string) => db.query(
+        `INSERT INTO phone_calls (direction, caller_leg_uuid, from_number, started_at) VALUES ('inbound', $1, '447911123456', now() - interval '1 day')`, [uuid],
+      );
+      await oldInsert('before-1');
+      const menu = readFileSync(resolve('scripts/vonage-phone-menu.sql'), 'utf8');
+      await db.exec(menu);
+      const [before] = (await db.query<Record<string, unknown>>(`SELECT started_at, rang_at, department FROM phone_calls`)).rows;
+      expect(before.rang_at).toEqual(before.started_at);
+      expect(before.department).toBeNull();
+      // The old code, still serving calls until the new code is live: its calls count as rung at once.
+      await oldInsert('during-1');
+      expect((await db.query(`SELECT rang_at FROM phone_calls WHERE caller_leg_uuid = 'during-1'`)).rows[0]).not.toEqual({ rang_at: null });
+      // The new code: a caller at the menu. Running the migration again leaves it at the menu.
+      await db.query(`INSERT INTO phone_calls (direction, caller_leg_uuid, rang_at) VALUES ('inbound', 'menu-1', NULL)`);
+      await db.exec(menu);
+      expect((await db.query(`SELECT rang_at FROM phone_calls WHERE caller_leg_uuid = 'menu-1'`)).rows[0]).toEqual({ rang_at: null });
+      await expect(db.query(`UPDATE phone_calls SET department = 'sales'`)).rejects.toThrow();
+    } finally {
+      await db.close();
+    }
+  });
+});
+
 describe('when something goes wrong', () => {
   const ahmadEvent = (callId: string) => query(webhookUrl(config, 'event', { call: callId, slot: 'mobile:ahmad', kind: 'mobile', staff: 'ahmad' }));
 
@@ -436,7 +644,7 @@ describe('when something goes wrong', () => {
     await h.flush();
     expect(h.created).toHaveLength(0);
     expect(await callRow()).toBeUndefined();
-    await handleAnswer(h.deps, { ...inbound('staff-1'), from: '447700900123' });
+    await callIn(h, { ...inbound('staff-1'), from: '447700900123' });
     await h.flush();
     expect(h.created.map((body) => body.to[0])).toEqual([
       { type: 'app', user: 'office' },
@@ -446,11 +654,11 @@ describe('when something goes wrong', () => {
 
   it('rings only the panel for a number calling again and again', async () => {
     const h = harness();
-    await handleAnswer(h.deps, inbound('again-1'));
-    await handleAnswer(h.deps, inbound('again-2'));
+    await callIn(h, inbound('again-1'));
+    await callIn(h, inbound('again-2'));
     await h.flush();
     expect(h.created).toHaveLength(6);
-    await handleAnswer(h.deps, inbound('again-3'));
+    await callIn(h, inbound('again-3'));
     await h.flush();
     expect(h.created.slice(6).map((body) => body.to[0])).toEqual([{ type: 'app', user: 'office' }]);
   });
@@ -484,7 +692,7 @@ describe('the sweep', () => {
   it('moves a caller left ringing to voicemail when the ring legs never reported back', async () => {
     const h = harness();
     const { callId } = await ringInbound(h);
-    await pg.query(`UPDATE phone_calls SET started_at = now() - interval '2 minutes' WHERE id = $1`, [callId]);
+    await pg.query(`UPDATE phone_calls SET started_at = now() - interval '2 minutes', rang_at = now() - interval '2 minutes' WHERE id = $1`, [callId]);
     expect(await sweepStuckCalls(h.deps)).toEqual({ sentToVoicemail: 1, callersEnded: 0, closed: 0 });
     expect(h.transfers.map((item) => item.uuid)).toEqual(['caller-1']);
     expect(h.hungUp.sort()).toEqual(['leg-447700900123-2', 'leg-447700900456-3', 'leg-app-1'].sort());
@@ -604,7 +812,7 @@ describe('the Assisted Chat iPhones', () => {
     await iphones();
     let release: () => void = () => undefined;
     h.deps.sleep = () => new Promise((resolve) => { release = resolve; });
-    await handleAnswer(h.deps, inbound());
+    await callIn(h, inbound());
     const ringing = h.flush();
     await new Promise((resolve) => setTimeout(resolve, 20));
     const [panel, ahmad, sam] = h.created;
@@ -678,7 +886,7 @@ describe('the Assisted Chat iPhones', () => {
       }
       return onWait(ms);
     };
-    await handleAnswer(h.deps, inbound());
+    await callIn(h, inbound());
     const ringing = h.flush();
     await new Promise((resolve) => setTimeout(resolve, 20));
     const callId = String((await callRow()).id);

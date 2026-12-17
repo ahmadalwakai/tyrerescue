@@ -10,21 +10,31 @@ Number: **0131 287 7618** (Vonage, Edinburgh landline, $1.22/month, renews on th
 ## How a call goes
 
 1. A customer rings 0131 287 7618. Vonage asks `/api/webhooks/vonage/voice/answer`.
-2. The customer hears "Thanks for calling Tyre Rescue. Connecting you now." and then a UK
-   ringing tone, while waiting in a conversation of their own.
-3. At the same moment we ring the admin panel (the Vonage user `office`), every admin's
+2. The customer hears the menu: "Thanks for calling Tyre Rescue. For emergency mobile tyre
+   fitting, press 1. To book an appointment at our garage, press 2. For general enquiries,
+   press 3." A key pressed while it speaks counts. Nothing rings yet.
+   - No key within 5 s, or a key not on the menu: "Sorry, we did not catch that." and the
+     menu once more. Still nothing: put through anyway, with no department.
+   - The key is saved on the call (`department`: emergency, garage, enquiry) and shown on
+     the iPhones, in the alerts, in the app's call list and on the panel.
+3. The customer hears "Connecting you to our emergency team now." (1), "Connecting you to
+   the garage now." (2) or "Connecting you now." (3, or no key), then a UK ringing tone,
+   while waiting in a conversation of their own.
+4. At the same moment we ring the admin panel (the Vonage user `office`), every admin's
    iPhone (a VoIP push straight to Apple, see below), and any staff SIM in
-   `PHONE_RING_STAFF`, for `PHONE_RING_SECONDS` (25 s).
-4. The panel joins the customer when someone clicks **Answer**. A mobile first hears
-   "Tyre Rescue call from 0 7 9 1 1 … Press 1 to answer"; it joins only on **1**, so a
+   `PHONE_RING_STAFF`, for `PHONE_RING_SECONDS` (25 s). Every department rings the same
+   phones for now.
+5. The panel joins the customer when someone clicks **Answer**. A mobile first hears
+   "Tyre Rescue call from 0 7 9 1 1 … Press 1 to answer" ("Tyre Rescue emergency call",
+   "Tyre Rescue garage booking call" for 1 and 2); it joins only on **1**, so a
    mobile's own voicemail can never take the call.
-5. The first to answer takes the call (one atomic update in the database); the other legs
+6. The first to answer takes the call (one atomic update in the database); the other legs
    stop ringing.
-6. If nobody takes it, the customer is moved to our voicemail: "leave your name, your number
+7. If nobody takes it, the customer is moved to our voicemail: "leave your name, your number
    and where you are after the tone". The recording is transcribed (en-GB).
-7. Staff iPhones (Assisted Chat) get a **Missed call** alert at once, and a **Voicemail**
-   alert with the transcript when it is ready. A caller who hangs up while it rings also
-   gives a Missed call alert.
+8. Staff iPhones (Assisted Chat) get a **Missed call** alert at once, and a **Voicemail**
+   alert with the transcript when it is ready, both with what the caller pressed. A caller
+   who hangs up while it rings, or at the menu, also gives a Missed call alert.
 
 What keeps a caller from being stuck:
 
@@ -33,7 +43,9 @@ What keeps a caller from being stuck:
 - If Vonage will not move a caller to voicemail after three tries, the call is ended rather
   than left ringing.
 - Every minute (`/api/cron/phone-sweep`, and every few seconds while the panel is open) a
-  sweep moves anyone still ringing after `PHONE_RING_SECONDS` + 20 s to voicemail, ends a
+  sweep moves anyone still ringing after `PHONE_RING_SECONDS` + 20 s (counted from when
+  the phones started ringing, not from the menu), or still at the menu after about
+  1¾ minutes, to voicemail, ends a
   voicemail that ran past 5 minutes or a customer left alone on an answered call for a
   minute, and closes any call still open after 4 hours.
 - Our own number calling in (a staff mobile that diverts to this line) is dropped, the phone
@@ -84,6 +96,7 @@ ring, what is ready and what is not, and a "Ring my iPhone" button.
 | --- | --- |
 | `scripts/vonage-phone-calls.sql` | Tables `phone_calls`, `phone_call_legs` (additive, repeatable) |
 | `scripts/vonage-phone-app.sql` | Table `phone_app_devices`, leg kind `app` (additive, repeatable) |
+| `scripts/vonage-phone-menu.sql` | Columns `phone_calls.department` and `rang_at` for the menu (additive, repeatable) |
 | `lib/phone/voip-push.ts` | VoIP pushes to the iPhones (APNs over HTTP/2) |
 | `app/api/mobile/admin/phone/line/*` | The app's API: device, session, status, test ring, calls |
 | `lib/phone/config.ts` | Settings from the environment, UK number rules |
@@ -130,6 +143,11 @@ Without the first four the system is off: webhooks answer 503 and the panel page
    tap "Ring this iPhone". Then ring 0131 287 7618 from another phone and follow the test
    page: answer on the iPhone, let one go to voicemail, hang up early, call back from the app.
 7. Rotate API secret 1 (it was shown on screen during sign-up).
+8. The menu: run `scripts/vonage-phone-menu.sql` first, then deploy the code that plays
+   it. The other order would break calls (the code needs the new columns); this order is
+   safe, as code from before the menu keeps working with them. Going back to the code
+   from before the menu is safe too, the columns can stay, but anyone at the menu at
+   that moment is cut off.
 
 0333 015 2519 stays on bOnline until the owner decides to port it (Vonage dashboard →
 Numbers → Port your numbers) or to advertise the 0131 number.
