@@ -3,8 +3,10 @@ import { handleVonageWebhook, VONAGE_HOOKS, type VonageHook } from '@/lib/phone/
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-// A ring leg whose start was unclear is checked again once it would have stopped ringing (up to 65 s).
-export const maxDuration = 90;
+// A ring leg whose start was unclear is checked again once it would have stopped ringing (up to 45 s).
+// Push to Apple (6 s), ringing (up to 40 s + 2), an Answer still joining (15 s), and
+// moving the caller to voicemail (three tries, about 30 s) all fit.
+export const maxDuration = 120;
 
 /** Vonage voice webhooks: answer, event, leg-answer, input, recording, transcription. */
 export async function POST(request: Request, context: { params: Promise<{ hook: string }> }) {

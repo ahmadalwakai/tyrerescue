@@ -6,6 +6,9 @@ BEGIN;
 CREATE TABLE IF NOT EXISTS phone_app_devices (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  -- The Assisted Chat sign-in it registered under: revoking that sign-in stops
+  -- the ringing. Null only for an older sign-in without a device session.
+  device_session_id uuid REFERENCES admin_device_sessions (id) ON DELETE CASCADE,
   -- The PushKit (VoIP) token Apple gave this install, hex.
   voip_token varchar(200) NOT NULL UNIQUE,
   environment varchar(10) NOT NULL CHECK (environment IN ('production', 'sandbox')),

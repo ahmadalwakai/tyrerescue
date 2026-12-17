@@ -93,7 +93,10 @@ async function answerInbound(deps: FlowDeps, body: Body, legUuid: string): Promi
   // loop), and a number calling again and again rings the panel only.
   const repeating = from !== null && (await store.countRecentCallsFrom(from, REPEAT_WINDOW_SECONDS)) >= REPEAT_CALLS;
   const ringing = repeating ? [] : config.staff.filter((member) => member.rings && member.number !== fromNumber);
-  const devices = deps.voip ? await store.ringableAppDevices() : [];
+  // A number calling again and again rings the panel only, not everyone's iPhone.
+  const devices = deps.voip && !repeating
+    ? await store.ringableAppDevices().catch((error: unknown) => { logFailure('finding the iPhones to ring', error); return []; })
+    : [];
   const slots: store.LegSlot[] = [
     { slot: 'panel', kind: 'panel' },
     // All the iPhones ring together as one slot, ended by the ring timer.
@@ -133,9 +136,27 @@ async function ringApps(deps: FlowDeps, callId: string, from: string | null, dev
   } catch (error) {
     logFailure('ringing the iPhones', error);
   }
-  if (delivered > 0) await wait(deps, deps.config.ringSeconds * 1000);
+  // A little longer than the iPhones ring, which start a moment after the push.
+  if (delivered > 0) await wait(deps, (deps.config.ringSeconds + APP_RING_EXTRA_SECONDS) * 1000);
   await store.endAppRing(callId);
+  // Someone pressed Answer and is joining: give them a few seconds before voicemail.
+  for (let waited = 0; waited < ANSWERING_GRACE_SECONDS && (await store.hasAppAnswering(callId)); waited += 1) {
+    await wait(deps, 1000);
+  }
+  await store.endAppAnswering(callId);
   await sendToVoicemailIfUnanswered(deps, callId);
+}
+
+/** The server waits this much past the ring time; the iPhones stop ringing at the ring time. */
+const APP_RING_EXTRA_SECONDS = 2;
+/** How long voicemail waits for an admin who pressed Answer to join. */
+const ANSWERING_GRACE_SECONDS = 15;
+/** An admin's iPhone that drops this soon after taking a call sends the customer to voicemail. */
+const QUICK_DROP_SECONDS = 8;
+
+/** An admin pressed Answer: holds voicemail off while their iPhone joins. False once the call is not ringing. */
+export async function appAnswering(callId: string, userId: string): Promise<boolean> {
+  return store.markAppAnswering(callId, userId);
 }
 
 /**
@@ -151,7 +172,11 @@ async function joinFromApp(deps: FlowDeps, legUuid: string, userId: string, call
   await store.setLegUuid(call.id, slot, legUuid);
   const name = (await store.staffName(userId)) ?? 'Assisted Chat';
   const steps = await takeCall(deps, call.id, slot, name);
-  return steps === ALREADY_TAKEN ? callOverNcco() : steps;
+  // Joined, or too late: either way this admin's hold on voicemail is over.
+  await store.endAppAnswering(call.id, userId);
+  if (steps !== ALREADY_TAKEN) return steps;
+  deps.defer(() => sendToVoicemailIfUnanswered(deps, call.id));
+  return callOverNcco();
 }
 
 /** Rings only this admin's iPhones, with nobody on the line: checks the whole path to the call screen. */
@@ -343,8 +368,13 @@ async function legEvent(
     if (result.callStatus === 'ringing') {
       await sendToVoicemailIfUnanswered(deps, leg.callId);
     } else if (result.callStatus === 'answered' && !(await store.hasOpenAgentLegs(leg.callId))) {
+      // An iPhone that took the call and dropped at once: voicemail, not a hang-up.
+      const voicemail = leg.kind === 'app' && result.answeredSlot === leg.slot
+        ? await store.reopenForVoicemail(leg.callId, QUICK_DROP_SECONDS)
+        : null;
+      if (voicemail) await startVoicemail(deps, leg.callId, voicemail);
       // The last of ours has hung up: end the customer's leg as well.
-      await hangUpCaller(deps, leg.callId);
+      else await hangUpCaller(deps, leg.callId);
     }
     return;
   }

@@ -303,6 +303,57 @@ export async function findLegByUuid(legUuid: string): Promise<{ callId: string; 
   return row ? { callId: String(row.call_id), slot: row.slot, kind: row.kind, staffId: row.staff_id } : null;
 }
 
+/**
+ * An admin pressed Answer on their iPhone. Joining takes a few seconds, so
+ * this holds voicemail off until they join (or the hold is ended).
+ */
+export async function markAppAnswering(callId: string, userId: string): Promise<boolean> {
+  if (!/^[0-9a-f-]{36}$/i.test(callId)) return false;
+  const result = await rows(sql`
+    INSERT INTO phone_call_legs (call_id, slot, kind, staff_id, status)
+    SELECT id, ${`answering:${userId}`}, 'app', ${userId}, 'answering' FROM phone_calls
+    WHERE id = ${callId}::uuid AND direction = 'inbound' AND status = 'ringing' AND ended_at IS NULL
+    ON CONFLICT (call_id, slot) DO UPDATE SET status = phone_call_legs.status
+    RETURNING call_id
+  `);
+  return result.length === 1;
+}
+
+/** True while the call still rings and someone who pressed Answer has not joined yet. */
+export async function hasAppAnswering(callId: string): Promise<boolean> {
+  const result = await rows(sql`
+    SELECT 1 FROM phone_call_legs l JOIN phone_calls c ON c.id = l.call_id
+    WHERE l.call_id = ${callId}::uuid AND l.slot LIKE 'answering:%' AND l.ended_at IS NULL
+      AND c.status = 'ringing' AND c.ended_at IS NULL
+    LIMIT 1
+  `);
+  return result.length > 0;
+}
+
+/** Ends the hold an Answer put on voicemail: one admin's, or everyone's. */
+export async function endAppAnswering(callId: string, userId?: string): Promise<void> {
+  await db.execute(sql`
+    UPDATE phone_call_legs SET status = 'joined', ended_at = clock_timestamp()
+    WHERE call_id = ${callId}::uuid AND ended_at IS NULL
+      AND ${userId ? sql`slot = ${`answering:${userId}`}` : sql`slot LIKE 'answering:%'`}
+  `);
+}
+
+/**
+ * The admin who just took the call dropped within seconds (a failed join, a
+ * lost signal): the customer goes to voicemail instead of being hung up on.
+ */
+export async function reopenForVoicemail(callId: string, withinSeconds: number): Promise<{ callerLegUuid: string; from: string | null } | null> {
+  const [row] = await rows<{ caller_leg_uuid: string; from_number: string | null }>(sql`
+    UPDATE phone_calls SET status = 'voicemail', voicemail_at = clock_timestamp(), answered_by = NULL,
+      answered_slot = NULL, answered_at = NULL, updated_at = clock_timestamp()
+    WHERE id = ${callId}::uuid AND direction = 'inbound' AND status = 'answered' AND ended_at IS NULL
+      AND answered_at > clock_timestamp() - make_interval(secs => ${withinSeconds})
+    RETURNING caller_leg_uuid, from_number
+  `);
+  return row ? { callerLegUuid: row.caller_leg_uuid, from: row.from_number } : null;
+}
+
 /** The iPhones stop ringing (ring time is up): unless someone took it, voicemail is next. */
 export async function endAppRing(callId: string): Promise<void> {
   await db.execute(sql`
@@ -504,19 +555,29 @@ export interface AppDevice {
 /** An iPhone's VoIP token, now belonging to whoever signed in on it last. */
 export async function registerAppDevice(input: {
   userId: string;
+  /** The Assisted Chat device session it signed in with; null for an older sign-in. */
+  deviceSessionId: string | null;
   voipToken: string;
   environment: 'production' | 'sandbox';
   deviceName: string | null;
   appVersion: string | null;
-}): Promise<void> {
-  await db.execute(sql`
-    INSERT INTO phone_app_devices (user_id, voip_token, environment, device_name, app_version)
-    VALUES (${input.userId}::uuid, ${input.voipToken}, ${input.environment}, ${input.deviceName?.slice(0, 80) ?? null},
-      ${input.appVersion?.slice(0, 32) ?? null})
+}): Promise<boolean> {
+  // With a device session, only while that session is still signed in (checked in the same statement).
+  const result = await rows(sql`
+    INSERT INTO phone_app_devices (user_id, device_session_id, voip_token, environment, device_name, app_version)
+    SELECT ${input.userId}::uuid, ${input.deviceSessionId}::uuid, ${input.voipToken}, ${input.environment},
+      ${input.deviceName?.slice(0, 80) ?? null}, ${input.appVersion?.slice(0, 32) ?? null}
+    WHERE ${input.deviceSessionId}::uuid IS NULL OR EXISTS (
+      SELECT 1 FROM admin_device_sessions
+      WHERE id = ${input.deviceSessionId}::uuid AND user_id = ${input.userId}::uuid AND revoked_at IS NULL
+    )
     ON CONFLICT (voip_token) DO UPDATE SET
-      user_id = EXCLUDED.user_id, environment = EXCLUDED.environment, device_name = EXCLUDED.device_name,
-      app_version = EXCLUDED.app_version, updated_at = clock_timestamp(), disabled_at = NULL, disabled_reason = NULL
+      user_id = EXCLUDED.user_id, device_session_id = EXCLUDED.device_session_id, environment = EXCLUDED.environment,
+      device_name = EXCLUDED.device_name, app_version = EXCLUDED.app_version, updated_at = clock_timestamp(),
+      disabled_at = NULL, disabled_reason = NULL
+    RETURNING id
   `);
+  return result.length === 1;
 }
 
 /** Signed out on that iPhone: it stops ringing. */
@@ -535,12 +596,21 @@ export async function disableAppDevice(voipToken: string, reason: string): Promi
   `);
 }
 
-/** iPhones to ring: registered by someone who is still an admin. Only one admin's when given. */
+/** The iPhones that may ring: an admin's, signed in with a device session nobody revoked. */
+const RINGABLE = sql`
+  d.disabled_at IS NULL AND u.role = 'admin' AND u.email_verified = TRUE
+  AND (d.device_session_id IS NULL OR EXISTS (
+    SELECT 1 FROM admin_device_sessions s
+    WHERE s.id = d.device_session_id AND s.user_id = d.user_id AND s.revoked_at IS NULL
+  ))
+`;
+
+/** iPhones to ring. Only one admin's when given. */
 export async function ringableAppDevices(userId?: string): Promise<AppDevice[]> {
   const result = await rows<{ id: string; user_id: string; voip_token: string; environment: 'production' | 'sandbox' }>(sql`
     SELECT d.id, d.user_id, d.voip_token, d.environment
     FROM phone_app_devices d JOIN users u ON u.id = d.user_id
-    WHERE d.disabled_at IS NULL AND u.role = 'admin'
+    WHERE ${RINGABLE}
       ${userId ? sql`AND d.user_id = ${userId}::uuid` : sql``}
     ORDER BY d.updated_at DESC
     LIMIT 25
@@ -565,7 +635,7 @@ export async function phoneLineSummary(): Promise<{ lastCallAt: string | null; c
     SELECT
       (SELECT max(started_at) FROM phone_calls) AS last_call_at,
       (SELECT count(*) FROM phone_calls WHERE started_at >= date_trunc('day', clock_timestamp() AT TIME ZONE 'Europe/London') AT TIME ZONE 'Europe/London') AS calls_today,
-      (SELECT count(*) FROM phone_app_devices d JOIN users u ON u.id = d.user_id WHERE d.disabled_at IS NULL AND u.role = 'admin') AS app_devices
+      (SELECT count(*) FROM phone_app_devices d JOIN users u ON u.id = d.user_id WHERE ${RINGABLE}) AS app_devices
   `);
   return { lastCallAt: iso(row?.last_call_at), callsToday: Number(row?.calls_today ?? 0), appDevices: Number(row?.app_devices ?? 0) };
 }

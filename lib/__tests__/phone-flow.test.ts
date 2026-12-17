@@ -10,7 +10,7 @@ const state = vi.hoisted(() => ({ execute: null as null | ((query: unknown) => P
 vi.mock('@/lib/db', () => ({ db: { execute: (query: unknown) => state.execute!(query) } }));
 
 import {
-  handleAnswer, handleEvent, handleInput, handleLegAnswer, handleRecording, handleTranscription, sendTestRing,
+  appAnswering, handleAnswer, handleEvent, handleInput, handleLegAnswer, handleRecording, handleTranscription, sendTestRing,
   sweepStuckCalls, transferToStaff, TransferError, transcriptText, type FlowDeps,
 } from '@/lib/phone/flow';
 import { listCalls, registerAppDevice } from '@/lib/phone/store';
@@ -154,7 +154,10 @@ beforeAll(async () => {
   pg = new PGlite();
   const database = drizzle(pg);
   state.execute = (q) => database.execute(q as Parameters<typeof database.execute>[0]);
-  await pg.exec('CREATE TABLE users (id uuid PRIMARY KEY, name text NOT NULL, role text NOT NULL)');
+  await pg.exec(`
+    CREATE TABLE users (id uuid PRIMARY KEY, name text NOT NULL, role text NOT NULL, email_verified boolean NOT NULL DEFAULT TRUE);
+    CREATE TABLE admin_device_sessions (id uuid PRIMARY KEY, user_id uuid NOT NULL, revoked_at timestamptz);
+  `);
   const migration = readFileSync(resolve('scripts/vonage-phone-calls.sql'), 'utf8');
   const appMigration = readFileSync(resolve('scripts/vonage-phone-app.sql'), 'utf8');
   // Both migrations must be safely repeatable.
@@ -165,20 +168,23 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  await pg.exec('DELETE FROM phone_call_legs; DELETE FROM phone_calls; DELETE FROM phone_app_devices; DELETE FROM users;');
+  await pg.exec('DELETE FROM phone_call_legs; DELETE FROM phone_calls; DELETE FROM phone_app_devices; DELETE FROM admin_device_sessions; DELETE FROM users;');
 });
 
 const ADMIN_A = 'aaaaaaaa-0000-4000-8000-000000000001';
 const ADMIN_B = 'bbbbbbbb-0000-4000-8000-000000000002';
 const CUSTOMER = 'cccccccc-0000-4000-8000-000000000003';
+const AHMAD_SIGN_IN = 'dddddddd-0000-4000-8000-000000000004';
 const token = (char: string) => char.repeat(64);
 
 /** Ahmad and Sam are admins with Assisted Chat on an iPhone; a customer has a token too. */
 async function iphones() {
   await pg.query(`INSERT INTO users (id, name, role) VALUES ($1, 'Ahmad', 'admin'), ($2, 'Sam', 'admin'), ($3, 'Customer', 'customer')`, [ADMIN_A, ADMIN_B, CUSTOMER]);
-  await registerAppDevice({ userId: ADMIN_A, voipToken: token('a'), environment: 'production', deviceName: 'Ahmad iPhone', appVersion: '1.0.34' });
-  await registerAppDevice({ userId: ADMIN_B, voipToken: token('b'), environment: 'production', deviceName: 'Sam iPhone', appVersion: '1.0.34' });
-  await registerAppDevice({ userId: CUSTOMER, voipToken: token('c'), environment: 'production', deviceName: null, appVersion: null });
+  await pg.query('INSERT INTO admin_device_sessions (id, user_id) VALUES ($1, $2)', [AHMAD_SIGN_IN, ADMIN_A]);
+  // Ahmad signed in with a device session; Sam with an older sign-in.
+  await registerAppDevice({ userId: ADMIN_A, deviceSessionId: AHMAD_SIGN_IN, voipToken: token('a'), environment: 'production', deviceName: 'Ahmad iPhone', appVersion: '1.0.34' });
+  await registerAppDevice({ userId: ADMIN_B, deviceSessionId: null, voipToken: token('b'), environment: 'production', deviceName: 'Sam iPhone', appVersion: '1.0.34' });
+  await registerAppDevice({ userId: CUSTOMER, deviceSessionId: null, voipToken: token('c'), environment: 'production', deviceName: null, appVersion: null });
 }
 
 /** What Vonage sends when an admin's iPhone calls in to join a waiting caller. */
@@ -546,7 +552,8 @@ describe('the Assisted Chat iPhones', () => {
     expect(await handleAnswer(h.deps, appJoin(ADMIN_A, callId, 'app-leg-a'))).toEqual(join);
     expect(JSON.stringify(await handleAnswer(h.deps, appJoin(ADMIN_B, callId, 'app-leg-b')))).toContain('already been answered, or it has ended');
 
-    // Ahmad hangs up on his iPhone: the customer's leg ends too.
+    // A minute later Ahmad hangs up on his iPhone: the customer's leg ends too.
+    await pg.query(`UPDATE phone_calls SET answered_at = answered_at - interval '1 minute' WHERE id = $1`, [callId]);
     await handleEvent(h.deps, {}, { uuid: 'app-leg-a', status: 'completed', duration: '61', price: '0.005' });
     expect(h.hungUp).toContain('caller-1');
     expect(h.transfers).toHaveLength(0);
@@ -605,6 +612,98 @@ describe('the Assisted Chat iPhones', () => {
     expect(await sendTestRing(h.deps, ADMIN_B)).toEqual({ devices: 1, delivered: 1, reasons: [] });
     expect(h.rings[0]).toMatchObject({ tokens: [token('b')], payload: { kind: 'test', caller: 'Tyre Rescue test call' } });
     expect(await callRow()).toBeUndefined();
+  });
+
+  it('stop ringing once that sign-in is revoked, or the admin is no longer an admin', async () => {
+    const h = harness();
+    await iphones();
+    await pg.query('UPDATE admin_device_sessions SET revoked_at = now() WHERE id = $1', [AHMAD_SIGN_IN]);
+    await ringInbound(h, 'caller-x');
+    expect(h.rings[0].tokens).toEqual([token('b')]);
+    await pg.query(`UPDATE users SET role = 'customer' WHERE id = $1`, [ADMIN_B]);
+    await ringInbound(h, 'caller-y');
+    expect(h.rings).toHaveLength(1);
+    // A revoked sign-in cannot register the iPhone again.
+    expect(await registerAppDevice({ userId: ADMIN_A, deviceSessionId: AHMAD_SIGN_IN, voipToken: token('a'), environment: 'production', deviceName: null, appVersion: null })).toBe(false);
+  });
+
+  /** Rings a call and holds the iPhones' ring time open until `release()`; legs are created. */
+  async function ringHeld(h: Harness, onWait: (ms: number) => Promise<void> = async () => undefined) {
+    let release: () => void = () => undefined;
+    let held = false;
+    h.deps.sleep = (ms) => {
+      if (!held) {
+        held = true;
+        return new Promise<void>((resolve) => { release = resolve; });
+      }
+      return onWait(ms);
+    };
+    await handleAnswer(h.deps, inbound());
+    const ringing = h.flush();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const callId = String((await callRow()).id);
+    const [panel, ahmad, sam] = h.created;
+    await legEvent(h, panel, 'leg-app-1', 'timeout');
+    await legEvent(h, ahmad, 'leg-447700900123-2', 'timeout');
+    await legEvent(h, sam, 'leg-447700900456-3', 'timeout');
+    return { callId, finish: async () => { release(); await ringing; } };
+  }
+
+  it('wait for an admin who pressed Answer near the end of the ring time', async () => {
+    const h = harness();
+    await iphones();
+    let joined = false;
+    let callId = '';
+    const held = await ringHeld(h, async (ms) => {
+      // The ring time is up; a second later Ahmad's iPhone joins.
+      if (ms === 1000 && !joined) {
+        joined = true;
+        await handleAnswer(h.deps, appJoin(ADMIN_A, callId, 'app-leg-a'));
+      }
+    });
+    callId = held.callId;
+    expect(await appAnswering(callId, ADMIN_A)).toBe(true);
+    await held.finish();
+    expect(joined).toBe(true);
+    expect(await callRow(callId)).toMatchObject({ status: 'answered', answered_by: 'Ahmad' });
+    expect(h.transfers).toHaveLength(0);
+  });
+
+  it('go to voicemail when the admin who pressed Answer never joins', async () => {
+    const h = harness();
+    await iphones();
+    let graceWaits = 0;
+    const held = await ringHeld(h, async (ms) => { if (ms === 1000) graceWaits += 1; });
+    await appAnswering(held.callId, ADMIN_A);
+    // While the answer is joining, the other legs ending does not start voicemail.
+    expect(h.transfers).toHaveLength(0);
+    await held.finish();
+    expect(graceWaits).toBe(15);
+    expect(h.transfers.map((item) => item.uuid)).toEqual(['caller-1']);
+    expect((await callRow(held.callId)).status).toBe('voicemail');
+    // Too late now: the iPhone is told at once.
+    expect(await appAnswering(held.callId, ADMIN_B)).toBe(false);
+  });
+
+  it('send the customer to voicemail when the iPhone that took it drops at once', async () => {
+    const h = harness();
+    await iphones();
+    const { callId } = await ringInbound(h);
+    await handleAnswer(h.deps, appJoin(ADMIN_A, callId, 'app-leg-a'));
+    await h.flush();
+    await handleEvent(h.deps, {}, { uuid: 'app-leg-a', status: 'failed' });
+    expect(h.hungUp).not.toContain('caller-1');
+    expect(h.transfers.map((item) => item.uuid)).toEqual(['caller-1']);
+    expect(await callRow(callId)).toMatchObject({ status: 'voicemail', answered_by: null });
+  });
+
+  it('do not ring for a number calling again and again', async () => {
+    const h = harness();
+    await iphones();
+    await ringInbound(h, 'caller-1');
+    await ringInbound(h, 'caller-2');
+    await ringInbound(h, 'caller-3');
+    expect(h.rings).toHaveLength(2);
   });
 
   it('are not rung without an Apple push key', async () => {

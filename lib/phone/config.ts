@@ -18,7 +18,7 @@ import { SITE_URL } from '@/lib/config/site';
  *                         Apple push key for ringing the iPhones (VoIP push); falls back to
  *                         the CUSTOMER_APNS_* key of the same Apple team
  * PHONE_APP_BUNDLE_ID     optional, default uk.tyrerescue.assistedchat
- * PHONE_RING_SECONDS      how long to ring before voicemail, 10..60, default 25
+ * PHONE_RING_SECONDS      how long to ring before voicemail, 10..40, default 25
  * PHONE_WEBHOOK_BASE_URL  optional, default the public site
  */
 
@@ -108,10 +108,11 @@ export function parseStaff(raw: string | undefined, ringRaw: string | undefined)
   return staff;
 }
 
+/** Ring time limits. The top keeps a whole call's ringing inside the webhook's time limit. */
 export function parseRingSeconds(raw: string | undefined): number {
   const value = Number.parseInt(raw ?? '', 10);
   if (!Number.isFinite(value)) return DEFAULT_RING_SECONDS;
-  return Math.min(60, Math.max(10, value));
+  return Math.min(40, Math.max(10, value));
 }
 
 function httpsBase(raw: string | undefined, fallback: string): string {

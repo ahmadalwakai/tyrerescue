@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { appJson, requirePhoneAppAdmin } from '@/lib/phone/admin';
+import { getCurrentAdminDeviceSessionId, isAdminDeviceSessionToken } from '@/lib/auth/admin-device-sessions';
 import { registerAppDevice, removeAppDevice } from '@/lib/phone/store';
 
 export const runtime = 'nodejs';
@@ -24,10 +25,18 @@ export async function POST(request: Request) {
   if (body.environment !== 'production' && body.environment !== 'sandbox') {
     return appJson({ error: 'environment must be production or sandbox.' }, 400);
   }
-  await registerAppDevice({
-    userId: admin.userId, voipToken, environment: body.environment,
+  // Tied to this sign-in: when it is signed out or revoked, the iPhone stops ringing.
+  const authorization = request.headers.get('authorization') ?? '';
+  const bearer = authorization.startsWith('Bearer ') ? authorization.slice(7) : '';
+  const deviceSessionId = isAdminDeviceSessionToken(bearer)
+    ? await getCurrentAdminDeviceSessionId(bearer, admin.userId).catch(() => null)
+    : null;
+  if (isAdminDeviceSessionToken(bearer) && !deviceSessionId) return appJson({ error: 'Unauthorized' }, 401);
+  const registered = await registerAppDevice({
+    userId: admin.userId, deviceSessionId, voipToken, environment: body.environment,
     deviceName: text(body.deviceName, 80), appVersion: text(body.appVersion, 32),
   });
+  if (!registered) return appJson({ error: 'Unauthorized' }, 401);
   return appJson({ ok: true });
 }
 

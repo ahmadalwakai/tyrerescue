@@ -1,8 +1,9 @@
 # In-house phone system (Vonage Voice API)
 
 Our own phone line, built on a pay-per-minute API instead of a per-seat phone service.
-Phase 1 needs no app store: calls ring in the admin panel (any admin browser that has
-the phone turned on) and on staff mobiles at the same time.
+Calls ring every admin's iPhone in Assisted Chat like a real call (full call screen, even
+locked or with the app closed), and the admin panel in a browser, at the same time.
+Staff SIMs can ring too, but are off by default.
 
 Number: **0131 287 7618** (Vonage, Edinburgh landline, $1.22/month, renews on the 16th).
 
@@ -11,8 +12,9 @@ Number: **0131 287 7618** (Vonage, Edinburgh landline, $1.22/month, renews on th
 1. A customer rings 0131 287 7618. Vonage asks `/api/webhooks/vonage/voice/answer`.
 2. The customer hears "Thanks for calling Tyre Rescue. Connecting you now." and then a UK
    ringing tone, while waiting in a conversation of their own.
-3. At the same moment we ring the admin panel (the Vonage user `office`) and every staff
-   mobile in `PHONE_RING_STAFF`, each on its own leg, for `PHONE_RING_SECONDS` (25 s).
+3. At the same moment we ring the admin panel (the Vonage user `office`), every admin's
+   iPhone (a VoIP push straight to Apple, see below), and any staff SIM in
+   `PHONE_RING_STAFF`, for `PHONE_RING_SECONDS` (25 s).
 4. The panel joins the customer when someone clicks **Answer**. A mobile first hears
    "Tyre Rescue call from 0 7 9 1 1 … Press 1 to answer"; it joins only on **1**, so a
    mobile's own voicemail can never take the call.
@@ -42,11 +44,48 @@ From the panel: **Make a call** dials any UK landline, mobile or freephone numbe
 rings a staff mobile ("A call is being passed to you… press 1"); stay on until they join,
 then hang up. Every call is logged with who answered, how long, and what Vonage charged.
 
+## The iPhones (Assisted Chat)
+
+- Signing in to Assisted Chat registers the iPhone's VoIP token
+  (`POST /api/mobile/admin/phone/line/device`), tied to that sign-in; signing out removes it.
+  Only admins ring, and an iPhone whose sign-in was revoked (Devices) stops ringing at once.
+  An iPhone that has not allowed the microphone is not registered: the admin would answer
+  and the customer would hear nothing.
+- A number calling 3 times in 2 minutes does not ring the iPhones.
+- A call sends each iPhone a VoIP push (`apns-push-type: voip`, topic
+  `uk.tyrerescue.assistedchat.voip`, expires after the ring time). iOS wakes the app, which
+  shows the call on the iPhone's own call screen (CallKit). Apple requires every VoIP push to
+  show a call, so a push the iPhone cannot take shows and ends at once.
+- **Answer**: the app first tells the website (`POST …/line/calls/<id>/answering`), which
+  holds voicemail off for up to 15 s while the iPhone joins; a 409 means the call was taken
+  or the caller went, and the call screen closes. Then it signs in to Vonage afresh as that
+  admin (`staff-<user id>`, made on first use) and joins the waiting customer. First to
+  answer takes it; a later one hears "already answered".
+- An iPhone that takes the call and drops within 8 s (a failed join, a lost signal) sends
+  the customer to voicemail instead of hanging up on them.
+- While it rings, the iPhone asks the website every 2 s whether the call is still ringing,
+  and stops the moment someone else answers or the caller hangs up. The iPhone stops at
+  the ring time; the website waits 2 s more, then the customer goes to voicemail.
+- **More → Phone line (test)** in the app: whether this iPhone rings, a test ring with
+  nobody on the line, calling a number from 0131 287 7618, and recent calls with call back.
+- Native code: `assisted-chat-app/modules/tr-phone` (Swift: PushKit, CallKit,
+  `VonageClientSDKVoice` 2.9.0) and `assisted-chat-app/plugins/with-tr-phone.js`
+  (background modes `voip` and `audio`), on the app branch `feat/assisted-chat-phone`.
+- The Apple push key is `PHONE_APNS_*`, or the customer app's `CUSTOMER_APNS_*` when that
+  key serves the whole team (all apps are team BXK52CMHR2). If the test ring reports
+  `TopicDisallowed`, that key is limited to one app and a team key is needed.
+
+Test page: **Admin → Phone → Test page** (`/admin/phone/test`, admins only): the number to
+ring, what is ready and what is not, and a "Ring my iPhone" button.
+
 ## Code
 
 | Path | What |
 | --- | --- |
 | `scripts/vonage-phone-calls.sql` | Tables `phone_calls`, `phone_call_legs` (additive, repeatable) |
+| `scripts/vonage-phone-app.sql` | Table `phone_app_devices`, leg kind `app` (additive, repeatable) |
+| `lib/phone/voip-push.ts` | VoIP pushes to the iPhones (APNs over HTTP/2) |
+| `app/api/mobile/admin/phone/line/*` | The app's API: device, session, status, test ring, calls |
 | `lib/phone/config.ts` | Settings from the environment, UK number rules |
 | `lib/phone/auth.ts` | Application JWTs, panel user JWT, webhook signature check |
 | `lib/phone/ncco.ts` | The call scripts (NCCOs) |
@@ -72,21 +111,24 @@ URL are signed by us (`sig`), and a URL changed in any way gets 401.
 | `VONAGE_SIGNATURE_SECRET` | Dashboard → API Settings → Signature secret |
 | `VONAGE_NUMBER` | `441312877618` |
 | `PHONE_STAFF` | `Ahmad=07…, Sam=07…` (who calls can be passed to) |
-| `PHONE_RING_STAFF` | Which of them ring on every call: names, `all` (default) or `none` |
-| `PHONE_RING_SECONDS` | Seconds before voicemail, 10–60 (default 25) |
+| `PHONE_RING_STAFF` | Which staff SIMs also ring on every call: names, `all` or `none` (default) |
+| `PHONE_APNS_KEY_ID`, `PHONE_APNS_TEAM_ID`, `PHONE_APNS_PRIVATE_KEY` | Only if the customer app's APNs key cannot be used (see above) |
+| `PHONE_RING_SECONDS` | Seconds before voicemail, 10–40 (default 25) |
 
 Without the first four the system is off: webhooks answer 503 and the panel page says
 "not set up yet". `VONAGE_API_KEY`/`VONAGE_API_SECRET` are only used by the set-up script.
 
 ## Going live (each step needs the owner's yes)
 
-1. Run `scripts/vonage-phone-calls.sql` on the production database (two new tables only).
+1. Run `scripts/vonage-phone-calls.sql` (done 16 Dec 2026) and `scripts/vonage-phone-app.sql`
+   on the production database.
 2. Deploy the code. Nothing calls it yet, so nothing changes for customers.
 3. `node scripts/vonage-phone-setup.mjs create-app` then `create-user`.
 4. The owner adds the settings above in Vercel (secrets are pasted by the owner), redeploy.
 5. `node scripts/vonage-phone-setup.mjs link-number`: calls to 0131 287 7618 now reach us.
-6. Test: turn the phone on in Admin → Phone, ring 0131 287 7618 from a mobile; answer in the
-   panel, then again and let it go to voicemail, then pass a call to a staff mobile.
+6. Install the Assisted Chat build with the phone line, sign in, open More → Phone line and
+   tap "Ring this iPhone". Then ring 0131 287 7618 from another phone and follow the test
+   page: answer on the iPhone, let one go to voicemail, hang up early, call back from the app.
 7. Rotate API secret 1 (it was shown on screen during sign-up).
 
 0333 015 2519 stays on bOnline until the owner decides to port it (Vonage dashboard →

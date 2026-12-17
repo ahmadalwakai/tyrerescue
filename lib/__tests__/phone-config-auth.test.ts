@@ -90,7 +90,7 @@ describe('phone config', () => {
     expect(parseStaff('A=07700900123', 'none')[0].rings).toBe(false);
     expect(parseStaff('A=07700900123, A=07700900124', 'all').map((s) => s.id)).toEqual(['a', 'a-2']);
     expect(parseRingSeconds('5')).toBe(10);
-    expect(parseRingSeconds('500')).toBe(60);
+    expect(parseRingSeconds('500')).toBe(40);
   });
 
   it('builds webhook urls and only trusts Vonage hosts', () => {

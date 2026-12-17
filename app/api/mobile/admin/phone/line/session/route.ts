@@ -22,8 +22,10 @@ export async function POST(request: Request) {
     try {
       await vonageVoiceApi(config).ensureUser(user, adminName);
       ensured.add(user);
-    } catch {
-      return appJson({ error: 'Vonage could not set this phone up. Try again in a moment.' }, 502);
+    } catch (error) {
+      // Still hand out the sign-in: if the user is really missing, the iPhone's
+      // sign-in fails and says so; a passing hiccup here must not cost the call.
+      console.error('[phone] could not make sure of the Vonage user', error instanceof Error ? error.message : 'unknown');
     }
   }
   return appJson({
