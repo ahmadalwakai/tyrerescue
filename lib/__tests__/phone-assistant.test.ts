@@ -1,0 +1,505 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { PGlite } from '@electric-sql/pglite';
+import { drizzle } from 'drizzle-orm/pglite';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AdminOpsPushInput } from '@/lib/notifications/admin-ops-push';
+import { parseAssistantMode, type AssistantMode, type PhoneConfig } from '@/lib/phone/config';
+
+const state = vi.hoisted(() => ({
+  execute: null as null | ((query: unknown) => Promise<unknown>),
+  sms: [] as { to: string; message: string }[],
+  smsFails: false,
+}));
+vi.mock('@/lib/db', () => ({ db: { execute: (query: unknown) => state.execute!(query) } }));
+vi.mock('@/lib/voodoo-sms', () => ({
+  sendVoodooSms: async (params: { to: string; message: string }) => {
+    if (state.smsFails) return { ok: false, provider: 'voodoo', error: 'Voodoo down' };
+    state.sms.push(params);
+    return { ok: true, provider: 'voodoo' };
+  },
+}));
+
+import {
+  assistantTakesUnanswered, heardSpeech, isUkMobile, spokenName, type AssistantLinkInput, type AssistantLinkResult,
+} from '@/lib/phone/assistant';
+import { textLocationLink } from '@/lib/phone/assistant-link';
+import { handleAnswer, handleEvent, handleInput, handleRecording, type FlowDeps } from '@/lib/phone/flow';
+import type { Ncco } from '@/lib/phone/ncco';
+import { listCalls, saveAssistantProblem } from '@/lib/phone/store';
+import type { CreateCallBody, VoiceApi } from '@/lib/phone/vonage-api';
+
+let pg: PGlite;
+
+function phoneConfig(assistant?: AssistantMode): PhoneConfig {
+  return {
+    applicationId: '11111111-2222-3333-4444-555555555555',
+    privateKey: '-----BEGIN PRIVATE KEY-----\nunused\n-----END PRIVATE KEY-----',
+    signatureSecret: 'unused-secret-0123456789',
+    number: '441312877618',
+    apiBase: 'https://api-eu.vonage.com',
+    ringSeconds: 25,
+    baseUrl: 'https://www.tyrerescue.uk',
+    appBundleId: 'uk.tyrerescue.assistedchat',
+    staff: [{ id: 'ahmad', label: 'Ahmad', number: '447700900123', rings: true }],
+    ...(assistant ? { assistant } : {}),
+  };
+}
+
+interface Harness {
+  deps: FlowDeps;
+  created: CreateCallBody[];
+  transfers: { uuid: string; ncco: Ncco }[];
+  pushes: AdminOpsPushInput[];
+  links: AssistantLinkInput[];
+  flush: () => Promise<void>;
+}
+
+function harness(assistant?: AssistantMode, link?: (input: AssistantLinkInput) => Promise<AssistantLinkResult>): Harness {
+  const created: CreateCallBody[] = [];
+  const transfers: { uuid: string; ncco: Ncco }[] = [];
+  const pushes: AdminOpsPushInput[] = [];
+  const links: AssistantLinkInput[] = [];
+  const pending: (() => Promise<void>)[] = [];
+  let counter = 0;
+  const api: VoiceApi = {
+    async createCall(body) {
+      created.push(body);
+      counter += 1;
+      const target = body.to[0];
+      return `leg-${target.type === 'app' ? 'app' : target.number}-${counter}`;
+    },
+    async hangup() { return true; },
+    async transfer(uuid, ncco) { transfers.push({ uuid, ncco: ncco as Ncco }); },
+    async fetchFile() { return new Response('{}'); },
+    async ensureUser() { /* not used */ },
+    async conversationName() { return null; },
+  };
+  return {
+    deps: {
+      config: phoneConfig(assistant),
+      api,
+      push: async (input) => { pushes.push(input); },
+      defer: (task) => { pending.push(task); },
+      sleep: async () => undefined,
+      voip: null,
+      assistantLink: async (input) => {
+        links.push(input);
+        return link ? link(input) : { ok: true, reused: false };
+      },
+    },
+    created, transfers, pushes, links,
+    flush: async () => { while (pending.length) await pending.shift()!(); },
+  };
+}
+
+const query = (url: string) => Object.fromEntries(new URL(url).searchParams.entries());
+const MOBILE = '447911123456';
+const inbound = (from = MOBILE, uuid = 'caller-1') => ({ uuid, conversation_uuid: 'CON-1', from, to: '441312877618' });
+const pressed = (key: string | null) => ({ dtmf: key ? { digits: key, timed_out: false } : { digits: '', timed_out: true } });
+const said = (text: string | null) => ({
+  speech: text === null
+    ? { timeout_reason: 'start_timeout', results: [] }
+    : { timeout_reason: 'end_on_silence_timeout', results: [{ confidence: '0.91', text }, { confidence: '0.4', text: 'something else' }] },
+});
+
+function inputQuery(ncco: Ncco): Record<string, string> | null {
+  const input = ncco.find((step) => step.action === 'input') as { eventUrl: string[] } | undefined;
+  return input ? query(input.eventUrl[0]) : null;
+}
+
+function speechOf(ncco: Ncco): Record<string, unknown> | undefined {
+  return (ncco.find((step) => step.action === 'input') as { speech?: Record<string, unknown> } | undefined)?.speech;
+}
+
+async function callRow() {
+  const result = await pg.query<Record<string, unknown>>('SELECT * FROM phone_calls ORDER BY started_at DESC LIMIT 1');
+  return result.rows[0];
+}
+
+/** A caller reaches the menu and presses a key; returns the steps they then hear. */
+async function pressAtMenu(h: Harness, key: string | null, from = MOBILE): Promise<Ncco> {
+  const menu = await handleAnswer(h.deps, inbound(from));
+  return handleInput(h.deps, inputQuery(menu)!, pressed(key));
+}
+
+/** Through the assistant: the test key, what happened, then the name. Returns each step's reply. */
+async function throughAssistant(h: Harness, problem: string | null, name: string | null) {
+  const start = await pressAtMenu(h, '9');
+  const afterProblem = await handleInput(h.deps, inputQuery(start)!, said(problem));
+  const goodbye = await handleInput(h.deps, inputQuery(afterProblem)!, said(name));
+  await h.flush();
+  return { start, afterProblem, goodbye };
+}
+
+beforeAll(async () => {
+  pg = new PGlite();
+  const database = drizzle(pg);
+  state.execute = (q) => database.execute(q as Parameters<typeof database.execute>[0]);
+  await pg.exec(`
+    CREATE TABLE users (id uuid PRIMARY KEY, name text NOT NULL, role text NOT NULL, email_verified boolean NOT NULL DEFAULT TRUE);
+    CREATE TABLE admin_device_sessions (id uuid PRIMARY KEY, user_id uuid NOT NULL, revoked_at timestamptz);
+    CREATE TABLE quick_bookings (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      admin_id uuid NOT NULL REFERENCES users (id),
+      customer_name varchar(255) NOT NULL,
+      customer_phone varchar(20) NOT NULL,
+      location_method text,
+      location_link_token varchar(64) UNIQUE,
+      location_link_expiry timestamptz,
+      location_link_used boolean DEFAULT FALSE,
+      service_type text NOT NULL,
+      tyre_count integer DEFAULT 1,
+      surcharge_percent numeric(5, 2) DEFAULT '0.00',
+      price_breakdown jsonb,
+      admin_adjustment_amount numeric(10, 2) DEFAULT '0.00',
+      status text NOT NULL DEFAULT 'pending_location',
+      notes text,
+      created_at timestamptz DEFAULT NOW()
+    );
+  `);
+  for (const file of ['vonage-phone-calls.sql', 'vonage-phone-app.sql', 'vonage-phone-menu.sql', 'vonage-phone-recording.sql']) {
+    await pg.exec(readFileSync(resolve('scripts', file), 'utf8'));
+  }
+});
+
+beforeEach(async () => {
+  state.sms = [];
+  state.smsFails = false;
+  await pg.exec('DELETE FROM quick_bookings; DELETE FROM phone_call_legs; DELETE FROM phone_calls; DELETE FROM phone_app_devices; DELETE FROM users;');
+});
+
+afterAll(async () => {
+  await pg.close();
+});
+
+describe('what the assistant makes of what it heard', () => {
+  it('takes the most likely words, on one line and without quote marks', () => {
+    expect(heardSpeech(said('  my tyre is   "flat"\non the M8 '))).toBe("my tyre is 'flat' on the M8");
+    expect(heardSpeech(said(null))).toBeNull();
+    expect(heardSpeech({})).toBeNull();
+    expect(heardSpeech({ speech: { error: 'ERR' } })).toBeNull();
+    expect(heardSpeech(said('x'.repeat(500)))!.length).toBe(200);
+  });
+
+  it('finds a name in what was said', () => {
+    expect(spokenName("my name's sam smith")).toBe('Sam Smith');
+    expect(spokenName('Yeah, hi, it is Ahmad')).toBe('Ahmad');
+    expect(spokenName("I'm Mary-Jane O'Neil")).toBe("Mary-jane O'neil");
+    expect(spokenName('this is John Paul George Ringo')).toBe('John Paul George');
+    expect(spokenName('no')).toBeNull();
+    expect(spokenName('um')).toBeNull();
+    expect(spokenName('07911 123456')).toBeNull();
+    expect(spokenName(null)).toBeNull();
+  });
+
+  it('texts only UK mobiles', () => {
+    expect(isUkMobile('447911123456')).toBe(true);
+    expect(isUkMobile('07700900123')).toBe(true);
+    expect(isUkMobile('+44 7400 123456')).toBe(true);
+    expect(isUkMobile('441312877618')).toBe(false);
+    expect(isUkMobile('447012345678')).toBe(false);
+    expect(isUkMobile('447612345678')).toBe(false);
+    expect(isUkMobile('33612345678')).toBe(false);
+    expect(isUkMobile(null)).toBe(false);
+  });
+
+  it('is in test mode unless PHONE_ASSISTANT says off or on', () => {
+    expect(parseAssistantMode(undefined)).toBe('test');
+    expect(parseAssistantMode(' ON ')).toBe('on');
+    expect(parseAssistantMode('off')).toBe('off');
+    expect(parseAssistantMode('yes')).toBe('test');
+  });
+
+  it('takes an unanswered call only when on, for an emergency from a mobile', () => {
+    const on = phoneConfig('on');
+    expect(assistantTakesUnanswered(on, { from: MOBILE, department: 'emergency' })).toBe(true);
+    expect(assistantTakesUnanswered(on, { from: MOBILE, department: 'garage' })).toBe(false);
+    expect(assistantTakesUnanswered(on, { from: MOBILE, department: 'enquiry' })).toBe(false);
+    expect(assistantTakesUnanswered(on, { from: MOBILE, department: null })).toBe(false);
+    expect(assistantTakesUnanswered(on, { from: '441312000000', department: 'emergency' })).toBe(false);
+    expect(assistantTakesUnanswered(phoneConfig('test'), { from: MOBILE, department: 'emergency' })).toBe(false);
+    expect(assistantTakesUnanswered(phoneConfig(), { from: MOBILE, department: 'emergency' })).toBe(false);
+  });
+});
+
+describe('the hidden test key', () => {
+  it('goes straight to the assistant, which asks, files the answers and texts the link', async () => {
+    const h = harness();
+    const { start, afterProblem, goodbye } = await throughAssistant(h, 'flat tyre on the M8 near junction 15', "it's Sam Smith");
+
+    // Nothing rang: the call went straight to the assistant, as an emergency.
+    expect(h.created).toHaveLength(0);
+    expect(String(start[0].text)).toContain("I'm Tyre Rescue's virtual assistant");
+    expect(start.map((step) => step.action)).toEqual(['talk', 'input']);
+    expect(start[1]).toMatchObject({ type: ['speech'] });
+    expect(speechOf(start)).toMatchObject({ language: 'en-GB', maxDuration: 30 });
+    expect(inputQuery(start)).toMatchObject({ mode: 'assistant-problem' });
+
+    expect(afterProblem[0]).toMatchObject({ text: 'Thanks. And what is your name?' });
+    expect(inputQuery(afterProblem)).toMatchObject({ mode: 'assistant-name' });
+    expect(goodbye).toHaveLength(1);
+    expect(String(goodbye[0].text)).toMatch(/^Thank you, Sam Smith\. I'm texting you a link now\./);
+    // It never says a price or a time.
+    expect(JSON.stringify([start, afterProblem, goodbye])).not.toMatch(/£|pound|minute|price is/i);
+
+    expect(h.links).toEqual([{
+      callId: expect.any(String), phone: MOBILE, name: 'Sam Smith',
+      notes: 'Virtual assistant: "flat tyre on the M8 near junction 15". Name: Sam Smith.',
+    }]);
+    const row = await callRow();
+    expect(row).toMatchObject({
+      status: 'voicemail', department: 'emergency', voicemail_transcript_status: 'assistant-sent',
+      voicemail_transcript: 'Virtual assistant: "flat tyre on the M8 near junction 15". Name: Sam Smith. Location link texted.',
+    });
+    expect(h.pushes).toEqual([{
+      kind: 'phone_voicemail',
+      title: 'Virtual assistant: 07911 123456',
+      body: '"flat tyre on the M8 near junction 15". Name: Sam Smith. Location link texted.',
+      data: { callId: String(row.id) },
+    }]);
+
+    // The caller hangs up: the apps show it with what the assistant kept.
+    await handleEvent(h.deps, {}, { uuid: 'caller-1', status: 'completed', duration: '48' });
+    const [item] = await listCalls('missed');
+    expect(item).toMatchObject({ status: 'voicemail', hasVoicemail: false, department: 'emergency', durationSeconds: 48 });
+    expect(item.transcript).toContain('Location link texted.');
+  });
+
+  it('asks once more after silence, then takes a message instead', async () => {
+    const h = harness();
+    const start = await pressAtMenu(h, '9');
+    const again = await handleInput(h.deps, inputQuery(start)!, said(null));
+    expect(again[0]).toMatchObject({ text: "Sorry, I didn't catch that. What's happened with your tyre?" });
+    expect(inputQuery(again)).toMatchObject({ mode: 'assistant-problem-again' });
+    const voicemail = await handleInput(h.deps, inputQuery(again)!, said(null));
+    expect(voicemail.map((step) => step.action)).toContain('record');
+    await h.flush();
+    expect(h.links).toHaveLength(0);
+    expect(h.pushes).toHaveLength(0);
+
+    // The message is kept as any voicemail, transcript and all.
+    const row = await callRow();
+    await handleRecording(h.deps, { call: String(row.id) }, {
+      recording_url: 'https://api-eu-3.vonage.com/v1/files/rec-1', start_time: '2026-12-18T02:00:00Z', end_time: '2026-12-18T02:00:12Z',
+    });
+    expect(await callRow()).toMatchObject({ voicemail_recording_url: 'https://api-eu-3.vonage.com/v1/files/rec-1', voicemail_transcript: null });
+  });
+
+  it('still texts the link when no name was caught', async () => {
+    const h = harness();
+    const { goodbye } = await throughAssistant(h, 'I need a new tyre', null);
+    expect(String(goodbye[0].text)).toMatch(/^Thank you\. I'm texting you a link now\./);
+    expect(h.links).toEqual([expect.objectContaining({ name: null, notes: 'Virtual assistant: "I need a new tyre".' })]);
+  });
+
+  it('texts once, however often Vonage repeats the last answer', async () => {
+    const h = harness();
+    const start = await pressAtMenu(h, '9');
+    const named = await handleInput(h.deps, inputQuery(start)!, said('puncture'));
+    const first = await handleInput(h.deps, inputQuery(named)!, said('Sam'));
+    const repeat = await handleInput(h.deps, inputQuery(named)!, said('Sam'));
+    await h.flush();
+    expect(first).toHaveLength(1);
+    expect(repeat).toEqual([]);
+    expect(h.links).toHaveLength(1);
+    expect(h.pushes).toHaveLength(1);
+    // A late repeat of the first answer changes nothing either.
+    expect(await handleInput(h.deps, inputQuery(start)!, said('something else'))).toEqual([]);
+    expect((await callRow()).voicemail_transcript).toBe('Virtual assistant: "puncture". Name: Sam. Location link texted.');
+  });
+
+  it('still texts the link when the caller hangs up after saying what happened, and only once', async () => {
+    const h = harness();
+    const start = await pressAtMenu(h, '9');
+    const named = await handleInput(h.deps, inputQuery(start)!, said('flat tyre at Asda'));
+    await handleEvent(h.deps, {}, { uuid: 'caller-1', status: 'completed', duration: '20' });
+    await h.flush();
+    expect(h.links).toEqual([expect.objectContaining({ name: null, notes: 'Virtual assistant: "flat tyre at Asda".' })]);
+    expect(h.pushes).toHaveLength(1);
+    // The name question's webhook arriving late changes nothing.
+    expect(await handleInput(h.deps, inputQuery(named)!, said('Sam'))).toEqual([]);
+    await h.flush();
+    expect(h.links).toHaveLength(1);
+    expect((await callRow()).voicemail_transcript).toBe('Virtual assistant: "flat tyre at Asda". Location link texted.');
+  });
+
+  it('texts nothing when the caller hangs up before saying anything, or leaves a voicemail', async () => {
+    const h = harness();
+    await pressAtMenu(h, '9');
+    await handleEvent(h.deps, {}, { uuid: 'caller-1', status: 'completed', duration: '5' });
+    await h.flush();
+    expect(h.links).toHaveLength(0);
+    expect(h.pushes).toHaveLength(0);
+  });
+
+  it('says when the text did not go, so staff call back', async () => {
+    for (const link of [
+      async () => ({ ok: false, reused: false, error: 'Voodoo down' }),
+      async () => { throw new Error('database down'); },
+    ]) {
+      await pg.exec('DELETE FROM phone_calls');
+      const h = harness(undefined, link);
+      await throughAssistant(h, 'blowout', 'Lee');
+      expect((await callRow()).voicemail_transcript).toBe('Virtual assistant: "blowout". Name: Lee. Text not sent: call them back.');
+      expect(h.pushes[0].body).toBe('"blowout". Name: Lee. Text not sent: call them back.');
+    }
+  });
+
+  it('is just a key not on the menu from a landline, a withheld number, or when switched off', async () => {
+    for (const [mode, from] of [[undefined, '441312000000'], [undefined, 'Unknown'], ['off', MOBILE]] as const) {
+      await pg.exec('DELETE FROM phone_calls');
+      const h = harness(mode);
+      const again = await pressAtMenu(h, '9', from);
+      expect(String(again[0].text)).toMatch(/^Sorry, we did not catch that\./);
+      expect(inputQuery(again)).toMatchObject({ mode: 'menu-again' });
+      expect(await callRow()).toMatchObject({ status: 'ringing', department: null });
+    }
+  });
+
+  it('does nothing for a caller already put through', async () => {
+    const h = harness();
+    const menu = await handleAnswer(h.deps, inbound());
+    await handleInput(h.deps, inputQuery(menu)!, pressed('1'));
+    // A stale 9 arriving after 1 rang everyone.
+    expect(await handleInput(h.deps, inputQuery(menu)!, pressed('9'))).toEqual([]);
+    expect(await callRow()).toMatchObject({ status: 'ringing', department: 'emergency' });
+    // Nor does an answer to the assistant for a call that is not with it.
+    const callId = String((await callRow()).id);
+    expect(await handleInput(h.deps, { call: callId, mode: 'assistant-problem' }, said(null))).toEqual([]);
+    expect(await handleInput(h.deps, { call: callId, mode: 'assistant-problem' }, said('flat tyre'))).toEqual([]);
+    expect((await callRow()).voicemail_transcript).toBeNull();
+  });
+});
+
+describe('a caller nobody answered', () => {
+  async function unanswered(h: Harness, key: string, from = MOBILE) {
+    const menu = await handleAnswer(h.deps, inbound(from));
+    await handleInput(h.deps, inputQuery(menu)!, pressed(key));
+    await h.flush();
+    for (const body of h.created) {
+      const uuid = `leg-${body.to[0].type === 'app' ? 'app' : (body.to[0] as { number: string }).number}`;
+      await handleEvent(h.deps, query(body.event_url[0]), { uuid, status: 'unanswered' });
+    }
+  }
+
+  it('goes to the assistant when it is on, for an emergency from a mobile', async () => {
+    const h = harness('on');
+    await unanswered(h, '1');
+    expect(h.transfers).toHaveLength(1);
+    const steps = h.transfers[0].ncco;
+    expect(String(steps[0].text)).toContain('virtual assistant');
+    expect(inputQuery(steps)).toMatchObject({ mode: 'assistant-problem' });
+    expect(h.pushes).toEqual([expect.objectContaining({
+      kind: 'phone_missed', body: '07911 123456 (Emergency mobile fitting): nobody answered, the virtual assistant is taking it.',
+    })]);
+
+    const afterProblem = await handleInput(h.deps, inputQuery(steps)!, said('flat tyre'));
+    await handleInput(h.deps, inputQuery(afterProblem)!, said('Sam'));
+    await h.flush();
+    expect(h.links).toHaveLength(1);
+  });
+
+  it('still goes to voicemail in test mode, for the garage and enquiries, and from a landline', async () => {
+    for (const [mode, key, from] of [['test', '1', MOBILE], ['on', '2', MOBILE], ['on', '3', MOBILE], ['on', '1', '441312000000']] as const) {
+      await pg.exec('DELETE FROM phone_call_legs; DELETE FROM phone_calls');
+      const h = harness(mode);
+      await unanswered(h, key, from);
+      expect(h.transfers).toHaveLength(1);
+      expect(h.transfers[0].ncco.map((step) => step.action)).toContain('record');
+      expect(h.pushes[0].body).toMatch(/nobody answered, sent to voicemail\.$/);
+    }
+  });
+});
+
+describe('the store', () => {
+  it('never writes over a real voicemail', async () => {
+    await pg.query(`INSERT INTO phone_calls (id, direction, status, caller_leg_uuid, from_number, voicemail_recording_url, voicemail_transcript)
+      VALUES ('11111111-0000-4000-8000-000000000001', 'inbound', 'voicemail', 'leg-x', $1, 'https://api-eu.vonage.com/v1/files/a', 'Call me')`, [MOBILE]);
+    expect(await saveAssistantProblem('11111111-0000-4000-8000-000000000001', 'flat')).toBe(false);
+    expect((await callRow()).voicemail_transcript).toBe('Call me');
+  });
+});
+
+describe('the location link', () => {
+  const ADMIN_A = 'aaaaaaaa-0000-4000-8000-000000000001';
+  const ADMIN_B = 'bbbbbbbb-0000-4000-8000-000000000002';
+  const input = (over: Partial<AssistantLinkInput> = {}): AssistantLinkInput => ({
+    callId: 'c', phone: MOBILE, name: 'Sam Smith', notes: 'Virtual assistant: "flat tyre". Name: Sam Smith.', ...over,
+  });
+
+  async function admins(withIphone: string | null) {
+    await pg.query(`INSERT INTO users (id, name, role) VALUES ($1, 'A', 'admin'), ($2, 'B', 'admin'), ('cccccccc-0000-4000-8000-000000000003', 'C', 'customer')`, [ADMIN_A, ADMIN_B]);
+    if (withIphone) {
+      await pg.query(`INSERT INTO phone_app_devices (user_id, voip_token, environment) VALUES ($1, $2, 'production')`, [withIphone, 'f'.repeat(64)]);
+    }
+    // A customer with the app on their phone, used last of all: never filed under.
+    await pg.query(`INSERT INTO phone_app_devices (user_id, voip_token, environment, updated_at)
+      VALUES ('cccccccc-0000-4000-8000-000000000003', $1, 'production', now() + interval '1 hour')`, ['e'.repeat(64)]);
+  }
+
+  it('makes a quick booking waiting for the location, filed under the admin with the iPhone, and texts it', async () => {
+    await admins(ADMIN_B);
+    const result = await textLocationLink(input());
+    expect(result).toEqual({ ok: true, reused: false });
+    const { rows } = await pg.query<Record<string, unknown>>('SELECT * FROM quick_bookings');
+    expect(rows).toHaveLength(1);
+    const [booking] = rows;
+    expect(booking).toMatchObject({
+      admin_id: ADMIN_B, customer_name: 'Sam Smith', customer_phone: '07911123456', location_method: 'link',
+      service_type: 'fit', tyre_count: 1, status: 'pending_location', location_link_used: false,
+      notes: 'Phone call. Virtual assistant: "flat tyre". Name: Sam Smith.',
+    });
+    expect(booking.price_breakdown).toMatchObject({ bookingType: 'emergency', scheduledAt: null, workspaceSourceApp: expect.any(String) });
+    expect(String(booking.location_link_token)).toMatch(/^[0-9a-f]{64}$/);
+    const hours = (new Date(booking.location_link_expiry as string).getTime() - Date.now()) / 3_600_000;
+    expect(hours).toBeGreaterThan(1.9);
+    expect(hours).toBeLessThanOrEqual(2);
+
+    expect(state.sms).toEqual([{
+      to: '07911123456',
+      message: expect.stringMatching(new RegExp(`^Hi Sam, Tyre Rescue here\\. .*/locate/${booking.location_link_token} \\(valid 2hrs\\)$`)),
+    }]);
+  });
+
+  it('sends an open link again rather than making a second booking', async () => {
+    await admins(null);
+    await textLocationLink(input());
+    const again = await textLocationLink(input({ phone: MOBILE, name: null }));
+    expect(again).toEqual({ ok: true, reused: true });
+    const { rows } = await pg.query<Record<string, unknown>>('SELECT location_link_token FROM quick_bookings');
+    expect(rows).toHaveLength(1);
+    expect(state.sms).toHaveLength(2);
+    expect(state.sms[1].message).toContain(`/locate/${rows[0].location_link_token}`);
+    // The name from the first call is used.
+    expect(state.sms[1].message).toMatch(/^Hi Sam,/);
+  });
+
+  it('makes a new one once the old link was used, has run out, or belongs to someone else', async () => {
+    await admins(null);
+    await textLocationLink(input());
+    await pg.exec("UPDATE quick_bookings SET location_link_used = TRUE");
+    await textLocationLink(input());
+    await pg.exec("UPDATE quick_bookings SET location_link_expiry = now() + interval '10 minutes' WHERE location_link_used = FALSE");
+    await textLocationLink(input());
+    await textLocationLink(input({ phone: '447911999999' }));
+    expect((await pg.query('SELECT id FROM quick_bookings')).rows).toHaveLength(4);
+  });
+
+  it('says hi there with no name, and stores a placeholder the apps know', async () => {
+    await admins(ADMIN_A);
+    await textLocationLink(input({ name: null }));
+    expect((await pg.query<Record<string, unknown>>('SELECT customer_name FROM quick_bookings')).rows[0].customer_name).toBe('Customer');
+    expect(state.sms[0].message).toMatch(/^Hi there,/);
+  });
+
+  it('reports a text that did not go, and needs an admin to file the booking under', async () => {
+    await admins(null);
+    state.smsFails = true;
+    expect(await textLocationLink(input())).toEqual({ ok: false, reused: false, error: 'Voodoo down' });
+    await pg.exec('DELETE FROM quick_bookings; DELETE FROM users');
+    state.smsFails = false;
+    expect(await textLocationLink(input())).toMatchObject({ ok: false });
+    expect(state.sms).toHaveLength(0);
+  });
+});

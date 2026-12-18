@@ -217,6 +217,72 @@ export function voicemailNcco(config: PhoneConfig, callId: string): Ncco {
   ];
 }
 
+// ---------------------------------------------------------------------------
+// The virtual assistant: when nobody can take an emergency call, it asks what
+// happened and the caller's name, then texts them the location link (where
+// they share where they are and their tyre size, and staff confirm the price).
+// It never gives a price, a time, or takes a payment.
+
+/** The hidden menu key that goes straight to the assistant, for trying it out. */
+export const ASSISTANT_TEST_KEY = '9';
+
+/** The webhook modes of the assistant's questions. */
+export type AssistantStep = 'assistant-problem' | 'assistant-problem-again' | 'assistant-name';
+export const ASSISTANT_STEPS: readonly AssistantStep[] = ['assistant-problem', 'assistant-problem-again', 'assistant-name'];
+
+/** Words callers are likely to use, so the speech recognition expects them. */
+const PROBLEM_HINTS = [
+  'puncture', 'slow puncture', 'flat tyre', 'blowout', 'burst tyre', 'new tyres', 'tyre change',
+  'locking wheel nut', 'spare wheel', 'motorway', 'hard shoulder', 'car park',
+];
+
+function assistantQuestion(config: PhoneConfig, callId: string, step: AssistantStep, text: string, maxDuration: number, context?: string[]): Ncco {
+  return [
+    { action: 'talk', text, bargeIn: true, ...VOICE },
+    {
+      action: 'input',
+      type: ['speech'],
+      speech: {
+        language: 'en-GB',
+        endOnSilence: 1.2,
+        startTimeout: 8,
+        maxDuration,
+        ...(context ? { context } : {}),
+      },
+      eventUrl: [webhookUrl(config, 'input', { call: callId, mode: step })],
+      eventMethod: 'POST',
+    },
+  ];
+}
+
+/** The caller nobody could answer, first: what happened? */
+export function assistantStartNcco(config: PhoneConfig, callId: string): Ncco {
+  return assistantQuestion(
+    config, callId, 'assistant-problem',
+    "Sorry, our team can't get to the phone right now. I'm Tyre Rescue's virtual assistant, and I can get things moving for you. In a few words, what's happened?",
+    30, PROBLEM_HINTS,
+  );
+}
+
+/** Nothing was heard the first time: asked once more, then voicemail. */
+export function assistantProblemAgainNcco(config: PhoneConfig, callId: string): Ncco {
+  return assistantQuestion(config, callId, 'assistant-problem-again', "Sorry, I didn't catch that. What's happened with your tyre?", 30, PROBLEM_HINTS);
+}
+
+export function assistantNameNcco(config: PhoneConfig, callId: string): Ncco {
+  return assistantQuestion(config, callId, 'assistant-name', 'Thanks. And what is your name?', 8);
+}
+
+/** The end: the link is texted after this is said, so the caller is told to expect it. */
+export function assistantGoodbyeNcco(name: string | null): Ncco {
+  return [{
+    action: 'talk',
+    text: `Thank you${name ? `, ${name}` : ''}. I'm texting you a link now. Tap it to share where you are and your tyre size, `
+      + 'and our team will confirm your price on that page. Goodbye.',
+    ...VOICE,
+  }];
+}
+
 /** Said to a customer we call, when they answer and before they hear us (a static NCCO). */
 export const OUTBOUND_NOTICE_PATH = '/phone/recording-notice.json';
 

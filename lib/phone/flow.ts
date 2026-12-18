@@ -1,7 +1,12 @@
 import type { AdminOpsPushInput } from '@/lib/notifications/admin-ops-push';
+import {
+  assistantTakesUnanswered, assistantTestAllowed, heardSpeech, spokenName, type AssistantLinkSender,
+} from './assistant';
 import { staffUserId } from './auth';
 import { PANEL_USER, formatUkNumber, isDiallableUkNumber, isVonageApiUrl, normaliseUkNumber, webhookUrl, type PhoneConfig } from './config';
 import {
+  ASSISTANT_STEPS, ASSISTANT_TEST_KEY, assistantGoodbyeNcco, assistantNameNcco, assistantProblemAgainNcco, assistantStartNcco,
+  type AssistantStep,
   DEPARTMENT_LABELS, MENU_WAIT_SECONDS, agentJoinNcco, alreadyTakenNcco, callIdFromConversationName, callOverNcco, callerWaitNcco, dialOutNcco,
   menuDepartment, menuNcco, mobileWhisperNcco, rejectedDialNcco, voicemailNcco, type Department, type Ncco,
 } from './ncco';
@@ -25,6 +30,8 @@ export interface FlowDeps {
   sleep?: (ms: number) => Promise<void>;
   /** Rings the Assisted Chat iPhones; null when no Apple push key is set up. */
   voip?: VoipPusher | null;
+  /** Texts a caller the location link for the virtual assistant; missing: the text is never sent. */
+  assistantLink?: AssistantLinkSender;
 }
 
 function wait(deps: FlowDeps, ms: number): Promise<void> {
@@ -139,7 +146,16 @@ async function answerInbound(deps: FlowDeps, body: Body, legUuid: string): Promi
  */
 async function menuChoice(deps: FlowDeps, callId: string, again: boolean, body: Body): Promise<Ncco> {
   const dtmf = (body.dtmf && typeof body.dtmf === 'object' ? body.dtmf : {}) as Body;
-  const department = menuDepartment(str(dtmf.digits));
+  const digits = str(dtmf.digits);
+  // The hidden key for trying the virtual assistant: nothing rings.
+  if (digits === ASSISTANT_TEST_KEY) {
+    const call = await store.findCall(callId);
+    if (call && !call.ended && call.direction === 'inbound' && assistantTestAllowed(deps.config, call.from)) {
+      // Only while nothing has rung (a late 9 after a key that put them through does nothing).
+      return (await store.startAssistantFromMenu(callId)) ? assistantStartNcco(deps.config, callId) : [];
+    }
+  }
+  const department = menuDepartment(digits);
   if (!department && !again) {
     const call = await store.findCall(callId);
     if (!call || call.ended || call.direction !== 'inbound' || call.rang) return [];
@@ -357,6 +373,8 @@ export async function handleInput(deps: FlowDeps, query: Query, body: Body): Pro
   const callId = query.call ?? '';
   // The caller at the menu.
   if (query.mode === 'menu' || query.mode === 'menu-again') return menuChoice(deps, callId, query.mode === 'menu-again', body);
+  // The caller answering the virtual assistant.
+  if (ASSISTANT_STEPS.includes(query.mode as AssistantStep)) return assistantStep(deps, callId, query.mode as AssistantStep, body);
   const staffId = query.staff ?? '';
   const member = deps.config.staff.find((item) => item.id === staffId);
   const dtmf = (body.dtmf && typeof body.dtmf === 'object' ? body.dtmf : {}) as Body;
@@ -434,6 +452,11 @@ export async function handleEvent(deps: FlowDeps, query: Query, body: Body): Pro
       data: { callId: call.id },
     });
   }
+  // Hung up on the virtual assistant after saying what happened: the link still goes.
+  if (call.direction === 'inbound' && finished.previousStatus === 'voicemail') {
+    const done = await store.finishAssistant(call.id, null);
+    if (done) deps.defer(() => sendAssistantLink(deps, call.id, done, null));
+  }
 }
 
 async function legEvent(
@@ -481,21 +504,27 @@ async function sendToVoicemailIfUnanswered(deps: FlowDeps, callId: string): Prom
 }
 
 async function startVoicemail(deps: FlowDeps, callId: string, voicemail: store.VoicemailStart): Promise<void> {
-  const moved = await moveToVoicemail(deps, callId, voicemail.callerLegUuid);
+  const assistant = assistantTakesUnanswered(deps.config, voicemail);
+  const moved = await moveToVoicemail(deps, callId, voicemail.callerLegUuid, assistant);
+  const where = assistant ? ', the virtual assistant is taking it' : ', sent to voicemail';
   await deps.push({
     kind: 'phone_missed',
     title: 'Missed call',
-    body: `${callerWithDepartment(voicemail.from, voicemail.department)}: nobody answered${moved ? ', sent to voicemail' : ''}.`,
+    body: `${callerWithDepartment(voicemail.from, voicemail.department)}: nobody answered${moved ? where : ''}.`,
     data: { callId },
   });
 }
 
-/** True when the caller is now in voicemail. Never leaves them listening to ringing. */
-async function moveToVoicemail(deps: FlowDeps, callId: string, callerLegUuid: string): Promise<boolean> {
+/**
+ * True when the caller is now in voicemail (or with the virtual assistant).
+ * Never leaves them listening to ringing.
+ */
+async function moveToVoicemail(deps: FlowDeps, callId: string, callerLegUuid: string, assistant = false): Promise<boolean> {
   const attempts = 3;
+  const steps = assistant ? assistantStartNcco(deps.config, callId) : voicemailNcco(deps.config, callId);
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     try {
-      await deps.api.transfer(callerLegUuid, voicemailNcco(deps.config, callId));
+      await deps.api.transfer(callerLegUuid, steps);
       return true;
     } catch (error) {
       // The caller hung up in the same moment: nobody to move.
@@ -507,6 +536,49 @@ async function moveToVoicemail(deps: FlowDeps, callId: string, callerLegUuid: st
   // Vonage will not move them: end the call rather than let it ring on forever.
   await deps.api.hangup(callerLegUuid).catch((error) => logFailure('ending the caller leg', error));
   return false;
+}
+
+/**
+ * The caller answering the virtual assistant: what happened (asked twice at
+ * most, then voicemail), then their name, then the location link by text.
+ */
+async function assistantStep(deps: FlowDeps, callId: string, step: AssistantStep, body: Body): Promise<Ncco> {
+  const { config } = deps;
+  const call = await store.findCall(callId);
+  if (!call || call.direction !== 'inbound' || call.status !== 'voicemail') return [];
+  const heard = heardSpeech(body);
+
+  if (step !== 'assistant-name') {
+    if (!heard) return step === 'assistant-problem' ? assistantProblemAgainNcco(config, callId) : voicemailNcco(config, callId);
+    return (await store.saveAssistantProblem(callId, heard)) ? assistantNameNcco(config, callId) : [];
+  }
+
+  const name = spokenName(heard);
+  const finished = await store.finishAssistant(callId, name);
+  // A repeat of this webhook (or the caller already hung up): the link is on its way.
+  if (!finished) return [];
+  deps.defer(() => sendAssistantLink(deps, callId, finished, name));
+  return assistantGoodbyeNcco(name);
+}
+
+/** Texts the caller the location link, notes whether it went, and tells the iPhones. */
+async function sendAssistantLink(deps: FlowDeps, callId: string, finished: store.AssistantFinish, name: string | null): Promise<void> {
+  const phone = normaliseUkNumber(finished.from);
+  let texted = false;
+  if (phone && deps.assistantLink) {
+    try {
+      texted = (await deps.assistantLink({ callId, phone, name, notes: finished.notes })).ok;
+    } catch (error) {
+      logFailure('texting the location link', error);
+    }
+  }
+  await store.noteAssistantText(callId, texted);
+  await deps.push({
+    kind: 'phone_voicemail',
+    title: `Virtual assistant: ${callerLabel(finished.from)}`,
+    body: `${finished.notes.replace(/^Virtual assistant: /, '')} ${texted ? 'Location link texted.' : 'Text not sent: call them back.'}`,
+    data: { callId },
+  });
 }
 
 /** Ends the customer's leg when nobody of ours is left on an answered call. */

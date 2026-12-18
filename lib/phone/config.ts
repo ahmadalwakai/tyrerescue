@@ -45,6 +45,22 @@ export interface PhoneConfig {
   baseUrl: string;
   /** The Assisted Chat app; its VoIP pushes go to "<bundle id>.voip". */
   appBundleId: string;
+  /** The virtual assistant (PHONE_ASSISTANT). Left out: 'test'. */
+  assistant?: AssistantMode;
+}
+
+/**
+ * The virtual assistant that answers when nobody can:
+ *  - off: never;
+ *  - test: only for a caller who presses the hidden key 9 at the menu;
+ *  - on: also an emergency caller (key 1, from a UK mobile) nobody answered.
+ */
+export type AssistantMode = 'off' | 'test' | 'on';
+
+/** PHONE_ASSISTANT; anything else (or nothing) is 'test'. */
+export function parseAssistantMode(raw: string | undefined): AssistantMode {
+  const value = (raw ?? '').trim().toLowerCase();
+  return value === 'off' || value === 'on' ? value : 'test';
 }
 
 const DEFAULT_RING_SECONDS = 25;
@@ -140,6 +156,7 @@ export function getPhoneConfig(env: NodeJS.ProcessEnv = process.env): PhoneConfi
     appBundleId: /^[a-z0-9.-]{3,100}$/i.test(env.PHONE_APP_BUNDLE_ID?.trim() ?? '')
       ? env.PHONE_APP_BUNDLE_ID!.trim()
       : 'uk.tyrerescue.assistedchat',
+    assistant: parseAssistantMode(env.PHONE_ASSISTANT),
   };
 }
 

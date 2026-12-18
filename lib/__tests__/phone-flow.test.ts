@@ -450,7 +450,8 @@ describe('the menu', () => {
   it('asks once more after no key or a key not on the menu, then puts the caller through anyway', async () => {
     const h = harness();
     const menu = await handleAnswer(h.deps, inbound());
-    const again = await handleInput(h.deps, menuQuery(menu)!, pressed('9'));
+    // 9 is the assistant's hidden key: 7 is on no menu.
+    const again = await handleInput(h.deps, menuQuery(menu)!, pressed('7'));
     expect(String(again[0].text)).toMatch(/^Sorry, we did not catch that\. For emergency mobile tyre fitting, press 1\./);
     // The notice was said once, at the start; the second menu is the menu alone.
     expect(JSON.stringify(again)).not.toContain('may be recorded');

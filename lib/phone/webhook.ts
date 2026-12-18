@@ -6,7 +6,8 @@ import {
   handleAnswer, handleEvent, handleInput, handleLegAnswer, handleRecording, handleTranscription, sweepStuckCalls,
   type FlowDeps,
 } from './flow';
-import { unavailableNcco, type Ncco } from './ncco';
+import { ASSISTANT_STEPS, unavailableNcco, voicemailNcco, type AssistantStep, type Ncco } from './ncco';
+import { textLocationLink } from './assistant-link';
 import { vonageVoiceApi } from './vonage-api';
 import { apnsVoipPusher } from './voip-push';
 
@@ -22,6 +23,7 @@ export function productionDeps(config: PhoneConfig): FlowDeps {
     api: vonageVoiceApi(config),
     push: sendAdminOpsPush,
     voip: apnsVoipPusher(config.appBundleId),
+    assistantLink: textLocationLink,
     defer: (task) => after(() => task().catch((error: unknown) => {
       console.error('[phone] background step failed', error instanceof Error ? error.message : 'unknown error');
     })),
@@ -78,6 +80,10 @@ export async function handleVonageWebhook(hook: VonageHook, request: Request): P
     // A caller must hear something rather than dead air: at the start, and at the menu.
     if (hook === 'answer') return ncco(unavailableNcco());
     if (hook === 'input' && (query.mode === 'menu' || query.mode === 'menu-again')) return ncco(unavailableNcco());
+    // Talking to the virtual assistant: a message after the tone rather than silence.
+    if (hook === 'input' && ASSISTANT_STEPS.includes(query.mode as AssistantStep) && query.call) {
+      return ncco(voicemailNcco(config, query.call));
+    }
     if (NCCO_HOOKS.has(hook)) return ncco([]);
     // Vonage sends a recording or a transcript once, and tries again only after 503
     // (or 429/502/504), never after 500: without this a database hiccup loses it.

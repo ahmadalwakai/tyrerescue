@@ -53,6 +53,14 @@ beforeAll(async () => {
   await pg.exec(`
     CREATE TABLE users (id uuid PRIMARY KEY, name text NOT NULL, role text NOT NULL DEFAULT 'admin', email_verified boolean NOT NULL DEFAULT TRUE);
     CREATE TABLE admin_device_sessions (id uuid PRIMARY KEY, user_id uuid NOT NULL, revoked_at timestamptz);
+    CREATE TABLE quick_bookings (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(), admin_id uuid NOT NULL REFERENCES users (id),
+      customer_name varchar(255) NOT NULL, customer_phone varchar(20) NOT NULL, location_method text,
+      location_link_token varchar(64) UNIQUE, location_link_expiry timestamptz, location_link_used boolean DEFAULT FALSE,
+      service_type text NOT NULL, tyre_count integer DEFAULT 1, surcharge_percent numeric(5, 2) DEFAULT '0.00',
+      price_breakdown jsonb, admin_adjustment_amount numeric(10, 2) DEFAULT '0.00',
+      status text NOT NULL DEFAULT 'pending_location', notes text, created_at timestamptz DEFAULT NOW()
+    );
   `);
   await pg.exec(readFileSync(resolve('scripts/vonage-phone-app.sql'), 'utf8'));
   await pg.exec(readFileSync(resolve('scripts/vonage-phone-menu.sql'), 'utf8'));
@@ -180,6 +188,55 @@ describe('Vonage voice webhooks', () => {
       errors.mockRestore();
     }
     expect(fetchCalls).toHaveLength(0);
+  });
+
+  it('takes the hidden key 9 to the virtual assistant, which files a booking for the location link', async () => {
+    await pg.exec("DELETE FROM quick_bookings; DELETE FROM users; INSERT INTO users (id, name) VALUES ('aaaaaaaa-0000-4000-8000-000000000001', 'Ahmad')");
+    vi.stubEnv('VOODOO_SMS_ENABLED', 'false');
+    try {
+      const { response } = await callAndPress('9');
+      const start = await response.json() as Record<string, unknown>[];
+      expect(start[0]).toMatchObject({ action: 'talk', text: expect.stringContaining('virtual assistant') });
+      // Nothing rang.
+      expect(fetchCalls).toHaveLength(0);
+      const problem = new URL((start[1] as { eventUrl: string[] }).eventUrl[0]);
+      expect(problem.searchParams.get('mode')).toBe('assistant-problem');
+      const heard = (text: string) => ({ uuid: 'caller-1', speech: { timeout_reason: 'end_on_silence_timeout', results: [{ text, confidence: '0.9' }] } });
+      // A step changed to skip the first question: refused.
+      const skipped = new URLSearchParams(problem.search);
+      skipped.set('mode', 'assistant-name');
+      expect((await call(await signed('input', heard('Sam'), SECRET, `?${skipped}`), 'input')).status).toBe(401);
+
+      const asked = await (await call(await signed('input', heard('flat tyre on the M8'), SECRET, problem.search), 'input')).json() as { eventUrl?: string[] }[];
+      const name = new URL(asked[1].eventUrl![0]);
+      const goodbye = await (await call(await signed('input', heard("it's Sam"), SECRET, name.search), 'input')).json() as { text: string }[];
+      expect(goodbye[0].text).toMatch(/^Thank you, Sam\. I'm texting you a link now/);
+      await Promise.all(state.deferred);
+      const { rows } = await pg.query<Record<string, unknown>>('SELECT customer_name, customer_phone, status, service_type FROM quick_bookings');
+      expect(rows).toEqual([{ customer_name: 'Sam', customer_phone: '07911123456', status: 'pending_location', service_type: 'fit' }]);
+      // Texts are switched off here: staff are told to call back.
+      expect((await pg.query('SELECT voicemail_transcript FROM phone_calls')).rows[0]).toEqual({
+        voicemail_transcript: 'Virtual assistant: "flat tyre on the M8". Name: Sam. Text not sent: call them back.',
+      });
+    } finally {
+      vi.stubEnv('VOODOO_SMS_ENABLED', '');
+    }
+  });
+
+  it('takes a message instead when the server fails while the virtual assistant is asking', async () => {
+    const { response } = await callAndPress('9');
+    const problem = new URL(((await response.json() as Record<string, unknown>[])[1] as { eventUrl: string[] }).eventUrl[0]);
+    const working = state.execute;
+    state.execute = async () => { throw new Error('database unreachable'); };
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const failed = await call(await signed('input', { uuid: 'caller-1', speech: { results: [{ text: 'puncture' }] } }, SECRET, problem.search), 'input');
+      expect(failed.status).toBe(200);
+      expect((await failed.json() as { action: string }[]).map((step) => step.action)).toContain('record');
+    } finally {
+      state.execute = working;
+      errors.mockRestore();
+    }
   });
 
   it('reads the iPhone join request in the shape Vonage sends it (data as a JSON string)', async () => {

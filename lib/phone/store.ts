@@ -311,6 +311,65 @@ export async function startVoicemailIfUnanswered(callId: string): Promise<Voicem
   return toVoicemailStart(row);
 }
 
+/**
+ * The hidden test key at the menu: straight to the virtual assistant, as an
+ * emergency nobody could answer. Only while at the menu (nothing has rung).
+ */
+export async function startAssistantFromMenu(callId: string): Promise<VoicemailStart | null> {
+  const [row] = await rows<{ caller_leg_uuid: string; from_number: string | null; department: string | null }>(sql`
+    UPDATE phone_calls SET status = 'voicemail', department = 'emergency', voicemail_at = clock_timestamp(), updated_at = clock_timestamp()
+    WHERE id = ${callId}::uuid AND direction = 'inbound' AND status = 'ringing' AND rang_at IS NULL AND ended_at IS NULL
+    RETURNING caller_leg_uuid, from_number, department
+  `);
+  return toVoicemailStart(row);
+}
+
+/**
+ * What the virtual assistant heard, kept where a voicemail's transcript goes:
+ * the apps show it under the call. Never over a real voicemail, and not once
+ * the assistant has finished (a late repeat of the webhook).
+ */
+export async function saveAssistantProblem(callId: string, problem: string): Promise<boolean> {
+  const notes = `Virtual assistant: "${problem}".`;
+  const result = await rows(sql`
+    UPDATE phone_calls SET voicemail_transcript = ${notes}, voicemail_transcript_status = 'assistant', updated_at = clock_timestamp()
+    WHERE id = ${callId}::uuid AND direction = 'inbound' AND status = 'voicemail' AND voicemail_recording_url IS NULL
+      AND (voicemail_transcript_status IS NULL OR voicemail_transcript_status = 'assistant')
+    RETURNING id
+  `);
+  return result.length > 0;
+}
+
+export interface AssistantFinish {
+  from: string | null;
+  department: Department | null;
+  /** What the caller said happened, as the assistant kept it. */
+  notes: string;
+}
+
+/** The caller has given their name: exactly one webhook wins and texts the link. */
+export async function finishAssistant(callId: string, name: string | null): Promise<AssistantFinish | null> {
+  const added = name ? ` Name: ${name}.` : '';
+  const [row] = await rows<{ from_number: string | null; department: string | null; voicemail_transcript: string }>(sql`
+    UPDATE phone_calls SET voicemail_transcript = voicemail_transcript || ${added},
+      voicemail_transcript_status = 'assistant-sent', updated_at = clock_timestamp()
+    WHERE id = ${callId}::uuid AND voicemail_transcript_status = 'assistant' AND voicemail_recording_url IS NULL
+    RETURNING from_number, department, voicemail_transcript
+  `);
+  return row
+    ? { from: row.from_number, department: isDepartment(row.department) ? row.department : null, notes: row.voicemail_transcript }
+    : null;
+}
+
+/** Whether the link reached the caller, added to what the apps show. */
+export async function noteAssistantText(callId: string, texted: boolean): Promise<void> {
+  const added = texted ? ' Location link texted.' : ' Text not sent: call them back.';
+  await db.execute(sql`
+    UPDATE phone_calls SET voicemail_transcript = voicemail_transcript || ${added}, updated_at = clock_timestamp()
+    WHERE id = ${callId}::uuid AND voicemail_transcript_status = 'assistant-sent'
+  `);
+}
+
 export interface CallRef {
   id: string;
   direction: CallDirection;

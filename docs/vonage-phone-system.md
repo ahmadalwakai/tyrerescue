@@ -91,6 +91,29 @@ then hang up. Every call is logged with who answered, how long, and what Vonage 
   more (it never retries after 500). So does the `event` hook for a recording.
 - The old line 0333 015 2519 (bOnline) is not ours to record.
 
+## The virtual assistant (phase 1)
+
+When nobody can take a call, a scripted assistant (Vonage speech recognition,
+no AI account) asks what happened and the caller's name, then texts the same
+location link the app's "Send link" makes: a quick booking waiting for the
+location, filed under the admin most recently using Assisted Chat. The caller
+shares where they are and their tyre size on it, and staff confirm the price as
+for any link. It never gives a price or a time, takes no payment and books
+nothing. What it heard shows under the call in the apps, and a push says whether
+the text went ("Text not sent: call them back" otherwise).
+
+- `PHONE_ASSISTANT=test` (the default): only a caller who presses the unannounced
+  key 9 at the menu, from a UK mobile, reaches it. Nothing rings.
+- `PHONE_ASSISTANT=on`: also an emergency call (key 1) from a UK mobile that
+  nobody answered, instead of voicemail. The garage, enquiries, landlines,
+  withheld numbers and numbers from abroad still get voicemail.
+- Silence twice, or a server error while it asks: voicemail as before.
+- A caller who hangs up after saying what happened still gets the link.
+- Code: `lib/phone/assistant.ts` (rules, what it heard), `assistant-link.ts`
+  (booking and text), the `assistant-*` steps in `flow.ts` and `ncco.ts`. It
+  keeps its notes in the voicemail transcript columns, so it needs no new
+  database columns.
+
 ## The iPhones (Assisted Chat)
 
 - Signing in to Assisted Chat registers the iPhone's VoIP token
@@ -164,6 +187,7 @@ URL are signed by us (`sig`), and a URL changed in any way gets 401.
 | `PHONE_RING_STAFF` | Which staff SIMs also ring on every call: names, `all` or `none` (default) |
 | `PHONE_APNS_KEY_ID`, `PHONE_APNS_TEAM_ID`, `PHONE_APNS_PRIVATE_KEY` | Only if the customer app's APNs key cannot be used (see above) |
 | `PHONE_RING_SECONDS` | Seconds before voicemail, 10–40 (default 25) |
+| `PHONE_ASSISTANT` | The virtual assistant: `off`, `test` (default: only the hidden menu key 9) or `on` |
 
 Without the first four the system is off: webhooks answer 503 and the panel page says
 "not set up yet". `VONAGE_API_KEY`/`VONAGE_API_SECRET` are only used by the set-up script.
