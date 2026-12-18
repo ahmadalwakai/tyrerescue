@@ -106,12 +106,26 @@ export function vonageVoiceApi(config: PhoneConfig): VoiceApi {
     async fetchFile(url) {
       if (!isVonageApiUrl(url)) throw new VonageApiError(400, 'fetch file');
       const token = await createAppJwt(config);
-      const response = await fetch(url, {
-        headers: { Authorization: `Bearer ${token}` },
-        signal: AbortSignal.timeout(15000),
-        cache: 'no-store',
-      });
-      if (!response.ok) throw new VonageApiError(response.status, 'fetch file');
+      // 15 s for Vonage to answer; then up to 2 minutes for the file itself (a long
+      // call's recording), so a slow download is not cut off part way.
+      const controller = new AbortController();
+      const answer = setTimeout(() => controller.abort(), 15_000);
+      const whole = setTimeout(() => controller.abort(), 120_000);
+      whole.unref?.();
+      let response: Response;
+      try {
+        response = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal, cache: 'no-store' });
+      } catch (error) {
+        clearTimeout(whole);
+        throw error;
+      } finally {
+        clearTimeout(answer);
+      }
+      if (!response.ok) {
+        clearTimeout(whole);
+        await response.body?.cancel().catch(() => undefined);
+        throw new VonageApiError(response.status, 'fetch file');
+      }
       return response;
     },
   };

@@ -74,9 +74,13 @@ then hang up. Every call is logged with who answered, how long, and what Vonage 
   `call_recording_url`, `call_recording_seconds`, `call_recording_at`
   (`scripts/vonage-phone-recording.sql`). A call nobody answered offers no recording.
 - **Vonage deletes every recording 30 days after it is made**, voicemails included. After that
-  the app and the panel show no play button for it (`RECORDING_KEPT_DAYS`).
-- Played in the app (`/api/mobile/admin/phone/line/calls/<id>/recording`, byte ranges) and on
-  the panel (`/api/admin/phone/calls/<id>/recording`).
+  the app and the panel show no play button for a call's recording (`RECORDING_KEPT_DAYS`).
+  A voicemail's button stays, and playing one that old says it could not be fetched.
+- Played in the app (`/api/mobile/admin/phone/line/calls/<id>/recording`) and on the panel
+  (`/api/admin/phone/calls/<id>/recording`), streamed from Vonage in the byte ranges the player
+  asks for, at most 4 MB an answer (`MAX_AUDIO_CHUNK`): a one-hour call is about 29 MB.
+- A recording or transcript webhook that fails to save answers 503, so Vonage sends it once
+  more (it never retries after 500).
 - The old line 0333 015 2519 (bOnline) is not ours to record.
 
 ## The iPhones (Assisted Chat)
@@ -120,6 +124,8 @@ ring, what is ready and what is not, and a "Ring my iPhone" button.
 | `scripts/vonage-phone-calls.sql` | Tables `phone_calls`, `phone_call_legs` (additive, repeatable) |
 | `scripts/vonage-phone-app.sql` | Table `phone_app_devices`, leg kind `app` (additive, repeatable) |
 | `scripts/vonage-phone-menu.sql` | Columns `phone_calls.department` and `rang_at` for the menu (additive, repeatable) |
+| `scripts/vonage-phone-recording.sql` | Columns `phone_calls.call_recording_url`, `_seconds`, `_at` for call recordings (additive, repeatable) |
+| `public/phone/recording-notice.json` | What a customer we call hears when they answer (the connect's `onAnswer`) |
 | `lib/phone/voip-push.ts` | VoIP pushes to the iPhones (APNs over HTTP/2) |
 | `app/api/mobile/admin/phone/line/*` | The app's API: device, session, status, test ring, calls, voicemail audio (`calls/<id>/voicemail`, in the byte ranges the iPhone player asks for) |
 | `lib/phone/config.ts` | Settings from the environment, UK number rules |
@@ -171,6 +177,12 @@ Without the first four the system is off: webhooks answer 503 and the panel page
    safe, as code from before the menu keeps working with them. Going back to the code
    from before the menu is safe too, the columns can stay, but anyone at the menu at
    that moment is cut off.
+9. Recording every call: run `scripts/vonage-phone-recording.sql` first, then deploy the
+   code that records. The other order would stop the call lists loading and lose the
+   recordings made meanwhile (the code reads the new columns); calls themselves keep
+   working either way. Then one test call each way: an answered inbound call, a call we
+   place to a mobile that answers, and one to a number that is busy or switched off
+   (what the one calling hears: our ringing tone, not the network's busy tone).
 
 0333 015 2519 stays on bOnline until the owner decides to port it (Vonage dashboard →
 Numbers → Port your numbers) or to advertise the 0131 number.

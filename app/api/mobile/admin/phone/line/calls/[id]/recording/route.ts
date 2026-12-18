@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { appJson, requirePhoneAppAdmin } from '@/lib/phone/admin';
 import { callRecordingUrl } from '@/lib/phone/store';
-import { isCallId, voicemailAudioResponse, voicemailContentType } from '@/lib/phone/voicemail-audio';
+import { audioFileResponse, isCallId } from '@/lib/phone/voicemail-audio';
 import { vonageVoiceApi } from '@/lib/phone/vonage-api';
 
 export const runtime = 'nodejs';
@@ -20,16 +20,14 @@ async function serve(request: Request, context: Context, head: boolean): Promise
   const { id } = await context.params;
   const url = isCallId(id) ? await callRecordingUrl(id) : null;
   if (!url) return appJson({ error: 'No recording of this call.' }, 404);
-  let bytes: Uint8Array<ArrayBuffer>;
-  let contentType: string;
+  let file: Response;
   try {
-    const file = await vonageVoiceApi(admin.config).fetchFile(url);
-    contentType = voicemailContentType(file.headers.get('content-type'));
-    bytes = new Uint8Array(await file.arrayBuffer());
+    file = await vonageVoiceApi(admin.config).fetchFile(url);
   } catch {
     return appJson({ error: 'Could not fetch the recording from Vonage.' }, 502);
   }
-  return voicemailAudioResponse(bytes, contentType, request.headers.get('range'), head);
+  // Streamed through in the range asked for: a whole call is too big to hold for every request.
+  return audioFileResponse(file, request.headers.get('range'), head);
 }
 
 export function GET(request: Request, context: Context): Promise<Response> {

@@ -540,9 +540,19 @@ function secondsBetween(start: unknown, end: unknown): number | null {
 }
 
 export async function handleRecording(deps: FlowDeps, query: Query, body: Body): Promise<void> {
-  const call = await store.findCall(query.call ?? '');
   const url = str(body.recording_url);
-  if (!call || !url) return;
+  if (!url) {
+    // A recorded join gives its eventUrl for the recording, and Vonage's guide says a
+    // conversation's eventUrl also gets its call states. Should the taker's states come
+    // here, they are that leg's: hanging up still ends the customer's call at once.
+    const status = str(body.status);
+    const uuid = str(body.uuid);
+    const leg = status && uuid ? await store.findLegByUuid(uuid) : null;
+    if (leg && status) await legEvent(deps, leg, uuid, status, body);
+    return;
+  }
+  const call = await store.findCall(query.call ?? '');
+  if (!call) return;
   const seconds = secondsBetween(body.start_time, body.end_time);
   if (query.kind === 'call') await store.saveCallRecording(call.id, url, seconds);
   else await store.saveVoicemailRecording(call.id, url, seconds);

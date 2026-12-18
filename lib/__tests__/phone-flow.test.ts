@@ -1116,6 +1116,33 @@ describe('call recordings', () => {
     expect((await listCalls('outbound'))[0]).toMatchObject({ hasRecording: false });
   });
 
+  it('still ends the call when the taker hangs up, should their call states come on the recording link', async () => {
+    const h = harness();
+    const { callId } = await ringInbound(h);
+    const [panel, ahmad, sam] = h.created;
+    const [join] = await handleLegAnswer(h.deps, { call: callId, slot: 'panel' });
+    await h.flush();
+    const recordingQuery = query((join as { eventUrl: string[] }).eventUrl[0]);
+    await legEvent(h, panel, 'leg-app-1', 'answered');
+    await legEvent(h, ahmad, 'leg-447700900123-2', 'cancelled');
+    await legEvent(h, sam, 'leg-447700900456-3', 'cancelled');
+    await handleRecording(h.deps, recordingQuery, { uuid: 'leg-app-1', status: 'completed', duration: '95', price: '0.0078' });
+    expect(h.hungUp).toContain('caller-1');
+    expect(await callRecordingUrl(callId)).toBeNull();
+  });
+
+  it('takes no call state on the recording link for a leg that is not ours', async () => {
+    const h = harness();
+    const { callId, recordingQuery } = await answeredCall(h);
+    const before = await listCalls('all');
+    const stopped = [...h.hungUp];
+    await handleRecording(h.deps, recordingQuery, { uuid: 'stranger', status: 'completed', from: '447911000111', to: '441312877618' });
+    expect(await listCalls('all')).toEqual(before);
+    expect(h.hungUp).toEqual(stopped);
+    expect(h.hungUp).not.toContain('caller-1');
+    expect(await callRecordingUrl(callId)).toBeNull();
+  });
+
   it('ignores a recording for a call we do not have', async () => {
     const h = harness();
     await handleRecording(h.deps, { call: '00000000-0000-4000-8000-000000000000', kind: 'call' }, rec('stray', 10));

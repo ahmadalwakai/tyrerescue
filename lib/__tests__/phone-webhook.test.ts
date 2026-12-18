@@ -207,6 +207,26 @@ describe('Vonage voice webhooks', () => {
     vi.stubEnv('VONAGE_SIGNATURE_SECRET', SECRET);
   });
 
+  it('asks Vonage to send a recording again when saving it failed, rather than lose it', async () => {
+    await callAndPress('3');
+    const panel = fetchCalls.find((item) => (item.body as { to: { type: string }[] }).to[0].type === 'app')!;
+    const legAnswer = new URL((panel.body as { answer_url: string[] }).answer_url[0]);
+    const [join] = await (await call(await signed('leg-answer', { uuid: 'leg-1' }, SECRET, legAnswer.search), 'leg-answer')).json();
+    await Promise.all(state.deferred);
+    const recording = new URL(join.eventUrl[0]).search;
+    const file = { recording_url: 'https://api-eu.vonage.com/v1/files/retry', start_time: '2026-12-18T01:00:00Z', end_time: '2026-12-18T01:00:30Z' };
+    // As when the code is live before its columns are: the save fails.
+    await pg.exec('ALTER TABLE phone_calls RENAME COLUMN call_recording_url TO call_recording_url_missing');
+    try {
+      expect((await call(await signed('recording', file, SECRET, recording), 'recording')).status).toBe(503);
+    } finally {
+      await pg.exec('ALTER TABLE phone_calls RENAME COLUMN call_recording_url_missing TO call_recording_url');
+    }
+    // Vonage's one retry lands.
+    expect((await call(await signed('recording', file, SECRET, recording), 'recording')).status).toBe(204);
+    expect((await pg.query('SELECT call_recording_url FROM phone_calls')).rows[0]).toEqual({ call_recording_url: 'https://api-eu.vonage.com/v1/files/retry' });
+  });
+
   it('takes events with no reply body', async () => {
     const response = await call(await signed('event', { uuid: 'unknown-leg', status: 'ringing' }), 'event');
     expect(response.status).toBe(204);

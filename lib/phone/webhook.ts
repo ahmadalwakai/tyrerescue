@@ -79,6 +79,10 @@ export async function handleVonageWebhook(hook: VonageHook, request: Request): P
     if (hook === 'answer') return ncco(unavailableNcco());
     if (hook === 'input' && (query.mode === 'menu' || query.mode === 'menu-again')) return ncco(unavailableNcco());
     if (NCCO_HOOKS.has(hook)) return ncco([]);
+    // Vonage sends a recording or a transcript once, and tries again only after 503
+    // (or 429/502/504), never after 500: without this a database hiccup loses it.
+    // Saving either twice is harmless (the alert goes once).
+    if (hook === 'recording' || hook === 'transcription') return new NextResponse(null, { status: 503 });
     return new NextResponse(null, { status: 500 });
   }
 }
