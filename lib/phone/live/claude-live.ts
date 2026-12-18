@@ -54,7 +54,7 @@ const nullableText = (description: string) => ({ type: ['string', 'null'], descr
 
 export const CALL_NOTES_TOOL = {
   name: 'call_notes',
-  description: 'What you know about the call so far, all of it each time. Call it once, after your spoken words, only when something in it has changed since you last called it (or you have not called it yet), and always with your goodbye.',
+  description: 'What you know about the call so far, all of it each time. Call it once, after your spoken words, only when the notes shown to you are missing something you know or something in them is no longer right (or you have not called it yet), and always with your goodbye.',
   input_schema: {
     type: 'object' as const,
     properties: {
@@ -149,6 +149,8 @@ export async function runLookup(lookups: BrainLookups | undefined, name: LookupN
 export function notesSoFar(known: LiveNotes | null): string {
   if (!known) return 'You have not called call_notes yet on this call.';
   return `Your call notes so far: ${JSON.stringify({
+    // Never true while the call goes on: so a goodbye is always a change, and comes with the notes.
+    end_call: false,
     send_link: known.sendLink,
     call_back: known.callBack,
     hold: known.hold ?? false,
@@ -227,107 +229,125 @@ export function claudeLiveBrain(
   });
 
   const once = async (
-    turns: ReceptionistTurn[], onText: (delta: string) => void, signal: AbortSignal, said: { any: boolean },
-    lookups: BrainLookups | undefined, fast: boolean, known: LiveNotes | null,
+    turns: ReceptionistTurn[], onText: (delta: string) => void, signal: AbortSignal,
+    lookups: BrainLookups | undefined, known: LiveNotes | null,
   ) => {
     client ??= new Anthropic({ apiKey: env.ANTHROPIC_API_KEY!.trim(), maxRetries: 0, ...(options.fetch ? { fetch: options.fetch } : {}) });
     const started = Date.now();
     let firstText: number | null = null;
     let notes: LiveNotes | null = null;
+    let fast = fastWanted;
     const messages: Anthropic.Beta.Messages.BetaMessageParam[] = [{ role: 'user', content: conversationBlocks(turns, known) }];
 
-    for (let round = 1; ; round += 1) {
-      // The answer round: no tools, so the answer is spoken words.
-      const lastRound = round >= MAX_LOOKUP_ROUNDS;
-      let roundSpoke = false;
-      let filler = false;
-      // The SDK's own timeout stops at the first byte: a stream that stalls after
-      // that would leave the caller in silence. Until it starts, the usual limit.
-      const idle = new AbortController();
-      let idleTimer = setTimeout(() => idle.abort(), REPLY_TIMEOUT_MS);
-      const stillGoing = () => {
-        clearTimeout(idleTimer);
-        idleTimer = setTimeout(() => idle.abort(), idleMs);
-      };
-      const stream = client.beta.messages.stream({
-        ...shared(fast),
-        max_tokens: 1_500,
-        tool_choice: lastRound ? { type: 'none' } : { type: 'auto' },
-        messages,
-      }, { signal: AbortSignal.any([signal, idle.signal]), timeout: REPLY_TIMEOUT_MS });
-      stream.on('streamEvent', (event) => {
-        stillGoing();
-        // A lookup with nothing said first: a few words now, so the caller isn't
-        // left in silence while it runs and the answer is written.
-        if (round === 1 && !roundSpoke && !filler && event.type === 'content_block_start'
-          && event.content_block.type === 'tool_use' && isLookup(event.content_block.name)) {
-          filler = true;
-          said.any = true;
-          onText(`${LOOKUP_FILLERS[fillers % LOOKUP_FILLERS.length]}\n`);
-          fillers += 1;
+    // One request; turned away at once (busy, overloaded, or fast mode refused, before
+    // anything came back), the same request once more at standard speed.
+    const ask = async (round: number, onEvent: (event: Anthropic.Beta.Messages.BetaRawMessageStreamEvent) => void, onWords: (delta: string) => void) => {
+      for (let attempt = 1; ; attempt += 1) {
+        let events = 0;
+        // The SDK's own timeout stops at the first byte: a stream that stalls after
+        // that would leave the caller in silence. Until it starts, the usual limit.
+        const idle = new AbortController();
+        let idleTimer = setTimeout(() => idle.abort(), REPLY_TIMEOUT_MS);
+        const stream = client!.beta.messages.stream({
+          ...shared(fast),
+          max_tokens: 1_500,
+          // The answer round: no tools, so the answer is spoken words.
+          tool_choice: round >= MAX_LOOKUP_ROUNDS ? { type: 'none' } : { type: 'auto' },
+          messages,
+        }, { signal: AbortSignal.any([signal, idle.signal]), timeout: REPLY_TIMEOUT_MS });
+        stream.on('streamEvent', (event) => {
+          events += 1;
+          clearTimeout(idleTimer);
+          idleTimer = setTimeout(() => idle.abort(), idleMs);
+          onEvent(event);
+        });
+        stream.on('text', onWords);
+        // The words are done (the notes or a lookup follow): the last sentence can be spoken now.
+        stream.on('contentBlock', (block) => {
+          if (block.type === 'text') onText('\n');
+        });
+        try {
+          return await stream.finalMessage();
+        } catch (error) {
+          if (idle.signal.aborted && !signal.aborted) throw new Error('the reply stalled');
+          const status = error instanceof Anthropic.APIError ? error.status ?? 0 : 0;
+          const again = attempt === 1 && events === 0 && !signal.aborted && (BUSY.has(status) || (fast && status === 400));
+          if (!again) throw error;
+          console.info('[phone] live reply retry', JSON.stringify({ status, round }));
+          fast = false;
+        } finally {
+          clearTimeout(idleTimer);
         }
-      });
-      stream.on('text', (delta) => {
-        firstText ??= Date.now() - started;
-        said.any = true;
-        if (delta.trim()) roundSpoke = true;
-        onText(delta);
-      });
-      // The words are done (the notes or a lookup follow): the last sentence can be spoken now.
-      stream.on('contentBlock', (block) => {
-        if (block.type === 'text') onText('\n');
-      });
-      let message: Awaited<ReturnType<typeof stream.finalMessage>>;
-      try {
-        message = await stream.finalMessage();
-      } catch (error) {
-        if (idle.signal.aborted && !signal.aborted) throw new Error('the reply stalled');
-        throw error;
-      } finally {
-        clearTimeout(idleTimer);
       }
-      // Timings and token counts only: what the caller said stays out of the logs.
-      console.info('[phone] live reply', JSON.stringify({
-        round,
-        spoke: roundSpoke,
-        filler,
-        notes: notesFromContent(message.content as Content) !== null,
-        firstTextMs: firstText,
-        ms: Date.now() - started,
-        model: message.model,
-        speed: fast ? 'fast' : 'standard',
-        stop: message.stop_reason,
-        input: message.usage.input_tokens,
-        cached: message.usage.cache_read_input_tokens ?? 0,
-        output: message.usage.output_tokens,
-      }));
-      if (message.stop_reason === 'refusal') throw new Error('declined');
-      const content = message.content as Content;
-      notes = notesFromContent(content) ?? notes;
-      // After a lookup Claude must say what it found: nothing said is a failure, so the caller hears so, not silence.
-      if (round > 1 && !roundSpoke && !signal.aborted) throw new Error('no answer after lookup');
-      const asked = content.filter((block) => block.type === 'tool_use' && isLookup(block.name));
-      // Done: no lookup asked for, or cut short.
-      if (asked.length === 0 || message.stop_reason !== 'tool_use' || signal.aborted) return notes;
-      // Still looking things up after the last round: a failure, so the caller hears so, not silence.
-      if (round >= MAX_LOOKUP_ROUNDS) throw new Error('lookups ran out');
-      // Every tool call is answered, the notes too; the reply carries on from there.
-      const results = await Promise.all(content
-        .filter((block) => block.type === 'tool_use')
-        .map(async (block) => ({
-          type: 'tool_result' as const,
-          tool_use_id: block.id!,
-          content: isLookup(block.name) ? await runLookup(lookups, block.name, block.input, options.lookupMs) : 'Noted.',
-        })));
-      if (signal.aborted) return notes;
-      const answerNext = round + 1 >= MAX_LOOKUP_ROUNDS;
-      messages.push(
-        { role: 'assistant', content: message.content as Anthropic.Beta.Messages.BetaContentBlockParam[] },
-        {
-          role: 'user',
-          content: answerNext ? [...results, { type: 'text' as const, text: ANSWER_NOW }] : results,
-        },
-      );
+    };
+
+    try {
+      for (let round = 1; ; round += 1) {
+        let roundSpoke = false;
+        let filler = false;
+        const message = await ask(round, (event) => {
+          // A lookup with nothing said first: a few words now, so the caller isn't
+          // left in silence while it runs and the answer is written.
+          if (round === 1 && !roundSpoke && !filler && event.type === 'content_block_start'
+            && event.content_block.type === 'tool_use' && isLookup(event.content_block.name)) {
+            filler = true;
+            onText(`${LOOKUP_FILLERS[fillers % LOOKUP_FILLERS.length]}\n`);
+            fillers += 1;
+          }
+        }, (delta) => {
+          firstText ??= Date.now() - started;
+          if (delta.trim()) roundSpoke = true;
+          onText(delta);
+        });
+        // Timings and token counts only: what the caller said stays out of the logs.
+        console.info('[phone] live reply', JSON.stringify({
+          round,
+          spoke: roundSpoke,
+          filler,
+          notes: notesFromContent(message.content as Content) !== null,
+          firstTextMs: firstText,
+          ms: Date.now() - started,
+          model: message.model,
+          speed: fast ? 'fast' : 'standard',
+          stop: message.stop_reason,
+          input: message.usage.input_tokens,
+          cached: message.usage.cache_read_input_tokens ?? 0,
+          output: message.usage.output_tokens,
+        }));
+        if (message.stop_reason === 'refusal') throw new Error('declined');
+        const content = message.content as Content;
+        notes = notesFromContent(content) ?? notes;
+        const asked = content.filter((block) => block.type === 'tool_use' && isLookup(block.name));
+        // The fixed words were said for a lookup that never came (cut short): the caller hears so, not silence.
+        if (filler && (asked.length === 0 || message.stop_reason !== 'tool_use') && !signal.aborted) throw new Error('lookups ran out');
+        // After a lookup Claude must say what it found: nothing said is a failure, so the caller hears so, not silence.
+        if (round > 1 && !roundSpoke && !signal.aborted) throw new Error('no answer after lookup');
+        // Done: no lookup asked for, or cut short.
+        if (asked.length === 0 || message.stop_reason !== 'tool_use' || signal.aborted) return notes;
+        // Still looking things up after the last round: a failure, so the caller hears so, not silence.
+        if (round >= MAX_LOOKUP_ROUNDS) throw new Error('lookups ran out');
+        // Every tool call is answered, the notes too; the reply carries on from there.
+        const results = await Promise.all(content
+          .filter((block) => block.type === 'tool_use')
+          .map(async (block) => ({
+            type: 'tool_result' as const,
+            tool_use_id: block.id!,
+            content: isLookup(block.name) ? await runLookup(lookups, block.name, block.input, options.lookupMs) : 'Noted.',
+          })));
+        if (signal.aborted) return notes;
+        const answerNext = round + 1 >= MAX_LOOKUP_ROUNDS;
+        messages.push(
+          { role: 'assistant', content: message.content as Anthropic.Beta.Messages.BetaContentBlockParam[] },
+          {
+            role: 'user',
+            content: answerNext ? [...results, { type: 'text' as const, text: ANSWER_NOW }] : results,
+          },
+        );
+      }
+    } catch (error) {
+      // What Claude noted before it failed still stands (the session keeps it, never as a goodbye).
+      if (notes && error instanceof Error) Object.assign(error, { notes });
+      throw error;
     }
   };
 
@@ -353,21 +373,8 @@ export function claudeLiveBrain(
     );
   };
 
-  const brain = async (
+  const brain = (
     turns: ReceptionistTurn[], onText: (delta: string) => void, signal: AbortSignal, lookups?: BrainLookups, known: LiveNotes | null = null,
-  ) => {
-    const said = { any: false };
-    try {
-      return await once(turns, onText, signal, said, lookups, fastWanted, known);
-    } catch (error) {
-      // Turned away at once (busy, overloaded, or fast mode refused): one more try, at
-      // standard speed, if nothing was said yet.
-      const status = error instanceof Anthropic.APIError ? error.status ?? 0 : 0;
-      const retry = BUSY.has(status) || (fastWanted && status === 400);
-      if (!retry || said.any || signal.aborted) throw error;
-      console.info('[phone] live reply retry', JSON.stringify({ status }));
-      return once(turns, onText, signal, said, lookups, false, known);
-    }
-  };
+  ) => once(turns, onText, signal, lookups, known);
   return Object.assign(brain, { warm });
 }

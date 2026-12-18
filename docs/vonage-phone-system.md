@@ -249,14 +249,23 @@ the same moments go to a live conversation instead:
   `check_area` and the answer took 3.3 s more, about five seconds of silence):
   as soon as the lookup starts, a few fixed words are said for Claude ("One
   sec, let me check.", taken in turn so the same one isn't heard twice
-  running). They count as words said, so the reply isn't tried again.
+  running). If the words are said and no lookup follows (cut short), the
+  caller hears that the team will confirm it.
+- Turned away at once (busy, overloaded, or fast mode refused, before anything
+  came back): that request alone is asked again once at standard speed, the
+  answer round too, so nothing already said is said again. A request that
+  fails once it has started is not asked again.
 - Notes only when they change (the 18:14 call: about 10,500 output tokens in
   24 replies, roughly 50 cents of Claude for five minutes, most of it the
   notes and thinking; the spoken words were about 4,600 characters): Claude
   is shown the notes it gave last, after the cached part of the conversation,
   and calls `call_notes` only when something in them changed, and always with
-  its goodbye. A reply without notes keeps the last ones. Each round's log line
-  says whether it gave notes and whether the fixed words were said.
+  its goodbye (the notes it is shown always say `end_call` false, so a goodbye
+  is a change). A reply without notes keeps the last ones. Notes from a reply
+  the caller talked over, or one that failed (the brain attaches them to the
+  error), are kept too, never as a goodbye. When the caller speaks again,
+  `hold` is turned off until Claude sets it again. Each round's log line says
+  whether it gave notes and whether the fixed words were said.
 - Tyre sizes, places and names: it never suggests one the caller didn't say
   (it once offered the example size from its own instructions, and in the
   18:14 call it took "I just fast first" for Perth and "Best" for yes); if it

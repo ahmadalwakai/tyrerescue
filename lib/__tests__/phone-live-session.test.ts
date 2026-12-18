@@ -10,7 +10,7 @@ import {
   LIVE_ANSWER_WINDOW_MS, LIVE_CONNECT_WAIT_MS, LIVE_GOODBYE_LIMIT_MS, LIVE_GOODBYE_WAIT_MS, LIVE_HOLD_SILENCE_MS, LIVE_WRITE_LIMIT_MS, LIVE_MAX_CALLER_TURNS, LIVE_SILENCE_AGAIN_MS, LIVE_SILENCE_MS,
   LIVE_REPLY_TROUBLE, LIVE_STILL_THERE, LIVE_TALK_LIMIT_MS, LIVE_TIME_UP_GRACE_MS, LIVE_UNFINISHED_WAIT_MS, LiveCall, isBackchannel, liveTimeUpGoodbye, soundsUnfinished,
   type EarsEvents, type LiveBrain, type LiveClosing, type LiveLookups, type LiveNotes, type Speak, type TurnKind,
-  type BrainLookups,
+  type BrainLookups, notesOfFailure,
 } from '@/lib/phone/live/session';
 import {
   LIVE_GREETING, LIVE_SYSTEM_PROMPT, NO_PRICE_OR_TIME, RECEPTIONIST_FALLBACK_GOODBYE, RECEPTIONIST_HEADER,
@@ -1361,18 +1361,48 @@ describe('Claude on the live call: lookups, caching and fast mode', () => {
     expect(notesOnly.join('')).toBe('');
   });
 
-  it('once the filler is said, a reply turned away is not tried again (it would say it twice)', async () => {
+  it('an answer round turned away at once is asked again at standard speed, the filler not said twice', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const overloaded = () => new Response(JSON.stringify({ type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }), { status: 529, headers: { 'content-type': 'application/json' } });
+    const fetcher = (async (_url: unknown, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      if (bodies.length === 1) return respond([start, ...tool(0, 'tu_1', 'check_area', { place: 'Moffat' }), ...tool(1, 'tu_2', 'call_notes', callNotes), ...end('tool_use')]);
+      if (bodies.length === 2) return overloaded();
+      return respond([start, ...text(0, "That's usually two to three hours."), ...end('end_turn')]);
+    }) as typeof fetch;
+    const brain = claudeLiveBrain({ ANTHROPIC_API_KEY: 'test' }, { fetch: fetcher })!;
+    const said: string[] = [];
+    const got = await brain([{ role: 'caller', text: 'near Moffat' }], (delta) => said.push(delta), new AbortController().signal, fakeLookups);
+    expect(said.join('')).toBe(`${LOOKUP_FILLERS[0]}\nThat's usually two to three hours.\n`);
+    expect(got).toMatchObject({ sendLink: true, location: 'G31' });
+    expect(bodies.map((body) => body.speed)).toEqual(['fast', 'fast', undefined]);
+    expect(bodies.map((body) => body.tool_choice)).toEqual([{ type: 'auto' }, { type: 'none' }, { type: 'none' }]);
+    expect(bodies[2].messages).toEqual(bodies[1].messages);
+  });
+
+  it('a round that fails once it has started is not asked again, and the notes made before it go with the failure', async () => {
     let calls = 0;
     const fetcher = (async () => {
       calls += 1;
-      return respond([start, ...tool(0, 'tu_1', 'check_area', { place: 'Moffat' }).slice(0, 1),
-        { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }]);
+      if (calls === 1) return respond([start, ...text(0, 'Let me have a look.'), ...tool(1, 'tu_1', 'check_area', { place: 'G31' }), ...tool(2, 'tu_2', 'call_notes', callNotes), ...end('tool_use')]);
+      return respond([start, { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }]);
     }) as unknown as typeof fetch;
     const brain = claudeLiveBrain({ ANTHROPIC_API_KEY: 'test' }, { fetch: fetcher })!;
+    const failure = await brain([{ role: 'caller', text: 'G31' }], () => undefined, new AbortController().signal, fakeLookups).catch((error: unknown) => error);
+    expect(calls).toBe(2);
+    expect(failure).toBeInstanceOf(Error);
+    expect(notesOfFailure(failure)).toMatchObject({ sendLink: true, location: 'G31', tyreSize: '205/55 R16' });
+    expect(notesOfFailure(new Error('plain'))).toBeNull();
+  });
+
+  it('the filler with no lookup after it (cut short) is a failure, so the caller hears so', async () => {
+    const fetcher = (async () => respond([start, { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'tu_1', name: 'check_area', input: {} } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{"pla' } },
+      { type: 'content_block_stop', index: 0 }, ...end('max_tokens')])) as unknown as typeof fetch;
+    const brain = claudeLiveBrain({ ANTHROPIC_API_KEY: 'test' }, { fetch: fetcher })!;
     const said: string[] = [];
-    await expect(brain([{ role: 'caller', text: 'near Moffat' }], (delta) => said.push(delta), new AbortController().signal, fakeLookups)).rejects.toThrow();
-    expect(calls).toBe(1);
-    expect(said).toEqual([`${LOOKUP_FILLERS[0]}\n`]);
+    await expect(brain([{ role: 'caller', text: 'near Moffat' }], (delta) => said.push(delta), new AbortController().signal, fakeLookups)).rejects.toThrow('lookups ran out');
+    expect(said.join('')).toBe(`${LOOKUP_FILLERS[0]}\n`);
   });
 
   it('shows Claude the notes it gave last, after the cached part, so it writes them only when they change', async () => {
@@ -1384,6 +1414,8 @@ describe('Claude on the live call: lookups, caching and fast mode', () => {
     expect(known[4].text).toBe(notesSoFar(notes({ name: 'Omar', hold: true, sendLink: true, location: 'Perth' })));
     expect(known[4].text).toContain('"name":"Omar"');
     expect(known[4].text).toContain('"hold":true');
+    // Never true while the call goes on, so a goodbye is a change and comes with the notes.
+    expect(known[4].text).toContain('"end_call":false');
     expect(known[4].cache_control).toBeUndefined();
 
     const bodies: Record<string, unknown>[] = [];
@@ -1416,10 +1448,11 @@ describe('Claude on the live call: lookups, caching and fast mode', () => {
   });
 
   it('writes its notes only when something changed, and always with the goodbye', () => {
-    expect(CALL_NOTES_TOOL.description).toContain('only when something in it has changed');
+    expect(CALL_NOTES_TOOL.description).toContain('missing something you know or something in them is no longer right');
     expect(CALL_NOTES_TOOL.description).toContain('always with your goodbye');
     expect(LIVE_SYSTEM_PROMPT).not.toContain('Always end your reply by calling the call_notes tool');
-    expect(LIVE_SYSTEM_PROMPT).toContain("if nothing in them has changed, don't call it");
+    expect(LIVE_SYSTEM_PROMPT).toContain("If they're complete and right, don't call it");
+    expect(LIVE_SYSTEM_PROMPT).toContain('or this is your goodbye (end_call true)');
     expect(LIVE_SYSTEM_PROMPT).toContain('once they\'re back, call it again with hold false');
     expect(LIVE_SYSTEM_PROMPT).toContain("when they say they don't want a text");
   });
@@ -1732,5 +1765,49 @@ describe('the test call of 18 Dec, 18:14', () => {
     expect(LIVE_SYSTEM_PROMPT).not.toContain('make a sensible guess');
     expect(LIVE_SYSTEM_PROMPT).toContain('Only look up a place, size or name the caller clearly said');
   });
-});
 
+  it('keeps the notes from a reply the caller talked over, never as a goodbye', async () => {
+    const talkedOver: LiveBrain = (_turns, onText, signal) => new Promise((_, reject) => {
+      onText('Thanks, Omar, so you need someone out to the A9 near ');
+      signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { notes: notes({ name: 'Omar', sendLink: true, endCall: true }) })));
+    });
+    const s = setup({ brains: [talkedOver, says('Sorry, go on.', null)] });
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'my name is Omar');
+    await s.hear('end', 'no wait I am in Perth');
+    await settle();
+    expect(s.t.known[1]).toEqual(notes({ name: 'Omar', sendLink: true }));
+    expect(s.t.closes).toEqual([]);
+  });
+
+  it('keeps the notes from a reply that failed after a lookup', async () => {
+    const failed: LiveBrain = async (_turns, onText) => {
+      onText('One sec, let me check.\n');
+      await Promise.resolve();
+      throw Object.assign(new Error('no answer after lookup'), { notes: notes({ location: 'Perth', sendLink: true }) });
+    };
+    const s = setup({ brains: [failed] });
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'I am near Perth');
+    await s.played();
+    await s.hear('end', 'ok so what now');
+    expect(s.t.known[1]).toMatchObject({ location: 'Perth', sendLink: true, callBack: true, endCall: false });
+  });
+
+  it('once the caller speaks again, hold is off until Claude sets it again', async () => {
+    const s = setup({ brains: [says('Take your time, I will wait.', notes({ hold: true, sendLink: true })), says('Lovely, thanks.', null)] });
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'hang on let me look at the tyre');
+    await s.played();
+    expect(s.hasTimer(LIVE_HOLD_SILENCE_MS)).toBe(true);
+    await s.hear('eager', 'it says two oh five fifty five sixteen');
+    expect(s.t.known.at(-1)).toEqual(notes({ hold: false, sendLink: true }));
+    await s.hear('end', 'it says two oh five fifty five sixteen');
+    await s.played();
+    expect(s.hasTimer(LIVE_SILENCE_MS)).toBe(true);
+    expect(s.hasTimer(LIVE_HOLD_SILENCE_MS)).toBe(false);
+  });
+});

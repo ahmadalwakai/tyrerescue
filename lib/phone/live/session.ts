@@ -73,6 +73,12 @@ export interface BrainLookups {
 }
 
 /** Claude: its words as it writes them (onText), then its notes (null: it gave none). */
+/** The notes Claude gave before its reply failed, if it gave any (the brain attaches them to the error). */
+export function notesOfFailure(error: unknown): LiveNotes | null {
+  const notes = (error as { notes?: unknown } | null)?.notes;
+  return notes && typeof notes === 'object' ? notes as LiveNotes : null;
+}
+
 export type LiveBrain = ((
   turns: ReceptionistTurn[], onText: (delta: string) => void, signal: AbortSignal, lookups?: BrainLookups,
   /** The notes Claude gave last (null: none yet). It calls call_notes again only when something changed. */
@@ -442,7 +448,7 @@ export class LiveCall {
       },
       controller.signal,
       this.brainLookups(),
-      this.notes,
+      this.notes?.hold ? { ...this.notes, hold: false } : this.notes,
     );
     // Dropped ones are never awaited.
     prefetch.result.catch(() => undefined);
@@ -503,6 +509,8 @@ export class LiveCall {
   private async callerSaid(text: string, prefetch?: Prefetch): Promise<void> {
     this.heldAnswer = null;
     this.askedStillThere = false;
+    // They're back: Claude sets hold again if it is still waiting for them.
+    if (this.notes?.hold) this.notes = { ...this.notes, hold: false };
     this.heardTurns += 1;
     const turn = this.heardTurns;
     this.turns.push({ role: 'caller', text: oneLine(text, MAX_CALLER_WORDS) });
@@ -595,16 +603,18 @@ export class LiveCall {
         notes = await this.deps.brain([...this.turns], onText, signal, this.brainLookups(), this.notes);
       }
     } catch (error) {
+      // What Claude noted before it failed, or before the caller talked over it, still stands.
+      this.keepNotes(notesOfFailure(error));
       if (signal.aborted) return;
       failure = error;
     }
+    this.keepNotes(notes);
     if (signal.aborted || this.closed) return;
     if (pending.trim()) speakNext(pending.trim());
     await queue;
     if (signal.aborted || this.closed) return;
     this.utterance = null;
 
-    if (notes) this.notes = this.promisedCallBack ? { ...notes, callBack: true } : notes;
     const said = utterance.sent.join(' ');
     // Claude still looking things up after the last round: the voice works, so it can say so.
     const lookupTrouble = failure instanceof Error && LOOKUP_TROUBLE.has(failure.message);
@@ -810,6 +820,17 @@ export class LiveCall {
     // The ceiling, not the caller, ended it: the team rings back to finish.
     const closing = this.fallbackClosing(true);
     this.run(this.endWith({ ...closing, words: liveTimeUpGoodbye(closing.sendLink) }, 'time-up'), 'goodbye');
+  }
+
+  /**
+   * Claude's latest notes, kept as soon as they come (even from a reply the caller
+   * talked over, or one that failed): the next reply is shown them, and Claude
+   * writes them again only when something changed. Never kept as a goodbye: only
+   * the reply's own notes end the call.
+   */
+  private keepNotes(given: LiveNotes | null): void {
+    if (!given) return;
+    this.notes = { ...given, endCall: false, ...(this.promisedCallBack ? { callBack: true } : {}) };
   }
 
   /** From now on the call is marked for a call back: we told them the team will confirm something. */
