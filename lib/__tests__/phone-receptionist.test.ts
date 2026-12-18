@@ -1024,6 +1024,8 @@ describe('the live receptionist ringing Abdullah for a caller who wants a person
     // He hangs up: so does the caller.
     await handleEvent(h.deps, query(body.event_url[0]), { uuid: legUuid(body), status: 'completed' });
     expect(h.hangups).toContain('caller-1');
+    // And a late repeat of the socket event no longer puts them in.
+    expect(await socketClosed(h, id)).toBeNull();
     // The caller's leg ends: an answered call, nothing texted, nothing for the sweep.
     await handleEvent(h.deps, {}, { uuid: 'caller-1', status: 'completed', from: MOBILE });
     await h.flush();
