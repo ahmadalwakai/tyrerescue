@@ -110,9 +110,28 @@ export function callerWaitNcco(config: PhoneConfig, callId: string, department: 
   ];
 }
 
-/** Someone of ours joining the customer. Leaving does not end the call for the others. */
-export function agentJoinNcco(callId: string): Ncco {
-  return [{ action: 'conversation', name: conversationName(callId), startOnEnter: true, endOnExit: false }];
+/** Vonage deletes a recording 30 days after it was made: after that there is nothing to play. */
+export const RECORDING_KEPT_DAYS = 30;
+
+/** Where Vonage reports a whole call's recording (not a voicemail's). */
+function callRecordingWebhook(config: PhoneConfig, callId: string) {
+  return { eventUrl: [webhookUrl(config, 'recording', { call: callId, kind: 'call' })], eventMethod: 'POST' };
+}
+
+/**
+ * Someone of ours joining the customer. Leaving does not end the call for the
+ * others. The one who takes the call starts its recording: a moderated
+ * conversation records from when its moderator (startOnEnter) joins, so the
+ * customer's wait is not in it. A transfer joins the call already recording.
+ */
+export function agentJoinNcco(config: PhoneConfig, callId: string, record: boolean): Ncco {
+  return [{
+    action: 'conversation',
+    name: conversationName(callId),
+    startOnEnter: true,
+    endOnExit: false,
+    ...(record ? { record: true, ...callRecordingWebhook(config, callId) } : {}),
+  }];
 }
 
 /** A staff mobile: who is calling, and press 1 to take it. */
@@ -189,14 +208,29 @@ export function voicemailNcco(config: PhoneConfig, callId: string): Ncco {
   ];
 }
 
-/** A call placed from the panel: ring the number, showing our number. */
+/** Said to a customer we call, when they answer and before they hear us (a static NCCO). */
+export const OUTBOUND_NOTICE_PATH = '/phone/recording-notice.json';
+
+/**
+ * A call placed from the panel or an iPhone: record it, ring the number
+ * showing our number, and tell the customer it may be recorded when they
+ * answer. Until then the one calling hears a UK ringing tone.
+ */
 export function dialOutNcco(config: PhoneConfig, callId: string, to: string): Ncco {
   return [
+    { action: 'record', format: 'mp3', ...callRecordingWebhook(config, callId) },
     {
       action: 'connect',
       from: config.number,
       timeout: 45,
-      endpoint: [{ type: 'phone', number: to }],
+      endpoint: [{
+        type: 'phone',
+        number: to,
+        onAnswer: {
+          url: new URL(OUTBOUND_NOTICE_PATH, config.baseUrl).toString(),
+          ringbackTone: new URL('/audio/phone-ringback.mp3', config.baseUrl).toString(),
+        },
+      }],
       eventUrl: [webhookUrl(config, 'event', { call: callId, slot: 'callee', kind: 'callee' })],
       eventMethod: 'POST',
     },

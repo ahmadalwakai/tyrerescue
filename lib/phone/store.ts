@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
-import { isDepartment, type Department } from './ncco';
+import { RECORDING_KEPT_DAYS, isDepartment, type Department } from './ncco';
 
 /** Storage for the phone system: scripts/vonage-phone-calls.sql. */
 
@@ -471,6 +471,26 @@ export async function saveVoicemailRecording(callId: string, recordingUrl: strin
   `);
 }
 
+/**
+ * A whole call's recording. Should one call ever report two (a join repeated),
+ * the longer one stays: it covers the call from the start.
+ */
+export async function saveCallRecording(callId: string, recordingUrl: string, seconds: number | null): Promise<void> {
+  await db.execute(sql`
+    UPDATE phone_calls
+    SET call_recording_url = ${recordingUrl}, call_recording_seconds = ${seconds},
+        call_recording_at = clock_timestamp(), updated_at = clock_timestamp()
+    WHERE id = ${callId}::uuid
+      AND (call_recording_url IS NULL OR COALESCE(call_recording_seconds, 0) < COALESCE(${seconds}::integer, 0))
+  `);
+}
+
+/** A recording is there to play: someone answered, and Vonage has not deleted it yet. */
+const PLAYABLE_RECORDING = sql`
+  c.call_recording_url IS NOT NULL AND c.answered_at IS NOT NULL
+  AND c.call_recording_at > clock_timestamp() - make_interval(days => ${RECORDING_KEPT_DAYS})
+`;
+
 /** Keeps the first transcript that came through; a later retry may fill in a failed one. */
 export async function saveVoicemailTranscript(callId: string, status: string, transcript: string | null): Promise<void> {
   await db.execute(sql`
@@ -517,6 +537,9 @@ export interface CallListItem {
   cost: number | null;
   hasVoicemail: boolean;
   voicemailSeconds: number | null;
+  /** The whole call was recorded, and the recording can still be played. */
+  hasRecording: boolean;
+  recordingSeconds: number | null;
   transcript: string | null;
   transcriptStatus: string | null;
   handledAt: string | null;
@@ -535,7 +558,8 @@ export async function listCalls(filter: CallFilter, limit = 50): Promise<CallLis
     outbound: sql`c.direction = 'outbound'`,
   }[filter];
   const result = await rows(sql`
-    SELECT c.*, COALESCE(c.price, 0) + COALESCE((SELECT SUM(l.price) FROM phone_call_legs l WHERE l.call_id = c.id), 0) AS cost
+    SELECT c.*, COALESCE(c.price, 0) + COALESCE((SELECT SUM(l.price) FROM phone_call_legs l WHERE l.call_id = c.id), 0) AS cost,
+      (${PLAYABLE_RECORDING}) AS has_recording
     FROM phone_calls c
     WHERE ${where}
     ORDER BY c.started_at DESC
@@ -555,6 +579,8 @@ export async function listCalls(filter: CallFilter, limit = 50): Promise<CallLis
     cost: num(row.cost),
     hasVoicemail: Boolean(row.voicemail_recording_url),
     voicemailSeconds: int(row.voicemail_seconds),
+    hasRecording: row.has_recording === true,
+    recordingSeconds: row.has_recording === true ? int(row.call_recording_seconds) : null,
     transcript: (row.voicemail_transcript as string | null) ?? null,
     transcriptStatus: (row.voicemail_transcript_status as string | null) ?? null,
     handledAt: iso(row.handled_at),
@@ -768,6 +794,15 @@ export async function staleOpenCallIds(olderThanHours: number): Promise<string[]
     LIMIT 50
   `);
   return result.map((row) => String(row.id));
+}
+
+/** A call's own recording, while it can still be played; null otherwise. */
+export async function callRecordingUrl(callId: string): Promise<string | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(callId)) return null;
+  const [row] = await rows<{ call_recording_url: string | null }>(sql`
+    SELECT c.call_recording_url FROM phone_calls c WHERE c.id = ${callId}::uuid AND ${PLAYABLE_RECORDING}
+  `);
+  return row?.call_recording_url ?? null;
 }
 
 export async function voicemailRecordingUrl(callId: string): Promise<string | null> {

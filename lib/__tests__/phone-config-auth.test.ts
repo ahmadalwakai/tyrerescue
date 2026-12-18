@@ -8,7 +8,7 @@ import {
 } from '@/lib/phone/config';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { VOICEMAIL_TONE_PATH, spokenNumber, voicemailNcco } from '@/lib/phone/ncco';
+import { OUTBOUND_NOTICE_PATH, VOICEMAIL_TONE_PATH, spokenNumber, voicemailNcco } from '@/lib/phone/ncco';
 
 const { privateKey, publicKey } = generateKeyPairSync('rsa', {
   modulusLength: 2048,
@@ -130,6 +130,16 @@ describe('phone config', () => {
     expect(ncco[1]).toEqual({ action: 'stream', streamUrl: ['https://www.tyrerescue.uk/audio/voicemail-tone.wav'] });
     // Vonage's own beep would be inside the recording.
     expect(ncco[2].beepStart).toBe(false);
+  });
+
+  it('ships the notice a customer we call hears, as the NCCO Vonage fetches', () => {
+    const ncco = JSON.parse(readFileSync(join(process.cwd(), 'public', OUTBOUND_NOTICE_PATH), 'utf8'));
+    expect(ncco).toEqual([{
+      action: 'talk',
+      text: 'This call may be recorded for training and monitoring purposes.',
+      language: 'en-GB',
+      style: 0,
+    }]);
   });
 
   it('ships the tone as the 16-bit WAV a stream step can play', () => {

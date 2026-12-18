@@ -14,7 +14,7 @@ Number: **0131 287 7618** (Vonage, Edinburgh landline, $1.22/month, renews on th
    and monitoring purposes." in full (a key cannot skip it), then the menu: "For emergency
    mobile tyre fitting, press 1. To book an appointment at our garage, press 2. For general
    enquiries, press 3." A key pressed while the menu speaks counts. Nothing rings yet.
-   Today only voicemails are recorded; answered calls are not.
+   Every call on this line is recorded: see **Recordings** below.
    - No key within 5 s, or a key not on the menu: "Sorry, we did not catch that." and the
      menu once more. Still nothing: put through anyway, with no department.
    - The key is saved on the call (`department`: emergency, garage, enquiry) and shown on
@@ -59,6 +59,25 @@ From the panel: **Make a call** dials any UK landline, mobile or freephone numbe
 0131 287 7618 (premium, personal and foreign numbers are refused). **Pass the call to**
 rings a staff mobile ("A call is being passed to you… press 1"); stay on until they join,
 then hang up. Every call is logged with who answered, how long, and what Vonage charged.
+
+## Recordings
+
+- **Answered inbound calls**: whoever takes the call (panel, iPhone, staff mobile on 1) joins
+  with `record: true`, so Vonage records the conversation from that moment; the customer's
+  wait is not in it. A transfer joins without it: the call is already being recorded.
+- **Calls we place** (panel or iPhone): a `record` step runs before `connect`, so the whole
+  call is recorded. When the customer answers they first hear "This call may be recorded for
+  training and monitoring purposes." (`public/phone/recording-notice.json`, the connect's
+  `onAnswer`); until then the one calling hears our UK ringing tone.
+- **Voicemail**: as before (a `record` step after our tone).
+- Vonage reports a call's recording to the `recording` hook with `kind=call` (signed), saved in
+  `call_recording_url`, `call_recording_seconds`, `call_recording_at`
+  (`scripts/vonage-phone-recording.sql`). A call nobody answered offers no recording.
+- **Vonage deletes every recording 30 days after it is made**, voicemails included. After that
+  the app and the panel show no play button for it (`RECORDING_KEPT_DAYS`).
+- Played in the app (`/api/mobile/admin/phone/line/calls/<id>/recording`, byte ranges) and on
+  the panel (`/api/admin/phone/calls/<id>/recording`).
+- The old line 0333 015 2519 (bOnline) is not ours to record.
 
 ## The iPhones (Assisted Chat)
 

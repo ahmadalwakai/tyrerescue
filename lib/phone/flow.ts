@@ -347,7 +347,7 @@ async function takeCall(deps: FlowDeps, callId: string, slot: string, answeredBy
   if (!(await store.findCall(callId))) return ALREADY_TAKEN;
   if (!(await store.claimCall(callId, slot, answeredBy))) return ALREADY_TAKEN;
   deps.defer(() => hangUpOtherLegs(deps, callId, slot));
-  return agentJoinNcco(callId);
+  return agentJoinNcco(deps.config, callId, true);
 }
 
 // ---------------------------------------------------------------------------
@@ -366,7 +366,8 @@ export async function handleInput(deps: FlowDeps, query: Query, body: Body): Pro
   if (query.mode === 'transfer') {
     const call = await store.findCall(callId);
     if (!call || call.ended || call.status !== 'answered') return alreadyTakenNcco();
-    return agentJoinNcco(callId);
+    // The call is already being recorded, from when it was taken.
+    return agentJoinNcco(deps.config, callId, false);
   }
   return takeCall(deps, callId, `mobile:${member.id}`, member.label);
 }
@@ -530,7 +531,7 @@ async function hangUpOpenLegs(deps: FlowDeps, callId: string): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// Voicemail: the recording, then its transcript.
+// Recordings: a voicemail (then its transcript), or a whole call (kind=call).
 
 function secondsBetween(start: unknown, end: unknown): number | null {
   const from = Date.parse(String(start ?? ''));
@@ -542,7 +543,9 @@ export async function handleRecording(deps: FlowDeps, query: Query, body: Body):
   const call = await store.findCall(query.call ?? '');
   const url = str(body.recording_url);
   if (!call || !url) return;
-  await store.saveVoicemailRecording(call.id, url, secondsBetween(body.start_time, body.end_time));
+  const seconds = secondsBetween(body.start_time, body.end_time);
+  if (query.kind === 'call') await store.saveCallRecording(call.id, url, seconds);
+  else await store.saveVoicemailRecording(call.id, url, seconds);
 }
 
 /** The sentences of a Vonage transcription file, as one paragraph. */

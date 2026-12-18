@@ -53,6 +53,7 @@ beforeAll(async () => {
   `);
   await pg.exec(readFileSync(resolve('scripts/vonage-phone-app.sql'), 'utf8'));
   await pg.exec(readFileSync(resolve('scripts/vonage-phone-menu.sql'), 'utf8'));
+  await pg.exec(readFileSync(resolve('scripts/vonage-phone-recording.sql'), 'utf8'));
   vi.stubEnv('VONAGE_APPLICATION_ID', APP_ID);
   vi.stubEnv('VONAGE_PRIVATE_KEY', privateKey);
   vi.stubEnv('VONAGE_SIGNATURE_SECRET', SECRET);
@@ -121,9 +122,22 @@ describe('Vonage voice webhooks', () => {
     expect((await pg.query('SELECT status FROM phone_calls')).rows[0]).toEqual({ status: 'ringing' });
     const ok = await call(await signed('leg-answer', { uuid: 'leg-1' }, SECRET, legAnswer.search), 'leg-answer');
     expect(ok.status).toBe(200);
-    expect((await ok.json())[0]).toMatchObject({ action: 'conversation', startOnEnter: true });
+    const [join] = await ok.json();
+    expect(join).toMatchObject({ action: 'conversation', startOnEnter: true, record: true });
     // Let the "stop the other legs" step finish inside this test.
     await Promise.all(state.deferred);
+
+    // The call's recording comes back on the link we signed; filed as a voicemail instead, it is refused.
+    const recording = new URL(join.eventUrl[0]);
+    expect(recording.pathname).toBe('/api/webhooks/vonage/voice/recording');
+    const file = { recording_url: 'https://api-eu.vonage.com/v1/files/call-rec', start_time: '2026-12-18T01:00:00Z', end_time: '2026-12-18T01:00:50Z' };
+    const asVoicemail = new URLSearchParams(recording.search);
+    asVoicemail.delete('kind');
+    expect((await call(await signed('recording', file, SECRET, `?${asVoicemail}`), 'recording')).status).toBe(401);
+    expect((await call(await signed('recording', file, SECRET, recording.search), 'recording')).status).toBeLessThan(300);
+    expect((await pg.query('SELECT call_recording_url, call_recording_seconds, voicemail_recording_url FROM phone_calls')).rows[0]).toEqual({
+      call_recording_url: 'https://api-eu.vonage.com/v1/files/call-rec', call_recording_seconds: 50, voicemail_recording_url: null,
+    });
   });
 
   it('takes a menu key only for the call and step we signed', async () => {

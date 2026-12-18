@@ -29,6 +29,8 @@ interface CallItem {
   cost: number | null;
   hasVoicemail: boolean;
   voicemailSeconds: number | null;
+  hasRecording: boolean;
+  recordingSeconds: number | null;
   transcript: string | null;
   transcriptStatus: string | null;
   handledAt: string | null;
@@ -555,6 +557,17 @@ export function PhoneClient() {
                     ) : (
                       <Button size="xs" mt={2} variant="outline" borderColor={c.border} color={c.text} onClick={() => setPlaying(call.id)}>
                         Play message{call.voicemailSeconds ? ` (${clock(call.voicemailSeconds)})` : ''}
+                      </Button>
+                    )}
+                  </Box>
+                )}
+                {call.hasRecording && (
+                  <Box mt={3} borderTopWidth="1px" borderColor={c.border} pt={3}>
+                    {playing === `recording:${call.id}` ? (
+                      <audio controls autoPlay src={`/api/admin/phone/calls/${call.id}/recording`} style={{ width: '100%' }} />
+                    ) : (
+                      <Button size="xs" variant="outline" borderColor={c.border} color={c.text} onClick={() => setPlaying(`recording:${call.id}`)}>
+                        Play call recording{call.recordingSeconds ? ` (${clock(call.recordingSeconds)})` : ''}
                       </Button>
                     )}
                   </Box>

@@ -14,7 +14,7 @@ import {
   sweepStuckCalls, transferToStaff, TransferError, transcriptText, type FlowDeps,
 } from '@/lib/phone/flow';
 import type { Ncco } from '@/lib/phone/ncco';
-import { listCalls, registerAppDevice, ringingCalls } from '@/lib/phone/store';
+import { callRecordingUrl, listCalls, registerAppDevice, ringingCalls, voicemailRecordingUrl } from '@/lib/phone/store';
 import type { VoipPayload } from '@/lib/phone/voip-push';
 import { VonageApiError, type CreateCallBody, type VoiceApi } from '@/lib/phone/vonage-api';
 
@@ -190,6 +190,9 @@ beforeAll(async () => {
   await pg.exec(appMigration);
   await pg.exec(menuMigration);
   await pg.exec(menuMigration);
+  const recordingMigration = readFileSync(resolve('scripts/vonage-phone-recording.sql'), 'utf8');
+  await pg.exec(recordingMigration);
+  await pg.exec(recordingMigration);
 });
 
 beforeEach(async () => {
@@ -252,7 +255,10 @@ describe('an inbound call', () => {
     const h = harness();
     const { callId } = await ringInbound(h);
     const join = await handleLegAnswer(h.deps, { call: callId, slot: 'panel' });
-    expect(join).toEqual([{ action: 'conversation', name: `tr-${callId}`, startOnEnter: true, endOnExit: false }]);
+    // Whoever takes the call starts its recording, reported back for this call.
+    expect(join).toEqual([{
+      action: 'conversation', name: `tr-${callId}`, startOnEnter: true, endOnExit: false, record: true, eventUrl: [webhookUrl(config, 'recording', { call: callId, kind: 'call' })], eventMethod: 'POST',
+    }]);
     await h.flush();
     expect(h.hungUp.sort()).toEqual(['leg-447700900123-2', 'leg-447700900456-3']);
     // Ahmad pressed 1 a moment too late.
@@ -374,6 +380,9 @@ describe('an inbound call', () => {
     expect(JSON.stringify(transfer.ncco)).toContain('A call is being passed to you');
     const join = await handleInput(h.deps, query((transfer.ncco![1] as { eventUrl: string[] }).eventUrl[0]), { dtmf: { digits: '1' } });
     expect(join[0]).toMatchObject({ action: 'conversation', name: `tr-${callId}` });
+    // Already recording from when the panel took it: Lee joining starts no second recording.
+    expect(join[0]).not.toHaveProperty('record');
+    expect(join[0]).not.toHaveProperty('eventUrl');
     // The panel hangs up once Lee is on; the customer stays with Lee.
     await legEvent(h, transfer, 'leg-447700900789-4', 'answered');
     await legEvent(h, h.created[0], 'leg-app-1', 'completed');
@@ -762,7 +771,9 @@ describe('the Assisted Chat iPhones', () => {
     expect(h.rings[0].payload).toMatchObject({ kind: 'call', callId, caller: '07911 123456', callerNumber: '447911123456', ringSeconds: 25 });
 
     const join = await handleAnswer(h.deps, appJoin(ADMIN_A, callId, 'app-leg-a'));
-    expect(join).toEqual([{ action: 'conversation', name: `tr-${callId}`, startOnEnter: true, endOnExit: false }]);
+    expect(join).toEqual([{
+      action: 'conversation', name: `tr-${callId}`, startOnEnter: true, endOnExit: false, record: true, eventUrl: [webhookUrl(config, 'recording', { call: callId, kind: 'call' })], eventMethod: 'POST',
+    }]);
     expect(await callRow(callId)).toMatchObject({ status: 'answered', answered_by: 'Ahmad' });
     await h.flush();
     // The panel and the staff SIMs stop ringing.
@@ -814,7 +825,8 @@ describe('the Assisted Chat iPhones', () => {
     const { callId } = await ringInbound(h);
     await appAnswering(callId, ADMIN_A);
     const ncco = await handleAnswer(h.deps, { uuid: 'app-out', conversation_uuid: 'CON-o', from_user: `staff-${ADMIN_A}`, to: '07700 900999' });
-    expect(ncco[0]).toMatchObject({ action: 'connect', endpoint: [{ type: 'phone', number: '447700900999' }] });
+    expect(ncco[0]).toMatchObject({ action: 'record' });
+    expect(ncco[1]).toMatchObject({ action: 'connect', endpoint: [{ type: 'phone', number: '447700900999' }] });
     expect((await callRow(callId)).status).toBe('ringing');
   });
 
@@ -861,7 +873,9 @@ describe('the Assisted Chat iPhones', () => {
     const h = harness();
     await iphones();
     const ncco = await handleAnswer(h.deps, { uuid: 'app-out', conversation_uuid: 'CON-o', from_user: `staff-${ADMIN_A}`, to: '07700 900999' });
-    expect(ncco[0]).toMatchObject({ action: 'connect', from: '441312877618', endpoint: [{ type: 'phone', number: '447700900999' }] });
+    // Recorded, as a call from the panel is.
+    expect(ncco[0]).toMatchObject({ action: 'record', eventUrl: [expect.stringContaining('kind=call')] });
+    expect(ncco[1]).toMatchObject({ action: 'connect', from: '441312877618', endpoint: [{ type: 'phone', number: '447700900999' }] });
     expect(await callRow()).toMatchObject({ direction: 'outbound', to_number: '447700900999' });
   });
 
@@ -983,17 +997,28 @@ describe('a call from the panel', () => {
   it('rings the number from our line and tracks it', async () => {
     const h = harness();
     const ncco = await handleAnswer(h.deps, dial('07700 900999'));
-    expect(ncco[0]).toMatchObject({ action: 'connect', from: '441312877618', endpoint: [{ type: 'phone', number: '447700900999' }] });
     const call = await callRow();
+    const callId = String(call.id);
+    // Recorded from the start; the customer hears the notice when they answer, and we hear a ringing tone till then.
+    expect(ncco[0]).toEqual({ action: 'record', format: 'mp3', eventUrl: [webhookUrl(config, 'recording', { call: callId, kind: 'call' })], eventMethod: 'POST' });
+    expect(ncco[1]).toMatchObject({ action: 'connect', from: '441312877618', endpoint: [{ type: 'phone', number: '447700900999' }] });
+    expect((ncco[1] as { endpoint: { onAnswer: unknown }[] }).endpoint[0].onAnswer).toEqual({
+      url: 'https://www.tyrerescue.uk/phone/recording-notice.json',
+      ringbackTone: 'https://www.tyrerescue.uk/audio/phone-ringback.mp3',
+    });
     expect(call).toMatchObject({ direction: 'outbound', to_number: '447700900999', status: 'ringing' });
-    const callee = { event_url: [(ncco[0] as { eventUrl: string[] }).eventUrl[0]] } as CreateCallBody;
+    const callee = { event_url: [(ncco[1] as { eventUrl: string[] }).eventUrl[0]] } as CreateCallBody;
     await legEvent(h, callee, 'callee-leg', 'answered');
     expect((await callRow()).status).toBe('answered');
     await legEvent(h, callee, 'callee-leg', 'completed', { duration: '60', price: '0.027' });
     await handleEvent(h.deps, {}, { uuid: 'panel-leg-1', status: 'completed', duration: '64', price: '0.005' });
+    await handleRecording(h.deps, query(String((ncco[0] as { eventUrl: string[] }).eventUrl[0])), {
+      recording_url: 'https://api-eu-3.vonage.com/v1/files/out-rec', start_time: '2026-12-18T01:00:00Z', end_time: '2026-12-18T01:01:04Z',
+    });
     const [item] = await listCalls('outbound');
-    expect(item).toMatchObject({ status: 'completed', durationSeconds: 64 });
+    expect(item).toMatchObject({ status: 'completed', durationSeconds: 64, hasRecording: true, recordingSeconds: 64, hasVoicemail: false });
     expect(item.cost).toBeCloseTo(0.032);
+    expect(await callRecordingUrl(callId)).toBe('https://api-eu-3.vonage.com/v1/files/out-rec');
     expect(h.pushes).toHaveLength(0);
   });
 
@@ -1020,5 +1045,80 @@ describe('transcripts', () => {
     expect(transcriptText({ channels: [{ transcript: [] }] })).toBeNull();
     expect(transcriptText(null)).toBeNull();
     expect(transcriptText({ channels: 'x' })).toBeNull();
+  });
+});
+
+describe('call recordings', () => {
+  const rec = (name: string, seconds: number) => ({
+    recording_url: `https://api-eu-3.vonage.com/v1/files/${name}`,
+    start_time: '2026-12-18T01:00:00Z',
+    end_time: new Date(Date.parse('2026-12-18T01:00:00Z') + seconds * 1000).toISOString(),
+  });
+
+  async function answeredCall(h: Harness) {
+    const { callId } = await ringInbound(h);
+    const [join] = await handleLegAnswer(h.deps, { call: callId, slot: 'panel' });
+    await h.flush();
+    return { callId, recordingQuery: query((join as { eventUrl: string[] }).eventUrl[0]) };
+  }
+
+  it('keeps the recording of an answered call apart from voicemail, ready to play', async () => {
+    const h = harness();
+    const { callId, recordingQuery } = await answeredCall(h);
+    expect(recordingQuery).toMatchObject({ call: callId, kind: 'call' });
+    await handleRecording(h.deps, recordingQuery, rec('call-1', 95));
+    const [item] = await listCalls('answered');
+    expect(item).toMatchObject({ id: callId, hasRecording: true, recordingSeconds: 95, hasVoicemail: false, voicemailSeconds: null });
+    expect(await callRecordingUrl(callId)).toBe('https://api-eu-3.vonage.com/v1/files/call-1');
+    expect(await voicemailRecordingUrl(callId)).toBeNull();
+    // Not a voicemail: no voicemail alert, and the voicemail list stays empty.
+    expect(h.pushes.filter((push) => push.kind === 'phone_voicemail')).toHaveLength(0);
+    expect(await listCalls('voicemail')).toEqual([]);
+  });
+
+  it('files a voicemail as a voicemail, as before', async () => {
+    const h = harness();
+    const { callId } = await ringInbound(h);
+    await handleRecording(h.deps, { call: callId }, rec('vm-1', 12));
+    expect(await voicemailRecordingUrl(callId)).toBe('https://api-eu-3.vonage.com/v1/files/vm-1');
+    expect(await callRecordingUrl(callId)).toBeNull();
+    expect((await listCalls('all'))[0]).toMatchObject({ hasVoicemail: true, hasRecording: false, recordingSeconds: null });
+  });
+
+  it('keeps the longer recording should one call report two', async () => {
+    const h = harness();
+    const { callId, recordingQuery } = await answeredCall(h);
+    await handleRecording(h.deps, recordingQuery, rec('long', 120));
+    await handleRecording(h.deps, recordingQuery, rec('short', 30));
+    expect(await callRecordingUrl(callId)).toBe('https://api-eu-3.vonage.com/v1/files/long');
+    await handleRecording(h.deps, recordingQuery, rec('longer', 121));
+    expect(await callRecordingUrl(callId)).toBe('https://api-eu-3.vonage.com/v1/files/longer');
+    expect((await listCalls('answered'))[0].recordingSeconds).toBe(121);
+  });
+
+  it('offers nothing to play once Vonage has deleted it, after 30 days', async () => {
+    const h = harness();
+    const { callId, recordingQuery } = await answeredCall(h);
+    await handleRecording(h.deps, recordingQuery, rec('old', 40));
+    await pg.query(`UPDATE phone_calls SET call_recording_at = clock_timestamp() - interval '29 days 23 hours' WHERE id = $1`, [callId]);
+    expect(await callRecordingUrl(callId)).not.toBeNull();
+    await pg.query(`UPDATE phone_calls SET call_recording_at = clock_timestamp() - interval '30 days 1 minute' WHERE id = $1`, [callId]);
+    expect(await callRecordingUrl(callId)).toBeNull();
+    expect((await listCalls('answered'))[0]).toMatchObject({ hasRecording: false, recordingSeconds: null });
+  });
+
+  it('offers no recording of a call nobody answered (only its ringing)', async () => {
+    const h = harness();
+    const ncco = await handleAnswer(h.deps, { uuid: 'panel-leg-9', conversation_uuid: 'CON-10', from_user: 'office', to: '07700 900999' });
+    const callId = String((await callRow()).id);
+    await handleRecording(h.deps, query((ncco[0] as { eventUrl: string[] }).eventUrl[0]), rec('ringing-only', 30));
+    expect(await callRecordingUrl(callId)).toBeNull();
+    expect((await listCalls('outbound'))[0]).toMatchObject({ hasRecording: false });
+  });
+
+  it('ignores a recording for a call we do not have', async () => {
+    const h = harness();
+    await handleRecording(h.deps, { call: '00000000-0000-4000-8000-000000000000', kind: 'call' }, rec('stray', 10));
+    expect(await listCalls('all')).toEqual([]);
   });
 });
