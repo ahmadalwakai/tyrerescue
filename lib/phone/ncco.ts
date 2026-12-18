@@ -206,22 +206,22 @@ export function teamBriefText(name: string, summary: string | null, from: string
     + `They're calling from ${spokenNumber(from)}. Press 1 to talk to them now, or 2 to hear this again.`;
 }
 
-/** He pressed 1: told it's coming, then into the call (recorded from when he joins, as a taken call is). */
+/** He pressed 1: told it's coming, then a ringing tone until the receptionist has told the caller and they join. */
 export function teamJoinNcco(config: PhoneConfig, callId: string): Ncco {
   return [
     { action: 'talk', text: 'Putting you through now.', ...VOICE },
-    ...agentJoinNcco(config, callId, true),
+    {
+      action: 'conversation',
+      name: conversationName(callId),
+      startOnEnter: false,
+      musicOnHoldUrl: [new URL('/audio/phone-ringback.mp3', config.baseUrl).toString()],
+    },
   ];
 }
 
-/** The caller, once he has picked up: into the call with him (ringing tone if he isn't quite there yet). */
+/** The caller, once handed to him: into the call with him, which starts (and is recorded) as they join. */
 export function teamCallerJoinNcco(config: PhoneConfig, callId: string): Ncco {
-  return [{
-    action: 'conversation',
-    name: conversationName(callId),
-    startOnEnter: false,
-    musicOnHoldUrl: [new URL('/audio/phone-ringback.mp3', config.baseUrl).toString()],
-  }];
+  return agentJoinNcco(config, callId, true);
 }
 
 /** He pressed 1, but the caller has gone or the receptionist has already said goodbye. */

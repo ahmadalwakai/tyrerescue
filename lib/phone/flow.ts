@@ -15,7 +15,7 @@ import {
   TEAM_RING_SECONDS, teamBriefNcco, teamBriefText, teamCallerJoinNcco, teamJoinNcco, teamLaterNcco, teamTooLateNcco,
 } from './ncco';
 import {
-  MAX_CALLER_WORDS, NO_PRICE_OR_TIME, PLAIN_GOODBYE, RECEPTIONIST_AGAIN, RECEPTIONIST_FALLBACK_GOODBYE, RECEPTIONIST_MAX_CALLER_TURNS,
+  MAX_CALLER_WORDS, NO_PRICE_OR_TIME, PLAIN_GOODBYE, RECEPTIONIST_AGAIN, RECEPTIONIST_FALLBACK_GOODBYE, RECEPTIONIST_LINK_SENTENCE, RECEPTIONIST_MAX_CALLER_TURNS,
   callerTurnCount, cleanName, closingWords, hungUpSummary, isReceptionistTranscript, knownSoFar, lastReceptionistWords, oneLine,
   parseTranscript, receptionistSummary, renderTranscript, replyToCallerTurn, soFarNotes, soundsLikePriceOrTime,
   type KnownSoFar, type ReceptionistBrain, type ReceptionistReply, type ReceptionistTurn,
@@ -268,6 +268,11 @@ const APP_RING_EXTRA_SECONDS = 2;
 const ANSWERING_GRACE_SECONDS = 15;
 /** An admin's iPhone that drops this soon after taking a call sends the customer to voicemail. */
 const QUICK_DROP_SECONDS = 8;
+/**
+ * The team member who pressed 1 hung up before the hand-over was recorded: looked
+ * at again this much later, in case it was handed over just as they went.
+ */
+const TEAM_DROP_RECHECK_MS = 4_000;
 
 /** An admin pressed Answer: holds voicemail off while their iPhone joins. False once the call is not ringing. */
 export async function appAnswering(callId: string, userId: string): Promise<boolean> {
@@ -514,6 +519,13 @@ async function legEvent(
       if (voicemail) await startVoicemail(deps, leg.callId, voicemail);
       // The last of ours has hung up: end the customer's leg as well.
       else await hangUpCaller(deps, leg.callId);
+    } else if (result.callStatus === 'voicemail' && result.answeredSlot === leg.slot && leg.slot.startsWith(store.TEAM_SLOT_PREFIX)) {
+      // The team member who pressed 1 has gone before the call was handed to them, or
+      // just as it was: if it was handed over all the same, the caller isn't left alone in it.
+      deps.defer(async () => {
+        await wait(deps, TEAM_DROP_RECHECK_MS);
+        await endIfAlone(deps, leg.callId);
+      });
     }
     return;
   }
@@ -726,8 +738,13 @@ export async function handleLiveEvent(deps: FlowDeps, query: Query, body: Body):
     const cleared = await store.clearReceptionistTranscript(callId, transcript);
     return cleared ? voicemailNcco(deps.config, callId) : null;
   }
+  const known = knownSoFar(transcript);
+  // The team member they were going through to has gone again: they'll ring back.
+  if (call.answeredSlot?.startsWith(store.TEAM_SLOT_PREFIX)) {
+    return finishReceptionist(deps, callId, transcript, turns, teamDroppedClosing(deps, turns, known));
+  }
   // Cut off mid-conversation: goodbye with what is known, and the link.
-  return finishReceptionist(deps, callId, transcript, turns, fallbackClosing(turns, knownSoFar(transcript)));
+  return finishReceptionist(deps, callId, transcript, turns, fallbackClosing(turns, known));
 }
 
 // ---------------------------------------------------------------------------
@@ -806,20 +823,56 @@ async function teamInput(deps: FlowDeps, callId: string, slot: string, body: Bod
 
 /**
  * The caller's socket closed after the team member they asked for pressed 1:
- * through to them. If the receptionist went before handing over (it failed),
- * the call is handed over here and its conversation kept as it was.
+ * the call is handed to them here (whether the receptionist said it was coming,
+ * or failed first), its conversation kept with no link, and the caller put
+ * through. Not after the receptionist's goodbye, and not once they've gone
+ * again: null, and the caller is told they'll be rung back (below).
  */
 async function joinTeam(deps: FlowDeps, call: store.CallRef): Promise<Ncco | null> {
-  if (call.status === 'answered') return teamCallerJoinNcco(deps.config, call.id);
+  const slot = call.answeredSlot!;
+  // Vonage repeating this event once the call was handed over: through all the same, while they're there.
+  if (call.status === 'answered') {
+    return (await store.teamCallState(call.id, slot)) === 'accepted' ? teamCallerJoinNcco(deps.config, call.id) : null;
+  }
   if (call.status !== 'voicemail') return null;
-  if (!(await store.claimTeamCall(call.id, call.answeredSlot!, teamAnswerer(deps)))) return null;
   const state = await store.receptionistState(call.id);
-  if (state?.status === 'assistant' && isReceptionistTranscript(state.transcript)) {
-    const summary = `${knownSoFar(state.transcript)?.summary ?? 'No details given.'} Put through to ${deps.config.team?.name ?? 'the team'}.`;
-    await store.finishReceptionistTranscript(call.id, state.transcript!, renderTranscript(parseTranscript(state.transcript), { summary }))
-      .catch((error: unknown) => logFailure('keeping the receptionist conversation', error));
+  if (state?.status !== 'assistant' || !isReceptionistTranscript(state.transcript)) return null;
+  if (!(await store.claimTeamCall(call.id, slot, teamAnswerer(deps)))) return null;
+  const name = deps.config.team?.name ?? 'the team';
+  const summary = `${withoutCallBack(knownSoFar(state.transcript)?.summary ?? 'No details given.')} Put through to ${name}.`;
+  const finished = await store.finishReceptionistTranscript(call.id, state.transcript!, renderTranscript(parseTranscript(state.transcript), { summary }))
+    .catch((error: unknown) => {
+      logFailure('keeping the receptionist conversation', error);
+      return null;
+    });
+  if (finished) {
+    deps.defer(async () => {
+      await deps.push({
+        kind: 'phone_voicemail',
+        title: `AI receptionist: ${callerLabel(finished.from)}`,
+        body: summary,
+        data: { callId: call.id },
+      });
+    });
   }
   return teamCallerJoinNcco(deps.config, call.id);
+}
+
+/** A summary without "Wants a call back.": they're being put through instead. */
+function withoutCallBack(summary: string): string {
+  return summary.replace(/\s*Wants a call back\.\s*/g, ' ').trim() || 'No details given.';
+}
+
+/** The team member they were going through to has gone again: they'll ring back, and the link if it's needed. */
+function teamDroppedClosing(deps: FlowDeps, turns: ReceptionistTurn[], known: KnownSoFar | null): Closing {
+  const name = deps.config.team?.name ?? 'the team';
+  const base = fallbackClosing(turns, known);
+  const summary = /Wants a call back\./.test(base.summary) ? base.summary : `${base.summary} Wants a call back.`;
+  return {
+    ...base,
+    words: `I'm sorry, ${name} has just dropped off the line, but ${name} will ring you back as soon as possible.${base.sendLink ? ` ${RECEPTIONIST_LINK_SENTENCE}` : ''} Thanks for calling Tyre Rescue. Goodbye.`,
+    summary,
+  };
 }
 
 /** The live receptionist's way to the team; undefined when there is nobody to ring. */
@@ -830,7 +883,10 @@ export function liveTeam(deps: FlowDeps, callId: string): LiveTeam | undefined {
     name: person.name,
     ring: () => ringTeam(deps, callId),
     state: (slot) => store.teamCallState(callId, slot),
-    claim: (slot) => store.claimTeamCall(callId, slot, teamAnswerer(deps)),
+    stop: async (slot) => {
+      const leg = (await store.openLegs(callId)).find((item) => item.slot === slot);
+      if (leg?.legUuid) await deps.api.hangup(leg.legUuid).catch((error) => logFailure('ending the call to the team', error));
+    },
   };
 }
 
@@ -849,18 +905,6 @@ export function liveRecord(deps: FlowDeps, callId: string): LiveRecord {
     hungUp: async () => {
       const task = await wrapUpAfterHangUp(deps, callId);
       if (task) await task();
-    },
-    handedOver: async (expected, turns, summary) => {
-      const kept = `${summary} Put through to ${deps.config.team?.name ?? 'the team'}.`;
-      const finished = await store.finishReceptionistTranscript(callId, expected, renderTranscript(turns, { summary: kept }));
-      if (!finished) return false;
-      await deps.push({
-        kind: 'phone_voicemail',
-        title: `AI receptionist: ${callerLabel(finished.from)}`,
-        body: kept,
-        data: { callId },
-      });
-      return true;
     },
   };
 }

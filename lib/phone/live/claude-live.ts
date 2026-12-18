@@ -188,6 +188,9 @@ function teamCallNews(teamCall: LiveNotes['teamCall']): string {
   if (teamCall === 'missed') {
     return `\n${TEAM_CONTACT_NAME} couldn't be reached, and the caller has been told ${TEAM_CONTACT_NAME} will ring them back. Don't try ${TEAM_CONTACT_NAME} again on this call.`;
   }
+  if (teamCall === 'off') {
+    return '\nNobody from the team can be put through on this call: if they ask for a person, say you\'ll get someone from the team to ring them back, set call_back true, and leave put_through false.';
+  }
   return '';
 }
 

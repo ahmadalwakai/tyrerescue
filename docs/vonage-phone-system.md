@@ -319,25 +319,33 @@ the same moments go to a live conversation instead:
   rung back to itself). He hears who it is, from the receptionist's notes (name,
   problem, tyre size, where they are) and their number, and presses 1 to take
   the call or 2 to hear it again (he can press while it is still reading).
-  - While it rings (30 s, then about 20 s of details) the caller hears "it's
-    still ringing" every 12 s, never "are you still there?", and Claude is shown
-    it is ringing if they talk meanwhile.
+  - From the moment it rings the call is marked for a call back, so a caller
+    who gives up waiting is rung back. While it rings (30 s, then about 20 s of
+    details) the caller hears "it's still ringing" every 12 s, never "are you
+    still there?", and Claude is shown it is ringing if they talk meanwhile.
   - He presses 1: `answered_slot` becomes his slot while the call is still the
-    receptionist's (`acceptTeamCall`). Within a second the receptionist claims
-    the call for him (answered, "Abdullah (put through by the AI receptionist)"),
-    tells the caller, keeps the conversation with "Put through to Abdullah" and
-    no link, and closes the socket once the words have played; the event
-    webhook then puts the caller into the call with him (recorded from when he
-    joined). If the receptionist failed first, the event webhook does the
-    hand-over itself. If he has gone again by then, it is as if he never picked up.
+    receptionist's (`acceptTeamCall`), and he hears a ringing tone. Within a
+    second the receptionist tells the caller, keeps the conversation and closes
+    its socket once the words have played. The event webhook then hands the
+    call to him (`claimTeamCall`: answered, "Abdullah (put through by the AI
+    receptionist)", the summary without "Wants a call back" plus "Put through
+    to Abdullah", no link) and puts the caller in; the call starts, and is
+    recorded, as they join. If the receptionist failed first, the same happens.
+  - He has gone again before the caller reaches him: the caller hears he has
+    just dropped off and will ring them back (and the link if it's needed). If
+    the hand-over was saved just as he went, the caller is hung up a few seconds
+    later rather than left alone in the call.
   - Not picked up (or a minute gone): the caller is told Abdullah will ring them
-    back, the call is marked for it, and Claude is told not to try again; a late
-    pick-up still puts them through for up to 150 s while his call lasts. No key
-    from him: he hears the caller will be told he'll ring back.
+    back, and Claude is told not to try again once they've heard it (told
+    over, before a word was out, it's said after their answer). A late pick-up
+    still puts them through for up to 150 s; then, or when the receptionist says
+    goodbye, the call to him is ended, and a 1 after the goodbye takes nothing.
+    No key from him: he hears the caller will be told he'll ring back.
   - His leg is a `transfer` leg in a `team:<time>` slot (no database change).
     When the caller hangs up, his leg is ended; when he hangs up after taking
     the call, so is theirs. The sweep never texts the link for a call that was
-    put through.
+    put through. With `PHONE_TEAM_NUMBER=off` Claude is told nobody can be put
+    through, and offers a call back instead.
 - `PHONE_AI_LIVE=off` goes back to the turn-based receptionist while the keys
   stay. `PHONE_VOICE_ID` and `PHONE_VOICE_MODEL` pick another ElevenLabs voice
   or model.

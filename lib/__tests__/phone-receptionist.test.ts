@@ -966,8 +966,9 @@ describe('the live receptionist ringing Abdullah for a caller who wants a person
   const leg = (h: Harness) => h.created.find((body) => body.to[0].type === 'phone' && (body.to[0] as { number: string }).number === ABDULLAH)!;
   const legUuid = (body: CreateCallBody) => `leg-${(body.to[0] as { number: string }).number}`;
   const teamInputQuery = (body: CreateCallBody) => inputQuery(body.ncco as Ncco)!;
+  const socketClosed = (h: Harness, id: string) => handleLiveEvent(h.deps, { call: id, kind: 'live' }, { status: 'disconnected', uuid: 'socket-1' });
 
-  it('rings Abdullah from our number with what the receptionist knows, and 1 puts the caller through', async () => {
+  it('rings Abdullah from our number with what the receptionist knows; 1, and the caller goes through when the receptionist steps aside', async () => {
     const h = harness([], { live: true, team: true });
     const { id, kept } = await liveCaller(h);
     const slot = await ringTeam(h.deps, id);
@@ -993,32 +994,33 @@ describe('the live receptionist ringing Abdullah for a caller who wants a person
     const again = await handleInput(h.deps, teamInputQuery(body), pressed('2'));
     expect(spoken(again)).toBe(brief);
     expect(inputQuery(again)).toMatchObject({ call: id, slot, mode: 'team' });
-    // 1: into the call, recorded from when he joins.
+    // 1: told it's coming, then a ringing tone until the caller joins (nothing recorded yet).
     const join = await handleInput(h.deps, teamInputQuery(body), pressed('1'));
     expect(spoken(join)).toBe('Putting you through now.');
-    expect(join.find((step) => step.action === 'conversation')).toMatchObject({ name: `tr-${id}`, startOnEnter: true, record: true });
+    const waiting = join.find((step) => step.action === 'conversation') as Record<string, unknown>;
+    expect(waiting).toMatchObject({ name: `tr-${id}`, startOnEnter: false });
+    expect(String((waiting.musicOnHoldUrl as string[])[0])).toMatch(/phone-ringback\.mp3$/);
+    expect(waiting.record).toBeUndefined();
     expect(await teamCallState(id, slot!)).toBe('accepted');
     // Vonage repeating the key press: the same.
     expect(spoken(await handleInput(h.deps, teamInputQuery(body), pressed('1')))).toBe('Putting you through now.');
+    // Still the receptionist's until it steps aside.
+    expect((await callRow()).status).toBe('voicemail');
 
-    // The receptionist hands over: the call is his, the conversation kept, no link.
-    const team = liveTeam(h.deps, id)!;
-    expect(team.name).toBe('Abdullah');
-    expect(await team.claim(slot!)).toBe(true);
-    const record = liveRecord(h.deps, id);
-    expect(await record.handedOver(kept, turns, 'Name: Sam. Problem: Wants to talk about a refund.')).toBe(true);
-    expect(await record.handedOver(kept, turns, 'again')).toBe(false);
+    // The receptionist tells the caller and closes its socket: the call is his, the conversation kept, no link.
+    const through = await socketClosed(h, id);
+    expect(through).toEqual([expect.objectContaining({ action: 'conversation', name: `tr-${id}`, startOnEnter: true, record: true })]);
     const row = await callRow();
     expect(row).toMatchObject({ status: 'answered', answered_by: 'Abdullah (put through by the AI receptionist)', answered_slot: slot });
     expect(row.voicemail_transcript_status).toBe('assistant-sent');
-    expect(String(row.voicemail_transcript)).toContain('Summary: Name: Sam. Problem: Wants to talk about a refund. Put through to Abdullah.');
-    expect(h.pushes.at(-1)).toMatchObject({ kind: 'phone_voicemail', body: 'Name: Sam. Problem: Wants to talk about a refund. Put through to Abdullah.' });
+    expect(String(row.voicemail_transcript)).toContain('Summary: Name: Sam. Problem: Wants to talk about a refund. Location: Glasgow. Put through to Abdullah.');
+    expect(String(row.voicemail_transcript)).not.toContain('Summary: Name: Sam. Problem: Wants to talk about a refund. Location: Glasgow. Wants a call back');
+    expect(kept).toBeTruthy();
     await h.flush();
+    expect(h.pushes.at(-1)).toMatchObject({ kind: 'phone_voicemail', body: 'Name: Sam. Problem: Wants to talk about a refund. Location: Glasgow. Put through to Abdullah.' });
     expect(h.links).toEqual([]);
-
-    // The socket closes: the caller goes through to him.
-    const through = await handleLiveEvent(h.deps, { call: id, kind: 'live' }, { status: 'disconnected', uuid: 'socket-1' });
-    expect(through).toEqual([expect.objectContaining({ action: 'conversation', name: `tr-${id}`, startOnEnter: false })]);
+    // Vonage repeating that event: through again, while he's there.
+    expect((await socketClosed(h, id))?.[0]).toMatchObject({ action: 'conversation', startOnEnter: true });
     // He hangs up: so does the caller.
     await handleEvent(h.deps, query(body.event_url[0]), { uuid: legUuid(body), status: 'completed' });
     expect(h.hangups).toContain('caller-1');
@@ -1049,7 +1051,6 @@ describe('the live receptionist ringing Abdullah for a caller who wants a person
     const slot = (await ringTeam(h.deps, id))!;
     await handleEvent(h.deps, query(leg(h).event_url[0]), { uuid: legUuid(leg(h)), status: 'timeout' });
     expect(await teamCallState(id, slot)).toBe('ended');
-    expect(await liveTeam(h.deps, id)!.claim(slot)).toBe(false);
     expect((await callRow()).status).toBe('voicemail');
   });
 
@@ -1072,13 +1073,24 @@ describe('the live receptionist ringing Abdullah for a caller who wants a person
     expect(spoken(await handleInput(h2.deps, teamInputQuery(leg(h2)), pressed('1')))).toMatch(/already gone/);
   });
 
-  it('the receptionist gone before handing over: the socket closing hands over, and keeps the conversation', async () => {
+  it('pressed 1 during the goodbye: the caller is not put through, the call just ends', async () => {
+    const h = harness([], { live: true, team: true });
+    const { id, kept } = await liveCaller(h);
+    const slot = (await ringTeam(h.deps, id))!;
+    await handleInput(h.deps, teamInputQuery(leg(h)), pressed('1'));
+    // The goodbye kept as the socket closes.
+    await finishReceptionistTranscript(id, kept, renderTranscript(turns, { summary: 'done' }));
+    expect(await socketClosed(h, id)).toBeNull();
+    expect((await callRow())).toMatchObject({ status: 'voicemail', answered_slot: slot });
+  });
+
+  it('the receptionist gone before saying so: the socket closing hands over, and keeps the conversation', async () => {
     const h = harness([], { live: true, team: true });
     const { id } = await liveCaller(h);
     const slot = (await ringTeam(h.deps, id))!;
     await handleInput(h.deps, teamInputQuery(leg(h)), pressed('1'));
-    const through = await handleLiveEvent(h.deps, { call: id, kind: 'live' }, { status: 'disconnected', uuid: 'socket-1' });
-    expect(through?.[0]).toMatchObject({ action: 'conversation', name: `tr-${id}`, startOnEnter: false });
+    const through = await socketClosed(h, id);
+    expect(through?.[0]).toMatchObject({ action: 'conversation', name: `tr-${id}`, startOnEnter: true });
     const row = await callRow();
     expect(row).toMatchObject({ status: 'answered', answered_slot: slot, voicemail_transcript_status: 'assistant-sent' });
     expect(String(row.voicemail_transcript)).toContain('Put through to Abdullah.');
@@ -1086,19 +1098,50 @@ describe('the live receptionist ringing Abdullah for a caller who wants a person
     expect(h.links).toEqual([]);
   });
 
-  it('pressed 1, then gone before the hand-over: the caller is not put through to nobody', async () => {
+  it('pressed 1, then gone before the caller reached him: told he will ring back, and the call is marked for it', async () => {
     const h = harness([], { live: true, team: true });
-    const { id, kept } = await liveCaller(h);
+    const { id } = await liveCaller(h);
     const slot = (await ringTeam(h.deps, id))!;
     await handleInput(h.deps, teamInputQuery(leg(h)), pressed('1'));
     await handleEvent(h.deps, query(leg(h).event_url[0]), { uuid: legUuid(leg(h)), status: 'completed' });
     // The receptionist looking: over, not taken.
     expect(await teamCallState(id, slot)).toBe('ended');
-    // The socket closes: the usual goodbye with the link, not a call with nobody in it.
-    const next = await handleLiveEvent(h.deps, { call: id, kind: 'live' }, { status: 'disconnected', uuid: 'socket-1' });
-    expect(spoken(next!)).toBe(RECEPTIONIST_FALLBACK_GOODBYE);
-    expect((await callRow()).status).toBe('voicemail');
-    expect(kept).toBeTruthy();
+    // The socket closes: not a call with nobody in it.
+    const next = await socketClosed(h, id);
+    expect(spoken(next!)).toBe(`I'm sorry, Abdullah has just dropped off the line, but Abdullah will ring you back as soon as possible. ${RECEPTIONIST_LINK_SENTENCE} Thanks for calling Tyre Rescue. Goodbye.`);
+    const row = await callRow();
+    expect(row.status).toBe('voicemail');
+    expect(row.voicemail_transcript_status).toBe('assistant-sent');
+    expect(String(row.voicemail_transcript)).toContain('Summary: Name: Sam. Problem: Wants to talk about a refund. Location: Glasgow. Wants a call back.');
+    // Looked at again a little later: still the receptionist's, so the caller isn't hung up; the link goes as usual.
+    await h.flush();
+    expect(h.hangups).toEqual([]);
+    expect(h.links).toHaveLength(1);
+  });
+
+  it('handed over just as he went: the caller is not left alone in the call', async () => {
+    const h = harness([], { live: true, team: true });
+    const { id } = await liveCaller(h);
+    const slot = (await ringTeam(h.deps, id))!;
+    await handleInput(h.deps, teamInputQuery(leg(h)), pressed('1'));
+    // His leg ends while the call still looks like the receptionist's...
+    await handleEvent(h.deps, query(leg(h).event_url[0]), { uuid: legUuid(leg(h)), status: 'completed' });
+    // ...but the hand-over was saved at the same moment.
+    await pg.query("UPDATE phone_calls SET status = 'answered'");
+    expect(await teamCallState(id, slot)).toBe('ended');
+    await h.flush();
+    expect(h.hangups).toContain('caller-1');
+  });
+
+  it('the receptionist going on without him ends the call to him', async () => {
+    const h = harness([], { live: true, team: true });
+    const { id } = await liveCaller(h);
+    const slot = (await ringTeam(h.deps, id))!;
+    await liveTeam(h.deps, id)!.stop(slot);
+    expect(h.hangups).toEqual([expect.stringMatching(/^leg-447423262955/)]);
+    // Not one of his: nothing.
+    await liveTeam(h.deps, id)!.stop('team:0');
+    expect(h.hangups).toHaveLength(1);
   });
 
   it('rings nobody: none set up, his own phone calling, a call that has moved on, or a second time once he took it', async () => {
@@ -1141,10 +1184,11 @@ describe('the live receptionist ringing Abdullah for a caller who wants a person
   it('the sweep never texts the link for a call put through to him', async () => {
     const h = harness([], { live: true, team: true });
     const { id } = await liveCaller(h);
-    const slot = (await ringTeam(h.deps, id))!;
+    await ringTeam(h.deps, id);
     await handleInput(h.deps, teamInputQuery(leg(h)), pressed('1'));
-    expect(await liveTeam(h.deps, id)!.claim(slot)).toBe(true);
-    // The receptionist went before keeping its conversation, and the call ended a while ago.
+    await socketClosed(h, id);
+    await h.flush();
+    // The call ended a while ago.
     await pg.query("UPDATE phone_calls SET status = 'completed', ended_at = now() - interval '2 minutes'");
     await sweepStuckCalls(h.deps);
     await h.flush();

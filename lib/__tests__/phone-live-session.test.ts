@@ -184,10 +184,13 @@ function setup(options: {
   /** Wrapping up waits until released. */
   holdFinish?: boolean;
   lookups?: LiveLookups;
-  /** Abdullah set up: the slot ringing him gives (null: not placed), or throws. */
+  /** Abdullah, as set up by default: the slot ringing him gives (null: not placed), or throws. Undefined: nobody. */
   team?: { slot?: string | null; ringThrows?: boolean };
+  /** The voice sends a little of these words, then waits until stopped. */
+  voiceHangs?: (text: string) => boolean;
 } = {}) {
   const brains = [...(options.brains ?? [])];
+  const teamSetUp = 'team' in options ? options.team : {};
   const clock = { now: 0 };
   let writes = 0;
   let release: () => void = () => undefined;
@@ -215,21 +218,23 @@ function setup(options: {
       cleared: 0,
       hungUps: 0,
       finished: [] as { turns: ReceptionistTurn[]; closing: LiveClosing }[],
-      handedOver: [] as { turns: ReceptionistTurn[]; summary: string }[],
     },
-    /** Ringing Abdullah: how often, what was looked at, and what the next look finds. */
+    /** Ringing Abdullah: how often, what was looked at, what the next look finds, and the calls to him ended. */
     team: {
       rings: 0,
       checks: 0,
-      claims: [] as string[],
       state: 'ringing' as 'accepted' | 'ringing' | 'ended',
-      claimOk: true,
+      stops: [] as string[],
     },
   };
   const speak: Speak = async function* (text, _previous, signal) {
     t.spoken.push(text);
     if (options.voiceFails?.(text)) throw new Error('voice down');
     yield new Uint8Array(1000);
+    if (options.voiceHangs?.(text)) {
+      await new Promise((resolve) => { signal.addEventListener('abort', resolve); });
+      return;
+    }
     await Promise.resolve();
     if (signal.aborted) return;
     yield new Uint8Array(1000);
@@ -275,23 +280,17 @@ function setup(options: {
         return true;
       },
       hungUp: async () => { t.record.hungUps += 1; },
-      handedOver: async (expected, turns, summary) => {
-        if (t.record.transcript !== expected || t.record.status !== 'assistant') return false;
-        t.record.status = 'assistant-sent';
-        t.record.handedOver.push({ turns, summary });
-        return true;
-      },
     },
     lookups: options.lookups,
-    team: options.team ? {
+    team: teamSetUp ? {
       name: 'Abdullah',
       ring: async () => {
         t.team.rings += 1;
-        if (options.team!.ringThrows) throw new Error('Vonage down');
-        return options.team!.slot === undefined ? 'team:1' : options.team!.slot;
+        if (teamSetUp.ringThrows) throw new Error('Vonage down');
+        return teamSetUp.slot === undefined ? 'team:1' : teamSetUp.slot;
       },
       state: async () => { t.team.checks += 1; return t.team.state; },
-      claim: async (slot) => { t.team.claims.push(slot); return t.team.claimOk; },
+      stop: async (slot) => { t.team.stops.push(slot); },
     } : undefined,
     log: (what, details) => { t.logs.push({ what, details }); },
     line: {
@@ -1962,10 +1961,12 @@ describe('a caller who wants a person: Abdullah is rung', () => {
     return s;
   }
 
-  it('rings once the caller is told, keeps them company while it rings, and puts them through when Abdullah presses 1', async () => {
+  it('rings once the caller is told, keeps them company while it rings, and when Abdullah presses 1 tells them and steps aside', async () => {
     const s = await asked();
     expect(s.t.spoken.slice(-2).join(' ')).toBe(TOLD);
     expect(s.t.team.rings).toBe(1);
+    // Marked for a call back from now on, in case they give up waiting.
+    expect(s.t.record.transcript).toContain('So far: Name: Sam. Problem: Wants to talk about a refund. Wants a call back.');
     await s.played();
     // Quiet while it rings: they hear it's still ringing, never "are you still there?".
     expect(s.hasTimer(LIVE_TEAM_HOLD_MS)).toBe(true);
@@ -1982,25 +1983,24 @@ describe('a caller who wants a person: Abdullah is rung', () => {
     expect(s.t.team.checks).toBe(1);
     s.t.team.state = 'accepted';
     await s.fire(LIVE_TEAM_POLL_MS);
-    expect(s.t.team.claims).toEqual(['team:1']);
     expect(s.t.spoken.at(-1)).toBe(liveTeamPutThrough('Abdullah', false));
-    // Kept as handed over (no link), with the summary for the team.
-    expect(s.t.record.handedOver).toHaveLength(1);
-    expect(s.t.record.handedOver[0].summary).toBe('Name: Sam. Problem: Wants to talk about a refund.');
-    expect(s.t.record.handedOver[0].turns.at(-1)).toEqual({ role: 'receptionist', text: liveTeamPutThrough('Abdullah', false) });
+    // Kept as it stands, still the receptionist's: the event webhook hands it over (no link, no goodbye here).
+    expect(s.turns().at(-1)).toEqual({ role: 'receptionist', text: liveTeamPutThrough('Abdullah', false) });
+    expect(s.t.record.status).toBe('assistant');
     expect(s.t.record.finished).toEqual([]);
-    // The socket closes once the words have played: the event webhook puts the caller through.
+    // The socket closes once the words have played; nothing more is looked at, and his call isn't ended.
     expect(s.t.closes).toEqual([]);
     await s.played();
     expect(s.t.closes).toEqual(['done']);
     expect(s.hasTimer(LIVE_TEAM_POLL_MS)).toBe(false);
+    expect(s.t.team.stops).toEqual([]);
   });
 
   it('a caller turn while it rings is answered, with Claude told it is ringing', async () => {
     const s = await asked({}, [says('It is ringing now, it should not be long.', null)]);
     await s.played();
     await s.hear('end', 'is he there yet');
-    expect(s.t.known.at(-1)).toMatchObject({ putThrough: true, teamCall: 'ringing' });
+    expect(s.t.known.at(-1)).toMatchObject({ putThrough: true, teamCall: 'ringing', callBack: true });
     expect(s.t.spoken.at(-1)).toBe('It is ringing now, it should not be long.');
     expect(notesSoFar(s.t.known.at(-1) ?? null)).toContain('Abdullah is being rung for the caller now');
   });
@@ -2024,6 +2024,27 @@ describe('a caller who wants a person: Abdullah is rung', () => {
     expect(s.t.team.rings).toBe(1);
   });
 
+  it('the news talked over before a word went out: said after their answer, and Claude told it is still ringing until then', async () => {
+    let hangs = 1;
+    const s = await asked({ voiceHangs: (text) => text === liveTeamMissed('Abdullah') && hangs-- > 0 },
+      [says('Sorry, I am still trying.', notes({ putThrough: true }))]);
+    await s.played();
+    s.t.team.state = 'ended';
+    await s.fire(LIVE_TEAM_POLL_MS);
+    expect(s.t.spoken.at(-1)).toBe(liveTeamMissed('Abdullah'));
+    await s.hear('update', 'hello is anyone there');
+    await s.hear('end', 'hello is anyone there');
+    expect(s.t.known.at(-1)).toMatchObject({ teamCall: 'ringing' });
+    expect(s.turns().some((turn) => turn.text.startsWith("I'm sorry, Abdullah"))).toBe(false);
+    expect(s.t.spoken.at(-1)).toBe('Sorry, I am still trying.');
+    await s.played();
+    expect(s.t.spoken.at(-1)).toBe(liveTeamMissed('Abdullah'));
+    expect(s.turns().at(-1)).toEqual({ role: 'receptionist', text: liveTeamMissed('Abdullah') });
+    await s.played();
+    await s.hear('end', 'okay thanks');
+    expect(s.t.known.at(-1)).toMatchObject({ teamCall: 'missed' });
+  });
+
   it('after a minute the caller is told he will ring back, but a late pick-up still puts them through', async () => {
     const s = await asked();
     await s.played();
@@ -2039,12 +2060,21 @@ describe('a caller who wants a person: Abdullah is rung', () => {
     expect(s.t.closes).toEqual(['done']);
   });
 
-  it('stops looking once the team call has had long enough', async () => {
+  it('stops looking once the team call has had long enough, and ends it', async () => {
     const s = await asked();
     await s.played();
     s.clock.now = LIVE_TEAM_WATCH_MS;
     await s.fire(LIVE_TEAM_POLL_MS);
     expect(s.t.spoken.at(-1)).toBe(liveTeamMissed('Abdullah'));
+    expect(s.hasTimer(LIVE_TEAM_POLL_MS)).toBe(false);
+    expect(s.t.team.stops).toEqual(['team:1']);
+  });
+
+  it('a goodbye while it rings ends the call to him, so a late 1 takes nothing', async () => {
+    const s = await asked({}, [says('No problem, Abdullah will ring you back. Bye now.', notes({ putThrough: true, endCall: true }))]);
+    await s.played();
+    await s.hear('end', 'actually just get him to ring me, bye');
+    expect(s.t.team.stops).toEqual(['team:1']);
     expect(s.hasTimer(LIVE_TEAM_POLL_MS)).toBe(false);
   });
 
@@ -2065,15 +2095,15 @@ describe('a caller who wants a person: Abdullah is rung', () => {
     }
   });
 
-  it('gone again as he picks up: as if he never did', async () => {
-    const s = await asked();
+  it('nobody set up: Claude is told nobody can be put through', async () => {
+    const s = setup({ team: undefined, brains: [says('Right, what happened?', notes({ problem: 'Flat tyre' }))] });
+    await s.connect();
     await s.played();
-    s.t.team.state = 'accepted';
-    s.t.team.claimOk = false;
-    await s.fire(LIVE_TEAM_POLL_MS);
-    expect(s.t.spoken.at(-1)).toBe(liveTeamMissed('Abdullah'));
-    expect(s.t.record.handedOver).toEqual([]);
-    expect(s.t.closes).toEqual([]);
+    await s.hear('end', 'I have a flat tyre');
+    await s.played();
+    await s.hear('end', 'can I talk to a manager');
+    expect(s.t.known.at(-1)).toMatchObject({ teamCall: 'off' });
+    expect(notesSoFar(s.t.known.at(-1) ?? null)).toContain('Nobody from the team can be put through on this call');
   });
 
   it('the hand-over stops whatever is being said', async () => {

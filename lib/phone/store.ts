@@ -284,9 +284,10 @@ export async function acceptTeamCall(callId: string, slot: string): Promise<bool
 }
 
 /**
- * The receptionist hands the caller over to the one who pressed 1: the call is
- * answered by them from now on. Only while they are still on the line; true
- * again for the same slot.
+ * The caller is handed over to the one who pressed 1 (as the receptionist's
+ * socket closes): the call is answered by them from now on. Only while the
+ * receptionist still had the caller (not after its goodbye) and they are still
+ * on the line.
  */
 export async function claimTeamCall(callId: string, slot: string, answeredBy: string): Promise<boolean> {
   const claimed = await rows(sql`
@@ -294,7 +295,7 @@ export async function claimTeamCall(callId: string, slot: string, answeredBy: st
     SET status = 'answered', answered_at = COALESCE(answered_at, clock_timestamp()),
       answered_by = COALESCE(answered_by, ${answeredBy.slice(0, 80)}), updated_at = clock_timestamp()
     WHERE id = ${callId}::uuid AND direction = 'inbound' AND ended_at IS NULL AND answered_slot = ${slot}
-      AND status IN ('voicemail', 'answered')
+      AND status = 'voicemail' AND voicemail_transcript_status = 'assistant'
       AND EXISTS (SELECT 1 FROM phone_call_legs WHERE call_id = ${callId}::uuid AND slot = ${slot} AND ended_at IS NULL)
     RETURNING id
   `);
