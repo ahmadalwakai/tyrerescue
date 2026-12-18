@@ -31,7 +31,7 @@ import {
   type ReceptionistBrain, type ReceptionistReply, type ReceptionistTurn,
 } from '@/lib/phone/receptionist';
 import { claudeReceptionist } from '@/lib/phone/receptionist-claude';
-import { finishReceptionistTranscript, teamCallState, writeReceptionistTranscript } from '@/lib/phone/store';
+import { claimTeamCall, finishReceptionistTranscript, teamCallState, writeReceptionistTranscript } from '@/lib/phone/store';
 import { VonageApiError, type CreateCallBody, type VoiceApi } from '@/lib/phone/vonage-api';
 
 let pg: PGlite;
@@ -1084,6 +1084,9 @@ describe('the live receptionist ringing Abdullah for a caller who wants a person
     await finishReceptionistTranscript(id, kept, renderTranscript(turns, { summary: 'done' }));
     expect(await socketClosed(h, id)).toBeNull();
     expect((await callRow())).toMatchObject({ status: 'voicemail', answered_slot: slot });
+    // Nor can it be handed to him by anything else after the goodbye.
+    expect(await claimTeamCall(id, slot, 'Abdullah')).toBe(false);
+    expect((await callRow()).status).toBe('voicemail');
   });
 
   it('the receptionist gone before saying so: the socket closing hands over, and keeps the conversation', async () => {
@@ -1181,6 +1184,19 @@ describe('the live receptionist ringing Abdullah for a caller who wants a person
     expect(await teamCallState(second.id, slot)).toBe('ringing');
     await unclear.flush();
     expect(await teamCallState(second.id, slot)).toBe('ended');
+  });
+
+  it('the sweep never texts the link for a call handed to him, even if its conversation was never kept', async () => {
+    const h = harness([], { live: true, team: true });
+    const { id } = await liveCaller(h);
+    const slot = (await ringTeam(h.deps, id))!;
+    await handleInput(h.deps, teamInputQuery(leg(h)), pressed('1'));
+    // Handed over, but keeping the conversation failed.
+    expect(await claimTeamCall(id, slot, 'Abdullah')).toBe(true);
+    await pg.query("UPDATE phone_calls SET status = 'completed', ended_at = now() - interval '2 minutes'");
+    await sweepStuckCalls(h.deps);
+    await h.flush();
+    expect(h.links).toEqual([]);
   });
 
   it('the sweep never texts the link for a call put through to him', async () => {
