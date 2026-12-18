@@ -349,6 +349,8 @@ export async function unfinishedAssistantCallIds(graceSeconds: number): Promise<
     SELECT id FROM phone_calls
     WHERE voicemail_transcript_status = 'assistant' AND voicemail_recording_url IS NULL
       AND ended_at IS NOT NULL AND ended_at < clock_timestamp() - make_interval(secs => ${graceSeconds})
+      -- Hours later a text would only confuse: staff have the call in the list.
+      AND ended_at > clock_timestamp() - interval '1 hour'
     ORDER BY ended_at
     LIMIT 20
   `);
@@ -381,7 +383,7 @@ export async function noteAssistantText(callId: string, texted: boolean): Promis
   const added = texted ? ' Location link texted.' : ' Text not sent: call them back.';
   await db.execute(sql`
     UPDATE phone_calls SET voicemail_transcript = voicemail_transcript || ${added}, updated_at = clock_timestamp()
-    WHERE id = ${callId}::uuid AND voicemail_transcript_status = 'assistant-sent'
+    WHERE id = ${callId}::uuid AND voicemail_transcript LIKE 'Virtual assistant:%'
   `);
 }
 

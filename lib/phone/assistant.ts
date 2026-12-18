@@ -56,7 +56,7 @@ const NOT_NAMES = new Set(['no', 'nope', 'skip', 'none', 'nothing', 'sorry', 'wh
 /** Words that mean what was said is not a name ("I don't know", "a flat tyre"). */
 const NOT_NAME_WORDS = new Set([
   'i', 'a', 'an', 'the', 'my', 'me', 'it', 'is', 'we', 'you', 'not', "don't", 'dont', 'know', 'need', 'help', 'please',
-  'tyre', 'tyres', 'tire', 'tires', 'flat', 'puncture', 'wheel', 'car', 'van', 'on', 'at', 'in', 'just', 'got', 'have',
+  'tyre', 'tyres', 'tire', 'tires', 'flat', 'puncture', 'wheel', 'car', 'at', 'just', 'got', 'have',
 ]);
 
 /** A name from what was said ("my name's sam smith" is "Sam Smith"), or null when there is none. */

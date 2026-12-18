@@ -203,6 +203,7 @@ describe('what the assistant makes of what it heard', () => {
     expect(spokenName("I don't know")).toBeNull();
     expect(spokenName("It's a flat tyre")).toBeNull();
     expect(spokenName('my car')).toBeNull();
+    expect(spokenName('Van Dijk')).toBe('Van Dijk');
     expect(spokenName(null)).toBeNull();
   });
 
@@ -473,6 +474,7 @@ describe('when something fails', () => {
     expect(inputQuery(h.transfers[0].ncco)).toMatchObject({ mode: 'assistant-problem' });
     expect(inputQuery(h.transfers[1].ncco)).toMatchObject({ mode: 'assistant-problem' });
     expect(h.transfers[2].ncco.map((step) => step.action)).toContain('record');
+    expect(h.pushes[0].body).toMatch(/nobody answered, sent to voicemail\.$/);
   });
 
   it('has the sweep text a caller whose hang-up never finished the assistant', async () => {
@@ -481,6 +483,9 @@ describe('when something fails', () => {
     await handleInput(h.deps, inputQuery(start)!, said('puncture at Tesco'));
     // The hang-up was saved but its webhook failed before texting.
     await pg.exec("UPDATE phone_calls SET ended_at = clock_timestamp() - interval '10 seconds'");
+    expect((await sweepStuckCalls(h.deps)).assistantTexts).toBe(0);
+    // Hours later is too late to text.
+    await pg.exec("UPDATE phone_calls SET ended_at = clock_timestamp() - interval '2 hours'");
     expect((await sweepStuckCalls(h.deps)).assistantTexts).toBe(0);
     await pg.exec("UPDATE phone_calls SET ended_at = clock_timestamp() - interval '2 minutes'");
     expect((await sweepStuckCalls(h.deps)).assistantTexts).toBe(1);

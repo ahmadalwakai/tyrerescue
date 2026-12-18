@@ -507,39 +507,41 @@ async function sendToVoicemailIfUnanswered(deps: FlowDeps, callId: string): Prom
 }
 
 async function startVoicemail(deps: FlowDeps, callId: string, voicemail: store.VoicemailStart): Promise<void> {
-  const assistant = assistantTakesUnanswered(deps.config, voicemail);
-  const moved = await moveToVoicemail(deps, callId, voicemail.callerLegUuid, assistant);
-  const where = assistant ? ', the virtual assistant is taking it' : ', sent to voicemail';
+  const moved = await moveToVoicemail(deps, callId, voicemail.callerLegUuid, assistantTakesUnanswered(deps.config, voicemail));
+  const where = moved === 'assistant' ? ', the virtual assistant is taking it' : moved === 'voicemail' ? ', sent to voicemail' : '';
   await deps.push({
     kind: 'phone_missed',
     title: 'Missed call',
-    body: `${callerWithDepartment(voicemail.from, voicemail.department)}: nobody answered${moved ? where : ''}.`,
+    body: `${callerWithDepartment(voicemail.from, voicemail.department)}: nobody answered${where}.`,
     data: { callId },
   });
 }
 
 /**
- * True when the caller is now in voicemail (or with the virtual assistant).
- * Never leaves them listening to ringing.
+ * Where the caller now is: voicemail, the virtual assistant, or nowhere (they
+ * hung up, or Vonage would not move them). Never leaves them listening to ringing.
  */
-async function moveToVoicemail(deps: FlowDeps, callId: string, callerLegUuid: string, assistant = false): Promise<boolean> {
+async function moveToVoicemail(
+  deps: FlowDeps, callId: string, callerLegUuid: string, assistant = false,
+): Promise<'voicemail' | 'assistant' | null> {
   const attempts = 3;
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     // The last try is plain voicemail: Vonage may be refusing the assistant's steps.
-    const steps = assistant && attempt < attempts ? assistantStartNcco(deps.config, callId) : voicemailNcco(deps.config, callId);
+    const toAssistant = assistant && attempt < attempts;
+    const steps = toAssistant ? assistantStartNcco(deps.config, callId) : voicemailNcco(deps.config, callId);
     try {
       await deps.api.transfer(callerLegUuid, steps);
-      return true;
+      return toAssistant ? 'assistant' : 'voicemail';
     } catch (error) {
       // The caller hung up in the same moment: nobody to move.
-      if (isGoneLeg(error)) return false;
+      if (isGoneLeg(error)) return null;
       logFailure(`sending the caller to voicemail (try ${attempt})`, error);
       if (attempt < attempts) await wait(deps, attempt * 1500);
     }
   }
   // Vonage will not move them: end the call rather than let it ring on forever.
   await deps.api.hangup(callerLegUuid).catch((error) => logFailure('ending the caller leg', error));
-  return false;
+  return null;
 }
 
 /**
