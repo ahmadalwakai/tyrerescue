@@ -1,14 +1,17 @@
 import 'server-only';
 import Anthropic from '@anthropic-ai/sdk';
 import { z } from 'zod';
-import { LIVE_SYSTEM_PROMPT, conversationForClaude, type ReceptionistTurn } from '../receptionist';
-import type { LiveBrain, LiveNotes } from './session';
+import { LIVE_SYSTEM_PROMPT, type ReceptionistTurn } from '../receptionist';
+import type { BrainLookups, LiveBrain, LiveNotes } from './session';
 
 /**
  * The live receptionist's replies: Claude, streamed, so the first sentence can
  * be spoken while the rest is still being written. What it knows about the
- * call comes from its call_notes tool, after the spoken words. Uses the same
- * ANTHROPIC_API_KEY, PHONE_AI and PHONE_AI_MODEL as the turn-based receptionist.
+ * call comes from its call_notes tool, after the spoken words. While it writes
+ * it can look things up (the area, tyre stock, the caller's bookings): those
+ * tools run here and it carries on with what they found. Uses the same
+ * ANTHROPIC_API_KEY, PHONE_AI and PHONE_AI_MODEL as the turn-based receptionist;
+ * PHONE_AI_SPEED=standard turns fast mode off.
  */
 
 const DEFAULT_MODEL = 'claude-opus-5-5';
@@ -17,6 +20,10 @@ const REPLY_TIMEOUT_MS = 15_000;
 /** Once it has started, the reply may go quiet this long before we give up on it. */
 export const REPLY_IDLE_MS = 8_000;
 const BUSY = new Set([429, 500, 502, 503, 504, 529]);
+/** Rounds of looking things up in one reply, at most. */
+export const MAX_LOOKUP_ROUNDS = 3;
+/** One lookup that takes longer is given up on. */
+export const LOOKUP_LIMIT_MS = 4_000;
 
 const NotesSchema = z.object({
   send_link: z.boolean(),
@@ -26,6 +33,8 @@ const NotesSchema = z.object({
   problem: z.string().nullable(),
   tyre_size: z.string().nullable(),
   location: z.string().nullable(),
+  // Asked for every time; a reply without it (an older shape) is still read.
+  hold: z.boolean().optional(),
 });
 
 const nullableText = (description: string) => ({ type: ['string', 'null'], description });
@@ -43,13 +52,100 @@ export const CALL_NOTES_TOOL = {
       problem: nullableText('A short summary of what happened, for the team, or null.'),
       tyre_size: nullableText('The tyre size if they gave it, or null.'),
       location: nullableText('Roughly where they are, or null.'),
+      hold: { type: 'boolean', description: 'True while the caller has gone to check or fetch something (like the tyre size) and you are waiting for them.' },
     },
-    required: ['send_link', 'end_call', 'call_back', 'name', 'problem', 'tyre_size', 'location'],
+    required: ['send_link', 'end_call', 'call_back', 'name', 'problem', 'tyre_size', 'location', 'hold'],
     additionalProperties: false,
   },
   strict: true,
   eager_input_streaming: true,
 };
+
+const CHECK_AREA_TOOL = {
+  name: 'check_area',
+  description: 'The area for a postcode or town: whether callouts run round the clock there, and the usual time a fitter takes to reach it.',
+  input_schema: {
+    type: 'object' as const,
+    properties: { place: { type: 'string', description: 'The postcode (best, even just the first half like G31) or the town.' } },
+    required: ['place'],
+    additionalProperties: false,
+  },
+  strict: true,
+  eager_input_streaming: true,
+};
+
+const CHECK_TYRE_STOCK_TOOL = {
+  name: 'check_tyre_stock',
+  description: 'Whether a tyre size is on the shelf now (budget, fitted the same day) or has to be ordered in. Never gives prices.',
+  input_schema: {
+    type: 'object' as const,
+    properties: { size: { type: 'string', description: 'The tyre size in figures, like 205/55 R16.' } },
+    required: ['size'],
+    additionalProperties: false,
+  },
+  strict: true,
+  eager_input_streaming: true,
+};
+
+const CALLER_BOOKINGS_TOOL = {
+  name: 'caller_bookings',
+  description: "Bookings and texted booking links made from the number the caller is ringing from, and where each is up to.",
+  // No input: nothing for strict mode or input streaming to do.
+  input_schema: { type: 'object' as const, properties: {}, additionalProperties: false },
+};
+
+const LookupInput = {
+  check_area: z.object({ place: z.string().min(1).max(80) }),
+  check_tyre_stock: z.object({ size: z.string().min(1).max(40) }),
+  caller_bookings: z.object({}),
+} as const;
+
+type LookupName = keyof typeof LookupInput;
+
+function isLookup(name: string | undefined): name is LookupName {
+  return name === 'check_area' || name === 'check_tyre_stock' || name === 'caller_bookings';
+}
+
+/** One lookup Claude asked for, answered in plain sentences (or why it couldn't be). */
+export async function runLookup(lookups: BrainLookups | undefined, name: LookupName, input: unknown, limitMs = LOOKUP_LIMIT_MS): Promise<string> {
+  if (!lookups) return "That can't be checked on this call. Say the team will confirm it.";
+  const parsed = LookupInput[name].safeParse(input);
+  if (!parsed.success) return 'That lookup was cut short or malformed. Ask again if it matters.';
+  const task = name === 'check_area'
+    ? lookups.area((parsed.data as { place: string }).place)
+    : name === 'check_tyre_stock'
+      ? lookups.stock((parsed.data as { size: string }).size)
+      : lookups.bookings();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('too slow')), limitMs);
+  });
+  try {
+    return await Promise.race([task, late]);
+  } catch (error) {
+    console.info('[phone] live lookup failed', JSON.stringify({ name, error: error instanceof Error ? error.message : 'unknown' }));
+    return "Couldn't check that just now. Say the team will confirm it.";
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * The conversation as Claude reads it: one turn per block, so the part already
+ * seen is read from the cache next time (the last turn carries the marker).
+ */
+export function conversationBlocks(turns: ReceptionistTurn[]) {
+  const lines = turns.map((turn) => (turn.role === 'caller'
+    ? `Caller (speech recognition): ${turn.text}`
+    : `You said: ${turn.text}`));
+  const blocks: Array<{ type: 'text'; text: string; cache_control?: { type: 'ephemeral' } }> = [
+    { type: 'text', text: 'The call so far, after your greeting:' },
+    ...lines.map((text) => ({ type: 'text' as const, text })),
+  ];
+  blocks[blocks.length - 1].cache_control = { type: 'ephemeral' };
+  blocks.push({ type: 'text', text: 'Give your next reply.' });
+  return blocks;
+}
 
 function takesFallbacks(model: string): boolean {
   return /^claude-(opus-5|sonnet-5-5|fable-5)/.test(model);
@@ -69,85 +165,120 @@ export function notesFromContent(content: ReadonlyArray<{ type: string; name?: s
     problem: notes.problem,
     tyreSize: notes.tyre_size,
     location: notes.location,
+    hold: notes.hold ?? false,
   };
 }
 
 export function claudeLiveBrain(
   env: Record<string, string | undefined> = process.env,
-  options: { fetch?: typeof fetch; idleMs?: number } = {},
+  options: { fetch?: typeof fetch; idleMs?: number; lookupMs?: number } = {},
 ): LiveBrain | undefined {
   if (!env.ANTHROPIC_API_KEY?.trim()) return undefined;
   if (/^(off|false|0|no|disabled)$/i.test(env.PHONE_AI?.trim() ?? '')) return undefined;
   const model = env.PHONE_AI_MODEL?.trim() || DEFAULT_MODEL;
   const idleMs = options.idleMs ?? REPLY_IDLE_MS;
+  // Fast mode writes several times quicker (at a higher price per word): a caller is waiting.
+  const fastWanted = !/^standard$/i.test(env.PHONE_AI_SPEED?.trim() ?? '') && /^claude-opus-5-5/.test(model);
   let client: Anthropic | null = null;
 
-  const once = async (turns: ReceptionistTurn[], onText: (delta: string) => void, signal: AbortSignal, said: { any: boolean }) => {
+  type Content = ReadonlyArray<{ type: string; id?: string; name?: string; input?: unknown }>;
+
+  const once = async (
+    turns: ReceptionistTurn[], onText: (delta: string) => void, signal: AbortSignal, said: { any: boolean },
+    lookups: BrainLookups | undefined, fast: boolean,
+  ) => {
     client ??= new Anthropic({ apiKey: env.ANTHROPIC_API_KEY!.trim(), maxRetries: 0, ...(options.fetch ? { fetch: options.fetch } : {}) });
     const started = Date.now();
     let firstText: number | null = null;
-    // The SDK's own timeout stops at the first byte: a stream that stalls after
-    // that would leave the caller in silence. Until it starts, the usual limit.
-    const idle = new AbortController();
-    let idleTimer = setTimeout(() => idle.abort(), REPLY_TIMEOUT_MS);
-    const stillGoing = () => {
-      clearTimeout(idleTimer);
-      idleTimer = setTimeout(() => idle.abort(), idleMs);
-    };
-    const stream = client.beta.messages.stream({
-      model,
-      max_tokens: 1_500,
-      ...(takesFallbacks(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
-      system: [{ type: 'text', text: LIVE_SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
-      tools: [CALL_NOTES_TOOL],
-      tool_choice: { type: 'auto' },
-      messages: [{ role: 'user', content: conversationForClaude(turns) }],
-      // A phone call: answering quickly matters more than a long think.
-      output_config: { effort: 'low' },
-    }, { signal: AbortSignal.any([signal, idle.signal]), timeout: REPLY_TIMEOUT_MS });
-    stream.on('streamEvent', stillGoing);
-    stream.on('text', (delta) => {
-      firstText ??= Date.now() - started;
-      said.any = true;
-      onText(delta);
-    });
-    // The words are done (the notes follow): the last sentence can be spoken now.
-    stream.on('contentBlock', (block) => {
-      if (block.type === 'text') onText('\n');
-    });
-    let message: Awaited<ReturnType<typeof stream.finalMessage>>;
-    try {
-      message = await stream.finalMessage();
-    } catch (error) {
-      if (idle.signal.aborted && !signal.aborted) throw new Error('the reply stalled');
-      throw error;
-    } finally {
-      clearTimeout(idleTimer);
+    let notes: LiveNotes | null = null;
+    const messages: Anthropic.Beta.Messages.BetaMessageParam[] = [{ role: 'user', content: conversationBlocks(turns) }];
+
+    for (let round = 1; ; round += 1) {
+      // The SDK's own timeout stops at the first byte: a stream that stalls after
+      // that would leave the caller in silence. Until it starts, the usual limit.
+      const idle = new AbortController();
+      let idleTimer = setTimeout(() => idle.abort(), REPLY_TIMEOUT_MS);
+      const stillGoing = () => {
+        clearTimeout(idleTimer);
+        idleTimer = setTimeout(() => idle.abort(), idleMs);
+      };
+      const stream = client.beta.messages.stream({
+        model,
+        max_tokens: 1_500,
+        ...(takesFallbacks(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
+        ...(fast ? { speed: 'fast' as const } : {}),
+        system: [{ type: 'text', text: LIVE_SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
+        tools: [CHECK_AREA_TOOL, CHECK_TYRE_STOCK_TOOL, CALLER_BOOKINGS_TOOL, CALL_NOTES_TOOL],
+        tool_choice: { type: 'auto' },
+        messages,
+        // A phone call: answering quickly matters more than a long think.
+        output_config: { effort: 'low' },
+      }, { signal: AbortSignal.any([signal, idle.signal]), timeout: REPLY_TIMEOUT_MS });
+      stream.on('streamEvent', stillGoing);
+      stream.on('text', (delta) => {
+        firstText ??= Date.now() - started;
+        said.any = true;
+        onText(delta);
+      });
+      // The words are done (the notes or a lookup follow): the last sentence can be spoken now.
+      stream.on('contentBlock', (block) => {
+        if (block.type === 'text') onText('\n');
+      });
+      let message: Awaited<ReturnType<typeof stream.finalMessage>>;
+      try {
+        message = await stream.finalMessage();
+      } catch (error) {
+        if (idle.signal.aborted && !signal.aborted) throw new Error('the reply stalled');
+        throw error;
+      } finally {
+        clearTimeout(idleTimer);
+      }
+      // Timings and token counts only: what the caller said stays out of the logs.
+      console.info('[phone] live reply', JSON.stringify({
+        round,
+        firstTextMs: firstText,
+        ms: Date.now() - started,
+        model: message.model,
+        speed: fast ? 'fast' : 'standard',
+        stop: message.stop_reason,
+        input: message.usage.input_tokens,
+        cached: message.usage.cache_read_input_tokens ?? 0,
+        output: message.usage.output_tokens,
+      }));
+      if (message.stop_reason === 'refusal') throw new Error('declined');
+      const content = message.content as Content;
+      notes = notesFromContent(content) ?? notes;
+      const asked = content.filter((block) => block.type === 'tool_use' && isLookup(block.name));
+      // Done: no lookup asked for, cut short, or out of rounds.
+      if (asked.length === 0 || message.stop_reason !== 'tool_use' || round >= MAX_LOOKUP_ROUNDS || signal.aborted) return notes;
+      // Every tool call is answered, the notes too; the reply carries on from there.
+      const results = await Promise.all(content
+        .filter((block) => block.type === 'tool_use')
+        .map(async (block) => ({
+          type: 'tool_result' as const,
+          tool_use_id: block.id!,
+          content: isLookup(block.name) ? await runLookup(lookups, block.name, block.input, options.lookupMs) : 'Noted.',
+        })));
+      if (signal.aborted) return notes;
+      messages.push(
+        { role: 'assistant', content: message.content as Anthropic.Beta.Messages.BetaContentBlockParam[] },
+        { role: 'user', content: results },
+      );
     }
-    // Timings and token counts only: what the caller said stays out of the logs.
-    console.info('[phone] live reply', JSON.stringify({
-      firstTextMs: firstText,
-      ms: Date.now() - started,
-      model: message.model,
-      stop: message.stop_reason,
-      input: message.usage.input_tokens,
-      cached: message.usage.cache_read_input_tokens ?? 0,
-      output: message.usage.output_tokens,
-    }));
-    if (message.stop_reason === 'refusal') throw new Error('declined');
-    return notesFromContent(message.content as ReadonlyArray<{ type: string; name?: string; input?: unknown }>);
   };
 
-  return async (turns, onText, signal) => {
+  return async (turns, onText, signal, lookups) => {
     const said = { any: false };
     try {
-      return await once(turns, onText, signal, said);
+      return await once(turns, onText, signal, said, lookups, fastWanted);
     } catch (error) {
-      // Turned away at once (busy, overloaded): one more try, if nothing was said yet.
-      const busy = error instanceof Anthropic.APIError && BUSY.has(error.status ?? 0);
-      if (!busy || said.any || signal.aborted) throw error;
-      console.info('[phone] live reply retry', JSON.stringify({ status: (error as InstanceType<typeof Anthropic.APIError>).status }));
-      return once(turns, onText, signal, said);
+      // Turned away at once (busy, overloaded, or fast mode refused): one more try, at
+      // standard speed, if nothing was said yet.
+      const status = error instanceof Anthropic.APIError ? error.status ?? 0 : 0;
+      const retry = BUSY.has(status) || (fastWanted && status === 400);
+      if (!retry || said.any || signal.aborted) throw error;
+      console.info('[phone] live reply retry', JSON.stringify({ status }));
+      return once(turns, onText, signal, said, lookups, false);
     }
   };
 }

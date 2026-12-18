@@ -3,7 +3,7 @@ import {
   callerTurnCount, cleanName, oneLine, receptionistSummary, renderTranscript, soFarNotes, soundsLikePriceOrTime,
   type ReceptionistTurn,
 } from '../receptionist';
-import { FrameBuffer, sentenceEnd } from './frames';
+import { FrameBuffer, firstPieceEnd, sentenceEnd } from './frames';
 
 /**
  * The live AI receptionist, one call at a time. Vonage streams the caller's
@@ -31,9 +31,15 @@ export interface LiveNotes {
   problem: string | null;
   tyreSize: string | null;
   location: string | null;
+  /** The caller has gone to check or fetch something (the tyre size): silence is waited out longer. */
+  hold?: boolean;
 }
 
-export type TurnKind = 'start' | 'update' | 'end';
+/**
+ * The caller started a turn, said more, may have finished (eager: a reply can be
+ * got ready), carried on after that after all (resumed), or finished it (end).
+ */
+export type TurnKind = 'start' | 'update' | 'eager' | 'resumed' | 'end';
 
 /** Hearing the caller (Deepgram). */
 export interface Ears {
@@ -51,8 +57,25 @@ export type OpenEars = (events: EarsEvents) => Promise<Ears>;
 /** The voice (ElevenLabs): 16 kHz PCM for one piece of text, as it is made. */
 export type Speak = (text: string, previous: string | null, signal: AbortSignal) => AsyncIterable<Uint8Array>;
 
+/** What can be checked during the call (live/lookups.ts): plain sentences, never a price. */
+export interface LiveLookups {
+  area(place: string): Promise<string>;
+  stock(size: string): Promise<string>;
+  /** The caller's own bookings; enRoute when a fitter is driving to them now. */
+  bookings(): Promise<{ text: string; enRoute: boolean }>;
+}
+
+/** The same lookups, as Claude uses them while it writes a reply. */
+export interface BrainLookups {
+  area(place: string): Promise<string>;
+  stock(size: string): Promise<string>;
+  bookings(): Promise<string>;
+}
+
 /** Claude: its words as it writes them (onText), then its notes (null: it gave none). */
-export type LiveBrain = (turns: ReceptionistTurn[], onText: (delta: string) => void, signal: AbortSignal) => Promise<LiveNotes | null>;
+export type LiveBrain = (
+  turns: ReceptionistTurn[], onText: (delta: string) => void, signal: AbortSignal, lookups?: BrainLookups,
+) => Promise<LiveNotes | null>;
 
 /** Our end of Vonage's WebSocket. */
 export interface CallLine {
@@ -91,6 +114,7 @@ export interface LiveDeps {
   brain: LiveBrain;
   record: LiveRecord;
   line: CallLine;
+  lookups?: LiveLookups;
   timers?: Timers;
   now?: () => number;
   /** Timings and reasons only: nothing the caller said. */
@@ -98,11 +122,16 @@ export interface LiveDeps {
 }
 
 /** No word from the caller after we finish speaking: asked once if they're there. */
-export const LIVE_SILENCE_MS = 9_000;
+export const LIVE_SILENCE_MS = 10_000;
+/** The same, while they've gone to check something (the tyre size on the car). */
+export const LIVE_HOLD_SILENCE_MS = 45_000;
 /** After asking if they're still there. */
-export const LIVE_SILENCE_AGAIN_MS = 7_000;
-/** The conversation is wrapped up after this, well before the 300 s the function may run. */
-export const LIVE_TALK_LIMIT_MS = 210_000;
+export const LIVE_SILENCE_AGAIN_MS = 15_000;
+/**
+ * The caller decides when the call ends; this is only the ceiling, well before
+ * the 800 s the function may run (the goodbye fits in the time left).
+ */
+export const LIVE_TALK_LIMIT_MS = 720_000;
 /** Once time is up, how long a reply on its way may take before it is cut short. */
 export const LIVE_TIME_UP_GRACE_MS = 15_000;
 /** Once the call is wrapped up: hung up by then if Vonage never says the goodbye has played. */
@@ -118,10 +147,16 @@ export const LIVE_WRITE_LIMIT_MS = 8_000;
 const AFFIRMATIVE = new Set(['yeah', 'yes', 'yep', 'yup', 'ok', 'okay', 'right', 'sure', 'alright', 'fine', 'correct']);
 /** Waiting for Vonage's first message on the socket. */
 export const LIVE_CONNECT_WAIT_MS = 10_000;
-/** Caller turns before the call is wrapped up whatever Claude says. */
-export const LIVE_MAX_CALLER_TURNS = 14;
+/** Caller turns before the call is wrapped up whatever Claude says: a guard against a call that never ends. */
+export const LIVE_MAX_CALLER_TURNS = 80;
 
 export const LIVE_STILL_THERE = 'Are you still there?';
+
+/** The ceiling reached (or the turns run out): the team rings back to finish, and the link goes if it's needed. */
+export function liveTimeUpGoodbye(sendLink: boolean): string {
+  const link = sendLink ? ", and I'm texting you the link now too" : '';
+  return `I'm sorry, I'll have to let you go in a moment, but I'll get the team to ring you straight back to finish this off${link}. Thanks for calling Tyre Rescue. Goodbye.`;
+}
 
 /** Short sounds a caller makes while listening; they don't stop the voice. */
 const BACKCHANNEL = new Set([
@@ -161,6 +196,28 @@ const defaultTimers: Timers = {
   clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
 };
 
+/**
+ * A reply being got ready while the caller may still be finishing (Deepgram's
+ * eager end of turn): Claude starts on it, and it is spoken only if their turn
+ * ends with exactly these words.
+ */
+interface Prefetch {
+  /** What they said in this turn (without a half sentence held from before). */
+  said: string;
+  /** The whole turn, as it would be answered. */
+  text: string;
+  turns: ReceptionistTurn[];
+  controller: AbortController;
+  /** Claude's words so far, until the reply takes them over. */
+  deltas: string[];
+  listener: ((delta: string) => void) | null;
+  result: Promise<LiveNotes | null>;
+}
+
+function sameTurns(a: ReceptionistTurn[], b: ReceptionistTurn[]): boolean {
+  return a.length === b.length && a.every((turn, index) => turn.role === b[index].role && turn.text === b[index].text);
+}
+
 /** What is being spoken right now (the greeting, a reply, a prompt), so the caller can stop it. */
 interface Utterance {
   controller: AbortController;
@@ -198,6 +255,10 @@ export class LiveCall {
   private heldAnswer: { text: string; at: number; mark: string } | null = null;
   /** A turn that stopped mid-sentence, waiting for the rest (timer null: they are talking again). */
   private unfinished: { text: string; timer: unknown } | null = null;
+  /** A reply got ready before their turn was certainly over. */
+  private prefetch: Prefetch | null = null;
+  /** Their booking shows a fitter driving to them: "on the way" may be said. */
+  private enRoute = false;
   private saving: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly deps: LiveDeps) {
@@ -280,7 +341,13 @@ export class LiveCall {
   private heard(kind: TurnKind, transcript: string): void {
     if (this.closed || !this.started) return;
     const said = transcript.trim();
+    if (kind === 'eager') {
+      this.prefetchReply(said);
+      return;
+    }
     if (kind !== 'end') {
+      // A new turn, or more words than the reply being got ready was for.
+      if (this.prefetch && (kind !== 'update' || (said && said !== this.prefetch.said))) this.dropPrefetch();
       if (kind === 'start' || said) {
         this.stopSilenceTimer();
         // The rest of a sentence they stopped in the middle of: no answer to the half.
@@ -301,11 +368,13 @@ export class LiveCall {
     const text = held ? `${held.text} ${said}`.trim() : said;
     if (!text) {
       // A turn with no words (a noise): back to waiting for them.
+      this.dropPrefetch();
       if (!this.speaking()) this.startSilenceTimer();
       return;
     }
     this.stopSilenceTimer();
     if (this.speaking() && isBackchannel(text)) {
+      this.dropPrefetch();
       // Said over the end of a question (all of it sent, still playing), "yes" is the
       // answer: kept until that question has played. Not over the greeting.
       if (this.utterance === null && this.playing !== null && this.lastSpoken?.trim().endsWith('?')
@@ -315,15 +384,76 @@ export class LiveCall {
       return;
     }
     if (this.speaking()) this.interrupt();
+    // The reply got ready on the eager end of turn, if it was for exactly these words.
+    const prefetch = this.takePrefetch(text);
     // Only new words can leave it unfinished: a wordless turn after a half sentence gets the answer.
     if (said && soundsUnfinished(text)) {
+      prefetch?.controller.abort();
       // "My name is…": a pause to think, not the end. Wait a little for the rest.
       // A reply to their previous turn still being saved is dropped: one reply, to all of it.
       this.heardTurns += 1;
       this.unfinished = { text, timer: this.timers.set(() => this.unfinishedTimeUp(), LIVE_UNFINISHED_WAIT_MS) };
       return;
     }
-    this.run(this.callerSaid(text), 'reply');
+    this.run(this.callerSaid(text, prefetch ?? undefined), 'reply');
+  }
+
+  /**
+   * They have probably finished: Claude starts on the reply now, so it can be
+   * spoken the moment their turn ends. Not over our own voice, for "yeah", or
+   * for a sentence that stops in the middle.
+   */
+  private prefetchReply(said: string): void {
+    this.dropPrefetch();
+    if (this.ending || this.speaking() || !said) return;
+    const held = this.unfinished;
+    const text = held ? `${held.text} ${said}`.trim() : said;
+    if (isBackchannel(text) || soundsUnfinished(text)) return;
+    const turns: ReceptionistTurn[] = [...this.turns, { role: 'caller', text: oneLine(text, MAX_CALLER_WORDS) }];
+    const controller = new AbortController();
+    const prefetch: Prefetch = { said, text, turns, controller, deltas: [], listener: null, result: Promise.resolve(null) };
+    prefetch.result = this.deps.brain(
+      turns,
+      (delta) => {
+        if (prefetch.listener) prefetch.listener(delta);
+        else prefetch.deltas.push(delta);
+      },
+      controller.signal,
+      this.brainLookups(),
+    );
+    // Dropped ones are never awaited.
+    prefetch.result.catch(() => undefined);
+    this.prefetch = prefetch;
+  }
+
+  /** The reply got ready for exactly this turn, if there is one; any other is dropped. */
+  private takePrefetch(text: string): Prefetch | null {
+    const prefetch = this.prefetch;
+    this.prefetch = null;
+    if (!prefetch) return null;
+    if (prefetch.text === text) return prefetch;
+    prefetch.controller.abort();
+    return null;
+  }
+
+  private dropPrefetch(): void {
+    this.prefetch?.controller.abort();
+    this.prefetch = null;
+  }
+
+  /** The lookups as Claude uses them; a booking with a fitter on the way lets "on the way" be said. */
+  private brainLookups(): BrainLookups | undefined {
+    const lookups = this.deps.lookups;
+    if (!lookups) return undefined;
+    return {
+      area: (place) => lookups.area(place),
+      stock: (size) => lookups.stock(size),
+      bookings: async () => {
+        const found = await lookups.bookings();
+        if (found.enRoute) this.enRoute = true;
+        return found.text;
+      },
+    };
   }
 
   /** Nothing more came after a half sentence: answer what we have. */
@@ -346,16 +476,28 @@ export class LiveCall {
     if (held) this.turns.push({ role: 'caller', text: oneLine(held.text, MAX_CALLER_WORDS) });
   }
 
-  private async callerSaid(text: string): Promise<void> {
+  private async callerSaid(text: string, prefetch?: Prefetch): Promise<void> {
     this.heldAnswer = null;
     this.askedStillThere = false;
     this.heardTurns += 1;
     const turn = this.heardTurns;
     this.turns.push({ role: 'caller', text: oneLine(text, MAX_CALLER_WORDS) });
-    if (!(await this.keep())) return;
+    // Got ready for the conversation exactly as it now stands, or not used.
+    let ready = prefetch;
+    if (ready && !sameTurns(ready.turns, this.turns)) {
+      ready.controller.abort();
+      ready = undefined;
+    }
+    if (!(await this.keep())) {
+      ready?.controller.abort();
+      return;
+    }
     // They said more while this was being kept: one reply, to all of it.
-    if (turn !== this.heardTurns || this.closed || this.ending) return;
-    await this.reply();
+    if (turn !== this.heardTurns || this.closed || this.ending) {
+      ready?.controller.abort();
+      return;
+    }
+    await this.reply(ready);
   }
 
   private earsClosed(error: Error | null): void {
@@ -370,7 +512,7 @@ export class LiveCall {
   // -------------------------------------------------------------------------
   // Replying
 
-  private async reply(): Promise<void> {
+  private async reply(prefetch?: Prefetch): Promise<void> {
     const utterance = this.begin(true);
     const { signal } = utterance.controller;
     let pending = '';
@@ -382,7 +524,7 @@ export class LiveCall {
         if (signal.aborted || blocked || this.closed) return;
         // Never a price or an arrival time, whatever Claude wrote.
         let text = sentence;
-        if (soundsLikePriceOrTime(text)) {
+        if (soundsLikePriceOrTime(text, { onTheWay: this.enRoute })) {
           text = NO_PRICE_OR_TIME;
           blocked = true;
         }
@@ -391,19 +533,34 @@ export class LiveCall {
         failure ??= error;
       });
     };
+    // The first piece is spoken as early as it can be: the caller is waiting for it.
+    let spokeFirst = false;
+    const nextCut = () => (spokeFirst ? sentenceEnd(pending) : firstPieceEnd(pending));
     const onText = (delta: string) => {
       if (signal.aborted) return;
       pending += delta;
-      for (let cut = sentenceEnd(pending); cut >= 0; cut = sentenceEnd(pending)) {
+      for (let cut = nextCut(); cut >= 0; cut = nextCut()) {
         const sentence = pending.slice(0, cut).trim();
         pending = pending.slice(cut);
-        if (sentence) speakNext(sentence);
+        if (sentence) {
+          spokeFirst = true;
+          speakNext(sentence);
+        }
       }
     };
 
     let notes: LiveNotes | null = null;
     try {
-      notes = await this.deps.brain([...this.turns], onText, signal);
+      if (prefetch) {
+        // Already under way: what it has written so far is spoken now, the rest as it comes.
+        signal.addEventListener('abort', () => prefetch.controller.abort(), { once: true });
+        if (signal.aborted) prefetch.controller.abort();
+        for (const delta of prefetch.deltas.splice(0)) onText(delta);
+        prefetch.listener = onText;
+        notes = await prefetch.result;
+      } else {
+        notes = await this.deps.brain([...this.turns], onText, signal, this.brainLookups());
+      }
     } catch (error) {
       if (signal.aborted) return;
       failure = error;
@@ -427,19 +584,21 @@ export class LiveCall {
     const mustEnd = this.timeUp || callerTurnCount(this.turns) >= LIVE_MAX_CALLER_TURNS;
     if (notes?.endCall || mustEnd) {
       const sendLink = known?.sendLink ?? true;
-      const goodbye = sendLink ? RECEPTIONIST_FALLBACK_GOODBYE : PLAIN_GOODBYE;
+      // Cut short by the ceiling: the team rings back to finish.
+      const goodbye = !notes?.endCall ? liveTimeUpGoodbye(sendLink) : sendLink ? RECEPTIONIST_FALLBACK_GOODBYE : PLAIN_GOODBYE;
       // The goodbye must say the link is coming, and a call out of time can't run on.
       let words = said;
       if (!said) words = goodbye;
       else if (!notes?.endCall) words = `${said} ${goodbye}`;
       else if (sendLink && !/\b(text|link)\b/i.test(said)) words = `${said} ${RECEPTIONIST_LINK_SENTENCE}`;
       const extra = words.slice(said.length).trim();
+      const summary = known ? receptionistSummary(notes?.endCall ? known : { ...known, callBack: true }) : this.fallbackClosing().summary;
       await this.endWith({
         words,
-        summary: known ? receptionistSummary(known) : this.fallbackClosing().summary,
+        summary,
         sendLink,
         name: cleanName(known?.name),
-      }, 'goodbye', { already: said, extra });
+      }, notes?.endCall ? 'goodbye' : 'time-up', { already: said, extra });
       return;
     }
 
@@ -552,7 +711,8 @@ export class LiveCall {
 
   private startSilenceTimer(): void {
     this.stopSilenceTimer();
-    this.silenceTimer = this.timers.set(() => this.run(this.silent(), 'silence'), this.askedStillThere ? LIVE_SILENCE_AGAIN_MS : LIVE_SILENCE_MS);
+    const wait = this.askedStillThere ? LIVE_SILENCE_AGAIN_MS : this.notes?.hold ? LIVE_HOLD_SILENCE_MS : LIVE_SILENCE_MS;
+    this.silenceTimer = this.timers.set(() => this.run(this.silent(), 'silence'), wait);
   }
 
   private stopSilenceTimer(): void {
@@ -595,8 +755,18 @@ export class LiveCall {
   private timeIsUp(): void {
     if (this.closed || this.ending) return;
     this.keepUnfinished();
-    if (callerTurnCount(this.turns) === 0) this.hangUp('time-up');
-    else this.run(this.endWith(this.fallbackClosing(), 'time-up'), 'goodbye');
+    if (callerTurnCount(this.turns) === 0) {
+      this.hangUp('time-up');
+      return;
+    }
+    // The ceiling, not the caller, ended it: the team rings back to finish.
+    const closing = this.fallbackClosing();
+    const known = this.notes;
+    this.run(this.endWith({
+      ...closing,
+      words: liveTimeUpGoodbye(closing.sendLink),
+      summary: known ? receptionistSummary({ ...known, callBack: true }) : closing.summary,
+    }, 'time-up'), 'goodbye');
   }
 
   private fallbackClosing(): LiveClosing {
@@ -622,6 +792,7 @@ export class LiveCall {
     if (this.closed || this.ending) return;
     this.ending = true;
     this.heldAnswer = null;
+    this.dropPrefetch();
     this.keepUnfinished();
     this.stopSilenceTimer();
     // Only the goodbye's own marker ends the call, not one still out for earlier words.
@@ -735,6 +906,7 @@ export class LiveCall {
     this.closed = true;
     this.heldAnswer = null;
     this.dropUnfinished();
+    this.dropPrefetch();
     for (const timer of [this.silenceTimer, this.talkTimer, this.connectTimer, this.goodbyeTimer, this.graceTimer]) {
       if (timer !== null) this.timers.clear(timer);
     }

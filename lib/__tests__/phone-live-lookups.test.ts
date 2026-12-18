@@ -1,0 +1,141 @@
+import { describe, expect, it } from 'vitest';
+import { WORKSHOP_ADDRESS } from '@/lib/config/business-contact';
+import { areaAnswer, bookingsAnswer, postcodeIn, stockAnswer, tyreSizeParts, whenSaid } from '@/lib/phone/live/lookups';
+import {
+  LIVE_GREETING, LIVE_SYSTEM_PROMPT, NO_PRICE_OR_TIME, RECEPTIONIST_SYSTEM_PROMPT, soundsLikePriceOrTime,
+} from '@/lib/phone/receptionist';
+import { RESPONSE_TIMES } from '@/lib/seo/response-time';
+
+describe('what the receptionist knows about Tyre Rescue', () => {
+  it('has the garage, its hours, contact details and the usual reach times from the site', () => {
+    for (const prompt of [LIVE_SYSTEM_PROMPT, RECEPTIONIST_SYSTEM_PROMPT]) {
+      expect(prompt).toContain(`10 Gateside Street, Parkhead, Glasgow ${WORKSHOP_ADDRESS.postalCode}`);
+      expect(prompt).toContain('Open 8am to midnight, every day');
+      expect(prompt).toContain('between 10am and 6pm');
+      expect(prompt).toContain('0333 015 2519');
+      expect(prompt).toContain('WhatsApp 07423 262955');
+      expect(prompt).toContain('tyrerescue dot uk');
+      for (const area of Object.values(RESPONSE_TIMES)) {
+        expect(prompt).toContain(area.areaLabel);
+        expect(prompt).toContain(area.label);
+      }
+    }
+  });
+
+  it('never quotes a price: the team confirms every one (the owner, 18 Dec)', () => {
+    expect(LIVE_SYSTEM_PROMPT).toContain('Never give a price, a quote or a discount, not even a rough idea');
+    expect(LIVE_SYSTEM_PROMPT).toContain('the team confirms every price on the link page');
+  });
+
+  it('greets like a receptionist, still saying it is an AI', () => {
+    expect(LIVE_GREETING).toContain('AI receptionist');
+    expect(LIVE_GREETING).toContain('How can I help?');
+    expect(LIVE_SYSTEM_PROMPT).toContain('Never claim to be a person');
+  });
+});
+
+describe('the last check on what is said', () => {
+  it('lets the usual reach times and the cancellation window through, said either way', () => {
+    for (const text of [
+      'Around Glasgow a fitter usually takes thirty to sixty minutes.',
+      'Usually 30–60 minutes in Greater Glasgow.',
+      'In Edinburgh it is usually sixty to ninety minutes.',
+      'In Ayrshire usually one to two hours, and two to three hours up in Aberdeen.',
+      "Cancel more than two hours before and it's a full refund.",
+      'Mid-range tyres take 2 to 3 working days.',
+    ]) expect([text, soundsLikePriceOrTime(text)]).toEqual([text, false]);
+  });
+
+  it('still stops any other time, any price, and "on the way" unless their booking shows it', () => {
+    for (const text of [
+      'A fitter can be there in forty minutes.', 'About twenty minutes.', 'Thirty to forty minutes.', 'In 2 hours.',
+      'That would be about £80.', 'A fitter is on the way.', 'Usually thirty to sixty minutes, so about £60.',
+    ]) expect([text, soundsLikePriceOrTime(text)]).toEqual([text, true]);
+    expect(soundsLikePriceOrTime('Your fitter is on the way now.', { onTheWay: true })).toBe(false);
+    expect(soundsLikePriceOrTime('Your fitter is on the way, about £60.', { onTheWay: true })).toBe(true);
+    expect(soundsLikePriceOrTime(NO_PRICE_OR_TIME)).toBe(false);
+  });
+});
+
+describe('checking an area on the call', () => {
+  it('finds a postcode in what was said', () => {
+    expect(postcodeIn('G31 1PD')).toBe('G31 1PD');
+    expect(postcodeIn('it is g31')).toBe('G31');
+    expect(postcodeIn('PA34 4AB')).toBe('PA34 4AB');
+    expect(postcodeIn('Paisley')).toBeNull();
+  });
+
+  it('gives the area and the usual time, as the site does', () => {
+    expect(areaAnswer('G31 1PD')).toContain('Greater Glasgow');
+    expect(areaAnswer('G31 1PD')).toContain('usually takes 30–60 minutes');
+    expect(areaAnswer('G31 1PD')).toContain('round the clock');
+    expect(areaAnswer('EH1')).toContain('Edinburgh and the Central Belt');
+    expect(areaAnswer('KA7')).toContain('night callouts by arrangement');
+    expect(areaAnswer('HS1')).toContain('48 hours ahead');
+    expect(areaAnswer('Paisley')).toContain('Greater Glasgow');
+    expect(areaAnswer('East Kilbride')).toContain('Greater Glasgow');
+  });
+
+  it('says so for a postcode outside Scotland or a place it does not know', () => {
+    expect(areaAnswer('CA1 1AA')).toContain("isn't a Scottish postcode");
+    expect(areaAnswer('somewhere near the big Tesco')).toContain('Ask for the postcode');
+  });
+});
+
+describe('checking tyre stock on the call', () => {
+  it('reads a size written or said', () => {
+    expect(tyreSizeParts('205/55 R16')).toEqual({ width: 205, aspect: 55, rim: 16 });
+    expect(tyreSizeParts('205 55 16')).toEqual({ width: 205, aspect: 55, rim: 16 });
+    expect(tyreSizeParts('225/40ZR18')).toEqual({ width: 225, aspect: 40, rim: 18 });
+    expect(tyreSizeParts('a flat tyre')).toBeNull();
+    expect(tyreSizeParts('999/99 R99')).toBeNull();
+  });
+
+  const size = { width: 205, aspect: 55, rim: 16 };
+
+  it('budget summer tyres on the shelf can be fitted today; others are ordered in', () => {
+    const answer = stockAnswer(size, [
+      { stockNew: 3, season: 'summer', tier: 'budget' },
+      { stockNew: 2, season: 'summer', tier: 'premium' },
+    ]);
+    expect(answer).toContain('205/55 R16: budget tyres on the shelf now (3 in stock)');
+    expect(answer).toContain('fitted today, emergencies included');
+    expect(answer).toContain('2 to 3 working days');
+    expect(answer).not.toMatch(/£|pound/i);
+  });
+
+  it('none on the shelf, or not a size we list: the team confirms', () => {
+    expect(stockAnswer(size, [{ stockNew: 0, season: 'summer', tier: 'budget' }])).toContain('none on the shelf right now');
+    expect(stockAnswer(size, [{ stockNew: 4, season: 'winter', tier: 'budget' }])).toContain('none on the shelf right now');
+    expect(stockAnswer(size, [])).toContain('not a size on our list');
+  });
+});
+
+describe("checking the caller's bookings on the call", () => {
+  const now = new Date('2026-12-18T13:30:00Z');
+
+  it('says where each booking and texted link is up to, in UK time', () => {
+    const found = bookingsAnswer([
+      { ref: 'TYR-2026-ABCD', status: 'en_route', createdAt: new Date('2026-12-18T12:00:00Z'), scheduledAt: null, quantity: 1, tyreSize: '205/55R16' },
+    ], [
+      { status: 'location_received', createdAt: new Date('2026-12-18T13:10:00Z') },
+    ], now);
+    expect(found.enRoute).toBe(true);
+    expect(found.text).toContain('Booking TYR-2026-ABCD, made today at 12:00 (1 tyre, size 205/55R16): the fitter is on the way to them now.');
+    expect(found.text).toContain('A booking link was texted today at 13:10: they shared where they are, and the team is checking the price.');
+  });
+
+  it('nothing found: it may have been booked from another number', () => {
+    const found = bookingsAnswer([], [], now);
+    expect(found.enRoute).toBe(false);
+    expect(found.text).toContain('another number');
+  });
+
+  it('says days the way people do', () => {
+    expect(whenSaid(new Date('2026-12-17T09:05:00Z'), now)).toBe('yesterday at 09:05');
+    expect(whenSaid(new Date('2026-12-19T10:00:00Z'), now)).toBe('tomorrow at 10:00');
+    expect(whenSaid(new Date('2026-12-22T10:00:00Z'), now)).toBe('Tue 22 Dec at 10:00');
+    // British Summer Time is an hour ahead of UTC.
+    expect(whenSaid(new Date('2026-07-01T09:00:00Z'), new Date('2026-07-01T12:00:00Z'))).toBe('today at 10:00');
+  });
+});

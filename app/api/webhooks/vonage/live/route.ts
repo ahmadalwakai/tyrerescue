@@ -6,8 +6,9 @@ import { productionDeps } from '@/lib/phone/webhook';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-// A live conversation is wrapped up at three and a half minutes; Vonage ends the socket at 330 s.
-export const maxDuration = 300;
+// The caller decides when a live conversation ends: it is only wrapped up at twelve
+// minutes, and Vonage ends the socket at 790 s. 800 s is the Pro plan's limit.
+export const maxDuration = 800;
 
 /** The live AI receptionist: Vonage opens this WebSocket and streams the caller's audio both ways. */
 export async function GET(request: Request) {

@@ -50,3 +50,14 @@ export function sentenceEnd(text: string): number {
   }
   return -1;
 }
+
+/** The first piece of a reply comes sooner: a comma once there are a few words is enough to start speaking. */
+export const FIRST_PIECE_MIN_CHARS = 24;
+
+/** Where the first piece of a reply can end: a whole sentence, or a comma after a few words. */
+export function firstPieceEnd(text: string): number {
+  const end = sentenceEnd(text);
+  if (end >= 0) return end;
+  const comma = text.indexOf(', ', FIRST_PIECE_MIN_CHARS);
+  return comma >= 0 ? comma + 1 : -1;
+}

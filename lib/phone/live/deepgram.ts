@@ -25,7 +25,8 @@ const KEY_TERMS = [
 const EVENTS: Record<string, TurnKind | undefined> = {
   StartOfTurn: 'start',
   Update: 'update',
-  TurnResumed: 'update',
+  EagerEndOfTurn: 'eager',
+  TurnResumed: 'resumed',
   EndOfTurn: 'end',
 };
 
@@ -38,6 +39,9 @@ export function deepgramUrl(): string {
   // 0.7 and 3 s cut callers off when they paused mid-sentence ("My name is…").
   url.searchParams.set('eot_threshold', '0.8');
   url.searchParams.set('eot_timeout_ms', '4000');
+  // Earlier and less sure: Claude starts on the reply then, so it is ready when the turn ends
+  // (the transcript then is exactly the same); TurnResumed if they carry on after all.
+  url.searchParams.set('eager_eot_threshold', '0.6');
   for (const term of KEY_TERMS) url.searchParams.append('keyterm', term);
   return url.toString();
 }

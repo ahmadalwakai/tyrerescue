@@ -7,6 +7,7 @@ import * as store from '../store';
 import { claudeLiveBrain } from './claude-live';
 import { deepgramEars } from './deepgram';
 import { elevenLabsVoice } from './elevenlabs';
+import { liveLookups } from './lookups';
 import { LiveCall, type LiveBrain, type OpenEars, type Speak } from './session';
 
 /** What the live receptionist needs besides the call flow: hearing, a voice and Claude. */
@@ -59,6 +60,7 @@ export function runLiveCall(socket: WebSocket, deps: FlowDeps, callId: string, p
   const call = new LiveCall({
     ...parts,
     record: liveRecord(deps, callId),
+    lookups: liveLookups(callId),
     line: {
       audio: (frames) => {
         if (socket.readyState === socket.OPEN) socket.send(frames, { binary: true });

@@ -1,15 +1,18 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { CALL_NOTES_TOOL, claudeLiveBrain, notesFromContent } from '@/lib/phone/live/claude-live';
+import { LIVE_CALL_LIMIT_SECONDS } from '@/lib/phone/ncco';
+import { CALL_NOTES_TOOL, MAX_LOOKUP_ROUNDS, claudeLiveBrain, conversationBlocks, notesFromContent, runLookup } from '@/lib/phone/live/claude-live';
 import { elevenLabsVoice } from '@/lib/phone/live/elevenlabs';
 import { deepgramUrl, turnFromMessage } from '@/lib/phone/live/deepgram';
-import { FRAME_BYTES, FrameBuffer, sentenceEnd } from '@/lib/phone/live/frames';
+import { FRAME_BYTES, FrameBuffer, firstPieceEnd, sentenceEnd } from '@/lib/phone/live/frames';
 import {
-  LIVE_ANSWER_WINDOW_MS, LIVE_CONNECT_WAIT_MS, LIVE_GOODBYE_LIMIT_MS, LIVE_GOODBYE_WAIT_MS, LIVE_WRITE_LIMIT_MS, LIVE_MAX_CALLER_TURNS, LIVE_SILENCE_AGAIN_MS, LIVE_SILENCE_MS,
-  LIVE_STILL_THERE, LIVE_TALK_LIMIT_MS, LIVE_TIME_UP_GRACE_MS, LIVE_UNFINISHED_WAIT_MS, LiveCall, isBackchannel, soundsUnfinished,
-  type EarsEvents, type LiveBrain, type LiveClosing, type LiveNotes, type Speak,
+  LIVE_ANSWER_WINDOW_MS, LIVE_CONNECT_WAIT_MS, LIVE_GOODBYE_LIMIT_MS, LIVE_GOODBYE_WAIT_MS, LIVE_HOLD_SILENCE_MS, LIVE_WRITE_LIMIT_MS, LIVE_MAX_CALLER_TURNS, LIVE_SILENCE_AGAIN_MS, LIVE_SILENCE_MS,
+  LIVE_STILL_THERE, LIVE_TALK_LIMIT_MS, LIVE_TIME_UP_GRACE_MS, LIVE_UNFINISHED_WAIT_MS, LiveCall, isBackchannel, liveTimeUpGoodbye, soundsUnfinished,
+  type EarsEvents, type LiveBrain, type LiveClosing, type LiveLookups, type LiveNotes, type Speak, type TurnKind,
 } from '@/lib/phone/live/session';
 import {
-  LIVE_GREETING, LIVE_SYSTEM_PROMPT, NO_PRICE_OR_TIME, PLAIN_GOODBYE, RECEPTIONIST_FALLBACK_GOODBYE, RECEPTIONIST_HEADER,
+  LIVE_GREETING, LIVE_SYSTEM_PROMPT, NO_PRICE_OR_TIME, RECEPTIONIST_FALLBACK_GOODBYE, RECEPTIONIST_HEADER,
   RECEPTIONIST_LINK_SENTENCE, RECEPTIONIST_SYSTEM_PROMPT, parseTranscript,
   type ReceptionistTurn,
 } from '@/lib/phone/receptionist';
@@ -91,6 +94,8 @@ describe('hearing (Deepgram)', () => {
     const url = new URL(deepgramUrl());
     expect(url.searchParams.get('eot_threshold')).toBe('0.8');
     expect(url.searchParams.get('eot_timeout_ms')).toBe('4000');
+    // An earlier, less sure signal, so the reply can be got ready while they finish.
+    expect(url.searchParams.get('eager_eot_threshold')).toBe('0.6');
   });
 
   it('reads turns, ignores the rest', () => {
@@ -98,7 +103,9 @@ describe('hearing (Deepgram)', () => {
     expect(turnFromMessage(JSON.stringify({ type: 'TurnInfo', event: 'Update', transcript: 'my tyre' }))).toEqual({ kind: 'update', transcript: 'my tyre' });
     expect(turnFromMessage(JSON.stringify({ type: 'TurnInfo', event: 'EndOfTurn', transcript: 'my tyre is flat' })))
       .toEqual({ kind: 'end', transcript: 'my tyre is flat' });
-    expect(turnFromMessage(JSON.stringify({ type: 'TurnInfo', event: 'EagerEndOfTurn', transcript: 'x' }))).toBeNull();
+    expect(turnFromMessage(JSON.stringify({ type: 'TurnInfo', event: 'EagerEndOfTurn', transcript: 'x' }))).toEqual({ kind: 'eager', transcript: 'x' });
+    expect(turnFromMessage(JSON.stringify({ type: 'TurnInfo', event: 'TurnResumed', transcript: 'x y' }))).toEqual({ kind: 'resumed', transcript: 'x y' });
+    expect(turnFromMessage(JSON.stringify({ type: 'TurnInfo', event: 'Other', transcript: 'x' }))).toBeNull();
     expect(turnFromMessage(JSON.stringify({ type: 'Connected' }))).toBeNull();
     expect(turnFromMessage(JSON.stringify({ type: 'Error', description: 'bad audio' }))).toEqual({ error: 'bad audio' });
     expect(turnFromMessage('not json')).toBeNull();
@@ -110,8 +117,9 @@ describe("Claude's notes", () => {
 
   it('come from the call_notes tool, checked', () => {
     expect(notesFromContent([{ type: 'text' }, { type: 'tool_use', name: 'call_notes', input: notes }])).toEqual({
-      sendLink: true, endCall: false, callBack: false, name: 'Sam', problem: 'Flat tyre', tyreSize: null, location: 'M8',
+      sendLink: true, endCall: false, callBack: false, name: 'Sam', problem: 'Flat tyre', tyreSize: null, location: 'M8', hold: false,
     });
+    expect(notesFromContent([{ type: 'tool_use', name: 'call_notes', input: { ...notes, hold: true } }])?.hold).toBe(true);
     expect(notesFromContent([{ type: 'text' }])).toBeNull();
     expect(notesFromContent([{ type: 'tool_use', name: 'call_notes', input: { ...notes, send_link: 'yes' } }])).toBeNull();
     expect(notesFromContent([{ type: 'tool_use', name: 'other', input: notes }])).toBeNull();
@@ -172,6 +180,7 @@ function setup(options: {
   holdWrite?: number;
   /** Wrapping up waits until released. */
   holdFinish?: boolean;
+  lookups?: LiveLookups;
 } = {}) {
   const brains = [...(options.brains ?? [])];
   const clock = { now: 0 };
@@ -187,6 +196,8 @@ function setup(options: {
     closes: [] as string[],
     spoken: [] as string[],
     asked: [] as ReceptionistTurn[][],
+    /** Each call to Claude's signal, in order: aborted once it was dropped. */
+    signals: [] as AbortSignal[],
     heardAudio: 0,
     earsClosed: 0,
     record: {
@@ -213,10 +224,11 @@ function setup(options: {
       return { send: () => { t.heardAudio += 1; }, close: () => { t.earsClosed += 1; } };
     },
     speak,
-    brain: async (turns, onText, signal) => {
+    brain: async (turns, onText, signal, lookups) => {
       t.asked.push(turns.map((turn) => ({ ...turn })));
+      t.signals.push(signal);
       const next = brains.shift();
-      return next ? next(turns, onText, signal) : says('Right. And your name?')(turns, onText, signal);
+      return next ? next(turns, onText, signal, lookups) : says('Right. And your name?')(turns, onText, signal);
     },
     record: {
       write: async (expected, next) => {
@@ -246,6 +258,7 @@ function setup(options: {
       },
       hungUp: async () => { t.record.hungUps += 1; },
     },
+    lookups: options.lookups,
     line: {
       audio: (frames) => { t.audio.push(frames); },
       command: (message) => { t.commands.push(message); },
@@ -282,7 +295,7 @@ function setup(options: {
       call.message(JSON.stringify({ event: 'websocket:notify', payload: notify?.payload ?? {} }));
       await settle();
     },
-    async hear(kind: 'start' | 'update' | 'end', text: string) {
+    async hear(kind: TurnKind, text: string) {
       events!.turn(kind, text);
       await settle();
     },
@@ -638,7 +651,9 @@ describe('the live receptionist on a call', () => {
     await s.hear('end', 'flat tyre');
     await s.played();
     await s.fire(LIVE_TALK_LIMIT_MS);
-    expect(s.t.record.finished[0].closing.words).toBe(RECEPTIONIST_FALLBACK_GOODBYE);
+    // Cut short by the ceiling, not by the caller: the team rings back, and the link goes.
+    expect(s.t.record.finished[0].closing.words).toBe(liveTimeUpGoodbye(true));
+    expect(s.t.record.finished[0].closing.summary).toContain('call back');
   });
 
   it('ends after the last turn allowed, whatever Claude says', async () => {
@@ -649,7 +664,7 @@ describe('the live receptionist on a call', () => {
       await s.hear('end', `turn ${turn}`);
     }
     expect(s.t.record.finished).toHaveLength(1);
-    expect(s.t.record.finished[0].closing.words).toBe(`Right. Go on. ${PLAIN_GOODBYE}`);
+    expect(s.t.record.finished[0].closing.words).toBe(`Right. Go on. ${liveTimeUpGoodbye(false)}`);
   });
 
   it('gives the call back to the turn-based receptionist when hearing never starts', async () => {
@@ -790,7 +805,7 @@ describe('the live receptionist when things go wrong (review)', () => {
     expect(s.t.record.finished).toHaveLength(0);
     await s.fire(LIVE_TIME_UP_GRACE_MS);
     expect(s.t.record.finished).toHaveLength(1);
-    expect(s.t.spoken.at(-1)).toBe(RECEPTIONIST_FALLBACK_GOODBYE);
+    expect(s.t.spoken.at(-1)).toBe(liveTimeUpGoodbye(true));
     await s.played();
     expect(s.t.closes).toEqual(['done']);
   });
@@ -978,5 +993,347 @@ describe('the services, when they stall mid-stream', () => {
       for await (const chunk of speak('Hello there.', null, new AbortController().signal)) got.push(chunk.length);
     })()).rejects.toThrow('the voice stalled');
     expect(got).toEqual([640]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Quicker replies, lookups and patience (the owner's 13:09 test call).
+
+describe('the live receptionist gets a reply ready while the caller may still be finishing', () => {
+  it('starts Claude on the eager end of turn, and speaks it when the turn ends with the same words', async () => {
+    const s = setup({ brains: [says('Oh no. Which tyre is it?')] });
+    await s.connect();
+    await s.played();
+    await s.hear('eager', 'flat tyre');
+    expect(s.t.asked).toHaveLength(1);
+    expect(s.t.asked[0].at(-1)).toEqual({ role: 'caller', text: 'flat tyre' });
+    // Nothing is said, or kept, until their turn is over.
+    expect(s.t.spoken).toEqual([LIVE_GREETING]);
+    expect(s.turns()).toEqual([]);
+    await s.hear('end', 'flat tyre');
+    expect(s.t.asked).toHaveLength(1);
+    expect(s.t.spoken.slice(1)).toEqual(['Oh no.', 'Which tyre is it?']);
+    expect(s.turns()).toEqual([{ role: 'caller', text: 'flat tyre' }, { role: 'receptionist', text: 'Oh no. Which tyre is it?' }]);
+  });
+
+  it('a reply still being written when the turn ends carries on, spoken as it comes', async () => {
+    let finish: () => void = () => undefined;
+    const slow: LiveBrain = async (_turns, onText) => {
+      onText('Right. ');
+      await new Promise<void>((resolve) => { finish = resolve; });
+      onText('Where are you?');
+      return notes();
+    };
+    const s = setup({ brains: [slow] });
+    await s.connect();
+    await s.played();
+    await s.hear('eager', 'flat tyre');
+    await s.hear('end', 'flat tyre');
+    expect(s.t.spoken.slice(1)).toEqual(['Right.']);
+    finish();
+    await settle();
+    expect(s.t.spoken.slice(1)).toEqual(['Right.', 'Where are you?']);
+    expect(s.t.asked).toHaveLength(1);
+  });
+
+  it('drops it when they carry on talking, and answers the whole turn', async () => {
+    const s = setup({ brains: [saysThenWaits('Hmm.'), says('Right, the M8. Which tyre?')] });
+    await s.connect();
+    await s.played();
+    await s.hear('eager', 'flat tyre');
+    await s.hear('resumed', 'flat tyre on');
+    expect(s.t.signals[0].aborted).toBe(true);
+    await s.hear('end', 'flat tyre on the M8');
+    expect(s.t.asked).toHaveLength(2);
+    expect(s.t.asked[1].at(-1)).toEqual({ role: 'caller', text: 'flat tyre on the M8' });
+    expect(s.t.spoken).not.toContain('Hmm.');
+    expect(s.t.spoken.slice(1)).toEqual(['Right, the M8.', 'Which tyre?']);
+  });
+
+  it('drops it when the turn ends with other words, or more words come first', async () => {
+    const ending = setup({ brains: [saysThenWaits('Hmm.'), says('Okay.')] });
+    await ending.connect();
+    await ending.played();
+    await ending.hear('eager', 'flat tyre');
+    await ending.hear('end', 'flat tyre please');
+    expect(ending.t.signals[0].aborted).toBe(true);
+    expect(ending.t.asked[1].at(-1)).toEqual({ role: 'caller', text: 'flat tyre please' });
+    expect(ending.t.spoken.slice(1)).toEqual(['Okay.']);
+
+    const more = setup({ brains: [saysThenWaits('Hmm.')] });
+    await more.connect();
+    await more.played();
+    await more.hear('eager', 'flat tyre');
+    await more.hear('update', 'flat tyre');
+    expect(more.t.signals[0].aborted).toBe(false);
+    await more.hear('update', 'flat tyre and');
+    expect(more.t.signals[0].aborted).toBe(true);
+    await more.hear('start', '');
+    expect(more.t.asked).toHaveLength(1);
+  });
+
+  it('never over our own voice, for "yeah", or for a sentence that stops in the middle', async () => {
+    const s = setup();
+    await s.connect();
+    await s.hear('eager', 'flat tyre');
+    expect(s.t.asked).toHaveLength(0);
+    await s.played();
+    await s.hear('eager', 'yeah');
+    await s.hear('eager', 'my name is');
+    expect(s.t.asked).toHaveLength(0);
+  });
+
+  it('is dropped when the call is wrapped up or closes', async () => {
+    const lost = setup({ brains: [says('Right. Which tyre?'), saysThenWaits('Hmm.')] });
+    await lost.connect();
+    await lost.played();
+    await lost.hear('end', 'flat tyre');
+    await lost.played();
+    await lost.hear('eager', 'front left');
+    await lost.hearingLost();
+    expect(lost.t.signals[1].aborted).toBe(true);
+
+    const gone = setup({ brains: [saysThenWaits('Hmm.')] });
+    await gone.connect();
+    await gone.played();
+    await gone.hear('eager', 'flat tyre');
+    gone.call.lineClosed();
+    await settle();
+    expect(gone.t.signals[0].aborted).toBe(true);
+  });
+
+  it('is not used if the conversation changed before the turn ended', async () => {
+    // Asked "Are you still there?" between the eager end and the end: the reply got ready did not hear it.
+    const s = setup({ brains: [says('Right. Which tyre?'), saysThenWaits('Hmm.'), says('Okay.')] });
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'flat tyre');
+    await s.played();
+    await s.fire(LIVE_SILENCE_MS);
+    await s.played();
+    await s.hear('eager', 'front left');
+    // A "still there?" kept after the reply got ready (forced here) makes it stale.
+    (s.call as unknown as { turns: ReceptionistTurn[] }).turns.push({ role: 'receptionist', text: 'Still with me?' });
+    await s.hear('end', 'front left');
+    expect(s.t.signals[1].aborted).toBe(true);
+    expect(s.t.asked).toHaveLength(3);
+  });
+});
+
+describe('the live receptionist looks things up on the call', () => {
+  const lookups = (enRoute: boolean): LiveLookups => ({
+    area: async (place) => `${place} is in Greater Glasgow.`,
+    stock: async (size) => `${size}: budget tyres on the shelf now.`,
+    bookings: async () => ({ text: enRoute ? 'Booking TYR-1: the fitter is on the way to them now.' : 'Booking TYR-1: paid.', enRoute }),
+  });
+  const checksBooking: LiveBrain = async (_turns, onText, _signal, given) => {
+    onText('Let me have a look. ');
+    const found = await given!.bookings();
+    onText(found.includes('on the way') ? 'Your fitter is on the way now.' : 'Your fitter is on the way now.');
+    return notes();
+  };
+
+  it('passes the lookups to Claude, and "on the way" may be said once their booking shows it', async () => {
+    const s = setup({ lookups: lookups(true), brains: [checksBooking] });
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'where is my fitter');
+    expect(s.t.spoken.slice(1)).toEqual(['Let me have a look.', 'Your fitter is on the way now.']);
+  });
+
+  it('never "on the way" when their booking does not show it', async () => {
+    const s = setup({ lookups: lookups(false), brains: [checksBooking] });
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'where is my fitter');
+    expect(s.t.spoken.slice(1)).toEqual(['Let me have a look.', NO_PRICE_OR_TIME]);
+  });
+
+  it('gives Claude no lookups when there are none', async () => {
+    let given: unknown = 'unset';
+    const s = setup({ brains: [async (_turns, onText, _signal, lookups) => { given = lookups; onText('Right.'); return notes(); }] });
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'flat tyre');
+    expect(given).toBeUndefined();
+  });
+});
+
+describe('the live receptionist is patient and lets the caller end the call', () => {
+  it('waits longer in silence while the caller has gone to check something', async () => {
+    const s = setup({ brains: [says('No bother, take your time.', notes({ hold: true }))] });
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'hang on, let me check the tyre');
+    await s.played();
+    expect(s.hasTimer(LIVE_HOLD_SILENCE_MS)).toBe(true);
+    expect(s.hasTimer(LIVE_SILENCE_MS)).toBe(false);
+    await s.fire(LIVE_HOLD_SILENCE_MS);
+    expect(s.t.spoken.at(-1)).toBe(LIVE_STILL_THERE);
+  });
+
+  it('allows well over the old fourteen turns and three and a half minutes', () => {
+    expect(LIVE_MAX_CALLER_TURNS).toBeGreaterThanOrEqual(60);
+    expect(LIVE_TALK_LIMIT_MS).toBeGreaterThanOrEqual(10 * 60_000);
+    // Room for the goodbye before Vonage (790 s) and the function (800 s) end it.
+    expect(LIVE_TALK_LIMIT_MS + LIVE_TIME_UP_GRACE_MS + LIVE_GOODBYE_LIMIT_MS).toBeLessThan(790_000);
+    expect(LIVE_SILENCE_AGAIN_MS).toBeGreaterThanOrEqual(15_000);
+    // Vonage keeps the socket open long enough, and the function runs longer still.
+    expect(LIVE_CALL_LIMIT_SECONDS * 1000).toBeGreaterThan(LIVE_TALK_LIMIT_MS + LIVE_TIME_UP_GRACE_MS + LIVE_GOODBYE_LIMIT_MS);
+    const route = readFileSync(path.resolve(__dirname, '../../app/api/webhooks/vonage/live/route.ts'), 'utf8');
+    const maxDuration = Number(/export const maxDuration = (\d+)/.exec(route)?.[1]);
+    expect(maxDuration).toBeGreaterThan(LIVE_CALL_LIMIT_SECONDS);
+    expect(maxDuration).toBeLessThanOrEqual(800);
+  });
+
+  it('a wordless end of turn drops a reply got ready for words', async () => {
+    const s = setup({ brains: [saysThenWaits('Hmm.')] });
+    await s.connect();
+    await s.played();
+    await s.hear('eager', 'flat tyre');
+    await s.hear('end', '');
+    expect(s.t.signals[0].aborted).toBe(true);
+    expect(s.t.spoken).toEqual([LIVE_GREETING]);
+  });
+
+  it('tells Claude when to wait longer (hold), and that the caller decides when the call is over', () => {
+    expect(LIVE_SYSTEM_PROMPT).toContain('set hold true');
+    expect(LIVE_SYSTEM_PROMPT).toContain('- hold: true');
+  });
+
+  it('tells Claude the caller decides when the call is over', () => {
+    expect(LIVE_SYSTEM_PROMPT).toContain('The caller decides when the call is over');
+    expect(LIVE_SYSTEM_PROMPT).toContain('ask if there');
+    expect(LIVE_SYSTEM_PROMPT).toContain("Don't end the call because of it");
+  });
+});
+
+describe('Claude on the live call: lookups, caching and fast mode', () => {
+  const sse = (events: Record<string, unknown>[]) => events.map((event) => `event: ${String(event.type)}\ndata: ${JSON.stringify(event)}\n\n`).join('');
+  const start = { type: 'message_start', message: { id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-opus-5-5', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 1 } } };
+  const text = (index: number, words: string) => [
+    { type: 'content_block_start', index, content_block: { type: 'text', text: '' } },
+    { type: 'content_block_delta', index, delta: { type: 'text_delta', text: words } },
+    { type: 'content_block_stop', index },
+  ];
+  const tool = (index: number, id: string, name: string, input: unknown) => [
+    { type: 'content_block_start', index, content_block: { type: 'tool_use', id, name, input: {} } },
+    { type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: JSON.stringify(input) } },
+    { type: 'content_block_stop', index },
+  ];
+  const end = (stop: string) => [
+    { type: 'message_delta', delta: { stop_reason: stop, stop_sequence: null }, usage: { output_tokens: 6 } },
+    { type: 'message_stop' },
+  ];
+  const callNotes = { send_link: true, end_call: false, call_back: false, name: null, problem: 'Puncture', tyre_size: '205/55 R16', location: 'G31', hold: false };
+  const respond = (events: Record<string, unknown>[]) => new Response(sse(events), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  const fakeLookups = { area: async () => 'G31 is in Greater Glasgow.', stock: async () => 'In stock.', bookings: async () => 'Nothing found.' };
+
+  it('runs a lookup Claude asks for, answers it, and carries on with the same reply', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const replies = [
+      [start, ...text(0, 'Let me have a look.'), ...tool(1, 'tu_1', 'check_area', { place: 'G31' }), ...end('tool_use')],
+      [start, ...text(0, "You're in Greater Glasgow."), ...tool(1, 'tu_2', 'call_notes', callNotes), ...end('tool_use')],
+    ];
+    const fetcher = (async (_url: unknown, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return respond(replies.shift()!);
+    }) as typeof fetch;
+    const brain = claudeLiveBrain({ ANTHROPIC_API_KEY: 'test' }, { fetch: fetcher })!;
+    const said: string[] = [];
+    const got = await brain([{ role: 'caller', text: 'I am in G31' }], (delta) => said.push(delta), new AbortController().signal, fakeLookups);
+    expect(said.join('')).toBe("Let me have a look.\nYou're in Greater Glasgow.\n");
+    expect(got).toMatchObject({ sendLink: true, tyreSize: '205/55 R16', location: 'G31' });
+    expect(bodies).toHaveLength(2);
+    const second = bodies[1].messages as { role: string; content: unknown }[];
+    expect(second.map((message) => message.role)).toEqual(['user', 'assistant', 'user']);
+    expect(second[2].content).toEqual([{ type: 'tool_result', tool_use_id: 'tu_1', content: 'G31 is in Greater Glasgow.' }]);
+    // Fast mode on Opus 5.5, every tool there, and the conversation cached turn by turn.
+    expect(bodies[0].speed).toBe('fast');
+    expect((bodies[0].tools as { name: string }[]).map((item) => item.name)).toEqual(['check_area', 'check_tyre_stock', 'caller_bookings', 'call_notes']);
+    // Every tool that takes input is strict and streams it; caller_bookings takes none.
+    const tools = bodies[0].tools as { name: string; strict?: boolean; eager_input_streaming?: boolean }[];
+    expect(tools.filter((item) => item.name !== 'caller_bookings').every((item) => item.strict && item.eager_input_streaming)).toBe(true);
+    expect(bodies[0].tool_choice).toEqual({ type: 'auto' });
+  });
+
+  it('stops looking things up after a few rounds', async () => {
+    let calls = 0;
+    const fetcher = (async () => {
+      calls += 1;
+      return respond([start, ...tool(0, `tu_${calls}`, 'check_tyre_stock', { size: '205/55 R16' }), ...end('tool_use')]);
+    }) as typeof fetch;
+    const brain = claudeLiveBrain({ ANTHROPIC_API_KEY: 'test' }, { fetch: fetcher })!;
+    await brain([{ role: 'caller', text: 'do you have it' }], () => undefined, new AbortController().signal, fakeLookups);
+    expect(calls).toBe(MAX_LOOKUP_ROUNDS);
+  });
+
+  it('tries once more at standard speed when fast mode is refused, and never with PHONE_AI_SPEED=standard', async () => {
+    const speeds: unknown[] = [];
+    let first = true;
+    const fetcher = (async (_url: unknown, init?: RequestInit) => {
+      speeds.push((JSON.parse(String(init?.body)) as { speed?: unknown }).speed);
+      if (first) {
+        first = false;
+        return new Response(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'speed not available' } }), { status: 400, headers: { 'content-type': 'application/json' } });
+      }
+      return respond([start, ...text(0, 'Right.'), ...end('end_turn')]);
+    }) as typeof fetch;
+    const brain = claudeLiveBrain({ ANTHROPIC_API_KEY: 'test' }, { fetch: fetcher })!;
+    await brain([{ role: 'caller', text: 'hi' }], () => undefined, new AbortController().signal);
+    expect(speeds).toEqual(['fast', undefined]);
+
+    const standard: unknown[] = [];
+    const plain = (async (_url: unknown, init?: RequestInit) => {
+      standard.push((JSON.parse(String(init?.body)) as { speed?: unknown }).speed);
+      return respond([start, ...text(0, 'Right.'), ...end('end_turn')]);
+    }) as typeof fetch;
+    await claudeLiveBrain({ ANTHROPIC_API_KEY: 'test', PHONE_AI_SPEED: 'standard' }, { fetch: plain })!(
+      [{ role: 'caller', text: 'hi' }], () => undefined, new AbortController().signal,
+    );
+    expect(standard).toEqual([undefined]);
+  });
+
+  it('sends the conversation one turn per block, the last turn marked for the cache', () => {
+    const blocks = conversationBlocks([{ role: 'caller', text: 'flat tyre' }, { role: 'receptionist', text: 'Which one?' }, { role: 'caller', text: 'front left' }]);
+    expect(blocks.map((block) => block.text)).toEqual([
+      'The call so far, after your greeting:', 'Caller (speech recognition): flat tyre', 'You said: Which one?', 'Caller (speech recognition): front left', 'Give your next reply.',
+    ]);
+    expect(blocks.filter((block) => block.cache_control)).toEqual([blocks[3]]);
+  });
+
+  it('a lookup that is missing, malformed, slow or failing is answered in words, never thrown', async () => {
+    expect(await runLookup(undefined, 'check_area', { place: 'G31' })).toContain('team will confirm');
+    expect(await runLookup(fakeLookups, 'check_area', { place: '' })).toContain('malformed');
+    const slow = { ...fakeLookups, stock: () => new Promise<string>(() => undefined) };
+    expect(await runLookup(slow, 'check_tyre_stock', { size: '205/55 R16' }, 20)).toContain("Couldn't check");
+    const broken = { ...fakeLookups, bookings: async () => { throw new Error('database down'); } };
+    expect(await runLookup(broken, 'caller_bookings', {})).toContain("Couldn't check");
+  });
+});
+
+describe('the first piece of a reply is spoken sooner', () => {
+  it('cuts at a comma once there are a few words, but only for the first piece', () => {
+    expect(firstPieceEnd('Right, I can help you with that, no bother')).toBe('Right, I can help you with that,'.length);
+    expect(firstPieceEnd('Oh no, that is a pain')).toBe(-1);
+    expect(firstPieceEnd('Oh no. Which tyre')).toBe('Oh no.'.length);
+    expect(sentenceEnd('Right, I can help you with that, no bother')).toBe(-1);
+  });
+
+  it('speaks "Right, I can help you with that," before the sentence ends, then whole sentences', async () => {
+    const s = setup({ brains: [says('Right, I can help you with that, no bother at all. Is it the front one on the left side, or the back one?')] });
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'flat tyre');
+    // Only the first piece is cut at a comma: the rest go as whole sentences.
+    expect(s.t.spoken.slice(1)).toEqual(['Right, I can help you with that,', 'no bother at all.', 'Is it the front one on the left side, or the back one?']);
+  });
+
+  it('a price after the comma is still never said', async () => {
+    const s = setup({ brains: [says('Usually thirty to sixty minutes, so about £60 all in.')] });
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'how much');
+    expect(s.t.spoken.slice(1)).toEqual(['Usually thirty to sixty minutes,', NO_PRICE_OR_TIME]);
   });
 });

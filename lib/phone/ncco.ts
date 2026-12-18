@@ -335,8 +335,12 @@ export function receptionistGoodbyeNcco(text: string): Ncco {
   return [{ action: 'talk', text, ...RECEPTIONIST_VOICE }];
 }
 
-/** The longest a live conversation can last, in seconds, before Vonage ends it. */
-export const LIVE_CALL_LIMIT_SECONDS = 330;
+/**
+ * The longest a live conversation can last, in seconds, before Vonage ends it:
+ * just under the 800 s the live route may run (the receptionist itself wraps
+ * up at twelve minutes).
+ */
+export const LIVE_CALL_LIMIT_SECONDS = 790;
 
 /**
  * The live AI receptionist: the caller's audio goes both ways over a

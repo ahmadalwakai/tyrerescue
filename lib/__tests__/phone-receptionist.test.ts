@@ -21,7 +21,7 @@ vi.mock('@/lib/voodoo-sms', () => ({
 import type { AssistantLinkInput } from '@/lib/phone/assistant';
 import { textLocationLink } from '@/lib/phone/assistant-link';
 import { handleAnswer, handleEvent, handleInput, handleLiveEvent, liveRecord, sweepStuckCalls, type FlowDeps } from '@/lib/phone/flow';
-import type { Ncco } from '@/lib/phone/ncco';
+import { LIVE_CALL_LIMIT_SECONDS, type Ncco } from '@/lib/phone/ncco';
 import {
   MAX_CALLER_WORDS, NO_PRICE_OR_TIME, PLAIN_GOODBYE, RECEPTIONIST_FALLBACK_GOODBYE, RECEPTIONIST_HEADER,
   RECEPTIONIST_LINK_SENTENCE, RECEPTIONIST_MAX_CALLER_TURNS, RECEPTIONIST_SYSTEM_PROMPT, callerTurnCount, cleanName,
@@ -295,7 +295,7 @@ describe('the conversation as kept on the call', () => {
 
   it('tells Claude never to give a price or a time, or take card details', () => {
     expect(RECEPTIONIST_SYSTEM_PROMPT).toContain('Never give a price');
-    expect(RECEPTIONIST_SYSTEM_PROMPT).toContain('arrival time');
+    expect(RECEPTIONIST_SYSTEM_PROMPT).toContain('Never promise when a fitter will arrive');
     expect(RECEPTIONIST_SYSTEM_PROMPT).toContain('Never take card or bank details');
     expect(RECEPTIONIST_SYSTEM_PROMPT).toContain('AI receptionist');
     // The link goes on a hang-up too, so Claude keeps send_link up to date every turn.
@@ -786,7 +786,7 @@ describe('the live receptionist (its call, and its socket closing)', () => {
     const h = harness([], { live: true });
     const start = await startByKey(h);
     const step = connect(start);
-    expect(step).toMatchObject({ eventType: 'synchronous', limit: 330 });
+    expect(step).toMatchObject({ eventType: 'synchronous', limit: LIVE_CALL_LIMIT_SECONDS });
     expect(step.endpoint[0]).toMatchObject({ type: 'websocket', 'content-type': 'audio/l16;rate=16000', authorization: { type: 'vonage' } });
     const socket = new URL(step.endpoint[0].uri);
     expect(socket.protocol).toBe('wss:');

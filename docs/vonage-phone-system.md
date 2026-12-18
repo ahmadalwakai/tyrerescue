@@ -181,10 +181,38 @@ the same moments go to a live conversation instead:
   "Can I", a trailing comma) waits up to 2 s for the rest and is answered as
   one turn; if nothing more comes, the half is answered. If the call is wrapped
   up during that wait (hearing lost, time up), the half still counts as what
-  they said; a caller who hangs up mid-sentence loses only that half. Claude (`claude-opus-5-5`, low effort, streamed) replies,
+  they said; a caller who hangs up mid-sentence loses only that half. Claude (`claude-opus-5-5`, low effort, fast mode, streamed) replies,
   and each sentence goes to ElevenLabs (`eleven_flash_v2_5`, voice George by
-  default) as soon as Claude has written it, so the voice starts after about a
-  second. What Claude knows comes from its `call_notes` tool after the words.
+  default) as soon as Claude has written it; the first piece of a reply goes
+  at a comma once it has a few words. What Claude knows comes from its
+  `call_notes` tool after the words.
+- Quicker replies (after the 18 Dec test call, where replies took up to 2.3 s
+  to start and grew with the call): Deepgram also sends an earlier, less sure
+  end of turn (`eager_eot_threshold` 0.6), and Claude starts on the reply then.
+  It is spoken only if the turn ends with exactly the same words and the
+  conversation hasn't changed; if they carry on (`TurnResumed`, more words) it
+  is dropped. Never over our own voice, for "yeah", or for "My name is".
+  The conversation goes to Claude one turn per block with the cache marker on
+  the last turn, so each reply reads the earlier part from the cache. Fast mode
+  costs twice the standard price per token; if it is refused, the reply is
+  tried once at standard speed. `PHONE_AI_SPEED=standard` turns it off.
+- What it knows: the brief has the business as the site states it: the garage
+  (unit 3, 10 Gateside Street, Parkhead, G31 1PD; open 8am to midnight every
+  day, fitting by appointment 10 to 6), callouts by area with the usual reach
+  times from `lib/seo/response-time.ts`, tyres (budget on the shelf, others
+  ordered in), puncture repair, booking and paying on the link, cancellation,
+  and contact details. Four points the site contradicts itself on (islands
+  notice, locking wheel nuts without the key, TPMS cost, coverage beyond 60
+  miles) are left to the team. It never gives a price (the owner, 18 Dec: every
+  price goes through the team); the usual reach times by area are allowed
+  through the last check, and "on the way" only once the caller's own booking
+  shows a fitter driving to them.
+- What it can check on the call (`lookups.ts`), each answered in plain
+  sentences, never a price, at most three rounds a reply and 4 s a lookup:
+  `check_area` (postcode or town: the area, round the clock or not, the usual
+  time), `check_tyre_stock` (on the shelf now or ordered in), and
+  `caller_bookings` (bookings and texted links from the number calling, last
+  60 and 3 days, matched on the last ten digits; where each is up to).
 - The caller can talk over it: two words or more (not "yeah" or "okay") and
   the voice stops at once (`clear`); what they heard is kept with `…`. A short
   "yes" said over the last moments of a question is taken as the answer once
@@ -196,11 +224,16 @@ the same moments go to a live conversation instead:
   kept on the call in the same form, from the greeting on, so a hang-up, the
   sweep and the apps work unchanged. A caller who hangs up before a word gets no
   link.
-- Silence: "Are you still there?" after 9 s, then voicemail (never spoke) or
-  goodbye and the link. Wrapped up at three and a half minutes or 14 caller
-  turns (a reply still on its way gets 15 s more, then is cut short); the
-  goodbye hangs up within 25 s of starting whatever happens. Vonage ends the
-  socket at 330 s, the function at 300 s.
+- The caller decides when the call ends: Claude asks if there's anything else
+  and ends only when they're done. A caller who wants a person gets a call back
+  (`call_back`) and the conversation carries on. Silence: "Are you still
+  there?" after 10 s (45 s while they've gone to check something, `hold`), then
+  15 s more before voicemail (never spoke) or goodbye and the link. The ceiling
+  is twelve minutes or 80 caller turns (a reply still on its way gets 15 s
+  more); then the goodbye says the team will ring back, and the call is marked
+  for a call back. The goodbye hangs up within 25 s of starting whatever
+  happens. Vonage ends the socket at 790 s, the function at 800 s (the Pro
+  plan's limit).
 - Claude or ElevenLabs going quiet mid-stream (8 s and 5 s) counts as a
   failure, so the caller is never left in silence. A database error closes the
   socket and the event webhook carries on from what was kept; if even that
@@ -217,8 +250,8 @@ the same moments go to a live conversation instead:
 - Logs carry timings only (time to Claude's first words, the voice's first
   audio, why a call closed), never what was said.
 - Code: `lib/phone/live/` (`session.ts` the conversation, `deepgram.ts`,
-  `elevenlabs.ts`, `claude-live.ts`, `frames.ts` audio for Vonage, `socket.ts`
-  the route's checks), `app/api/webhooks/vonage/live/route.ts`, and
+  `elevenlabs.ts`, `claude-live.ts`, `lookups.ts` what can be checked on the
+  call, `frames.ts` audio for Vonage, `socket.ts` the route's checks), `app/api/webhooks/vonage/live/route.ts`, and
   `handleLiveEvent` / `liveRecord` in `flow.ts`. The site's proxy leaves the
   socket path alone.
 
@@ -302,6 +335,7 @@ URL are signed by us (`sig`), and a URL changed in any way gets 401.
 | `DEEPGRAM_API_KEY` | Deepgram key: with the ElevenLabs and Claude keys, the live receptionist |
 | `ELEVENLABS_API_KEY` | ElevenLabs key (Text to Speech access): the live receptionist's voice |
 | `PHONE_AI_LIVE` | `off` keeps the turn-based receptionist while the keys stay |
+| `PHONE_AI_SPEED` | `standard` turns off Claude's fast mode on live calls (fast costs twice as much per token) |
 | `PHONE_VOICE_ID`, `PHONE_VOICE_MODEL` | Another ElevenLabs voice or model (default George, `eleven_flash_v2_5`) |
 
 Without the first four the system is off: webhooks answer 503 and the panel page says
