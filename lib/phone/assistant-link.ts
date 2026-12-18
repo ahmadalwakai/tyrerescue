@@ -47,8 +47,8 @@ async function filingAdmin(): Promise<string | null> {
   return row ? String(row.id) : null;
 }
 
-/** What the assistant writes first in its bookings' notes: only those are ever sent again. */
-const NOTES_START = 'Phone call. Virtual assistant:';
+/** What the assistant and the AI receptionist write first in their bookings' notes: only those are ever sent again. */
+const NOTES_STARTS = ['Phone call. Virtual assistant:', 'Phone call. AI receptionist:'] as const;
 
 /**
  * A link the assistant texted this number in the last two hours that has not
@@ -64,7 +64,7 @@ async function reuseOpenLink(national: string, international: string, name: stri
     WHERE id = (
       SELECT id FROM quick_bookings
       WHERE regexp_replace(customer_phone, '[^0-9]', '', 'g') IN (${national}, ${international})
-        AND notes LIKE ${`${NOTES_START}%`} AND service_type = 'fit'
+        AND (notes LIKE ${`${NOTES_STARTS[0]}%`} OR notes LIKE ${`${NOTES_STARTS[1]}%`}) AND service_type = 'fit'
         AND status = 'pending_location' AND location_link_token IS NOT NULL
         AND COALESCE(location_link_used, FALSE) = FALSE
         AND location_link_expiry > now()

@@ -37,6 +37,7 @@
     "admin:create": "dotenv -e .env.local -- tsx scripts/admin-user.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.22.0",
     "@chakra-ui/react": "^3.34.0",
     "@emotion/react": "^11.14.0",
     "@neondatabase/serverless": "^1.0.2",

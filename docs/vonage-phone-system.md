@@ -114,6 +114,39 @@ the text went ("Text not sent: call them back" otherwise).
   keeps its notes in the voicemail transcript columns, so it needs no new
   database columns.
 
+## The AI receptionist (phase 2)
+
+With `ANTHROPIC_API_KEY` set, Claude takes the assistant's place: the same
+moments (the hidden key 9 in `test`, unanswered emergencies from mobiles in
+`on`), but a real conversation instead of two fixed questions. It greets the
+caller as Tyre Rescue's AI receptionist, listens, and decides each reply itself:
+what happened, which tyre, the size if they know it, roughly where, their name.
+It answers simple questions about the service from facts in its prompt
+(`lib/phone/receptionist.ts`). Then it ends the call and the same location link
+is texted, with a one-line summary for the team in the push and the booking's
+notes.
+
+- It never gives a price, a discount or an arrival time, never says a fitter is
+  on the way, and stops a caller reading out card details: payment is only on
+  the link page. It says it is an AI if asked, and tells a caller on a motorway
+  to wait behind the barrier and ring 999 if anyone is in danger.
+- Each turn is one Claude call (`claude-opus-5-5`, low effort, structured reply,
+  7 s limit, server-side fallback if it declines). Claude slow or down: the
+  caller hears the goodbye and still gets the link. Eight turns at most.
+- The whole conversation is kept on the call (`Caller:` / `AI:` lines, then a
+  `Summary:` line), so the apps show it under the call as it happens.
+- A turn Vonage sends twice gets the same reply: each answer carries its signed
+  turn number, and a turn is only added to the conversation as it was read.
+- Silence: asked again once, then voicemail (nothing said yet) or the link (they
+  had said what happened). A caller who hangs up after saying anything still
+  gets the link.
+- `PHONE_AI=off` brings the scripted assistant back without removing the key.
+  `PHONE_AI_MODEL` picks another model.
+- The receptionist speaks with Vonage's premium voice (a chargeable feature).
+- Code: `lib/phone/receptionist.ts` (prompt, conversation, summary),
+  `receptionist-claude.ts` (the Claude call), the `ai-*` steps in `flow.ts` and
+  `ncco.ts`.
+
 ## The iPhones (Assisted Chat)
 
 - Signing in to Assisted Chat registers the iPhone's VoIP token
@@ -188,6 +221,9 @@ URL are signed by us (`sig`), and a URL changed in any way gets 401.
 | `PHONE_APNS_KEY_ID`, `PHONE_APNS_TEAM_ID`, `PHONE_APNS_PRIVATE_KEY` | Only if the customer app's APNs key cannot be used (see above) |
 | `PHONE_RING_SECONDS` | Seconds before voicemail, 10–40 (default 25) |
 | `PHONE_ASSISTANT` | The virtual assistant: `off`, `test` (default: only the hidden menu key 9) or `on` |
+| `ANTHROPIC_API_KEY` | Claude API key (Claude Console): switches the AI receptionist on in the assistant's place |
+| `PHONE_AI` | `off` brings back the scripted assistant while the key stays |
+| `PHONE_AI_MODEL` | Another Claude model for the receptionist (default `claude-opus-5-5`) |
 
 Without the first four the system is off: webhooks answer 503 and the panel page says
 "not set up yet". `VONAGE_API_KEY`/`VONAGE_API_SECRET` are only used by the set-up script.

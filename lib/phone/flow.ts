@@ -7,9 +7,16 @@ import { PANEL_USER, formatUkNumber, isDiallableUkNumber, isVonageApiUrl, normal
 import {
   ASSISTANT_STEPS, ASSISTANT_TEST_KEY, assistantGoodbyeNcco, assistantNameNcco, assistantProblemAgainNcco, assistantStartNcco,
   type AssistantStep,
+  RECEPTIONIST_STEPS, receptionistAgainNcco, receptionistGoodbyeNcco, receptionistReplyNcco, receptionistStartNcco,
+  type ReceptionistStep,
   DEPARTMENT_LABELS, MENU_WAIT_SECONDS, agentJoinNcco, alreadyTakenNcco, callIdFromConversationName, callOverNcco, callerWaitNcco, dialOutNcco,
   menuDepartment, menuNcco, mobileWhisperNcco, rejectedDialNcco, voicemailNcco, type Department, type Ncco,
 } from './ncco';
+import {
+  RECEPTIONIST_FALLBACK_GOODBYE, RECEPTIONIST_HEADER, RECEPTIONIST_MAX_CALLER_TURNS, callerTurnCount, cleanName, closingWords,
+  isReceptionistTranscript, hungUpSummary, lastReceptionistWords, oneLine, parseTranscript, receptionistSummary, replyToCallerTurn,
+  transcriptLine, RECEPTIONIST_AGAIN, type ReceptionistTurn, type ReceptionistBrain, type ReceptionistReply,
+} from './receptionist';
 import * as store from './store';
 import { isGoneLeg, isRejected, type VoiceApi } from './vonage-api';
 import type { VoipPusher } from './voip-push';
@@ -32,6 +39,8 @@ export interface FlowDeps {
   voip?: VoipPusher | null;
   /** Texts a caller the location link for the virtual assistant; missing: the text is never sent. */
   assistantLink?: AssistantLinkSender;
+  /** The AI receptionist's replies (Claude); missing: the scripted virtual assistant answers instead. */
+  receptionist?: ReceptionistBrain;
 }
 
 function wait(deps: FlowDeps, ms: number): Promise<void> {
@@ -154,11 +163,11 @@ async function menuChoice(deps: FlowDeps, callId: string, again: boolean, body: 
     const call = await store.findCall(callId);
     if (call && !call.ended && call.direction === 'inbound' && assistantTestAllowed(deps.config, call.from)) {
       // Only while nothing has rung (a late 9 after a key that put them through does nothing).
-      if (await store.startAssistantFromMenu(callId)) return assistantStartNcco(deps.config, callId);
+      if (await store.startAssistantFromMenu(callId)) return assistantOpeningNcco(deps, callId);
       // Vonage repeating the key press: the same first question, unless it has moved on.
       const now = await store.findCall(callId);
       return now && now.status === 'voicemail' && !now.rang && !now.ended && now.assistant === null
-        ? assistantStartNcco(deps.config, callId) : [];
+        ? assistantOpeningNcco(deps, callId) : [];
     }
   }
   const department = menuDepartment(digits);
@@ -381,6 +390,10 @@ export async function handleInput(deps: FlowDeps, query: Query, body: Body): Pro
   if (query.mode === 'menu' || query.mode === 'menu-again') return menuChoice(deps, callId, query.mode === 'menu-again', body);
   // The caller answering the virtual assistant.
   if (ASSISTANT_STEPS.includes(query.mode as AssistantStep)) return assistantStep(deps, callId, query.mode as AssistantStep, body);
+  // The caller talking with the AI receptionist.
+  if (RECEPTIONIST_STEPS.includes(query.mode as ReceptionistStep)) {
+    return receptionistStep(deps, callId, query.mode as ReceptionistStep, Number(query.turn), body);
+  }
   const staffId = query.staff ?? '';
   const member = deps.config.staff.find((item) => item.id === staffId);
   const dtmf = (body.dtmf && typeof body.dtmf === 'object' ? body.dtmf : {}) as Body;
@@ -508,7 +521,8 @@ async function sendToVoicemailIfUnanswered(deps: FlowDeps, callId: string): Prom
 
 async function startVoicemail(deps: FlowDeps, callId: string, voicemail: store.VoicemailStart): Promise<void> {
   const moved = await moveToVoicemail(deps, callId, voicemail.callerLegUuid, assistantTakesUnanswered(deps.config, voicemail));
-  const where = moved === 'assistant' ? ', the virtual assistant is taking it' : moved === 'voicemail' ? ', sent to voicemail' : '';
+  const taker = deps.receptionist ? 'the AI receptionist' : 'the virtual assistant';
+  const where = moved === 'assistant' ? `, ${taker} is taking it` : moved === 'voicemail' ? ', sent to voicemail' : '';
   await deps.push({
     kind: 'phone_missed',
     title: 'Missed call',
@@ -528,7 +542,7 @@ async function moveToVoicemail(
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     // The last try is plain voicemail: Vonage may be refusing the assistant's steps.
     const toAssistant = assistant && attempt < attempts;
-    const steps = toAssistant ? assistantStartNcco(deps.config, callId) : voicemailNcco(deps.config, callId);
+    const steps = toAssistant ? assistantOpeningNcco(deps, callId) : voicemailNcco(deps.config, callId);
     try {
       await deps.api.transfer(callerLegUuid, steps);
       return toAssistant ? 'assistant' : 'voicemail';
@@ -586,13 +600,21 @@ async function finishAndText(deps: FlowDeps, callId: string): Promise<boolean> {
   return done !== null;
 }
 
-/** Texts the caller the location link, notes whether it went, and tells the iPhones. */
-async function sendAssistantLink(deps: FlowDeps, callId: string, finished: store.AssistantFinish, name: string | null): Promise<void> {
+/**
+ * Texts the caller the location link, notes whether it went, and tells the
+ * iPhones. For the AI receptionist, `summary` is what the team needs (its
+ * whole conversation stays on the call); without one, the caller hung up.
+ */
+async function sendAssistantLink(
+  deps: FlowDeps, callId: string, finished: store.AssistantFinish, name: string | null, summary?: string,
+): Promise<void> {
+  const ai = isReceptionistTranscript(finished.notes);
+  const notes = ai ? `AI receptionist: ${summary ?? hungUpSummary(finished.notes)}` : finished.notes;
   const phone = normaliseUkNumber(finished.from);
   let texted = false;
   if (phone && deps.assistantLink) {
     try {
-      texted = (await deps.assistantLink({ callId, phone, name, notes: finished.notes })).ok;
+      texted = (await deps.assistantLink({ callId, phone, name, notes })).ok;
     } catch (error) {
       logFailure('texting the location link', error);
     }
@@ -600,10 +622,143 @@ async function sendAssistantLink(deps: FlowDeps, callId: string, finished: store
   await store.noteAssistantText(callId, texted);
   await deps.push({
     kind: 'phone_voicemail',
-    title: `Virtual assistant: ${callerLabel(finished.from)}`,
-    body: `${finished.notes.replace(/^Virtual assistant: /, '')} ${texted ? 'Location link texted.' : 'Text not sent: call them back.'}`,
+    title: `${ai ? 'AI receptionist' : 'Virtual assistant'}: ${callerLabel(finished.from)}`,
+    body: `${notes.replace(/^(Virtual assistant|AI receptionist): /, '')} ${texted ? 'Location link texted.' : 'Text not sent: call them back.'}`,
     data: { callId },
   });
+}
+
+// ---------------------------------------------------------------------------
+// The AI receptionist (receptionist.ts): Claude talks with the caller nobody
+// could answer, then the location link is texted as with the virtual assistant.
+
+/** The first words when the assistant takes a call: the AI receptionist when Claude is set up. */
+function assistantOpeningNcco(deps: FlowDeps, callId: string): Ncco {
+  return deps.receptionist ? receptionistStartNcco(deps.config, callId) : assistantStartNcco(deps.config, callId);
+}
+
+/** How long a repeat of a turn waits for the first copy's reply. */
+const RECEPTIONIST_REPEAT_WAIT_MS = 6_000;
+
+/**
+ * One turn of the caller talking with the AI receptionist: what they said is
+ * kept, Claude replies, and either the caller is listened to again or the call
+ * ends (the link texted). A turn Vonage sends twice gets the same reply.
+ */
+async function receptionistStep(deps: FlowDeps, callId: string, step: ReceptionistStep, turn: number, body: Body): Promise<Ncco> {
+  const { config } = deps;
+  // Not refused once the caller has hung up: what they said before going still
+  // reaches us, and the link still goes.
+  const call = await store.findCall(callId);
+  if (!call || call.direction !== 'inbound' || call.status !== 'voicemail') return [];
+  if (!Number.isInteger(turn) || turn < 1 || turn > RECEPTIONIST_MAX_CALLER_TURNS) return [];
+  const state = await store.receptionistState(callId);
+  if (!state) return [];
+  // Someone else's notes (a real voicemail, the scripted assistant): not ours to add to.
+  if (state.transcript !== null && !isReceptionistTranscript(state.transcript)) return [];
+  const turns = parseTranscript(state.transcript);
+  // Wrapped up already (a late repeat): the same last words.
+  if (state.status === 'assistant-sent') {
+    const last = lastReceptionistWords(turns);
+    return last ? receptionistGoodbyeNcco(last) : [];
+  }
+  if (state.status !== null && state.status !== 'assistant') return [];
+
+  const callerTurns = callerTurnCount(turns);
+  // Vonage repeating a turn that has been answered.
+  if (turn <= callerTurns) return repeatedTurn(deps, callId, turn);
+  if (turn !== callerTurns + 1) return [];
+
+  const heard = heardSpeech(body);
+  if (!heard) {
+    // Nothing heard: asked again once, then a message after the tone, or the
+    // link if they had already said what happened.
+    if (step === 'ai-turn') return receptionistAgainNcco(config, callId, turn);
+    if (callerTurns === 0) return voicemailNcco(config, callId);
+    return finishReceptionist(deps, callId, fallbackReply(turns));
+  }
+
+  const added = `${state.transcript === null ? RECEPTIONIST_HEADER : ''}${transcriptLine({ role: 'caller', text: heard })}`;
+  const saved = await store.appendReceptionistLines(callId, state.transcript, added);
+  // Another copy of this webhook got there first: its reply.
+  if (!saved) return repeatedTurn(deps, callId, turn);
+  // The caller hung up before this reached us: the link still goes.
+  if (saved.ended) {
+    await finishAndText(deps, callId);
+    return [];
+  }
+
+  const conversation: ReceptionistTurn[] = [...turns, { role: 'caller', text: oneLine(heard) }];
+  let reply: ReceptionistReply;
+  try {
+    if (!deps.receptionist) throw new Error('the AI receptionist is switched off');
+    reply = await deps.receptionist(conversation);
+  } catch (error) {
+    // Claude slow or down: the caller still gets the link, rather than dead air.
+    logFailure('asking the AI receptionist', error);
+    reply = fallbackReply(conversation);
+  }
+  // Time's up: the link and goodbye, whatever was next.
+  if (reply.action === 'listen' && turn >= RECEPTIONIST_MAX_CALLER_TURNS) {
+    reply = { ...reply, action: 'finish', sendLink: true, say: RECEPTIONIST_FALLBACK_GOODBYE };
+  }
+  if (reply.action === 'finish') return finishReceptionist(deps, callId, reply);
+
+  const say = oneLine(reply.say) || RECEPTIONIST_AGAIN;
+  await store.appendReceptionistLines(callId, saved.transcript, transcriptLine({ role: 'receptionist', text: say }));
+  return receptionistReplyNcco(config, callId, turn + 1, say);
+}
+
+/** A turn already taken: the reply it got, waiting a little if it is still being worked out. */
+async function repeatedTurn(deps: FlowDeps, callId: string, turn: number): Promise<Ncco> {
+  for (let waited = 0; ; waited += 1_000) {
+    const state = await store.receptionistState(callId);
+    if (!state || state.ended) return [];
+    const turns = parseTranscript(state.transcript);
+    if (state.status === 'assistant-sent') {
+      const last = lastReceptionistWords(turns);
+      return last ? receptionistGoodbyeNcco(last) : [];
+    }
+    const reply = replyToCallerTurn(turns, turn);
+    if (reply) return receptionistReplyNcco(deps.config, callId, turn + 1, reply);
+    // Never dead air: asked to say it again.
+    if (waited >= RECEPTIONIST_REPEAT_WAIT_MS) return receptionistAgainNcco(deps.config, callId, turn + 1);
+    await wait(deps, 1_000);
+  }
+}
+
+/** The end without Claude: the link, with what the caller said first as the problem. */
+function fallbackReply(turns: ReceptionistTurn[]): ReceptionistReply {
+  const first = turns.find((turn) => turn.role === 'caller');
+  return {
+    say: RECEPTIONIST_FALLBACK_GOODBYE, action: 'finish', sendLink: true, callBack: false,
+    name: null, problem: first ? first.text : null, tyreSize: null, location: null,
+  };
+}
+
+/** The last words: kept with the summary, the link texted if asked for, the iPhones told either way. */
+async function finishReceptionist(deps: FlowDeps, callId: string, reply: ReceptionistReply): Promise<Ncco> {
+  const words = closingWords(reply);
+  const summary = receptionistSummary(reply);
+  const finished = await store.finishAssistantWith(
+    callId, `${transcriptLine({ role: 'receptionist', text: words })}\nSummary: ${summary}`,
+  );
+  // Wrapped up by another webhook or the hang-up already: the goodbye all the same.
+  if (!finished) return receptionistGoodbyeNcco(words);
+  const name = cleanName(reply.name);
+  if (reply.sendLink) {
+    deps.defer(() => sendAssistantLink(deps, callId, finished, name, summary));
+  } else {
+    deps.defer(async () => {
+      await deps.push({
+        kind: 'phone_voicemail',
+        title: `AI receptionist: ${callerLabel(finished.from)}`,
+        body: `${summary} No link sent.`,
+        data: { callId },
+      });
+    });
+  }
+  return receptionistGoodbyeNcco(words);
 }
 
 /** Ends the customer's leg when nobody of ours is left on an answered call. */

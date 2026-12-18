@@ -1,4 +1,5 @@
 import { formatUkNumber, normaliseUkNumber, webhookUrl, type PhoneConfig } from './config';
+import { RECEPTIONIST_AGAIN, RECEPTIONIST_GREETING } from './receptionist';
 
 /**
  * Call scripts. An NCCO is the list of steps Vonage runs on a leg: speak,
@@ -281,6 +282,57 @@ export function assistantGoodbyeNcco(name: string | null): Ncco {
       + 'and our team will confirm your price on that page. Goodbye.',
     ...VOICE,
   }];
+}
+
+// ---------------------------------------------------------------------------
+// The AI receptionist: the same place in the call as the virtual assistant,
+// but Claude decides what to say each turn (receptionist.ts). Each answer
+// carries its turn number, so a webhook Vonage sends twice gets the same reply.
+
+export type ReceptionistStep = 'ai-turn' | 'ai-again';
+export const RECEPTIONIST_STEPS: readonly ReceptionistStep[] = ['ai-turn', 'ai-again'];
+
+/** The premium (more natural) version of the same voice, where Vonage has one. */
+const RECEPTIONIST_VOICE = { ...VOICE, premium: true } as const;
+
+function receptionistListen(config: PhoneConfig, callId: string, step: ReceptionistStep, turn: number, text: string): Ncco {
+  return [
+    { action: 'talk', text, bargeIn: true, ...RECEPTIONIST_VOICE },
+    {
+      action: 'input',
+      type: ['speech'],
+      speech: {
+        language: 'en-GB',
+        // Room for a pause mid-sentence ("my name is... Sam") before it counts as done.
+        endOnSilence: 1.5,
+        startTimeout: 8,
+        maxDuration: 40,
+        context: PROBLEM_HINTS,
+      },
+      eventUrl: [webhookUrl(config, 'input', { call: callId, mode: step, turn: String(turn) })],
+      eventMethod: 'POST',
+    },
+  ];
+}
+
+/** The caller nobody could answer, first. */
+export function receptionistStartNcco(config: PhoneConfig, callId: string): Ncco {
+  return receptionistListen(config, callId, 'ai-turn', 1, RECEPTIONIST_GREETING);
+}
+
+/** Nothing heard: asked again once for this turn. */
+export function receptionistAgainNcco(config: PhoneConfig, callId: string, turn: number): Ncco {
+  return receptionistListen(config, callId, 'ai-again', turn, RECEPTIONIST_AGAIN);
+}
+
+/** Claude's reply, then the caller's next turn. */
+export function receptionistReplyNcco(config: PhoneConfig, callId: string, turn: number, text: string): Ncco {
+  return receptionistListen(config, callId, 'ai-turn', turn, text);
+}
+
+/** The last words; the call ends after them. */
+export function receptionistGoodbyeNcco(text: string): Ncco {
+  return [{ action: 'talk', text, ...RECEPTIONIST_VOICE }];
 }
 
 /** Said to a customer we call, when they answer and before they hear us (a static NCCO). */

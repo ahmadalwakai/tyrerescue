@@ -166,7 +166,7 @@ export function getPhoneConfig(env: NodeJS.ProcessEnv = process.env): PhoneConfi
  * The query keys our webhooks act on. Vonage's signature covers the body only,
  * so we sign these ourselves when we hand Vonage a webhook URL.
  */
-const SIGNED_QUERY_KEYS = ['call', 'kind', 'mode', 'slot', 'staff'] as const;
+const SIGNED_QUERY_KEYS = ['call', 'kind', 'mode', 'slot', 'staff', 'turn'] as const;
 type SignedQuery = Partial<Record<(typeof SIGNED_QUERY_KEYS)[number], string>>;
 
 function querySignature(secret: string, hook: string, query: Record<string, string | undefined>): string {

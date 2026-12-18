@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { RECORDING_KEPT_DAYS, isDepartment, type Department } from './ncco';
+import { RECEPTIONIST_HEADER } from './receptionist';
 
 /** Storage for the phone system: scripts/vonage-phone-calls.sql. */
 
@@ -366,7 +367,11 @@ export interface AssistantFinish {
 
 /** The caller has given their name: exactly one webhook wins and texts the link. */
 export async function finishAssistant(callId: string, name: string | null): Promise<AssistantFinish | null> {
-  const added = name ? ` Name: ${name}.` : '';
+  return finishAssistantWith(callId, name ? ` Name: ${name}.` : '');
+}
+
+/** Wraps up the assistant or the AI receptionist, adding `added` to what is kept: exactly one webhook wins. */
+export async function finishAssistantWith(callId: string, added: string): Promise<AssistantFinish | null> {
   const [row] = await rows<{ from_number: string | null; department: string | null; voicemail_transcript: string }>(sql`
     UPDATE phone_calls SET voicemail_transcript = voicemail_transcript || ${added},
       voicemail_transcript_status = 'assistant-sent', updated_at = clock_timestamp()
@@ -383,8 +388,37 @@ export async function noteAssistantText(callId: string, texted: boolean): Promis
   const added = texted ? ' Location link texted.' : ' Text not sent: call them back.';
   await db.execute(sql`
     UPDATE phone_calls SET voicemail_transcript = voicemail_transcript || ${added}, updated_at = clock_timestamp()
-    WHERE id = ${callId}::uuid AND voicemail_transcript LIKE 'Virtual assistant:%'
+    WHERE id = ${callId}::uuid
+      AND (voicemail_transcript LIKE 'Virtual assistant:%' OR voicemail_transcript LIKE ${`${RECEPTIONIST_HEADER}%`})
   `);
+}
+
+/** The AI receptionist's conversation so far, and where it stands. */
+export async function receptionistState(callId: string): Promise<{ transcript: string | null; status: string | null; ended: boolean } | null> {
+  const [row] = await rows<{ voicemail_transcript: string | null; voicemail_transcript_status: string | null; ended: boolean }>(sql`
+    SELECT voicemail_transcript, voicemail_transcript_status, ended_at IS NOT NULL AS ended
+    FROM phone_calls WHERE id = ${callId}::uuid
+  `);
+  return row ? { transcript: row.voicemail_transcript, status: row.voicemail_transcript_status, ended: row.ended === true } : null;
+}
+
+/**
+ * Adds turns to the AI receptionist's conversation, only if it is still as
+ * `expected` (null before the first): a webhook Vonage sent twice adds nothing.
+ * Never over a real voicemail, and not once the call is wrapped up.
+ */
+export async function appendReceptionistLines(
+  callId: string, expected: string | null, added: string,
+): Promise<{ ended: boolean; transcript: string } | null> {
+  const [row] = await rows<{ ended: boolean; voicemail_transcript: string }>(sql`
+    UPDATE phone_calls SET voicemail_transcript = COALESCE(voicemail_transcript, '') || ${added},
+      voicemail_transcript_status = 'assistant', updated_at = clock_timestamp()
+    WHERE id = ${callId}::uuid AND direction = 'inbound' AND status = 'voicemail' AND voicemail_recording_url IS NULL
+      AND (voicemail_transcript_status IS NULL OR voicemail_transcript_status = 'assistant')
+      AND voicemail_transcript IS NOT DISTINCT FROM ${expected}::text
+    RETURNING ended_at IS NOT NULL AS ended, voicemail_transcript
+  `);
+  return row ? { ended: row.ended === true, transcript: row.voicemail_transcript } : null;
 }
 
 export interface CallRef {
