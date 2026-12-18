@@ -397,6 +397,34 @@ the same moments go to a live conversation instead:
 Test page: **Admin → Phone → Test page** (`/admin/phone/test`, admins only): the number to
 ring, what is ready and what is not, and a "Ring my iPhone" button.
 
+## WhatsApp (Messages API)
+
+Since 18 Dec 2026 0131 287 7618 is also a WhatsApp Business number ("Tyre Rescue",
+Meta business portfolio "Tyre Rescue", linked to Vonage on the master API key). Calls to
+the number are not affected. Messages do not reach a WhatsApp app on a phone: Vonage
+passes each one to our website, and staff read and answer them in Assisted Chat.
+
+- A customer writes: Vonage posts it to `/api/webhooks/vonage/messages/inbound` (signed
+  like the voice webhooks: HS256 JWT with the account signature secret over the body).
+  We keep it once (`whatsapp_messages`, keyed on Vonage's `message_uuid`; Vonage sends
+  again after any error, so a second copy is ignored) and push "WhatsApp from <name>" to
+  the staff iPhones (`whatsapp_message`, with the customer's number).
+- Text, photos (and stickers), voice notes, videos, files, locations, button replies and
+  reactions are kept. Photos and files come from Vonage through
+  `/api/mobile/admin/phone/whatsapp/media/<id>` (only Vonage hosts, with our application JWT).
+- Staff reply from the app (`POST /api/mobile/admin/phone/whatsapp/<number>`): saved
+  first, then sent from our number with our row id as `client_ref`. WhatsApp only takes a
+  free message within 24 hours of the customer's last one; outside that we refuse (409)
+  rather than send, as it takes an approved template, which we do not send yet.
+- What happened to a reply comes to `/api/webhooks/vonage/messages/status` and only moves
+  it forward (submitted, delivered, read; rejected or undeliverable last). If Vonage did
+  not answer when we sent, the reply shows "may not have gone" until Vonage says otherwise.
+- Opening a customer's messages in the app marks what they sent as read for everyone.
+
+Set-up in the Vonage dashboard (the owner's yes): the application gets the Messages
+capability (inbound and status URLs above, webhook version v1), and the WhatsApp number
+is linked to the application (Messaging → External accounts → Link to an application).
+
 ## Code
 
 | Path | What |
@@ -405,6 +433,9 @@ ring, what is ready and what is not, and a "Ring my iPhone" button.
 | `scripts/vonage-phone-app.sql` | Table `phone_app_devices`, leg kind `app` (additive, repeatable) |
 | `scripts/vonage-phone-menu.sql` | Columns `phone_calls.department` and `rang_at` for the menu (additive, repeatable) |
 | `scripts/vonage-phone-recording.sql` | Columns `phone_calls.call_recording_url`, `_seconds`, `_at` for call recordings (additive, repeatable) |
+| `scripts/vonage-whatsapp.sql` | Table `whatsapp_messages` (additive, repeatable) |
+| `lib/phone/whatsapp.ts`, `lib/phone/whatsapp-webhook.ts`, `app/api/webhooks/vonage/messages/[hook]` | WhatsApp: reading Vonage's webhooks, keeping messages, sending replies |
+| `app/api/mobile/admin/phone/whatsapp/*` | The app's WhatsApp API: inbox, a customer's messages and replies, photos and files |
 | `public/phone/recording-notice.json` | What a customer we call hears when they answer (the connect's `onAnswer`) |
 | `lib/phone/voip-push.ts` | VoIP pushes to the iPhones (APNs over HTTP/2) |
 | `app/api/mobile/admin/phone/line/*` | The app's API: device, session, status, test ring, calls, voicemail audio (`calls/<id>/voicemail`, in the byte ranges the iPhone player asks for) |
@@ -473,6 +504,10 @@ Without the first four the system is off: webhooks answer 503 and the panel page
    working either way. Then one test call each way: an answered inbound call, a call we
    place to a mobile that answers, and one to a number that is busy or switched off
    (what the one calling hears: our ringing tone, not the network's busy tone).
+
+10. WhatsApp: run `scripts/vonage-whatsapp.sql`, deploy, then give the application the
+    Messages capability and link the WhatsApp number to it (above). Test: write to the
+    number from a phone, see the push and the message in the app, and reply.
 
 0333 015 2519 stays on bOnline until the owner decides to port it (Vonage dashboard →
 Numbers → Port your numbers) or to advertise the 0131 number.

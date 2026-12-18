@@ -30,7 +30,8 @@ export type AdminOpsPushKind =
   | 'location_shared' | 'customer_tyre_size' | 'customer_paying' | 'customer_needs_price'
   | 'payment_needs_review' | 'job_completed_unpaid'
   | 'price_needs_confirm' | 'price_confirm_reminder'
-  | 'phone_missed' | 'phone_voicemail';
+  | 'phone_missed' | 'phone_voicemail'
+  | 'whatsapp_message';
 
 /** An alert kind with a sound of its own, so staff know what it is without looking. */
 const KIND_SOUNDS: Partial<Record<AdminOpsPushKind, string>> = {
