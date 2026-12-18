@@ -57,6 +57,10 @@ interface Harness {
   rings: { tokens: string[]; payload: VoipPayload }[];
   /** iPhone tokens Apple says are dead. */
   deadTokens: Set<string>;
+  /** Vonage's conversations, by id: their names. */
+  conversations: Map<string, string>;
+  /** Asking Vonage for a conversation fails (Vonage down). */
+  conversationsDown: { value: boolean };
 }
 
 function harness(): Harness {
@@ -68,6 +72,8 @@ function harness(): Harness {
   const failFor = new Set<string>();
   const unclear = new Set<string>();
   const goneLegs = new Set<string>();
+  const conversations = new Map<string, string>();
+  const conversationsDown = { value: false };
   const rings: { tokens: string[]; payload: VoipPayload }[] = [];
   const deadTokens = new Set<string>();
   let counter = 0;
@@ -97,6 +103,10 @@ function harness(): Harness {
       return new Response(JSON.stringify({ channels: [{ transcript: [{ sentence: 'Hi, flat tyre on the M8.' }, { sentence: 'Call me back.' }] }] }));
     },
     async ensureUser() { /* not used by the flow */ },
+    async conversationName(uuid) {
+      if (conversationsDown.value) throw new VonageApiError(503, 'read conversation');
+      return conversations.get(uuid) ?? null;
+    },
   };
   return {
     deps: {
@@ -117,7 +127,7 @@ function harness(): Harness {
         },
       },
     },
-    created, hungUp, transfers, pushes, failFor, unclear, goneLegs, rings, deadTokens,
+    created, hungUp, transfers, pushes, failFor, unclear, goneLegs, rings, deadTokens, conversations, conversationsDown,
     get transferErrors() { return h.transferErrors; },
     get transferTries() { return h.transferTries; },
     flush: async () => { while (pending.length) await pending.shift()!(); },
@@ -1147,5 +1157,60 @@ describe('call recordings', () => {
     const h = harness();
     await handleRecording(h.deps, { call: '00000000-0000-4000-8000-000000000000', kind: 'call' }, rec('stray', 10));
     expect(await listCalls('all')).toEqual([]);
+  });
+
+  // Live, 18 Dec 2026: Vonage sent a taken call's recording to the application's
+  // event webhook (no query of ours), naming only the conversation.
+  const fromVonage = (name: string, seconds: number, conversation = 'CON-named-1') => ({
+    ...rec(name, seconds), recording_uuid: `rec-${name}`, conversation_uuid: conversation, size: 42465,
+  });
+
+  it('files a taken call\u2019s recording that comes to the event webhook, by its conversation\u2019s name', async () => {
+    const h = harness();
+    const { callId } = await answeredCall(h);
+    h.conversations.set('CON-named-1', `tr-${callId}`);
+    await handleEvent(h.deps, {}, fromVonage('live', 26));
+    expect(await callRecordingUrl(callId)).toBe('https://api-eu-3.vonage.com/v1/files/live');
+    expect((await listCalls('answered'))[0]).toMatchObject({ id: callId, hasRecording: true, recordingSeconds: 26, hasVoicemail: false });
+    // Not a voicemail, and nothing else about the call changes.
+    expect(await voicemailRecordingUrl(callId)).toBeNull();
+    expect(h.pushes.filter((push) => push.kind === 'phone_voicemail')).toHaveLength(0);
+    expect(h.hungUp).not.toContain('caller-1');
+  });
+
+  it('also files it when it comes on a leg\u2019s own event link', async () => {
+    const h = harness();
+    const { callId } = await answeredCall(h);
+    h.conversations.set('CON-named-1', `tr-${callId}`);
+    await handleEvent(h.deps, query(h.created[0].event_url[0]), fromVonage('leg-link', 40));
+    expect(await callRecordingUrl(callId)).toBe('https://api-eu-3.vonage.com/v1/files/leg-link');
+  });
+
+  it('files nothing for a conversation that is not one of our calls', async () => {
+    const h = harness();
+    const { callId } = await answeredCall(h);
+    // Unknown to Vonage, named otherwise, or named after a call we do not have.
+    await handleEvent(h.deps, {}, fromVonage('unknown', 20, 'CON-gone'));
+    h.conversations.set('CON-other', 'some-other-room');
+    await handleEvent(h.deps, {}, fromVonage('other', 20, 'CON-other'));
+    h.conversations.set('CON-stray', 'tr-00000000-0000-4000-8000-000000000000');
+    await handleEvent(h.deps, {}, fromVonage('stray', 20, 'CON-stray'));
+    // No conversation named, or a file that is not Vonage's.
+    h.conversations.set('CON-named-1', `tr-${callId}`);
+    await handleEvent(h.deps, {}, { ...fromVonage('no-conversation', 20), conversation_uuid: undefined });
+    await handleEvent(h.deps, {}, { ...fromVonage('elsewhere', 20), recording_url: 'https://files.example.com/v1/files/x' });
+    expect(await callRecordingUrl(callId)).toBeNull();
+  });
+
+  it('lets the event webhook fail when Vonage cannot say whose recording it is, so it is sent again', async () => {
+    const h = harness();
+    const { callId } = await answeredCall(h);
+    h.conversations.set('CON-named-1', `tr-${callId}`);
+    h.conversationsDown.value = true;
+    await expect(handleEvent(h.deps, {}, fromVonage('retry', 30))).rejects.toThrow();
+    expect(await callRecordingUrl(callId)).toBeNull();
+    h.conversationsDown.value = false;
+    await handleEvent(h.deps, {}, fromVonage('retry', 30));
+    expect(await callRecordingUrl(callId)).toBe('https://api-eu-3.vonage.com/v1/files/retry');
   });
 });

@@ -51,6 +51,12 @@ export function conversationName(callId: string): string {
   return `tr-${callId}`;
 }
 
+/** Which call a conversation is, from the name we gave it; null for a name that is not ours. */
+export function callIdFromConversationName(name: string | null | undefined): string | null {
+  const match = /^tr-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(name ?? '');
+  return match ? match[1].toLowerCase() : null;
+}
+
 /** "0 7 7 0 0, 9 0 0, 1 2 3": digits a voice reads one by one. */
 export function spokenNumber(e164: string | null | undefined): string {
   const number = normaliseUkNumber(e164);
@@ -123,6 +129,9 @@ function callRecordingWebhook(config: PhoneConfig, callId: string) {
  * others. The one who takes the call starts its recording: a moderated
  * conversation records from when its moderator (startOnEnter) joins, so the
  * customer's wait is not in it. A transfer joins the call already recording.
+ * Vonage sends this recording to the application's event webhook, not to the
+ * eventUrl given here (seen on live calls, 18 Dec 2026): the event webhook
+ * files it by the conversation's name. The eventUrl stays, should Vonage use it.
  */
 export function agentJoinNcco(config: PhoneConfig, callId: string, record: boolean): Ncco {
   return [{

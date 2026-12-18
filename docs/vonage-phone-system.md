@@ -70,9 +70,17 @@ then hang up. Every call is logged with who answered, how long, and what Vonage 
   training and monitoring purposes." (`public/phone/recording-notice.json`, the connect's
   `onAnswer`); until then the one calling hears our UK ringing tone.
 - **Voicemail**: as before (a `record` step after our tone).
-- Vonage reports a call's recording to the `recording` hook with `kind=call` (signed), saved in
-  `call_recording_url`, `call_recording_seconds`, `call_recording_at`
+- A call we place reports its recording to the `recording` hook with `kind=call` (signed). A
+  call we take does not: on live calls (18 Dec 2026) Vonage sent the conversation's recording
+  to the application's `event` hook, ignoring the join's `eventUrl`, with only the
+  conversation's id. The `event` hook asks Vonage for that conversation's name
+  (`GET /v1/conversations/<id>`, `tr-<call id>`) and files it with that call; a name that is
+  not one of our calls is logged as `[phone] recording not filed` and left. Either way it is
+  saved in `call_recording_url`, `call_recording_seconds`, `call_recording_at`
   (`scripts/vonage-phone-recording.sql`). A call nobody answered offers no recording.
+- Should a call's recording go missing, Vonage still has it for 30 days: the conversation's
+  events (`GET /v1/conversations/<id>/events`) end with `audio:record:done`, whose
+  `destination_url` is the file.
 - **Vonage deletes every recording 30 days after it is made**, voicemails included. After that
   the app and the panel show no play button for a call's recording (`RECORDING_KEPT_DAYS`).
   A voicemail's button stays, and playing one that old says it could not be fetched.
@@ -80,7 +88,7 @@ then hang up. Every call is logged with who answered, how long, and what Vonage 
   (`/api/admin/phone/calls/<id>/recording`), streamed from Vonage in the byte ranges the player
   asks for, at most 4 MB an answer (`MAX_AUDIO_CHUNK`): a one-hour call is about 29 MB.
 - A recording or transcript webhook that fails to save answers 503, so Vonage sends it once
-  more (it never retries after 500).
+  more (it never retries after 500). So does the `event` hook for a recording.
 - The old line 0333 015 2519 (bOnline) is not ours to record.
 
 ## The iPhones (Assisted Chat)

@@ -30,6 +30,9 @@ const { privateKey } = generateKeyPairSync('rsa', {
 
 let pg: PGlite;
 const fetchCalls: { url: string; body: unknown; auth: string | null }[] = [];
+/** Vonage's conversations, by id: their names; and the status a lookup gets while Vonage is down. */
+const conversationNames = new Map<string, string>();
+const conversationLookup = { failWith: 0 };
 
 async function signed(hook: string, body: unknown, secret = SECRET, search = '') {
   const raw = JSON.stringify(body);
@@ -63,6 +66,12 @@ beforeAll(async () => {
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const headers = new Headers(init?.headers);
     fetchCalls.push({ url: String(input), body: init?.body ? JSON.parse(String(init.body)) : null, auth: headers.get('authorization') });
+    const conversation = /\/v1\/conversations\/([^/?]+)$/.exec(new URL(String(input)).pathname);
+    if (conversation && (init?.method ?? 'GET') === 'GET') {
+      if (conversationLookup.failWith) return new Response(null, { status: conversationLookup.failWith });
+      const name = conversationNames.get(decodeURIComponent(conversation[1]));
+      return name ? new Response(JSON.stringify({ id: conversation[1], name, state: 'ACTIVE' }), { status: 200 }) : new Response('{}', { status: 404 });
+    }
     return new Response(JSON.stringify({ uuid: `leg-${fetchCalls.length}` }), { status: 201 });
   });
 });
@@ -70,6 +79,8 @@ beforeAll(async () => {
 beforeEach(async () => {
   await pg.exec('DELETE FROM phone_call_legs; DELETE FROM phone_calls;');
   fetchCalls.length = 0;
+  conversationNames.clear();
+  conversationLookup.failWith = 0;
   state.pushes.length = 0;
   state.deferred.length = 0;
 });
@@ -225,6 +236,41 @@ describe('Vonage voice webhooks', () => {
     // Vonage's one retry lands.
     expect((await call(await signed('recording', file, SECRET, recording), 'recording')).status).toBe(204);
     expect((await pg.query('SELECT call_recording_url FROM phone_calls')).rows[0]).toEqual({ call_recording_url: 'https://api-eu.vonage.com/v1/files/retry' });
+  });
+
+  it('files a taken call\u2019s recording that Vonage sends to the event webhook, asking Vonage whose it is', async () => {
+    await callAndPress('3');
+    const panel = fetchCalls.find((item) => (item.body as { to: { type: string }[] }).to[0].type === 'app')!;
+    const legAnswer = new URL((panel.body as { answer_url: string[] }).answer_url[0]);
+    await call(await signed('leg-answer', { uuid: 'leg-1' }, SECRET, legAnswer.search), 'leg-answer');
+    await Promise.all(state.deferred);
+    const { id } = (await pg.query<{ id: string }>('SELECT id FROM phone_calls')).rows[0];
+    conversationNames.set('CON-named', `tr-${id}`);
+    fetchCalls.length = 0;
+    // As it came on 18 Dec 2026: to the application's event webhook, with no query of ours.
+    const file = {
+      recording_url: 'https://api-eu.nexmo.com/v1/files/live', recording_uuid: 'rec-1', conversation_uuid: 'CON-named',
+      start_time: '2026-12-18T01:52:58Z', end_time: '2026-12-18T01:53:08Z', size: 42465,
+    };
+    // Vonage down: 503, so Vonage sends it again; nothing saved yet.
+    conversationLookup.failWith = 500;
+    expect((await call(await signed('event', file), 'event')).status).toBe(503);
+    expect((await pg.query('SELECT call_recording_url FROM phone_calls')).rows[0]).toEqual({ call_recording_url: null });
+    conversationLookup.failWith = 0;
+    expect((await call(await signed('event', file), 'event')).status).toBe(204);
+    expect(fetchCalls.at(-1)).toMatchObject({ url: 'https://api-eu.vonage.com/v1/conversations/CON-named', body: null });
+    expect(fetchCalls.at(-1)!.auth?.startsWith('Bearer ey')).toBe(true);
+    expect((await pg.query('SELECT call_recording_url, call_recording_seconds, voicemail_recording_url FROM phone_calls')).rows[0]).toEqual({
+      call_recording_url: 'https://api-eu.nexmo.com/v1/files/live', call_recording_seconds: 10, voicemail_recording_url: null,
+    });
+    // Unsigned or signed with another secret: refused as before.
+    expect((await call(await signed('event', file, 'wrong-secret'), 'event')).status).toBe(401);
+  });
+
+  it('takes a recording for a conversation that is not ours without filing it', async () => {
+    const file = { recording_url: 'https://api-eu.nexmo.com/v1/files/x', conversation_uuid: 'CON-unknown', start_time: '2026-12-18T01:00:00Z', end_time: '2026-12-18T01:00:10Z' };
+    expect((await call(await signed('event', file), 'event')).status).toBe(204);
+    expect((await pg.query('SELECT count(*)::int AS n FROM phone_calls')).rows[0]).toEqual({ n: 0 });
   });
 
   it('takes events with no reply body', async () => {

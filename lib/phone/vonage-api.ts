@@ -14,6 +14,8 @@ export interface VoiceApi {
   fetchFile(url: string): Promise<Response>;
   /** Creates the Vonage user an app signs in as; one that already exists is fine. */
   ensureUser(name: string, displayName: string): Promise<void>;
+  /** A conversation's name (a call's is tr-<call id>); null when Vonage has no such conversation. */
+  conversationName(conversationUuid: string): Promise<string | null>;
 }
 
 export type CallEndpoint = { type: 'phone'; number: string } | { type: 'app'; user: string };
@@ -100,6 +102,16 @@ export function vonageVoiceApi(config: PhoneConfig): VoiceApi {
       } catch (error) {
         // 409: the user is already there, which is all we wanted.
         if (error instanceof VonageApiError && error.status === 409) return;
+        throw error;
+      }
+    },
+    async conversationName(conversationUuid) {
+      try {
+        const response = await request('read conversation', `/v1/conversations/${encodeURIComponent(conversationUuid)}`, { method: 'GET' });
+        const result = (await response.json()) as { name?: unknown };
+        return typeof result.name === 'string' ? result.name : null;
+      } catch (error) {
+        if (error instanceof VonageApiError && error.status === 404) return null;
         throw error;
       }
     },

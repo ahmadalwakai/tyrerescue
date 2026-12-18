@@ -1,8 +1,8 @@
 import type { AdminOpsPushInput } from '@/lib/notifications/admin-ops-push';
 import { staffUserId } from './auth';
-import { PANEL_USER, formatUkNumber, isDiallableUkNumber, normaliseUkNumber, webhookUrl, type PhoneConfig } from './config';
+import { PANEL_USER, formatUkNumber, isDiallableUkNumber, isVonageApiUrl, normaliseUkNumber, webhookUrl, type PhoneConfig } from './config';
 import {
-  DEPARTMENT_LABELS, MENU_WAIT_SECONDS, agentJoinNcco, alreadyTakenNcco, callOverNcco, callerWaitNcco, dialOutNcco,
+  DEPARTMENT_LABELS, MENU_WAIT_SECONDS, agentJoinNcco, alreadyTakenNcco, callIdFromConversationName, callOverNcco, callerWaitNcco, dialOutNcco,
   menuDepartment, menuNcco, mobileWhisperNcco, rejectedDialNcco, voicemailNcco, type Department, type Ncco,
 } from './ncco';
 import * as store from './store';
@@ -376,6 +376,12 @@ export async function handleInput(deps: FlowDeps, query: Query, body: Body): Pro
 // Call events: legs ringing, answering, ending.
 
 export async function handleEvent(deps: FlowDeps, query: Query, body: Body): Promise<void> {
+  // A taken call's recording: Vonage sends it here, not to the join's eventUrl.
+  const recordingUrl = str(body.recording_url);
+  if (recordingUrl) {
+    await recordingFromEvent(deps, body, recordingUrl);
+    return;
+  }
   const status = str(body.status);
   if (!status) return;
   const uuid = str(body.uuid);
@@ -556,6 +562,25 @@ export async function handleRecording(deps: FlowDeps, query: Query, body: Body):
   const seconds = secondsBetween(body.start_time, body.end_time);
   if (query.kind === 'call') await store.saveCallRecording(call.id, url, seconds);
   else await store.saveVoicemailRecording(call.id, url, seconds);
+}
+
+/**
+ * A recording that came to the event webhook. Its body names only the
+ * conversation, and a taken call's conversation is named after the call
+ * (tr-<call id>): Vonage tells us the name. Any other recording is not ours to file.
+ */
+async function recordingFromEvent(deps: FlowDeps, body: Body, url: string): Promise<void> {
+  const conversationUuid = str(body.conversation_uuid);
+  if (!conversationUuid || !isVonageApiUrl(url)) return;
+  const name = await deps.api.conversationName(conversationUuid);
+  const callId = callIdFromConversationName(name);
+  const call = callId ? await store.findCall(callId) : null;
+  if (!call) {
+    // Ids only: enough to find it again in Vonage, should a call's recording go missing.
+    console.warn('[phone] recording not filed', conversationUuid, name ? 'named' : 'unknown conversation');
+    return;
+  }
+  await store.saveCallRecording(call.id, url, secondsBetween(body.start_time, body.end_time));
 }
 
 /** The sentences of a Vonage transcription file, as one paragraph. */

@@ -81,8 +81,10 @@ export async function handleVonageWebhook(hook: VonageHook, request: Request): P
     if (NCCO_HOOKS.has(hook)) return ncco([]);
     // Vonage sends a recording or a transcript once, and tries again only after 503
     // (or 429/502/504), never after 500: without this a database hiccup loses it.
-    // Saving either twice is harmless (the alert goes once).
+    // Saving either twice is harmless (the alert goes once). A taken call's recording
+    // comes to the event webhook, so a recording there is retried the same way.
     if (hook === 'recording' || hook === 'transcription') return new NextResponse(null, { status: 503 });
+    if (hook === 'event' && typeof body.recording_url === 'string') return new NextResponse(null, { status: 503 });
     return new NextResponse(null, { status: 500 });
   }
 }
