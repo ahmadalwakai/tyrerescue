@@ -1,7 +1,7 @@
 import 'server-only';
 import Anthropic from '@anthropic-ai/sdk';
 import { z } from 'zod';
-import { LIVE_SYSTEM_PROMPT, type ReceptionistTurn } from '../receptionist';
+import { LIVE_SYSTEM_PROMPT, TEAM_CONTACT_NAME, type ReceptionistTurn } from '../receptionist';
 import type { BrainLookups, LiveBrain, LiveNotes } from './session';
 
 /**
@@ -61,8 +61,9 @@ const NotesSchema = z.object({
   problem: z.string().nullable(),
   tyre_size: z.string().nullable(),
   location: z.string().nullable(),
-  // Asked for every time; a reply without it (an older shape) is still read.
+  // Asked for every time; a reply without them (an older shape) is still read.
   hold: z.boolean().optional(),
+  put_through: z.boolean().optional(),
 });
 
 const nullableText = (description: string) => ({ type: ['string', 'null'], description });
@@ -81,8 +82,9 @@ export const CALL_NOTES_TOOL = {
       tyre_size: nullableText('The tyre size if they gave it, or null.'),
       location: nullableText('Roughly where they are, or null.'),
       hold: { type: 'boolean', description: 'True while the caller has gone to check or fetch something (like the tyre size) and you are waiting for them.' },
+      put_through: { type: 'boolean', description: `True once the caller has asked to speak to a person and you have told them you are trying ${TEAM_CONTACT_NAME} for them now.` },
     },
-    required: ['send_link', 'end_call', 'call_back', 'name', 'problem', 'tyre_size', 'location', 'hold'],
+    required: ['send_link', 'end_call', 'call_back', 'name', 'problem', 'tyre_size', 'location', 'hold', 'put_through'],
     additionalProperties: false,
   },
   strict: true,
@@ -163,17 +165,30 @@ export async function runLookup(lookups: BrainLookups | undefined, name: LookupN
 /** The notes Claude gave last, as it gives them, so it can tell whether anything has changed. */
 export function notesSoFar(known: LiveNotes | null): string {
   if (!known) return 'You have not called call_notes yet on this call.';
-  return `Your call notes so far: ${JSON.stringify({
+  const notes = `Your call notes so far: ${JSON.stringify({
     // Never true while the call goes on: so a goodbye is always a change, and comes with the notes.
     end_call: false,
     send_link: known.sendLink,
     call_back: known.callBack,
     hold: known.hold ?? false,
+    put_through: known.putThrough ?? false,
     name: known.name,
     problem: known.problem,
     tyre_size: known.tyreSize,
     location: known.location,
   })}`;
+  return `${notes}${teamCallNews(known.teamCall)}`;
+}
+
+/** Where ringing the team for the caller has got to, as Claude is told it. */
+function teamCallNews(teamCall: LiveNotes['teamCall']): string {
+  if (teamCall === 'ringing') {
+    return `\n${TEAM_CONTACT_NAME} is being rung for the caller now, and hears their details first. If ${TEAM_CONTACT_NAME} picks up, the caller is put straight through; if not, they'll be told. If they talk to you meanwhile, answer briefly.`;
+  }
+  if (teamCall === 'missed') {
+    return `\n${TEAM_CONTACT_NAME} couldn't be reached, and the caller has been told ${TEAM_CONTACT_NAME} will ring them back. Don't try ${TEAM_CONTACT_NAME} again on this call.`;
+  }
+  return '';
 }
 
 /**
@@ -214,6 +229,7 @@ export function notesFromContent(content: ReadonlyArray<{ type: string; name?: s
     tyreSize: notes.tyre_size,
     location: notes.location,
     hold: notes.hold ?? false,
+    putThrough: notes.put_through ?? false,
   };
 }
 

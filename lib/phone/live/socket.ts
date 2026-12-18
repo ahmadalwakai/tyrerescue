@@ -2,7 +2,7 @@ import 'server-only';
 import type { WebSocket, WebSocketData } from '@vercel/functions';
 import { verifyVonageSocket } from '../auth';
 import { isOurWebhookQuery, type PhoneConfig } from '../config';
-import { liveRecord, type FlowDeps } from '../flow';
+import { liveRecord, liveTeam, type FlowDeps } from '../flow';
 import * as store from '../store';
 import { claudeLiveBrain } from './claude-live';
 import { deepgramEars } from './deepgram';
@@ -61,6 +61,7 @@ export function runLiveCall(socket: WebSocket, deps: FlowDeps, callId: string, p
     ...parts,
     record: liveRecord(deps, callId),
     lookups: liveLookups(callId),
+    team: liveTeam(deps, callId),
     line: {
       audio: (frames) => {
         if (socket.readyState === socket.OPEN) socket.send(frames, { binary: true });

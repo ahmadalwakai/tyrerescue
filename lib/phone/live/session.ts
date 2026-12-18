@@ -33,6 +33,10 @@ export interface LiveNotes {
   location: string | null;
   /** The caller has gone to check or fetch something (the tyre size): silence is waited out longer. */
   hold?: boolean;
+  /** The caller asked for a person, and was told the team is being rung for them. */
+  putThrough?: boolean;
+  /** Where ringing the team has got to: the receptionist's own news for Claude, never from Claude. */
+  teamCall?: 'ringing' | 'missed';
 }
 
 /**
@@ -112,6 +116,20 @@ export interface LiveRecord {
   finish(expected: string, turns: ReceptionistTurn[], closing: LiveClosing): Promise<boolean>;
   /** The caller hung up: wraps up from what was kept (the hang-up event may already have). */
   hungUp(): Promise<void>;
+  /** The caller is going through to the team: the conversation kept with this summary, and no link. False: wrapped up already. */
+  handedOver(expected: string, turns: ReceptionistTurn[], summary: string): Promise<boolean>;
+}
+
+/** Ringing the team (Abdullah) for a caller who wants a person (flow.ts). */
+export interface LiveTeam {
+  /** Who is rung, as the caller hears it. */
+  name: string;
+  /** Rings them with what the receptionist knows: the call's slot, or null when it couldn't be placed. */
+  ring(): Promise<string | null>;
+  /** Where that call has got to: they pressed 1 (accepted), it's still going, or it's over. */
+  state(slot: string): Promise<'accepted' | 'ringing' | 'ended'>;
+  /** The call is theirs from now on. False: they (or the caller) have gone. */
+  claim(slot: string): Promise<boolean>;
 }
 
 export interface Timers {
@@ -126,6 +144,8 @@ export interface LiveDeps {
   record: LiveRecord;
   line: CallLine;
   lookups?: LiveLookups;
+  /** Who is rung for a caller who wants a person; missing: nobody, and the team rings them back. */
+  team?: LiveTeam;
   timers?: Timers;
   now?: () => number;
   /** Timings and reasons only: nothing the caller said. */
@@ -162,6 +182,30 @@ export const LIVE_CONNECT_WAIT_MS = 10_000;
 export const LIVE_MAX_CALLER_TURNS = 80;
 
 export const LIVE_STILL_THERE = 'Are you still there?';
+
+/** While the team is being rung: quiet this long, and the caller hears it's still ringing. */
+export const LIVE_TEAM_HOLD_MS = 12_000;
+/** How often we look whether they've picked up. */
+export const LIVE_TEAM_POLL_MS = 1_000;
+/**
+ * How long the caller waits for the team before being told they'll be rung
+ * back: the phone rings for 30 s, then the details take about 20 s to read.
+ */
+export const LIVE_TEAM_WAIT_MS = 60_000;
+/** Until then, a late pick-up still puts the caller through (if the team call hasn't ended). */
+export const LIVE_TEAM_WATCH_MS = 150_000;
+/** Said in turn while it rings. */
+export const LIVE_TEAM_HOLD_LINES = ["It's still ringing, bear with me.", 'Still trying, bear with me.', 'Just waiting for them to pick up.'] as const;
+
+/** The team didn't pick up (or couldn't be rung): they'll ring the caller back. */
+export function liveTeamMissed(name: string): string {
+  return `I'm sorry, ${name} can't get to the phone just now. I've passed everything on, and ${name} will ring you back as soon as possible. Is there anything else I can help with meanwhile?`;
+}
+
+/** They picked up: the caller is put through. */
+export function liveTeamPutThrough(name: string, late: boolean): string {
+  return late ? `Oh, ${name} has just picked up after all. I'm putting you through now.` : `Good news, ${name} has picked up. I'm putting you through now.`;
+}
 
 /** Claude still looking things up at the end, or saying nothing about what it found: the trouble line. */
 const LOOKUP_TROUBLE = new Set(['lookups ran out', 'no answer after lookup']);
@@ -289,6 +333,10 @@ export class LiveCall {
   private goodbyeAt = 0;
   /** We told them the team will confirm something: the call is marked for a call back from then on. */
   private promisedCallBack = false;
+  /** Ringing the team for the caller: its slot once placed, where it's got to, and the next look. */
+  private team: { slot: string | null; phase: 'ringing' | 'missed'; since: number; holds: number; poll: unknown } | null = null;
+  /** News for the caller (the team couldn't be reached), said once what's playing has played. */
+  private news: string | null = null;
   private saving: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly deps: LiveDeps) {
@@ -455,7 +503,7 @@ export class LiveCall {
       },
       controller.signal,
       this.brainLookups(),
-      this.notes,
+      this.knownForClaude(),
     );
     // Dropped ones are never awaited.
     prefetch.result.catch(() => undefined);
@@ -606,7 +654,7 @@ export class LiveCall {
         prefetch.listener = onText;
         notes = await prefetch.result;
       } else {
-        notes = await this.deps.brain([...this.turns], onText, signal, this.brainLookups(), this.notes);
+        notes = await this.deps.brain([...this.turns], onText, signal, this.brainLookups(), this.knownForClaude());
       }
     } catch (error) {
       // What Claude noted before it failed, or before the caller talked over it, still stands.
@@ -675,7 +723,9 @@ export class LiveCall {
     this.turns.push({ role: 'receptionist', text: said });
     // Still playing while it is kept: the caller can talk over it meanwhile.
     this.waitForPlayback();
-    await this.keep();
+    if (!(await this.keep())) return;
+    // They asked for a person and were just told the team is being rung: once a call.
+    if (this.notes?.putThrough && this.team === null && !this.closed && !this.ending) this.run(this.callTeam(), 'team');
   }
 
   /** Says fixed words, then waits for them to play; the caller can talk over them. */
@@ -767,6 +817,12 @@ export class LiveCall {
       this.run(this.callerSaid(held.text), 'reply');
       return;
     }
+    const news = this.news;
+    this.news = null;
+    if (news !== null) {
+      this.run(this.sayNews(news), 'news');
+      return;
+    }
     this.startSilenceTimer();
   }
 
@@ -775,7 +831,8 @@ export class LiveCall {
 
   private startSilenceTimer(): void {
     this.stopSilenceTimer();
-    const wait = this.askedStillThere ? LIVE_SILENCE_AGAIN_MS : this.notes?.hold ? LIVE_HOLD_SILENCE_MS : LIVE_SILENCE_MS;
+    const wait = this.teamRinging() ? LIVE_TEAM_HOLD_MS
+      : this.askedStillThere ? LIVE_SILENCE_AGAIN_MS : this.notes?.hold ? LIVE_HOLD_SILENCE_MS : LIVE_SILENCE_MS;
     this.silenceTimer = this.timers.set(() => this.run(this.silent(), 'silence'), wait);
   }
 
@@ -787,6 +844,13 @@ export class LiveCall {
   private async silent(): Promise<void> {
     this.silenceTimer = null;
     if (this.closed || this.ending || this.speaking()) return;
+    // Waiting for the team together: they hear it's still ringing, never "are you still there?".
+    if (this.team && this.teamRinging()) {
+      const line = LIVE_TEAM_HOLD_LINES[this.team.holds % LIVE_TEAM_HOLD_LINES.length];
+      this.team.holds += 1;
+      if ((await this.say(line, false)) === 'failed') this.hangUp('voice-failed');
+      return;
+    }
     if (!this.askedStillThere) {
       this.askedStillThere = true;
       // The long wait for someone checking something is given once; after that, the usual.
@@ -828,6 +892,156 @@ export class LiveCall {
     // The ceiling, not the caller, ended it: the team rings back to finish.
     const closing = this.fallbackClosing(true);
     this.run(this.endWith({ ...closing, words: liveTimeUpGoodbye(closing.sendLink) }, 'time-up'), 'goodbye');
+  }
+
+  // -------------------------------------------------------------------------
+  // Ringing the team for a caller who wants a person
+
+  private teamRinging(): boolean {
+    return this.team?.phase === 'ringing';
+  }
+
+  /** The notes as Claude is shown them: with where ringing the team has got to. */
+  private knownForClaude(): LiveNotes | null {
+    return this.notes && this.team ? { ...this.notes, teamCall: this.team.phase } : this.notes;
+  }
+
+  /** Rings the team (they hear the caller's details first), then watches for them picking up. */
+  private async callTeam(): Promise<void> {
+    const team = this.deps.team;
+    const call: NonNullable<LiveCall['team']> = { slot: null, phase: 'ringing', since: this.now(), holds: 0, poll: null };
+    this.team = call;
+    let slot: string | null = null;
+    if (team) {
+      try {
+        slot = await team.ring();
+      } catch (error) {
+        this.log('ringing the team failed', error);
+      }
+    }
+    this.log('ringing the team', { placed: slot !== null });
+    if (this.closed || this.ending || this.team !== call) return;
+    if (!slot) {
+      this.teamMissed();
+      return;
+    }
+    call.slot = slot;
+    this.watchTeam();
+  }
+
+  private watchTeam(): void {
+    if (!this.team || this.closed || this.ending) return;
+    this.team.poll = this.timers.set(() => this.run(this.checkTeam(), 'team'), LIVE_TEAM_POLL_MS);
+  }
+
+  /**
+   * Whether they've picked up: if so, the caller goes through. Past the wait the
+   * caller is told they'll be rung back, but a late pick-up still puts them
+   * through while the team call lasts.
+   */
+  private async checkTeam(): Promise<void> {
+    const call = this.team;
+    if (!call || call.slot === null || this.closed || this.ending) return;
+    call.poll = null;
+    let state: 'accepted' | 'ringing' | 'ended' = 'ringing';
+    try {
+      state = await this.deps.team!.state(call.slot);
+    } catch (error) {
+      this.log('checking the team call failed', error);
+    }
+    if (this.closed || this.ending || this.team !== call) return;
+    if (state === 'accepted') {
+      await this.handOver(call.slot, call.phase === 'missed');
+      return;
+    }
+    if (state === 'ended') {
+      this.teamMissed();
+      return;
+    }
+    const waited = this.now() - call.since;
+    if (waited >= LIVE_TEAM_WAIT_MS) this.teamMissed();
+    if (waited < LIVE_TEAM_WATCH_MS) this.watchTeam();
+  }
+
+  /** Nobody picked up: the caller is told the team will ring them back (once), and the call marked for it. */
+  private teamMissed(): void {
+    if (!this.team || this.team.phase === 'missed') return;
+    this.team.phase = 'missed';
+    this.promiseCallBack();
+    this.log('the team did not pick up', { waitedMs: this.now() - this.team.since });
+    this.tell(liveTeamMissed(this.deps.team?.name ?? 'the team'));
+  }
+
+  /** News for the caller: said now if nothing is being said, else once what's playing has played. */
+  private tell(text: string): void {
+    if (this.closed || this.ending) return;
+    if (this.speaking()) {
+      this.news = text;
+      return;
+    }
+    this.stopSilenceTimer();
+    this.run(this.sayNews(text), 'news');
+  }
+
+  private async sayNews(text: string): Promise<void> {
+    if (this.closed || this.ending) return;
+    if ((await this.say(text, true)) === 'failed') await this.endWith(this.fallbackClosing(), 'voice-failed');
+  }
+
+  /**
+   * They pressed 1: the call is theirs, the caller is told, the conversation is
+   * kept (no link: the team has them), and once the words have played the socket
+   * closes and the event webhook puts the caller through.
+   */
+  private async handOver(slot: string, late: boolean): Promise<void> {
+    const team = this.deps.team!;
+    let claimed = false;
+    try {
+      claimed = await team.claim(slot);
+    } catch (error) {
+      this.log('handing over failed', error);
+    }
+    if (this.closed || this.ending) return;
+    if (!claimed) {
+      // Gone again as they picked up (or the caller has): as if they never had.
+      this.teamMissed();
+      return;
+    }
+    this.ending = true;
+    this.heldAnswer = null;
+    this.news = null;
+    this.dropPrefetch();
+    this.keepUnfinished();
+    this.stopSilenceTimer();
+    // Whatever was being said stops: they're waiting on the line.
+    const current = this.utterance;
+    this.utterance = null;
+    current?.controller.abort();
+    if (current !== null || this.playing !== null) this.deps.line.command({ action: 'clear' });
+    this.playing = null;
+    this.goodbyeAt = this.now();
+    this.goodbyeTimer = this.timers.set(() => this.hangUp('handed-over'), LIVE_GOODBYE_LIMIT_MS);
+    const words = liveTeamPutThrough(team.name, late);
+    try {
+      await this.speakText(words, this.begin(false));
+    } catch (error) {
+      this.log('voice failed at the hand-over', error);
+    }
+    if (this.closed) return;
+    this.utterance = null;
+    this.turns.push({ role: 'receptionist', text: words });
+    const summary = this.notes ? receptionistSummary({ ...this.notes, callBack: false }) : this.fallbackClosing().summary;
+    let kept = false;
+    try {
+      kept = await this.whenSaved(() => (this.transcript !== null
+        ? this.deps.record.handedOver(this.transcript, [...this.turns], summary)
+        : Promise.resolve(false)));
+    } catch (error) {
+      this.log('keeping the hand-over failed', error);
+    }
+    this.log('handed over', { kept, late, callerTurns: callerTurnCount(this.turns), waitedMs: this.now() - (this.team?.since ?? 0) });
+    if (this.closed) return;
+    this.waitForPlayback();
   }
 
   /**
@@ -1001,9 +1215,11 @@ export class LiveCall {
     this.heldAnswer = null;
     this.dropUnfinished();
     this.dropPrefetch();
-    for (const timer of [this.silenceTimer, this.talkTimer, this.connectTimer, this.goodbyeTimer, this.graceTimer]) {
+    for (const timer of [this.silenceTimer, this.talkTimer, this.connectTimer, this.goodbyeTimer, this.graceTimer, this.team?.poll ?? null]) {
       if (timer !== null) this.timers.clear(timer);
     }
+    if (this.team) this.team.poll = null;
+    this.news = null;
     this.silenceTimer = null;
     this.utterance?.controller.abort();
     this.utterance = null;

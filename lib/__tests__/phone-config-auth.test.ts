@@ -5,6 +5,7 @@ import { createAppJwt, createPanelUserJwt, verifyVonageWebhook } from '@/lib/pho
 import {
   formatUkNumber, getPhoneConfig, isDiallableUkNumber, isOurWebhookQuery, isVonageApiUrl, normaliseUkNumber,
   parseRingSeconds, parseStaff, webhookUrl, type PhoneConfig,
+  DEFAULT_TEAM_CONTACT, parseTeamContact,
 } from '@/lib/phone/config';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -186,5 +187,20 @@ describe('tokens', () => {
     // A token that does not vouch for the body is no good for any body.
     const noHash = await vonageToken({ application_id: APP_ID });
     expect(await verifyVonageWebhook(config(), `Bearer ${noHash}`, body)).toBe('invalid');
+  });
+});
+
+describe('who the AI receptionist rings for a caller who wants a person', () => {
+  it('is Abdullah unless PHONE_TEAM_NUMBER says otherwise', () => {
+    expect(parseTeamContact(undefined)).toEqual({ name: 'Abdullah', number: '447423262955' });
+    expect(parseTeamContact('  ')).toBe(DEFAULT_TEAM_CONTACT);
+    expect(parseTeamContact('07700 900123')).toEqual({ name: 'Abdullah', number: '447700900123' });
+    expect(parseTeamContact('+44 7700 900123')).toEqual({ name: 'Abdullah', number: '447700900123' });
+  });
+
+  it('is nobody when switched off, or for a number we may not ring', () => {
+    for (const raw of ['off', 'OFF', 'none', 'false', '0', 'no', 'disabled', '09065 123456', '07000 123456', 'not a number', '+1 202 555 0123']) {
+      expect(parseTeamContact(raw)).toBeNull();
+    }
   });
 });

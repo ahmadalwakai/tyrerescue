@@ -12,6 +12,7 @@ import {
   liveStartNcco,
   DEPARTMENT_LABELS, MENU_WAIT_SECONDS, agentJoinNcco, alreadyTakenNcco, callIdFromConversationName, callOverNcco, callerWaitNcco, dialOutNcco,
   menuDepartment, menuNcco, mobileWhisperNcco, rejectedDialNcco, voicemailNcco, type Department, type Ncco,
+  TEAM_RING_SECONDS, teamBriefNcco, teamBriefText, teamCallerJoinNcco, teamJoinNcco, teamLaterNcco, teamTooLateNcco,
 } from './ncco';
 import {
   MAX_CALLER_WORDS, NO_PRICE_OR_TIME, PLAIN_GOODBYE, RECEPTIONIST_AGAIN, RECEPTIONIST_FALLBACK_GOODBYE, RECEPTIONIST_MAX_CALLER_TURNS,
@@ -19,7 +20,7 @@ import {
   parseTranscript, receptionistSummary, renderTranscript, replyToCallerTurn, soFarNotes, soundsLikePriceOrTime,
   type KnownSoFar, type ReceptionistBrain, type ReceptionistReply, type ReceptionistTurn,
 } from './receptionist';
-import type { LiveRecord } from './live/session';
+import type { LiveRecord, LiveTeam } from './live/session';
 import * as store from './store';
 import { isGoneLeg, isRejected, type VoiceApi } from './vonage-api';
 import type { VoipPusher } from './voip-push';
@@ -402,6 +403,8 @@ export async function handleInput(deps: FlowDeps, query: Query, body: Body): Pro
   if (RECEPTIONIST_STEPS.includes(query.mode as ReceptionistStep)) {
     return receptionistStep(deps, callId, query.mode as ReceptionistStep, Number(query.turn), body);
   }
+  // The team member the live receptionist rang for the caller, after hearing who wants them.
+  if (query.mode === 'team') return teamInput(deps, callId, query.slot ?? '', body);
   const staffId = query.staff ?? '';
   const member = deps.config.staff.find((item) => item.id === staffId);
   const dtmf = (body.dtmf && typeof body.dtmf === 'object' ? body.dtmf : {}) as Body;
@@ -701,6 +704,12 @@ export async function handleLiveEvent(deps: FlowDeps, query: Query, body: Body):
   if (!status || !callId) return null;
   if (!LIVE_NEVER_OPENED.has(status) && status !== 'disconnected') return null;
   const call = await store.findCall(callId);
+  // The team member the caller asked for pressed 1: the caller goes through to them.
+  if (call && !call.ended && call.direction === 'inbound' && status === 'disconnected'
+    && call.answeredSlot?.startsWith(store.TEAM_SLOT_PREFIX)) {
+    const joined = await joinTeam(deps, call);
+    if (joined) return joined;
+  }
   if (!call || call.ended || call.direction !== 'inbound' || call.status !== 'voicemail') return null;
   const state = await store.receptionistState(callId);
   if (!state || state.ended) return null;
@@ -721,6 +730,110 @@ export async function handleLiveEvent(deps: FlowDeps, query: Query, body: Body):
   return finishReceptionist(deps, callId, transcript, turns, fallbackClosing(turns, knownSoFar(transcript)));
 }
 
+// ---------------------------------------------------------------------------
+// The live receptionist ringing the team (Abdullah) for a caller who wants a
+// person. He hears who it is and what about, and presses 1 to take the call:
+// the receptionist tells the caller, hands the call to him and closes its
+// socket, and the event webhook (above) puts the caller through. If he doesn't
+// take it, the caller is told he'll ring them back.
+
+/** Who took the call, as the apps show it. */
+function teamAnswerer(deps: FlowDeps): string {
+  return `${deps.config.team?.name ?? 'The team'} (put through by the AI receptionist)`;
+}
+
+/**
+ * Rings the team for the caller on this call. Returns the leg's slot, or null
+ * when there is nobody to ring (none set up, the call has moved on, or it is
+ * his own phone calling) or Vonage would not place the call.
+ */
+export async function ringTeam(deps: FlowDeps, callId: string): Promise<string | null> {
+  const person = deps.config.team;
+  if (!person) return null;
+  const call = await store.findCall(callId);
+  if (!call || call.ended || call.direction !== 'inbound' || call.status !== 'voicemail' || call.answeredSlot) return null;
+  // His own phone is the one on this call: it would only be busy.
+  if (normaliseUkNumber(call.from) === person.number) return null;
+  const state = await store.receptionistState(callId);
+  if (!state || state.status !== 'assistant') return null;
+  const brief = teamBriefText(person.name, knownSoFar(state.transcript)?.summary ?? null, call.from);
+  const slot = `${store.TEAM_SLOT_PREFIX}${Date.now()}`;
+  // Saved before it rings, so its events find it.
+  await store.addLegSlots(callId, [{ slot, kind: 'transfer' }]);
+  try {
+    const uuid = await deps.api.createCall({
+      to: [{ type: 'phone', number: person.number }],
+      from: { type: 'phone', number: deps.config.number },
+      ncco: teamBriefNcco(deps.config, callId, slot, brief),
+      event_url: [webhookUrl(deps.config, 'event', { call: callId, slot, kind: 'transfer' })],
+      ringing_timer: TEAM_RING_SECONDS,
+    });
+    await store.setLegUuid(callId, slot, uuid);
+  } catch (error) {
+    logFailure('ringing the team for the AI receptionist', error);
+    if (isRejected(error)) {
+      await store.markLegNotStarted(callId, slot);
+      return null;
+    }
+    // Unclear whether it rang: once it would have stopped ringing, a leg we never heard from is let go.
+    deps.defer(async () => {
+      await wait(deps, (TEAM_RING_SECONDS + 5) * 1000);
+      await store.markLegNotStartedIfSilent(callId, slot);
+    });
+  }
+  return slot;
+}
+
+/** The team member we rang pressed a key, or none, after hearing who wants them: 1 takes the call, 2 hears it again. */
+async function teamInput(deps: FlowDeps, callId: string, slot: string, body: Body): Promise<Ncco> {
+  const person = deps.config.team;
+  if (!person || !slot.startsWith(store.TEAM_SLOT_PREFIX)) return [];
+  const dtmf = (body.dtmf && typeof body.dtmf === 'object' ? body.dtmf : {}) as Body;
+  const digits = str(dtmf.digits);
+  if (digits === '2') {
+    const call = await store.findCall(callId);
+    const state = await store.receptionistState(callId);
+    if (!call || call.ended || call.status !== 'voicemail' || state?.status !== 'assistant') return teamTooLateNcco();
+    return teamBriefNcco(deps.config, callId, slot, teamBriefText(person.name, knownSoFar(state.transcript)?.summary ?? null, call.from));
+  }
+  if (digits !== '1') return teamLaterNcco();
+  if (await store.acceptTeamCall(callId, slot)) return teamJoinNcco(deps.config, callId);
+  // Vonage repeating this webhook after the call was handed to him: into it all the same.
+  const call = await store.findCall(callId);
+  if (call && !call.ended && call.status === 'answered' && call.answeredSlot === slot) return teamJoinNcco(deps.config, callId);
+  return teamTooLateNcco();
+}
+
+/**
+ * The caller's socket closed after the team member they asked for pressed 1:
+ * through to them. If the receptionist went before handing over (it failed),
+ * the call is handed over here and its conversation kept as it was.
+ */
+async function joinTeam(deps: FlowDeps, call: store.CallRef): Promise<Ncco | null> {
+  if (call.status === 'answered') return teamCallerJoinNcco(deps.config, call.id);
+  if (call.status !== 'voicemail') return null;
+  if (!(await store.claimTeamCall(call.id, call.answeredSlot!, teamAnswerer(deps)))) return null;
+  const state = await store.receptionistState(call.id);
+  if (state?.status === 'assistant' && isReceptionistTranscript(state.transcript)) {
+    const summary = `${knownSoFar(state.transcript)?.summary ?? 'No details given.'} Put through to ${deps.config.team?.name ?? 'the team'}.`;
+    await store.finishReceptionistTranscript(call.id, state.transcript!, renderTranscript(parseTranscript(state.transcript), { summary }))
+      .catch((error: unknown) => logFailure('keeping the receptionist conversation', error));
+  }
+  return teamCallerJoinNcco(deps.config, call.id);
+}
+
+/** The live receptionist's way to the team; undefined when there is nobody to ring. */
+export function liveTeam(deps: FlowDeps, callId: string): LiveTeam | undefined {
+  const person = deps.config.team;
+  if (!person) return undefined;
+  return {
+    name: person.name,
+    ring: () => ringTeam(deps, callId),
+    state: (slot) => store.teamCallState(callId, slot),
+    claim: (slot) => store.claimTeamCall(callId, slot, teamAnswerer(deps)),
+  };
+}
+
 /** Where the live receptionist keeps its conversation, and how its call is wrapped up. */
 export function liveRecord(deps: FlowDeps, callId: string): LiveRecord {
   return {
@@ -736,6 +849,18 @@ export function liveRecord(deps: FlowDeps, callId: string): LiveRecord {
     hungUp: async () => {
       const task = await wrapUpAfterHangUp(deps, callId);
       if (task) await task();
+    },
+    handedOver: async (expected, turns, summary) => {
+      const kept = `${summary} Put through to ${deps.config.team?.name ?? 'the team'}.`;
+      const finished = await store.finishReceptionistTranscript(callId, expected, renderTranscript(turns, { summary: kept }));
+      if (!finished) return false;
+      await deps.push({
+        kind: 'phone_voicemail',
+        title: `AI receptionist: ${callerLabel(finished.from)}`,
+        body: kept,
+        data: { callId },
+      });
+      return true;
     },
   };
 }

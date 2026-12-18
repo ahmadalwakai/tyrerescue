@@ -20,6 +20,8 @@ import { SITE_URL } from '@/lib/config/site';
  * PHONE_APP_BUNDLE_ID     optional, default uk.tyrerescue.assistedchat
  * PHONE_RING_SECONDS      how long to ring before voicemail, 10..40, default 25
  * PHONE_WEBHOOK_BASE_URL  optional, default the public site
+ * PHONE_TEAM_NUMBER       who the AI receptionist rings when a caller asks for a person
+ *                         (default Abdullah, 07423 262955; "off": nobody, the team rings back)
  */
 
 export const PANEL_USER = 'office';
@@ -31,6 +33,25 @@ export interface PhoneStaff {
   /** E.164 digits, e.g. 447700900123. */
   number: string;
   rings: boolean;
+}
+
+/** Who the AI receptionist rings when a caller wants to speak to a person. */
+export interface PhoneTeamContact {
+  name: string;
+  /** E.164 digits, e.g. 447700900123. */
+  number: string;
+}
+
+/** Abdullah, who runs the team (the number on the website for WhatsApp). */
+export const DEFAULT_TEAM_CONTACT: PhoneTeamContact = { name: 'Abdullah', number: '447423262955' };
+
+/** PHONE_TEAM_NUMBER: unset is Abdullah; "off" (or false/0/no/disabled), or a number we may not ring, is nobody. */
+export function parseTeamContact(raw: string | undefined): PhoneTeamContact | null {
+  const value = (raw ?? '').trim();
+  if (!value) return DEFAULT_TEAM_CONTACT;
+  if (/^(off|false|0|no|disabled|none)$/i.test(value)) return null;
+  const number = normaliseUkNumber(value);
+  return number && isDiallableUkNumber(number) ? { name: DEFAULT_TEAM_CONTACT.name, number } : null;
 }
 
 export interface PhoneConfig {
@@ -47,6 +68,8 @@ export interface PhoneConfig {
   appBundleId: string;
   /** The virtual assistant (PHONE_ASSISTANT). Left out: 'test'. */
   assistant?: AssistantMode;
+  /** Who the AI receptionist rings for a caller who wants a person (PHONE_TEAM_NUMBER). Left out: nobody. */
+  team?: PhoneTeamContact | null;
 }
 
 /**
@@ -158,6 +181,7 @@ export function getPhoneConfig(env: NodeJS.ProcessEnv = process.env): PhoneConfi
       ? env.PHONE_APP_BUNDLE_ID!.trim()
       : 'uk.tyrerescue.assistedchat',
     assistant: parseAssistantMode(env.PHONE_ASSISTANT),
+    team: parseTeamContact(env.PHONE_TEAM_NUMBER),
   };
 }
 

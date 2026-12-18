@@ -174,6 +174,66 @@ export function mobileWhisperNcco(
   ];
 }
 
+// ---------------------------------------------------------------------------
+// The AI receptionist ringing the team (Abdullah) for a caller who wants a person.
+
+/** How long his phone rings before the receptionist tells the caller he'll ring back. */
+export const TEAM_RING_SECONDS = 30;
+
+/**
+ * What he hears when he picks up: who wants him and what about, read from the
+ * receptionist's notes, then 1 to talk to them now, 2 to hear it again. He can
+ * press a key while it is still being read.
+ */
+export function teamBriefNcco(config: PhoneConfig, callId: string, slot: string, brief: string): Ncco {
+  return [
+    { action: 'talk', text: brief, bargeIn: true, ...VOICE },
+    {
+      action: 'input',
+      type: ['dtmf'],
+      dtmf: { maxDigits: 1, timeOut: 10 },
+      eventUrl: [webhookUrl(config, 'input', { call: callId, slot, mode: 'team' })],
+      eventMethod: 'POST',
+    },
+  ];
+}
+
+/** The words of the brief: the receptionist's summary (without "Wants a call back") and the caller's number. */
+export function teamBriefText(name: string, summary: string | null, from: string | null): string {
+  const details = (summary ?? '').replace(/\s*Wants a call back\.\s*/g, ' ').trim();
+  const about = details && details !== 'No details given.' ? details : "They haven't given any details yet.";
+  return `Hi ${name}, it's the Tyre Rescue AI receptionist. A caller would like to speak to you. ${about} `
+    + `They're calling from ${spokenNumber(from)}. Press 1 to talk to them now, or 2 to hear this again.`;
+}
+
+/** He pressed 1: told it's coming, then into the call (recorded from when he joins, as a taken call is). */
+export function teamJoinNcco(config: PhoneConfig, callId: string): Ncco {
+  return [
+    { action: 'talk', text: 'Putting you through now.', ...VOICE },
+    ...agentJoinNcco(config, callId, true),
+  ];
+}
+
+/** The caller, once he has picked up: into the call with him (ringing tone if he isn't quite there yet). */
+export function teamCallerJoinNcco(config: PhoneConfig, callId: string): Ncco {
+  return [{
+    action: 'conversation',
+    name: conversationName(callId),
+    startOnEnter: false,
+    musicOnHoldUrl: [new URL('/audio/phone-ringback.mp3', config.baseUrl).toString()],
+  }];
+}
+
+/** He pressed 1, but the caller has gone or the receptionist has already said goodbye. */
+export function teamTooLateNcco(): Ncco {
+  return [{ action: 'talk', text: "Sorry, the caller has already gone. Their details are in the app. Goodbye.", ...VOICE }];
+}
+
+/** He didn't press 1: the caller is told he'll ring them back. */
+export function teamLaterNcco(): Ncco {
+  return [{ action: 'talk', text: "No problem. I'll tell them you'll ring them back. Their details are in the app. Goodbye.", ...VOICE }];
+}
+
 /** An iPhone that answered after the call was taken, ended, or went to voicemail. */
 export function callOverNcco(): Ncco {
   return [{ action: 'talk', text: 'This call has already been answered, or it has ended.', ...VOICE }];

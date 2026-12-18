@@ -12,6 +12,14 @@ export type LegKind = 'panel' | 'mobile' | 'app' | 'transfer' | 'callee';
 
 export const LEG_KINDS: readonly LegKind[] = ['panel', 'mobile', 'app', 'transfer', 'callee'];
 
+/**
+ * The AI receptionist ringing the team (Abdullah) for a caller who wants a
+ * person: a leg of kind "transfer" in a slot named team:<time>. He presses 1 to
+ * take the call (accepted: answered_slot is his slot while the call is still the
+ * receptionist's), then it is his (answered).
+ */
+export const TEAM_SLOT_PREFIX = 'team:';
+
 /** Leg states after which Vonage sends nothing more for that leg. */
 export const TERMINAL_LEG_STATUSES = new Set(['completed', 'busy', 'timeout', 'failed', 'rejected', 'unanswered', 'cancelled']);
 
@@ -246,6 +254,53 @@ export async function claimCall(callId: string, slot: string, answeredBy: string
   return claimed.length === 1;
 }
 
+/** Where the receptionist's call to the team has got to: he took it (pressed 1), it's still going, or it has ended. */
+export async function teamCallState(callId: string, slot: string): Promise<'accepted' | 'ringing' | 'ended'> {
+  const [row] = await rows<{ answered_slot: string | null; call_ended: boolean; leg_ended: boolean | null }>(sql`
+    SELECT c.answered_slot, c.ended_at IS NOT NULL AS call_ended,
+      (SELECT l.ended_at IS NOT NULL FROM phone_call_legs l WHERE l.call_id = c.id AND l.slot = ${slot}) AS leg_ended
+    FROM phone_calls c WHERE c.id = ${callId}::uuid
+  `);
+  if (!row || row.call_ended) return 'ended';
+  if (row.answered_slot === slot) return row.leg_ended === false ? 'accepted' : 'ended';
+  return row.leg_ended === false ? 'ringing' : 'ended';
+}
+
+/**
+ * He pressed 1: the call is his once the receptionist hands it over. Only while
+ * the receptionist still has the caller (not after its goodbye) and he is still
+ * on the line; true again for the same slot.
+ */
+export async function acceptTeamCall(callId: string, slot: string): Promise<boolean> {
+  const accepted = await rows(sql`
+    UPDATE phone_calls SET answered_slot = ${slot}, updated_at = clock_timestamp()
+    WHERE id = ${callId}::uuid AND direction = 'inbound' AND status = 'voicemail' AND ended_at IS NULL
+      AND voicemail_transcript_status = 'assistant'
+      AND (answered_slot IS NULL OR answered_slot = ${slot})
+      AND EXISTS (SELECT 1 FROM phone_call_legs WHERE call_id = ${callId}::uuid AND slot = ${slot} AND ended_at IS NULL)
+    RETURNING id
+  `);
+  return accepted.length === 1;
+}
+
+/**
+ * The receptionist hands the caller over to the one who pressed 1: the call is
+ * answered by them from now on. Only while they are still on the line; true
+ * again for the same slot.
+ */
+export async function claimTeamCall(callId: string, slot: string, answeredBy: string): Promise<boolean> {
+  const claimed = await rows(sql`
+    UPDATE phone_calls
+    SET status = 'answered', answered_at = COALESCE(answered_at, clock_timestamp()),
+      answered_by = COALESCE(answered_by, ${answeredBy.slice(0, 80)}), updated_at = clock_timestamp()
+    WHERE id = ${callId}::uuid AND direction = 'inbound' AND ended_at IS NULL AND answered_slot = ${slot}
+      AND status IN ('voicemail', 'answered')
+      AND EXISTS (SELECT 1 FROM phone_call_legs WHERE call_id = ${callId}::uuid AND slot = ${slot} AND ended_at IS NULL)
+    RETURNING id
+  `);
+  return claimed.length === 1;
+}
+
 /** A call placed from the panel: the number picked up. */
 export async function markOutboundAnswered(callId: string): Promise<void> {
   await db.execute(sql`
@@ -349,6 +404,8 @@ export async function unfinishedAssistantCallIds(graceSeconds: number): Promise<
   const result = await rows<{ id: string }>(sql`
     SELECT id FROM phone_calls
     WHERE voicemail_transcript_status = 'assistant' AND voicemail_recording_url IS NULL
+      -- Not a call the receptionist put through to the team: it was answered, and needs no link.
+      AND status = 'voicemail'
       AND ended_at IS NOT NULL AND ended_at < clock_timestamp() - make_interval(secs => ${graceSeconds})
       -- Hours later a text would only confuse: staff have the call in the list.
       AND ended_at > clock_timestamp() - interval '1 hour'
@@ -462,6 +519,8 @@ export interface CallRef {
   from: string | null;
   to: string | null;
   answeredBy: string | null;
+  /** Who took the call (a leg's slot); for the AI receptionist's call, the team member who pressed 1. */
+  answeredSlot: string | null;
   ended: boolean;
   /** What the caller pressed at the menu. */
   department: Department | null;
@@ -483,6 +542,7 @@ function toRef(row: Row): CallRef {
     from: (row.from_number as string | null) ?? null,
     to: (row.to_number as string | null) ?? null,
     answeredBy: (row.answered_by as string | null) ?? null,
+    answeredSlot: (row.answered_slot as string | null) ?? null,
     ended: row.ended_at !== null && row.ended_at !== undefined,
     department: isDepartment(row.department) ? row.department : null,
     rang: row.rang_at !== null && row.rang_at !== undefined,

@@ -20,8 +20,8 @@ vi.mock('@/lib/voodoo-sms', () => ({
 
 import type { AssistantLinkInput } from '@/lib/phone/assistant';
 import { textLocationLink } from '@/lib/phone/assistant-link';
-import { handleAnswer, handleEvent, handleInput, handleLiveEvent, liveRecord, sweepStuckCalls, type FlowDeps } from '@/lib/phone/flow';
-import { LIVE_CALL_LIMIT_SECONDS, type Ncco } from '@/lib/phone/ncco';
+import { handleAnswer, handleEvent, handleInput, handleLiveEvent, liveRecord, liveTeam, ringTeam, sweepStuckCalls, type FlowDeps } from '@/lib/phone/flow';
+import { LIVE_CALL_LIMIT_SECONDS, TEAM_RING_SECONDS, teamBriefText, type Ncco } from '@/lib/phone/ncco';
 import {
   MAX_CALLER_WORDS, NO_PRICE_OR_TIME, PLAIN_GOODBYE, RECEPTIONIST_FALLBACK_GOODBYE, RECEPTIONIST_HEADER,
   RECEPTIONIST_LINK_SENTENCE, RECEPTIONIST_MAX_CALLER_TURNS, RECEPTIONIST_SYSTEM_PROMPT, callerTurnCount, cleanName,
@@ -31,12 +31,14 @@ import {
   type ReceptionistBrain, type ReceptionistReply, type ReceptionistTurn,
 } from '@/lib/phone/receptionist';
 import { claudeReceptionist } from '@/lib/phone/receptionist-claude';
-import { finishReceptionistTranscript, writeReceptionistTranscript } from '@/lib/phone/store';
-import type { CreateCallBody, VoiceApi } from '@/lib/phone/vonage-api';
+import { finishReceptionistTranscript, teamCallState, writeReceptionistTranscript } from '@/lib/phone/store';
+import { VonageApiError, type CreateCallBody, type VoiceApi } from '@/lib/phone/vonage-api';
 
 let pg: PGlite;
 
-function phoneConfig(assistant?: AssistantMode): PhoneConfig {
+const ABDULLAH = '447423262955';
+
+function phoneConfig(assistant?: AssistantMode, team = false): PhoneConfig {
   return {
     applicationId: '11111111-2222-3333-4444-555555555555',
     privateKey: '-----BEGIN PRIVATE KEY-----\nunused\n-----END PRIVATE KEY-----',
@@ -48,6 +50,7 @@ function phoneConfig(assistant?: AssistantMode): PhoneConfig {
     appBundleId: 'uk.tyrerescue.assistedchat',
     staff: [{ id: 'ahmad', label: 'Ahmad', number: '447700900123', rings: true }],
     ...(assistant ? { assistant } : {}),
+    ...(team ? { team: { name: 'Abdullah', number: ABDULLAH } } : {}),
   };
 }
 
@@ -74,7 +77,13 @@ interface Harness {
  */
 function harness(
   replies: (ReceptionistReply | ((turns: ReceptionistTurn[]) => Promise<ReceptionistReply>))[] = [],
-  options: { assistant?: AssistantMode; realLink?: boolean; sleep?: () => Promise<void>; noBrain?: boolean; live?: boolean; transferFails?: number } = {},
+  options: {
+    assistant?: AssistantMode; realLink?: boolean; sleep?: () => Promise<void>; noBrain?: boolean; live?: boolean; transferFails?: number;
+    /** Abdullah is set up as the one rung for a caller who wants a person. */
+    team?: boolean;
+    /** Vonage refuses to place a call (reject), or doesn't answer in time (unclear). */
+    createFails?: 'reject' | 'unclear';
+  } = {},
 ): Harness {
   const created: CreateCallBody[] = [];
   const hangups: string[] = [];
@@ -87,6 +96,8 @@ function harness(
   let transfersToFail = options.transferFails ?? 0;
   const api: VoiceApi = {
     async createCall(body) {
+      if (options.createFails === 'reject') throw new VonageApiError(400, 'create call');
+      if (options.createFails === 'unclear') throw new Error('The operation was aborted due to timeout');
       created.push(body);
       counter += 1;
       const target = body.to[0];
@@ -112,7 +123,7 @@ function harness(
   };
   return {
     deps: {
-      config: phoneConfig(options.assistant),
+      config: phoneConfig(options.assistant, options.team),
       api,
       push: async (input) => { pushes.push(input); },
       defer: (task) => { pending.push(task); },
@@ -932,5 +943,211 @@ describe('the live receptionist (its call, and its socket closing)', () => {
     expect(await record.clear('something else')).toBe(false);
     expect(await record.clear(RECEPTIONIST_HEADER)).toBe(true);
     expect((await callRow()).voicemail_transcript_status).toBeNull();
+  });
+});
+
+describe('the live receptionist ringing Abdullah for a caller who wants a person', () => {
+  const callId = async () => String((await callRow()).id);
+  const KEPT_SO_FAR = 'Name: Sam. Problem: Wants to talk about a refund. Location: Glasgow. Wants a call back.';
+  const turns: ReceptionistTurn[] = [
+    { role: 'caller', text: 'Can I speak to a real person about my refund? I am Sam.' },
+    { role: 'receptionist', text: "Of course, I'll try Abdullah for you now. Bear with me." },
+  ];
+
+  /** A caller talking with the live receptionist, who has just been told Abdullah is being rung. */
+  async function liveCaller(h: Harness, from = MOBILE) {
+    await startByKey(h, from);
+    const id = await callId();
+    const kept = renderTranscript(turns, { soFar: KEPT_SO_FAR });
+    expect(await writeReceptionistTranscript(id, null, kept)).toBeTruthy();
+    return { id, kept };
+  }
+
+  const leg = (h: Harness) => h.created.find((body) => body.to[0].type === 'phone' && (body.to[0] as { number: string }).number === ABDULLAH)!;
+  const legUuid = (body: CreateCallBody) => `leg-${(body.to[0] as { number: string }).number}`;
+  const teamInputQuery = (body: CreateCallBody) => inputQuery(body.ncco as Ncco)!;
+
+  it('rings Abdullah from our number with what the receptionist knows, and 1 puts the caller through', async () => {
+    const h = harness([], { live: true, team: true });
+    const { id, kept } = await liveCaller(h);
+    const slot = await ringTeam(h.deps, id);
+    expect(slot).toMatch(/^team:\d+$/);
+    const body = leg(h);
+    expect(body.from).toEqual({ type: 'phone', number: '441312877618' });
+    expect(body.ringing_timer).toBe(TEAM_RING_SECONDS);
+    const brief = spoken(body.ncco as Ncco);
+    expect(brief).toBe(teamBriefText('Abdullah', KEPT_SO_FAR, MOBILE));
+    expect(brief).toContain('Name: Sam. Problem: Wants to talk about a refund. Location: Glasgow.');
+    expect(brief).not.toContain('Wants a call back');
+    expect(brief).toContain('0 7 9 1 1, 1 2 3 4 5 6');
+    expect(brief).toContain('Press 1 to talk to them now, or 2 to hear this again.');
+    expect(teamInputQuery(body)).toMatchObject({ call: id, slot, mode: 'team' });
+    expect(isOurWebhookQuery(h.deps.config, 'input', teamInputQuery(body))).toBe(true);
+    expect(query(body.event_url[0])).toMatchObject({ call: id, slot, kind: 'transfer' });
+    expect(await teamCallState(id, slot!)).toBe('ringing');
+
+    // He picks up: his leg is never hung up as a late ring, though the call is still the receptionist's.
+    await handleEvent(h.deps, query(body.event_url[0]), { uuid: legUuid(body), status: 'answered' });
+    expect(h.hangups).toEqual([]);
+    // 2: the details again.
+    const again = await handleInput(h.deps, teamInputQuery(body), pressed('2'));
+    expect(spoken(again)).toBe(brief);
+    expect(inputQuery(again)).toMatchObject({ call: id, slot, mode: 'team' });
+    // 1: into the call, recorded from when he joins.
+    const join = await handleInput(h.deps, teamInputQuery(body), pressed('1'));
+    expect(spoken(join)).toBe('Putting you through now.');
+    expect(join.find((step) => step.action === 'conversation')).toMatchObject({ name: `tr-${id}`, startOnEnter: true, record: true });
+    expect(await teamCallState(id, slot!)).toBe('accepted');
+    // Vonage repeating the key press: the same.
+    expect(spoken(await handleInput(h.deps, teamInputQuery(body), pressed('1')))).toBe('Putting you through now.');
+
+    // The receptionist hands over: the call is his, the conversation kept, no link.
+    const team = liveTeam(h.deps, id)!;
+    expect(team.name).toBe('Abdullah');
+    expect(await team.claim(slot!)).toBe(true);
+    const record = liveRecord(h.deps, id);
+    expect(await record.handedOver(kept, turns, 'Name: Sam. Problem: Wants to talk about a refund.')).toBe(true);
+    expect(await record.handedOver(kept, turns, 'again')).toBe(false);
+    const row = await callRow();
+    expect(row).toMatchObject({ status: 'answered', answered_by: 'Abdullah (put through by the AI receptionist)', answered_slot: slot });
+    expect(row.voicemail_transcript_status).toBe('assistant-sent');
+    expect(String(row.voicemail_transcript)).toContain('Summary: Name: Sam. Problem: Wants to talk about a refund. Put through to Abdullah.');
+    expect(h.pushes.at(-1)).toMatchObject({ kind: 'phone_voicemail', body: 'Name: Sam. Problem: Wants to talk about a refund. Put through to Abdullah.' });
+    await h.flush();
+    expect(h.links).toEqual([]);
+
+    // The socket closes: the caller goes through to him.
+    const through = await handleLiveEvent(h.deps, { call: id, kind: 'live' }, { status: 'disconnected', uuid: 'socket-1' });
+    expect(through).toEqual([expect.objectContaining({ action: 'conversation', name: `tr-${id}`, startOnEnter: false })]);
+    // He hangs up: so does the caller.
+    await handleEvent(h.deps, query(body.event_url[0]), { uuid: legUuid(body), status: 'completed' });
+    expect(h.hangups).toContain('caller-1');
+    // The caller's leg ends: an answered call, nothing texted, nothing for the sweep.
+    await handleEvent(h.deps, {}, { uuid: 'caller-1', status: 'completed', from: MOBILE });
+    await h.flush();
+    expect((await callRow()).status).toBe('completed');
+    expect(h.links).toEqual([]);
+  });
+
+  it('no key, or another: Abdullah hears they will be told he will ring back, and the call to him ends', async () => {
+    const h = harness([], { live: true, team: true });
+    const { id } = await liveCaller(h);
+    const slot = (await ringTeam(h.deps, id))!;
+    const body = leg(h);
+    expect(spoken(await handleInput(h.deps, teamInputQuery(body), { dtmf: { digits: '', timed_out: true } }))).toMatch(/ring them back/);
+    expect(spoken(await handleInput(h.deps, teamInputQuery(body), pressed('5')))).toMatch(/ring them back/);
+    await handleEvent(h.deps, query(body.event_url[0]), { uuid: legUuid(body), status: 'completed' });
+    expect(await teamCallState(id, slot)).toBe('ended');
+    // Still the receptionist's call.
+    expect((await callRow()).status).toBe('voicemail');
+    expect(h.hangups).toEqual([]);
+  });
+
+  it('not picked up: the call to him ends, and the caller stays with the receptionist', async () => {
+    const h = harness([], { live: true, team: true });
+    const { id } = await liveCaller(h);
+    const slot = (await ringTeam(h.deps, id))!;
+    await handleEvent(h.deps, query(leg(h).event_url[0]), { uuid: legUuid(leg(h)), status: 'timeout' });
+    expect(await teamCallState(id, slot)).toBe('ended');
+    expect(await liveTeam(h.deps, id)!.claim(slot)).toBe(false);
+    expect((await callRow()).status).toBe('voicemail');
+  });
+
+  it('1 too late (the receptionist has said goodbye, or the caller has gone): told so, and nothing changes', async () => {
+    const h = harness([], { live: true, team: true });
+    const { id, kept } = await liveCaller(h);
+    const slot = (await ringTeam(h.deps, id))!;
+    await finishReceptionistTranscript(id, kept, renderTranscript(turns, { summary: 'done' }));
+    const late = await handleInput(h.deps, teamInputQuery(leg(h)), pressed('1'));
+    expect(spoken(late)).toMatch(/already gone/);
+    expect(spoken(await handleInput(h.deps, teamInputQuery(leg(h)), pressed('2')))).toMatch(/already gone/);
+    expect(await teamCallState(id, slot)).toBe('ringing');
+    expect((await callRow()).answered_slot).toBeNull();
+
+    const h2 = harness([], { live: true, team: true });
+    await pg.exec('DELETE FROM phone_call_legs; DELETE FROM phone_calls;');
+    const second = await liveCaller(h2);
+    await ringTeam(h2.deps, second.id);
+    await pg.query('UPDATE phone_calls SET ended_at = now()');
+    expect(spoken(await handleInput(h2.deps, teamInputQuery(leg(h2)), pressed('1')))).toMatch(/already gone/);
+  });
+
+  it('the receptionist gone before handing over: the socket closing hands over, and keeps the conversation', async () => {
+    const h = harness([], { live: true, team: true });
+    const { id } = await liveCaller(h);
+    const slot = (await ringTeam(h.deps, id))!;
+    await handleInput(h.deps, teamInputQuery(leg(h)), pressed('1'));
+    const through = await handleLiveEvent(h.deps, { call: id, kind: 'live' }, { status: 'disconnected', uuid: 'socket-1' });
+    expect(through?.[0]).toMatchObject({ action: 'conversation', name: `tr-${id}`, startOnEnter: false });
+    const row = await callRow();
+    expect(row).toMatchObject({ status: 'answered', answered_slot: slot, voicemail_transcript_status: 'assistant-sent' });
+    expect(String(row.voicemail_transcript)).toContain('Put through to Abdullah.');
+    await h.flush();
+    expect(h.links).toEqual([]);
+  });
+
+  it('pressed 1, then gone before the hand-over: the caller is not put through to nobody', async () => {
+    const h = harness([], { live: true, team: true });
+    const { id, kept } = await liveCaller(h);
+    const slot = (await ringTeam(h.deps, id))!;
+    await handleInput(h.deps, teamInputQuery(leg(h)), pressed('1'));
+    await handleEvent(h.deps, query(leg(h).event_url[0]), { uuid: legUuid(leg(h)), status: 'completed' });
+    // The receptionist looking: over, not taken.
+    expect(await teamCallState(id, slot)).toBe('ended');
+    // The socket closes: the usual goodbye with the link, not a call with nobody in it.
+    const next = await handleLiveEvent(h.deps, { call: id, kind: 'live' }, { status: 'disconnected', uuid: 'socket-1' });
+    expect(spoken(next!)).toBe(RECEPTIONIST_FALLBACK_GOODBYE);
+    expect((await callRow()).status).toBe('voicemail');
+    expect(kept).toBeTruthy();
+  });
+
+  it('rings nobody: none set up, his own phone calling, a call that has moved on, or a second time once he took it', async () => {
+    const none = harness([], { live: true });
+    expect(await ringTeam(none.deps, (await liveCaller(none)).id)).toBeNull();
+    expect(liveTeam(none.deps, await callId())).toBeUndefined();
+    expect(none.created).toEqual([]);
+
+    await pg.exec('DELETE FROM phone_call_legs; DELETE FROM phone_calls;');
+    const own = harness([], { live: true, team: true });
+    expect(await ringTeam(own.deps, (await liveCaller(own, ABDULLAH)).id)).toBeNull();
+    expect(own.created).toEqual([]);
+
+    await pg.exec('DELETE FROM phone_call_legs; DELETE FROM phone_calls;');
+    const moved = harness([], { live: true, team: true });
+    const { id } = await liveCaller(moved);
+    await pg.query("UPDATE phone_calls SET status = 'answered'");
+    expect(await ringTeam(moved.deps, id)).toBeNull();
+    await pg.query("UPDATE phone_calls SET status = 'voicemail', answered_slot = 'team:1'");
+    expect(await ringTeam(moved.deps, id)).toBeNull();
+    expect(moved.created).toEqual([]);
+  });
+
+  it('Vonage refusing the call: nobody rung; unclear: the slot, let go once it would have stopped ringing', async () => {
+    const refused = harness([], { live: true, team: true, createFails: 'reject' });
+    const { id } = await liveCaller(refused);
+    expect(await ringTeam(refused.deps, id)).toBeNull();
+    const [row] = (await pg.query<{ status: string; ended_at: unknown }>('SELECT status, ended_at FROM phone_call_legs')).rows;
+    expect(row.status).toBe('not_started');
+
+    await pg.exec('DELETE FROM phone_call_legs; DELETE FROM phone_calls;');
+    const unclear = harness([], { live: true, team: true, createFails: 'unclear' });
+    const second = await liveCaller(unclear);
+    const slot = (await ringTeam(unclear.deps, second.id))!;
+    expect(await teamCallState(second.id, slot)).toBe('ringing');
+    await unclear.flush();
+    expect(await teamCallState(second.id, slot)).toBe('ended');
+  });
+
+  it('the sweep never texts the link for a call put through to him', async () => {
+    const h = harness([], { live: true, team: true });
+    const { id } = await liveCaller(h);
+    const slot = (await ringTeam(h.deps, id))!;
+    await handleInput(h.deps, teamInputQuery(leg(h)), pressed('1'));
+    expect(await liveTeam(h.deps, id)!.claim(slot)).toBe(true);
+    // The receptionist went before keeping its conversation, and the call ended a while ago.
+    await pg.query("UPDATE phone_calls SET status = 'completed', ended_at = now() - interval '2 minutes'");
+    await sweepStuckCalls(h.deps);
+    await h.flush();
+    expect(h.links).toEqual([]);
   });
 });
