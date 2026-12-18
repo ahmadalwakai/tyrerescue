@@ -318,8 +318,9 @@ the same moments go to a live conversation instead:
   say, or it's urgent), then says it is trying Abdullah and sets
   `put_through` in its notes. The receptionist rings Abdullah from our number
   (`PHONE_TEAM_NUMBER`, default 07423 262955; a caller on that number is never
-  rung back to itself). He hears who it is, from the receptionist's notes (name,
-  problem, tyre size, where they are) and their number, and presses 1 to take
+  rung back to itself). He hears who it is, from the receptionist's notes as they
+  are when he picks up (the leg's answer URL makes it then: name, problem,
+  tyre size, where they are) and their number, and presses 1 to take
   the call or 2 to hear it again (he can press while it is still reading).
   - From the moment it rings the call is marked for a call back, so a caller
     who gives up waiting is rung back. While it rings (30 s, then about 20 s of

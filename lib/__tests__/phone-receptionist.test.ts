@@ -20,7 +20,7 @@ vi.mock('@/lib/voodoo-sms', () => ({
 
 import type { AssistantLinkInput } from '@/lib/phone/assistant';
 import { textLocationLink } from '@/lib/phone/assistant-link';
-import { handleAnswer, handleEvent, handleInput, handleLiveEvent, liveRecord, liveTeam, ringTeam, sweepStuckCalls, type FlowDeps } from '@/lib/phone/flow';
+import { handleAnswer, handleEvent, handleInput, handleLegAnswer, handleLiveEvent, liveRecord, liveTeam, ringTeam, sweepStuckCalls, type FlowDeps } from '@/lib/phone/flow';
 import { LIVE_CALL_LIMIT_SECONDS, TEAM_RING_SECONDS, teamBriefText, type Ncco } from '@/lib/phone/ncco';
 import {
   MAX_CALLER_WORDS, NO_PRICE_OR_TIME, PLAIN_GOODBYE, RECEPTIONIST_FALLBACK_GOODBYE, RECEPTIONIST_HEADER,
@@ -965,7 +965,13 @@ describe('the live receptionist ringing Abdullah for a caller who wants a person
 
   const leg = (h: Harness) => h.created.find((body) => body.to[0].type === 'phone' && (body.to[0] as { number: string }).number === ABDULLAH)!;
   const legUuid = (body: CreateCallBody) => `leg-${(body.to[0] as { number: string }).number}`;
-  const teamInputQuery = (body: CreateCallBody) => inputQuery(body.ncco as Ncco)!;
+  /** Where his key press goes (as the brief he hears on picking up says). */
+  const teamInputQuery = (body: CreateCallBody) => {
+    const sent = query(body.event_url[0]);
+    return { call: sent.call, slot: sent.slot, mode: 'team' };
+  };
+  /** He picks up: what he hears, made then. */
+  const pickedUp = (h: Harness, body: CreateCallBody) => handleLegAnswer(h.deps, query(body.answer_url![0]));
   const socketClosed = (h: Harness, id: string) => handleLiveEvent(h.deps, { call: id, kind: 'live' }, { status: 'disconnected', uuid: 'socket-1' });
   const PUT_THROUGH = "Good news, Abdullah has picked up. I'm putting you through now.";
   /** The receptionist told the caller he picked up, and kept it (as it does before stepping aside). */
@@ -984,14 +990,20 @@ describe('the live receptionist ringing Abdullah for a caller who wants a person
     const body = leg(h);
     expect(body.from).toEqual({ type: 'phone', number: '441312877618' });
     expect(body.ringing_timer).toBe(TEAM_RING_SECONDS);
-    const brief = spoken(body.ncco as Ncco);
+    // What he hears is made when he picks up.
+    expect(body.ncco).toBeUndefined();
+    expect(query(body.answer_url![0])).toMatchObject({ call: id, slot, mode: 'team' });
+    expect(isOurWebhookQuery(h.deps.config, 'leg-answer', query(body.answer_url![0]))).toBe(true);
+    const heard = await pickedUp(h, body);
+    const brief = spoken(heard);
     expect(brief).toBe(teamBriefText('Abdullah', KEPT_SO_FAR, MOBILE));
+    expect(inputQuery(heard)).toMatchObject(teamInputQuery(body));
+    expect(isOurWebhookQuery(h.deps.config, 'input', inputQuery(heard)!)).toBe(true);
     expect(brief).toContain('Name: Sam. Problem: Wants to talk about a refund. Location: Glasgow.');
     expect(brief).not.toContain('Wants a call back');
     expect(brief).toContain('0 7 9 1 1, 1 2 3 4 5 6');
     expect(brief).toContain('Press 1 to talk to them now, or 2 to hear this again.');
     expect(teamInputQuery(body)).toMatchObject({ call: id, slot, mode: 'team' });
-    expect(isOurWebhookQuery(h.deps.config, 'input', teamInputQuery(body))).toBe(true);
     expect(query(body.event_url[0])).toMatchObject({ call: id, slot, kind: 'transfer' });
     expect(await teamCallState(id, slot!)).toBe('ringing');
 
@@ -1041,6 +1053,26 @@ describe('the live receptionist ringing Abdullah for a caller who wants a person
     await h.flush();
     expect((await callRow()).status).toBe('completed');
     expect(h.links).toEqual([]);
+  });
+
+  it('what the caller says after it starts ringing is in what he hears, if said before he picks up', async () => {
+    const h = harness([], { live: true, team: true });
+    const { id, kept } = await liveCaller(h);
+    await ringTeam(h.deps, id);
+    // The caller says what it's about while it rings.
+    const more = 'Name: Ahmed. Problem: Wants to speak to the team about a price. Wants a call back.';
+    expect(await writeReceptionistTranscript(id, kept, renderTranscript(turns, { soFar: more }))).toBeTruthy();
+    const brief = spoken(await pickedUp(h, leg(h)));
+    expect(brief).toContain('Name: Ahmed. Problem: Wants to speak to the team about a price.');
+    expect(brief).not.toContain('Wants a call back');
+  });
+
+  it('picking up after the receptionist said goodbye, or the caller went: told so', async () => {
+    const h = harness([], { live: true, team: true });
+    const { id, kept } = await liveCaller(h);
+    await ringTeam(h.deps, id);
+    await finishReceptionistTranscript(id, kept, renderTranscript(turns, { summary: 'done' }));
+    expect(spoken(await pickedUp(h, leg(h)))).toMatch(/already gone/);
   });
 
   it('no key, or another: Abdullah hears they will be told he will ring back, and the call to him ends', async () => {

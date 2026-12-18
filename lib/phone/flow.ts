@@ -388,6 +388,8 @@ async function dialFromPanel(deps: FlowDeps, body: Body, legUuid: string): Promi
 export async function handleLegAnswer(deps: FlowDeps, query: Query): Promise<Ncco> {
   const callId = query.call ?? '';
   const slot = query.slot ?? '';
+  // The team member the live receptionist rang for a caller picked up: who it is, as it stands now.
+  if (query.mode === 'team' && slot.startsWith(store.TEAM_SLOT_PREFIX)) return teamBrief(deps, callId, slot);
   if (slot !== 'panel') return alreadyTakenNcco();
   return takeCall(deps, callId, slot, 'Office (panel)');
 }
@@ -781,7 +783,6 @@ export async function ringTeam(deps: FlowDeps, callId: string): Promise<string |
   if (normaliseUkNumber(call.from) === person.number) return null;
   const state = await store.receptionistState(callId);
   if (!state || state.status !== 'assistant') return null;
-  const brief = teamBriefText(person.name, knownSoFar(state.transcript)?.summary ?? null, call.from);
   const slot = `${store.TEAM_SLOT_PREFIX}${Date.now()}`;
   // Saved before it rings, so its events find it.
   await store.addLegSlots(callId, [{ slot, kind: 'transfer' }]);
@@ -789,7 +790,8 @@ export async function ringTeam(deps: FlowDeps, callId: string): Promise<string |
     const uuid = await deps.api.createCall({
       to: [{ type: 'phone', number: person.number }],
       from: { type: 'phone', number: deps.config.number },
-      ncco: teamBriefNcco(deps.config, callId, slot, brief),
+      // What he hears is made when he picks up, so it has everything said until then.
+      answer_url: [webhookUrl(deps.config, 'leg-answer', { call: callId, slot, mode: 'team' })],
       event_url: [webhookUrl(deps.config, 'event', { call: callId, slot, kind: 'transfer' })],
       ringing_timer: TEAM_RING_SECONDS,
     });
@@ -809,18 +811,22 @@ export async function ringTeam(deps: FlowDeps, callId: string): Promise<string |
   return slot;
 }
 
+/** What the team member hears: the caller's details as the receptionist has them now, or that the caller has gone. */
+async function teamBrief(deps: FlowDeps, callId: string, slot: string): Promise<Ncco> {
+  const person = deps.config.team;
+  const call = await store.findCall(callId);
+  const state = await store.receptionistState(callId);
+  if (!person || !call || call.ended || call.status !== 'voicemail' || state?.status !== 'assistant') return teamTooLateNcco();
+  return teamBriefNcco(deps.config, callId, slot, teamBriefText(person.name, knownSoFar(state.transcript)?.summary ?? null, call.from));
+}
+
 /** The team member we rang pressed a key, or none, after hearing who wants them: 1 takes the call, 2 hears it again. */
 async function teamInput(deps: FlowDeps, callId: string, slot: string, body: Body): Promise<Ncco> {
   const person = deps.config.team;
   if (!person || !slot.startsWith(store.TEAM_SLOT_PREFIX)) return [];
   const dtmf = (body.dtmf && typeof body.dtmf === 'object' ? body.dtmf : {}) as Body;
   const digits = str(dtmf.digits);
-  if (digits === '2') {
-    const call = await store.findCall(callId);
-    const state = await store.receptionistState(callId);
-    if (!call || call.ended || call.status !== 'voicemail' || state?.status !== 'assistant') return teamTooLateNcco();
-    return teamBriefNcco(deps.config, callId, slot, teamBriefText(person.name, knownSoFar(state.transcript)?.summary ?? null, call.from));
-  }
+  if (digits === '2') return teamBrief(deps, callId, slot);
   if (digits !== '1') return teamLaterNcco();
   if (await store.acceptTeamCall(callId, slot)) return teamJoinNcco(deps.config, callId);
   // Vonage repeating this webhook after the call was handed to him: into it all the same.

@@ -2006,6 +2006,9 @@ describe('a caller who wants a person: Abdullah is rung', () => {
     expect(s.t.known.at(-1)).toMatchObject({ putThrough: true, teamCall: 'ringing', callBack: true });
     expect(s.t.spoken.at(-1)).toBe('It is ringing now, it should not be long.');
     expect(notesSoFar(s.t.known.at(-1) ?? null)).toContain('Abdullah is being rung for the caller now');
+    // He hears the notes as they are when he picks up: nothing promised beyond that.
+    expect(notesSoFar(s.t.known.at(-1) ?? null)).toContain('hears your notes as they are at the moment Abdullah picks up');
+    expect(notesSoFar(s.t.known.at(-1) ?? null)).toContain("don't promise Abdullah will already know it");
   });
 
   it('not picked up: the caller is told Abdullah will ring back (once), the call is marked for it, and Claude is told', async () => {

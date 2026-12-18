@@ -183,7 +183,7 @@ export function notesSoFar(known: LiveNotes | null): string {
 /** Where ringing the team for the caller has got to, as Claude is told it. */
 function teamCallNews(teamCall: LiveNotes['teamCall']): string {
   if (teamCall === 'ringing') {
-    return `\n${TEAM_CONTACT_NAME} is being rung for the caller now, and hears their details first. If ${TEAM_CONTACT_NAME} picks up, the caller is put straight through; if not, they'll be told. If they talk to you meanwhile, answer briefly.`;
+    return `\n${TEAM_CONTACT_NAME} is being rung for the caller now, and hears your notes as they are at the moment ${TEAM_CONTACT_NAME} picks up. If ${TEAM_CONTACT_NAME} picks up, the caller is put straight through; if not, they'll be told. If they talk to you meanwhile, answer briefly, and put anything new in your notes, but don't promise ${TEAM_CONTACT_NAME} will already know it.`;
   }
   if (teamCall === 'missed') {
     return `\n${TEAM_CONTACT_NAME} couldn't be reached, and the caller has been told ${TEAM_CONTACT_NAME} will ring them back. Don't try ${TEAM_CONTACT_NAME} again on this call.`;
