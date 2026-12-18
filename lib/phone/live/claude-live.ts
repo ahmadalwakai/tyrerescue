@@ -123,7 +123,9 @@ export async function runLookup(lookups: BrainLookups | undefined, name: LookupN
   try {
     return await Promise.race([task, late]);
   } catch (error) {
-    console.info('[phone] live lookup failed', JSON.stringify({ name, error: error instanceof Error ? error.message : 'unknown' }));
+    // A fixed reason only: a database error's message carries the query and its values (the caller's number).
+    const reason = error instanceof Error && error.message === 'too slow' ? 'too slow' : error instanceof Error ? error.name : 'unknown';
+    console.info('[phone] live lookup failed', JSON.stringify({ name, reason }));
     return "Couldn't check that just now. Say the team will confirm it.";
   } finally {
     clearTimeout(timer);
@@ -249,8 +251,10 @@ export function claudeLiveBrain(
       const content = message.content as Content;
       notes = notesFromContent(content) ?? notes;
       const asked = content.filter((block) => block.type === 'tool_use' && isLookup(block.name));
-      // Done: no lookup asked for, cut short, or out of rounds.
-      if (asked.length === 0 || message.stop_reason !== 'tool_use' || round >= MAX_LOOKUP_ROUNDS || signal.aborted) return notes;
+      // Done: no lookup asked for, or cut short.
+      if (asked.length === 0 || message.stop_reason !== 'tool_use' || signal.aborted) return notes;
+      // Still looking things up after the last round: a failure, so the caller hears so, not silence.
+      if (round >= MAX_LOOKUP_ROUNDS) throw new Error('lookups ran out');
       // Every tool call is answered, the notes too; the reply carries on from there.
       const results = await Promise.all(content
         .filter((block) => block.type === 'tool_use')
@@ -260,9 +264,15 @@ export function claudeLiveBrain(
           content: isLookup(block.name) ? await runLookup(lookups, block.name, block.input, options.lookupMs) : 'Noted.',
         })));
       if (signal.aborted) return notes;
+      const lastRound = round + 1 >= MAX_LOOKUP_ROUNDS;
       messages.push(
         { role: 'assistant', content: message.content as Anthropic.Beta.Messages.BetaContentBlockParam[] },
-        { role: 'user', content: results },
+        {
+          role: 'user',
+          content: lastRound
+            ? [...results, { type: 'text' as const, text: 'No more lookups for this reply: answer the caller now with what you have.' }]
+            : results,
+        },
       );
     }
   };

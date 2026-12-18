@@ -199,23 +199,41 @@ const PRICE_OR_TIME = new RegExp([
   '\\b\\d+\\s*(?:minutes?|mins?)\\b', '\\b(?:[1-9]|1[0-2])\\s*(?:hours?|hrs?)\\b',
   '\\b(?:ten|fifteen|twenty|thirty|forty|forty-five|fifty|sixty|ninety)\\s+(?:minutes?|mins?)\\b',
   '\\b(?:an|one|two|three|half an)\\s+hours?\\b', '\\bwithin the hour\\b',
-  '\\bon (?:the|their|his|her) way\\b', '\\bwill be (?:with you|there)\\b',
+  // Not "on its way": that is the text with the link, said on most calls.
+  '\\bon (?:the|their|his|her) way\\b', '\\ben route\\b',
+  // A promise to be there, with or without a time.
+  "\\b(?:will|'ll|should|shall|could|would|can|might|may)\\s+be\\s+(?:with you|there|at yours?|round|over)\\b",
+  // A price said without a pound sign: "sixty-five each", "it costs seventy".
+  '\\b(?:\\d+(?:\\.\\d+)?|(?:ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?)\\s+(?:each|a tyre|per tyre|a corner|for the (?:pair|set|lot)|all in|fitted)\\b',
+  '\\b(?:costs?|costing|priced?|prices|charges?|charged|fees?)\\b[^.?!]{0,30}?(?:\\d|\\b(?:ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)\\b)',
 ].join('|'), 'i');
+
+/** Words about a fitter getting to them: with any time or number in the same sentence, it's an arrival time. */
+const ARRIVAL = /\b(?:be (?:with you|there|at yours?|round)|gets? (?:to you|there|out to you)|reach(?:es)? you|arriv\w*|turns? up|shows? up|ETA)\b/i;
+const TIME_HINT = /\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|ninety|half|quarter|o'?clock|noon|midday|minutes?|mins?|hours?|soon|shortly)\b/i;
 
 /**
  * What the brief lets it say about time: the usual reach times by area, said
  * the way the site says them (in figures or words), and the cancellation window.
  */
 const ALLOWED_TIMES = new RegExp([
-  '(?:30|thirty)\\s*(?:–|-|to)\\s*(?:60|sixty)\\s*(?:minutes?|mins?)',
-  '(?:60|sixty)\\s*(?:–|-|to)\\s*(?:90|ninety)\\s*(?:minutes?|mins?)',
-  '(?:1|one)\\s*(?:–|-|to)\\s*(?:2|two)\\s*(?:hours?|hrs?)',
-  '(?:2|two)\\s*(?:–|-|to)\\s*(?:3|three)\\s*(?:hours?|hrs?)',
-  'more than (?:2|two) hours? (?:before|beforehand|ahead|in advance)',
+  '\\b(?:30|thirty)\\s*(?:–|-|to|or)\\s*(?:60|sixty)\\s*(?:minutes?|mins?)',
+  '\\bbetween (?:30|thirty) and (?:60|sixty) (?:minutes?|mins?)',
+  '\\bhalf an hour (?:to|or) (?:an|one) hour',
+  '\\b(?:60|sixty)\\s*(?:–|-|to|or)\\s*(?:90|ninety)\\s*(?:minutes?|mins?)',
+  '\\bbetween (?:60|sixty) and (?:90|ninety) (?:minutes?|mins?)',
+  '\\b(?:an|one) hour (?:to|or) (?:an|one) hour and a half',
+  '\\b(?:1|one)\\s*(?:–|-|to|or)\\s*(?:2|two)\\s*(?:hours?|hrs?)',
+  '\\bbetween (?:1|one|an) (?:hour )?and (?:2|two) hours?',
+  '\\ban hour or two\\b',
+  '\\b(?:2|two)\\s*(?:–|-|to|or)\\s*(?:3|three)\\s*(?:hours?|hrs?)',
+  '\\bbetween (?:2|two) and (?:3|three) hours?',
+  '\\b(?:2|two)\\s*(?:–|-|to|or)\\s*(?:3|three)\\s*working days',
+  '\\bmore than (?:2|two) hours? (?:before|beforehand|ahead|in advance)',
 ].join('|'), 'gi');
 
 export const NO_PRICE_OR_TIME =
-  "I can't give an exact price or time on the phone, but the team will confirm both on the link I text you. Is there anything else I can help with?";
+  "I can't give a price or a time on the phone, but the team will confirm both on the link I text you. Is there anything else I can help with?";
 
 /**
  * True when the words look like a price, a discount or an arrival time. The
@@ -224,8 +242,8 @@ export const NO_PRICE_OR_TIME =
  */
 export function soundsLikePriceOrTime(text: string, allow: { onTheWay?: boolean } = {}): boolean {
   let rest = text.replace(ALLOWED_TIMES, ' ');
-  if (allow.onTheWay) rest = rest.replace(/\bon (?:the|their|his|her) way\b/gi, ' ');
-  return PRICE_OR_TIME.test(rest);
+  if (allow.onTheWay) rest = rest.replace(/\b(?:on (?:the|their|his|her) way|en route)\b/gi, ' ');
+  return PRICE_OR_TIME.test(rest) || (ARRIVAL.test(rest) && TIME_HINT.test(rest));
 }
 
 /** A name fit for a text message and a booking, or null. */

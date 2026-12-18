@@ -43,13 +43,23 @@ export class FrameBuffer {
  */
 export function sentenceEnd(text: string): number {
   const match = /[.!?](?=\s)/.exec(text);
-  if (match) return match.index + 1;
+  // The words before a lookup end with a new line, stop or no stop.
+  const newline = text.indexOf('\n');
+  if (match && (newline < 0 || match.index < newline)) return match.index + 1;
+  if (newline >= 0) return newline + 1;
   if (text.length > 160) {
     const comma = text.lastIndexOf(', ');
-    if (comma > 40) return comma + 1;
+    if (comma > 40 && !NUMBERISH.test(text)) return comma + 1;
   }
   return -1;
 }
+
+/**
+ * A number, a unit or a pound in a sentence: it is never cut at a comma, so
+ * the check for prices and times always sees it whole ("about sixty, maybe
+ * sixty-five pounds").
+ */
+const NUMBERISH = /\d|£|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|half|quarter|couple|few|pounds?|quid|minutes?|mins?|hours?)\b/i;
 
 /** The first piece of a reply comes sooner: a comma once there are a few words is enough to start speaking. */
 export const FIRST_PIECE_MIN_CHARS = 24;
@@ -59,5 +69,5 @@ export function firstPieceEnd(text: string): number {
   const end = sentenceEnd(text);
   if (end >= 0) return end;
   const comma = text.indexOf(', ', FIRST_PIECE_MIN_CHARS);
-  return comma >= 0 ? comma + 1 : -1;
+  return comma >= 0 && !NUMBERISH.test(text) ? comma + 1 : -1;
 }

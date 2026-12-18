@@ -8,7 +8,7 @@ import { deepgramUrl, turnFromMessage } from '@/lib/phone/live/deepgram';
 import { FRAME_BYTES, FrameBuffer, firstPieceEnd, sentenceEnd } from '@/lib/phone/live/frames';
 import {
   LIVE_ANSWER_WINDOW_MS, LIVE_CONNECT_WAIT_MS, LIVE_GOODBYE_LIMIT_MS, LIVE_GOODBYE_WAIT_MS, LIVE_HOLD_SILENCE_MS, LIVE_WRITE_LIMIT_MS, LIVE_MAX_CALLER_TURNS, LIVE_SILENCE_AGAIN_MS, LIVE_SILENCE_MS,
-  LIVE_STILL_THERE, LIVE_TALK_LIMIT_MS, LIVE_TIME_UP_GRACE_MS, LIVE_UNFINISHED_WAIT_MS, LiveCall, isBackchannel, liveTimeUpGoodbye, soundsUnfinished,
+  LIVE_REPLY_TROUBLE, LIVE_STILL_THERE, LIVE_TALK_LIMIT_MS, LIVE_TIME_UP_GRACE_MS, LIVE_UNFINISHED_WAIT_MS, LiveCall, isBackchannel, liveTimeUpGoodbye, soundsUnfinished,
   type EarsEvents, type LiveBrain, type LiveClosing, type LiveLookups, type LiveNotes, type Speak, type TurnKind,
 } from '@/lib/phone/live/session';
 import {
@@ -1179,7 +1179,8 @@ describe('the live receptionist is patient and lets the caller end the call', ()
     expect(LIVE_TALK_LIMIT_MS + LIVE_TIME_UP_GRACE_MS + LIVE_GOODBYE_LIMIT_MS).toBeLessThan(790_000);
     expect(LIVE_SILENCE_AGAIN_MS).toBeGreaterThanOrEqual(15_000);
     // Vonage keeps the socket open long enough, and the function runs longer still.
-    expect(LIVE_CALL_LIMIT_SECONDS * 1000).toBeGreaterThan(LIVE_TALK_LIMIT_MS + LIVE_TIME_UP_GRACE_MS + LIVE_GOODBYE_LIMIT_MS);
+    // Before the talk timer starts: hearing opens (up to 5 s) and the greeting is kept (up to 8 s).
+    expect(LIVE_CALL_LIMIT_SECONDS * 1000).toBeGreaterThan(13_000 + LIVE_TALK_LIMIT_MS + LIVE_TIME_UP_GRACE_MS + LIVE_GOODBYE_LIMIT_MS);
     const route = readFileSync(path.resolve(__dirname, '../../app/api/webhooks/vonage/live/route.ts'), 'utf8');
     const maxDuration = Number(/export const maxDuration = (\d+)/.exec(route)?.[1]);
     expect(maxDuration).toBeGreaterThan(LIVE_CALL_LIMIT_SECONDS);
@@ -1257,15 +1258,20 @@ describe('Claude on the live call: lookups, caching and fast mode', () => {
     expect(bodies[0].tool_choice).toEqual({ type: 'auto' });
   });
 
-  it('stops looking things up after a few rounds', async () => {
-    let calls = 0;
-    const fetcher = (async () => {
-      calls += 1;
-      return respond([start, ...tool(0, `tu_${calls}`, 'check_tyre_stock', { size: '205/55 R16' }), ...end('tool_use')]);
+  it('tells Claude to answer on the last round, and fails (not silence) if it still looks things up', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const fetcher = (async (_url: unknown, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return respond([start, ...text(0, 'Let me have a look.'), ...tool(1, `tu_${bodies.length}`, 'check_tyre_stock', { size: '205/55 R16' }), ...end('tool_use')]);
     }) as typeof fetch;
     const brain = claudeLiveBrain({ ANTHROPIC_API_KEY: 'test' }, { fetch: fetcher })!;
-    await brain([{ role: 'caller', text: 'do you have it' }], () => undefined, new AbortController().signal, fakeLookups);
-    expect(calls).toBe(MAX_LOOKUP_ROUNDS);
+    await expect(brain([{ role: 'caller', text: 'do you have it' }], () => undefined, new AbortController().signal, fakeLookups))
+      .rejects.toThrow('lookups ran out');
+    expect(bodies).toHaveLength(MAX_LOOKUP_ROUNDS);
+    const lastAsk = (bodies.at(-1)!.messages as { content: { type: string; text?: string }[] }[]).at(-1)!.content;
+    expect(lastAsk.at(-1)).toEqual({ type: 'text', text: 'No more lookups for this reply: answer the caller now with what you have.' });
+    const earlierAsk = (bodies[1].messages as { content: { type: string }[] }[]).at(-1)!.content;
+    expect(earlierAsk.every((block) => block.type === 'tool_result')).toBe(true);
   });
 
   it('tries once more at standard speed when fast mode is refused, and never with PHONE_AI_SPEED=standard', async () => {
@@ -1329,11 +1335,63 @@ describe('the first piece of a reply is spoken sooner', () => {
     expect(s.t.spoken.slice(1)).toEqual(['Right, I can help you with that,', 'no bother at all.', 'Is it the front one on the left side, or the back one?']);
   });
 
-  it('a price after the comma is still never said', async () => {
-    const s = setup({ brains: [says('Usually thirty to sixty minutes, so about £60 all in.')] });
+  it('never cuts a sentence with a number in it at a comma, so a price is checked whole', async () => {
+    expect(firstPieceEnd('A budget tyre in that size would be about sixty, maybe sixty-five pounds')).toBe(-1);
+    expect(firstPieceEnd('They could be with you in about forty, forty-five minutes')).toBe(-1);
+    const s = setup({ brains: [says('A budget tyre in that size would be about sixty, maybe sixty-five pounds.')] });
     await s.connect();
     await s.played();
     await s.hear('end', 'how much');
-    expect(s.t.spoken.slice(1)).toEqual(['Usually thirty to sixty minutes,', NO_PRICE_OR_TIME]);
+    expect(s.t.spoken.slice(1)).toEqual([NO_PRICE_OR_TIME]);
+  });
+
+  it('speaks the words before a lookup at once, stop or no stop', () => {
+    expect(sentenceEnd('Let me have a look\n')).toBe('Let me have a look\n'.length);
+    expect(sentenceEnd('Right. Let me look\n')).toBe('Right.'.length);
+  });
+});
+
+describe('the review of the full receptionist (18 Dec)', () => {
+  it('says so when the reply fails after its first words, rather than leave silence', async () => {
+    const failsAfterWords: LiveBrain = async (_turns, onText) => {
+      onText('Let me have a look.\n');
+      await Promise.resolve();
+      throw new Error('lookups ran out');
+    };
+    const s = setup({ brains: [failsAfterWords] });
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'is 205 55 16 in stock');
+    await s.played();
+    expect(s.t.spoken.slice(1)).toEqual(['Let me have a look.', LIVE_REPLY_TROUBLE]);
+    expect(s.turns().slice(-2)).toEqual([
+      { role: 'receptionist', text: 'Let me have a look.' }, { role: 'receptionist', text: LIVE_REPLY_TROUBLE },
+    ]);
+    expect(s.t.record.finished).toHaveLength(0);
+    expect(s.hasTimer(LIVE_SILENCE_MS)).toBe(true);
+  });
+
+  it('time up with no notes from Claude still marks the call back the goodbye promises', async () => {
+    const s = setup({ brains: [says('Right.', null)] });
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'flat tyre on the M8');
+    await s.played();
+    await s.fire(LIVE_TALK_LIMIT_MS);
+    expect(s.t.record.finished[0].closing.words).toBe(liveTimeUpGoodbye(true));
+    expect(s.t.record.finished[0].closing.summary).toBe('Problem: flat tyre on the M8. Wants a call back.');
+  });
+
+  it('hangs up within the goodbye limit even when keeping the goodbye was slow', async () => {
+    const s = setup({ brains: [says('Right.', notes({ sendLink: true, endCall: true }))], holdFinish: true });
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'thanks, bye');
+    // Keeping the goodbye takes 30 of the 40 seconds.
+    s.clock.now += 30_000;
+    s.release();
+    await settle();
+    expect(s.hasTimer(LIVE_GOODBYE_WAIT_MS)).toBe(false);
+    expect(s.hasTimer(10_000)).toBe(true);
   });
 });

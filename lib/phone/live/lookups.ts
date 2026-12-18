@@ -18,11 +18,21 @@ import type { LiveLookups } from './session';
 
 const SCOTTISH_POSTCODE_AREAS = new Set(['G', 'ML', 'PA', 'EH', 'FK', 'KY', 'KA', 'DG', 'TD', 'DD', 'AB', 'IV', 'PH', 'KW', 'HS', 'ZE']);
 
-/** A UK postcode or district in what was said ("G31 1PD", "g31", "PA34 4AB"), upper case; null if none. */
+/** A road or a junction ("M8", "the A82", "J15"), not a postcode district, when it has no second half. */
+const ROAD = /^(?:[AMBJ]\d{1,4})$/i;
+
+/** A UK postcode or district in what was said ("G31 1PD", "g31", "PA34 4AB"), upper case; null if none. Roads are skipped. */
 export function postcodeIn(text: string): string | null {
-  const match = /\b([A-Z]{1,2}\d[A-Z\d]?)(?:\s*(\d[A-Z]{2}))?\b/i.exec(text.trim());
-  if (!match) return null;
-  return match[2] ? `${match[1]} ${match[2]}`.toUpperCase() : match[1].toUpperCase();
+  for (const match of text.trim().matchAll(/\b([A-Z]{1,2}\d[A-Z\d]?)(?:\s*(\d[A-Z]{2}))?\b/gi)) {
+    if (match[2]) return `${match[1]} ${match[2]}`.toUpperCase();
+    if (!ROAD.test(match[1])) return match[1].toUpperCase();
+  }
+  return null;
+}
+
+/** Said a road or a junction: "on the M8", "A82", "junction 4 of the M74". */
+function soundsLikeRoad(text: string): boolean {
+  return /\b(?:[AMB]\d{1,4}(?:\(M\))?|J\d{1,2}|junction|motorway|dual carriageway|slip road|hard shoulder)\b/i.test(text);
 }
 
 function areaSentence(rt: RegionResponseTime): string {
@@ -42,14 +52,18 @@ export function areaAnswer(place: string): string {
     const region = responseRegionForPostcode(postcode);
     if (region) return `${postcode} is in ${areaSentence(RESPONSE_TIMES[region])}`;
     const letters = /^[A-Z]+/.exec(postcode)?.[0] ?? '';
-    if (letters && !SCOTTISH_POSTCODE_AREAS.has(letters)) {
+    // Only a whole postcode is surely outside: a half could be misheard.
+    if (letters && !SCOTTISH_POSTCODE_AREAS.has(letters) && postcode.includes(' ')) {
       return `${postcode} isn't a Scottish postcode, so it's outside the usual area. The team can say whether they can help.`;
     }
   }
   const slug = place.trim().toLowerCase().replace(/[^a-z\s-]/g, ' ').trim().replace(/\s+/g, '-');
   const region = slug ? responseRegionForCity(slug) : undefined;
   if (region) return `${place.trim()} is in ${areaSentence(RESPONSE_TIMES[region])}`;
-  return `Not sure exactly where "${place.trim()}" is. Ask for the postcode to check. Tyre Rescue covers all of Scotland.`;
+  if (soundsLikeRoad(place)) {
+    return `"${place.trim()}" is a road, not a place that can be checked. Ask which junction or the nearest town, or a postcode if they can see one (a phone map shows it).`;
+  }
+  return `Not sure exactly where "${place.trim()}" is. Ask for the postcode or the nearest town to check.`;
 }
 
 /** Width, profile and rim from a size as said or written ("205/55 R16", "205 55 16"); null if unclear. */
@@ -180,6 +194,7 @@ export function liveLookups(callId: string): LiveLookups {
         FROM tyre_products p
         LEFT JOIN tyre_catalogue c ON c.id = p.catalogue_id
         WHERE p.width = ${parts.width} AND p.aspect = ${parts.aspect} AND p.rim = ${parts.rim} AND p.available_new = true
+          AND p.price_new IS NOT NULL
       `);
       return stockAnswer(parts, found.map((row) => ({
         stockNew: row.stock_new === null ? null : Number(row.stock_new),

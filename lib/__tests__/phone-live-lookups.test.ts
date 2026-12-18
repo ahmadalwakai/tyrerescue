@@ -46,6 +46,27 @@ describe('the last check on what is said', () => {
     ]) expect([text, soundsLikePriceOrTime(text)]).toEqual([text, false]);
   });
 
+  it('lets the usual times through said the other ways people say them', () => {
+    for (const text of [
+      'Usually between thirty and sixty minutes round Glasgow.', 'Usually half an hour to an hour.',
+      'An hour to an hour and a half in Edinburgh.', 'Up there it takes an hour or two.', 'Between two and three hours.',
+      "Usually thirty to sixty minutes to get to you, though I can't promise when they'll arrive.",
+      'A text with a link is on its way.', "We're open from eight in the morning till midnight.",
+      'Your booking is for tomorrow at ten.', 'Mid-range tyres cost more and take two to three working days.',
+    ]) expect([text, soundsLikePriceOrTime(text)]).toEqual([text, false]);
+    // Not part of a bigger number.
+    expect(soundsLikePriceOrTime('About 130 to 60 minutes.')).toBe(true);
+  });
+
+  it('stops arrival times and prices said without a unit or a pound sign (review, 18 Dec)', () => {
+    for (const text of [
+      "He'll be with you by three o'clock.", "They'll be there at about half four.", 'It costs sixty-five each, fitted.',
+      'The fitter should arrive around ten.', 'The van is en route.', 'They can be there shortly.', "That's 70 each.",
+      'The fee is twenty for the callout.',
+    ]) expect([text, soundsLikePriceOrTime(text)]).toEqual([text, true]);
+    expect(soundsLikePriceOrTime('Your fitter is en route now.', { onTheWay: true })).toBe(false);
+  });
+
   it('still stops any other time, any price, and "on the way" unless their booking shows it', () => {
     for (const text of [
       'A fitter can be there in forty minutes.', 'About twenty minutes.', 'Thirty to forty minutes.', 'In 2 hours.',
@@ -76,9 +97,21 @@ describe('checking an area on the call', () => {
     expect(areaAnswer('East Kilbride')).toContain('Greater Glasgow');
   });
 
-  it('says so for a postcode outside Scotland or a place it does not know', () => {
+  it('says so for a whole postcode outside Scotland or a place it does not know', () => {
     expect(areaAnswer('CA1 1AA')).toContain("isn't a Scottish postcode");
+    // Half a postcode could be misheard: never "outside" on that alone.
+    expect(areaAnswer('CA1')).not.toContain('outside');
     expect(areaAnswer('somewhere near the big Tesco')).toContain('Ask for the postcode');
+  });
+
+  it('never reads a road or a junction as a postcode outside the area', () => {
+    for (const road of ['M8', 'A82', 'M74 junction 4', 'J15', 'the M80 near Cumbernauld slip road']) {
+      expect(postcodeIn(road)).toBeNull();
+      expect([road, areaAnswer(road)]).not.toEqual([road, expect.stringContaining('outside')]);
+    }
+    expect(areaAnswer('M8')).toContain('is a road');
+    expect(postcodeIn('on the M8 near G31')).toBe('G31');
+    expect(areaAnswer('on the M8 near G31')).toContain('Greater Glasgow');
   });
 });
 

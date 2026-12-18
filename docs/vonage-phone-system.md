@@ -184,7 +184,9 @@ the same moments go to a live conversation instead:
   they said; a caller who hangs up mid-sentence loses only that half. Claude (`claude-opus-5-5`, low effort, fast mode, streamed) replies,
   and each sentence goes to ElevenLabs (`eleven_flash_v2_5`, voice George by
   default) as soon as Claude has written it; the first piece of a reply goes
-  at a comma once it has a few words. What Claude knows comes from its
+  at a comma once it has a few words, unless the sentence has a number in it
+  (so a price or a time is always checked whole), and the words before a
+  lookup go at once. What Claude knows comes from its
   `call_notes` tool after the words.
 - Quicker replies (after the 18 Dec test call, where replies took up to 2.3 s
   to start and grew with the call): Deepgram also sends an earlier, less sure
@@ -205,14 +207,24 @@ the same moments go to a live conversation instead:
   notice, locking wheel nuts without the key, TPMS cost, coverage beyond 60
   miles) are left to the team. It never gives a price (the owner, 18 Dec: every
   price goes through the team); the usual reach times by area are allowed
-  through the last check, and "on the way" only once the caller's own booking
-  shows a fitter driving to them.
+  through the last check (said in figures or words, "between thirty and sixty
+  minutes", "an hour or two"), and "on the way" or "en route" only once the
+  caller's own booking shows a fitter driving to them. The last check also
+  stops a promise to be there ("they'll be with you", "should be there"), an
+  arrival word with any time ("arrive around ten"), and a price without a pound
+  sign ("sixty-five each", "it costs seventy"). The caller's own booking time
+  ("your booking is for tomorrow at ten") may be said.
 - What it can check on the call (`lookups.ts`), each answered in plain
   sentences, never a price, at most three rounds a reply and 4 s a lookup:
   `check_area` (postcode or town: the area, round the clock or not, the usual
-  time), `check_tyre_stock` (on the shelf now or ordered in), and
-  `caller_bookings` (bookings and texted links from the number calling, last
-  60 and 3 days, matched on the last ten digits; where each is up to).
+  time; a road like "M8" or "A82" is not read as a postcode, and only a whole
+  postcode is ever called outside the area), `check_tyre_stock` (on the shelf
+  now, priced, or ordered in), and `caller_bookings` (bookings and texted
+  links from the number calling, last 60 and 3 days, matched on the last ten
+  digits; where each is up to). On the last round Claude is told to answer
+  with what it has; if a reply fails after its first words ("Let me have a
+  look."), the caller hears that the team will confirm it, not silence. A
+  failed lookup is logged by reason only, never the query.
 - The caller can talk over it: two words or more (not "yeah" or "okay") and
   the voice stops at once (`clear`); what they heard is kept with `…`. A short
   "yes" said over the last moments of a question is taken as the answer once
@@ -229,11 +241,13 @@ the same moments go to a live conversation instead:
   (`call_back`) and the conversation carries on. Silence: "Are you still
   there?" after 10 s (45 s while they've gone to check something, `hold`), then
   15 s more before voicemail (never spoke) or goodbye and the link. The ceiling
-  is twelve minutes or 80 caller turns (a reply still on its way gets 15 s
-  more); then the goodbye says the team will ring back, and the call is marked
-  for a call back. The goodbye hangs up within 25 s of starting whatever
-  happens. Vonage ends the socket at 790 s, the function at 800 s (the Pro
-  plan's limit).
+  is eleven and a half minutes or 80 caller turns (a reply still on its way
+  gets 15 s more); then the goodbye says the team will ring back, and the call
+  is marked for a call back, notes or not. The goodbye hangs up within 40 s of
+  starting whatever happens. Vonage ends the socket at 790 s, the function at
+  800 s (the Pro plan's limit): the worst case (13 s to start, 690 s, 15 s,
+  40 s) ends at 758 s. Logs count the replies got ready early and how many
+  were used (each one is a request).
 - Claude or ElevenLabs going quiet mid-stream (8 s and 5 s) counts as a
   failure, so the caller is never left in silence. A database error closes the
   socket and the event webhook carries on from what was kept; if even that

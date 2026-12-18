@@ -131,7 +131,7 @@ export const LIVE_SILENCE_AGAIN_MS = 15_000;
  * The caller decides when the call ends; this is only the ceiling, well before
  * the 800 s the function may run (the goodbye fits in the time left).
  */
-export const LIVE_TALK_LIMIT_MS = 720_000;
+export const LIVE_TALK_LIMIT_MS = 690_000;
 /** Once time is up, how long a reply on its way may take before it is cut short. */
 export const LIVE_TIME_UP_GRACE_MS = 15_000;
 /** Once the call is wrapped up: hung up by then if Vonage never says the goodbye has played. */
@@ -151,6 +151,10 @@ export const LIVE_CONNECT_WAIT_MS = 10_000;
 export const LIVE_MAX_CALLER_TURNS = 80;
 
 export const LIVE_STILL_THERE = 'Are you still there?';
+
+/** Words went out, then the reply failed (a lookup that never came back): said rather than left in silence. */
+export const LIVE_REPLY_TROUBLE =
+  "Sorry, I couldn't check that just now, but the team will confirm it for you. Is there anything else I can help with?";
 
 /** The ceiling reached (or the turns run out): the team rings back to finish, and the link goes if it's needed. */
 export function liveTimeUpGoodbye(sendLink: boolean): string {
@@ -259,6 +263,10 @@ export class LiveCall {
   private prefetch: Prefetch | null = null;
   /** Their booking shows a fitter driving to them: "on the way" may be said. */
   private enRoute = false;
+  /** Replies got ready early, and how many of them were used (for the logs: each costs a request). */
+  private earlyReplies = { started: 0, used: 0 };
+  /** When the goodbye started: the call is hung up within LIVE_GOODBYE_LIMIT_MS of it, whatever happens. */
+  private goodbyeAt = 0;
   private saving: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly deps: LiveDeps) {
@@ -424,6 +432,7 @@ export class LiveCall {
     // Dropped ones are never awaited.
     prefetch.result.catch(() => undefined);
     this.prefetch = prefetch;
+    this.earlyReplies.started += 1;
   }
 
   /** The reply got ready for exactly this turn, if there is one; any other is dropped. */
@@ -488,10 +497,13 @@ export class LiveCall {
       ready.controller.abort();
       ready = undefined;
     }
-    if (!(await this.keep())) {
-      ready?.controller.abort();
-      return;
+    let kept = false;
+    try {
+      kept = await this.keep();
+    } finally {
+      if (!kept) ready?.controller.abort();
     }
+    if (!kept) return;
     // They said more while this was being kept: one reply, to all of it.
     if (turn !== this.heardTurns || this.closed || this.ending) {
       ready?.controller.abort();
@@ -552,6 +564,7 @@ export class LiveCall {
     let notes: LiveNotes | null = null;
     try {
       if (prefetch) {
+        this.earlyReplies.used += 1;
         // Already under way: what it has written so far is spoken now, the rest as it comes.
         signal.addEventListener('abort', () => prefetch.controller.abort(), { once: true });
         if (signal.aborted) prefetch.controller.abort();
@@ -592,13 +605,22 @@ export class LiveCall {
       else if (!notes?.endCall) words = `${said} ${goodbye}`;
       else if (sendLink && !/\b(text|link)\b/i.test(said)) words = `${said} ${RECEPTIONIST_LINK_SENTENCE}`;
       const extra = words.slice(said.length).trim();
-      const summary = known ? receptionistSummary(notes?.endCall ? known : { ...known, callBack: true }) : this.fallbackClosing().summary;
+      const summary = notes?.endCall ? (known ? receptionistSummary(known) : this.fallbackClosing().summary) : this.fallbackClosing(true).summary;
       await this.endWith({
         words,
         summary,
         sendLink,
         name: cleanName(known?.name),
       }, notes?.endCall ? 'goodbye' : 'time-up', { already: said, extra });
+      return;
+    }
+
+    if (failure !== null) {
+      // Words went out, then Claude or the voice failed (a lookup never came back): say so, not silence.
+      this.log('reply failed after words', failure);
+      this.turns.push({ role: 'receptionist', text: said });
+      const recovered = await this.say(LIVE_REPLY_TROUBLE, true);
+      if (recovered === 'failed') await this.endWith(this.fallbackClosing(), 'voice-failed');
       return;
     }
 
@@ -760,24 +782,20 @@ export class LiveCall {
       return;
     }
     // The ceiling, not the caller, ended it: the team rings back to finish.
-    const closing = this.fallbackClosing();
-    const known = this.notes;
-    this.run(this.endWith({
-      ...closing,
-      words: liveTimeUpGoodbye(closing.sendLink),
-      summary: known ? receptionistSummary({ ...known, callBack: true }) : closing.summary,
-    }, 'time-up'), 'goodbye');
+    const closing = this.fallbackClosing(true);
+    this.run(this.endWith({ ...closing, words: liveTimeUpGoodbye(closing.sendLink) }, 'time-up'), 'goodbye');
   }
 
-  private fallbackClosing(): LiveClosing {
+  /** The closing when Claude gave none; callBack when the goodbye promises the team will ring them. */
+  private fallbackClosing(callBack = false): LiveClosing {
     const known = this.notes;
     const first = this.turns.find((turn) => turn.role === 'caller');
     const sendLink = known?.sendLink ?? true;
     return {
       words: sendLink ? RECEPTIONIST_FALLBACK_GOODBYE : PLAIN_GOODBYE,
       summary: known
-        ? receptionistSummary(known)
-        : first ? receptionistSummary({ name: null, problem: first.text, tyreSize: null, location: null, callBack: false }) : 'No details given.',
+        ? receptionistSummary(callBack ? { ...known, callBack: true } : known)
+        : receptionistSummary({ name: null, problem: first?.text ?? null, tyreSize: null, location: null, callBack }),
       sendLink,
       name: cleanName(known?.name),
     };
@@ -797,6 +815,7 @@ export class LiveCall {
     this.stopSilenceTimer();
     // Only the goodbye's own marker ends the call, not one still out for earlier words.
     this.playing = null;
+    this.goodbyeAt = this.now();
     this.goodbyeTimer = this.timers.set(() => this.hangUp('done'), LIVE_GOODBYE_LIMIT_MS);
     const toSay = spoken ? spoken.extra : closing.words;
     if (toSay) {
@@ -824,9 +843,15 @@ export class LiveCall {
     }
     this.log('wrapped up', { reason, finished, callerTurns: callerTurnCount(this.turns), sendLink: closing.sendLink });
     if (this.closed) return;
-    // Wrapped up (the link has gone): now only the goodbye's playing is waited for.
+    // Wrapped up (the link has gone): now only the goodbye's playing is waited for,
+    // still within LIVE_GOODBYE_LIMIT_MS of the goodbye starting.
+    const left = LIVE_GOODBYE_LIMIT_MS - (this.now() - this.goodbyeAt);
+    if (left <= 0) {
+      this.hangUp('done');
+      return;
+    }
     this.timers.clear(this.goodbyeTimer);
-    this.goodbyeTimer = this.timers.set(() => this.hangUp('done'), LIVE_GOODBYE_WAIT_MS);
+    this.goodbyeTimer = this.timers.set(() => this.hangUp('done'), Math.min(LIVE_GOODBYE_WAIT_MS, left));
     this.waitForPlayback();
   }
 
@@ -893,7 +918,7 @@ export class LiveCall {
   /** We end the call: the socket closes, and the event webhook does what is left (if anything). */
   private hangUp(reason: string): void {
     if (this.closed) return;
-    this.log('closing', { reason });
+    this.log('closing', { reason, earlyReplies: this.earlyReplies.started, earlyRepliesUsed: this.earlyReplies.used });
     this.shutDown();
     try {
       this.deps.line.close(1000, reason);
