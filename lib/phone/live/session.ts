@@ -204,6 +204,8 @@ export function soundsUnfinished(text: string): boolean {
   const trimmed = text.trim();
   if (!trimmed || trimmed.endsWith('?')) return false;
   if (trimmed.endsWith(',') || trimmed.endsWith('…') || trimmed.endsWith('...')) return true;
+  // A road or a number at the end ("on the A9", "the M8", "two oh five") is whole, not "a" or "m".
+  if (/\d/.test(trimmed.split(/\s+/).at(-1) ?? '')) return false;
   const said = words(trimmed);
   return said.length > 0 && UNFINISHED_ENDINGS.has(said[said.length - 1]);
 }
@@ -229,6 +231,8 @@ interface Prefetch {
   deltas: string[];
   listener: ((delta: string) => void) | null;
   result: Promise<LiveNotes | null>;
+  /** Which call to Claude this is (they are numbered), so older notes never replace newer ones. */
+  call: number;
 }
 
 function sameTurns(a: ReceptionistTurn[], b: ReceptionistTurn[]): boolean {
@@ -251,6 +255,9 @@ export class LiveCall {
   /** The conversation as we last wrote it; null until the greeting. */
   private transcript: string | null = null;
   private notes: LiveNotes | null = null;
+  /** Calls to Claude so far, and which one the notes kept came from. */
+  private brainCalls = 0;
+  private notesCall = 0;
   private utterance: Utterance | null = null;
   /** The notify mark we wait for while our audio plays. */
   private playing: string | null = null;
@@ -439,7 +446,7 @@ export class LiveCall {
     if (isBackchannel(text) || soundsUnfinished(text)) return;
     const turns: ReceptionistTurn[] = [...this.turns, { role: 'caller', text: oneLine(text, MAX_CALLER_WORDS) }];
     const controller = new AbortController();
-    const prefetch: Prefetch = { said, text, turns, controller, deltas: [], listener: null, result: Promise.resolve(null) };
+    const prefetch: Prefetch = { said, text, turns, controller, deltas: [], listener: null, result: Promise.resolve(null), call: ++this.brainCalls };
     prefetch.result = this.deps.brain(
       turns,
       (delta) => {
@@ -448,7 +455,7 @@ export class LiveCall {
       },
       controller.signal,
       this.brainLookups(),
-      this.notes?.hold ? { ...this.notes, hold: false } : this.notes,
+      this.notes,
     );
     // Dropped ones are never awaited.
     prefetch.result.catch(() => undefined);
@@ -509,8 +516,6 @@ export class LiveCall {
   private async callerSaid(text: string, prefetch?: Prefetch): Promise<void> {
     this.heldAnswer = null;
     this.askedStillThere = false;
-    // They're back: Claude sets hold again if it is still waiting for them.
-    if (this.notes?.hold) this.notes = { ...this.notes, hold: false };
     this.heardTurns += 1;
     const turn = this.heardTurns;
     this.turns.push({ role: 'caller', text: oneLine(text, MAX_CALLER_WORDS) });
@@ -590,6 +595,7 @@ export class LiveCall {
     };
 
     let notes: LiveNotes | null = null;
+    const call = prefetch ? prefetch.call : ++this.brainCalls;
     try {
       if (prefetch) {
         this.earlyReplies.used += 1;
@@ -604,11 +610,11 @@ export class LiveCall {
       }
     } catch (error) {
       // What Claude noted before it failed, or before the caller talked over it, still stands.
-      this.keepNotes(notesOfFailure(error));
+      this.keepNotes(notesOfFailure(error), call, signal.aborted);
       if (signal.aborted) return;
       failure = error;
     }
-    this.keepNotes(notes);
+    this.keepNotes(notes, call, signal.aborted);
     if (signal.aborted || this.closed) return;
     if (pending.trim()) speakNext(pending.trim());
     await queue;
@@ -783,6 +789,8 @@ export class LiveCall {
     if (this.closed || this.ending || this.speaking()) return;
     if (!this.askedStillThere) {
       this.askedStillThere = true;
+      // The long wait for someone checking something is given once; after that, the usual.
+      if (this.notes?.hold) this.notes = { ...this.notes, hold: false };
       const asked = await this.say(LIVE_STILL_THERE, callerTurnCount(this.turns) > 0);
       if (asked === 'failed') this.hangUp('voice-failed');
       return;
@@ -826,11 +834,18 @@ export class LiveCall {
    * Claude's latest notes, kept as soon as they come (even from a reply the caller
    * talked over, or one that failed): the next reply is shown them, and Claude
    * writes them again only when something changed. Never kept as a goodbye: only
-   * the reply's own notes end the call.
+   * the reply's own notes end the call. Notes from an older call to Claude never
+   * replace newer ones, and from a reply the caller talked over they aren't on hold.
    */
-  private keepNotes(given: LiveNotes | null): void {
-    if (!given) return;
-    this.notes = { ...given, endCall: false, ...(this.promisedCallBack ? { callBack: true } : {}) };
+  private keepNotes(given: LiveNotes | null, call: number, talkedOver: boolean): void {
+    if (!given || call < this.notesCall) return;
+    this.notesCall = call;
+    this.notes = {
+      ...given,
+      endCall: false,
+      ...(talkedOver ? { hold: false } : {}),
+      ...(this.promisedCallBack ? { callBack: true } : {}),
+    };
   }
 
   /** From now on the call is marked for a call back: we told them the team will confirm something. */

@@ -20,6 +20,21 @@ const REPLY_TIMEOUT_MS = 15_000;
 /** Once it has started, the reply may go quiet this long before we give up on it. */
 export const REPLY_IDLE_MS = 8_000;
 const BUSY = new Set([429, 500, 502, 503, 504, 529]);
+/** The same, when it comes in the stream (no HTTP status then). */
+const BUSY_TYPES = new Set(['overloaded_error', 'rate_limit_error']);
+
+/** The task's result, or null as soon as the signal aborts (the task is left to finish on its own). */
+function untilAborted<T>(task: Promise<T>, signal: AbortSignal): Promise<T | null> {
+  if (signal.aborted) return Promise.resolve(null);
+  return new Promise((resolve, reject) => {
+    const stop = () => resolve(null);
+    signal.addEventListener('abort', stop, { once: true });
+    task.then(
+      (value) => { signal.removeEventListener('abort', stop); resolve(value); },
+      (error: unknown) => { signal.removeEventListener('abort', stop); reject(error); },
+    );
+  });
+}
 /**
  * Requests in one reply, at most: one go at looking things up, then the answer.
  * The answer round may not call tools, so what Claude found comes back as
@@ -237,13 +252,20 @@ export function claudeLiveBrain(
     let firstText: number | null = null;
     let notes: LiveNotes | null = null;
     let fast = fastWanted;
+    // Claude's words handed on for the caller: a request is asked again only if none came from it.
+    // (The fixed words for a lookup don't count: they are said once a reply, whatever happens.)
+    let delivered = 0;
+    const say = (delta: string) => {
+      delivered += 1;
+      onText(delta);
+    };
     const messages: Anthropic.Beta.Messages.BetaMessageParam[] = [{ role: 'user', content: conversationBlocks(turns, known) }];
 
-    // One request; turned away at once (busy, overloaded, or fast mode refused, before
-    // anything came back), the same request once more at standard speed.
+    // One request; turned away (busy, overloaded, or fast mode refused) before any of its
+    // words were handed on, the same request once more at standard speed.
     const ask = async (round: number, onEvent: (event: Anthropic.Beta.Messages.BetaRawMessageStreamEvent) => void, onWords: (delta: string) => void) => {
       for (let attempt = 1; ; attempt += 1) {
-        let events = 0;
+        const before = delivered;
         // The SDK's own timeout stops at the first byte: a stream that stalls after
         // that would leave the caller in silence. Until it starts, the usual limit.
         const idle = new AbortController();
@@ -256,7 +278,6 @@ export function claudeLiveBrain(
           messages,
         }, { signal: AbortSignal.any([signal, idle.signal]), timeout: REPLY_TIMEOUT_MS });
         stream.on('streamEvent', (event) => {
-          events += 1;
           clearTimeout(idleTimer);
           idleTimer = setTimeout(() => idle.abort(), idleMs);
           onEvent(event);
@@ -271,7 +292,8 @@ export function claudeLiveBrain(
         } catch (error) {
           if (idle.signal.aborted && !signal.aborted) throw new Error('the reply stalled');
           const status = error instanceof Anthropic.APIError ? error.status ?? 0 : 0;
-          const again = attempt === 1 && events === 0 && !signal.aborted && (BUSY.has(status) || (fast && status === 400));
+          const busy = BUSY.has(status) || (error instanceof Anthropic.APIError && BUSY_TYPES.has(error.type ?? ''));
+          const again = attempt === 1 && delivered === before && !signal.aborted && (busy || (fast && status === 400));
           if (!again) throw error;
           console.info('[phone] live reply retry', JSON.stringify({ status, round }));
           fast = false;
@@ -297,7 +319,7 @@ export function claudeLiveBrain(
         }, (delta) => {
           firstText ??= Date.now() - started;
           if (delta.trim()) roundSpoke = true;
-          onText(delta);
+          say(delta);
         });
         // Timings and token counts only: what the caller said stays out of the logs.
         console.info('[phone] live reply', JSON.stringify({
@@ -327,14 +349,15 @@ export function claudeLiveBrain(
         // Still looking things up after the last round: a failure, so the caller hears so, not silence.
         if (round >= MAX_LOOKUP_ROUNDS) throw new Error('lookups ran out');
         // Every tool call is answered, the notes too; the reply carries on from there.
-        const results = await Promise.all(content
+        // Talked over meanwhile: done at once, not after the lookup's own limit.
+        const results = await untilAborted(Promise.all(content
           .filter((block) => block.type === 'tool_use')
           .map(async (block) => ({
             type: 'tool_result' as const,
             tool_use_id: block.id!,
             content: isLookup(block.name) ? await runLookup(lookups, block.name, block.input, options.lookupMs) : 'Noted.',
-          })));
-        if (signal.aborted) return notes;
+          }))), signal);
+        if (signal.aborted || !results) return notes;
         const answerNext = round + 1 >= MAX_LOOKUP_ROUNDS;
         messages.push(
           { role: 'assistant', content: message.content as Anthropic.Beta.Messages.BetaContentBlockParam[] },

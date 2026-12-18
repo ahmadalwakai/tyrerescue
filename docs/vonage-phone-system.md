@@ -251,10 +251,13 @@ the same moments go to a live conversation instead:
   sec, let me check.", taken in turn so the same one isn't heard twice
   running). If the words are said and no lookup follows (cut short), the
   caller hears that the team will confirm it.
-- Turned away at once (busy, overloaded, or fast mode refused, before anything
-  came back): that request alone is asked again once at standard speed, the
-  answer round too, so nothing already said is said again. A request that
-  fails once it has started is not asked again.
+- Turned away (busy, overloaded or rate limited, by HTTP status or in the
+  stream, or fast mode refused) before any of Claude's words were handed on:
+  that request alone is asked again once at standard speed, the answer round
+  too, so nothing already said is said again (the fixed words are said once a
+  reply). A request that fails after its words were handed on is not asked
+  again. A lookup still running when the caller talks over the reply is not
+  waited for.
 - Notes only when they change (the 18:14 call: about 10,500 output tokens in
   24 replies, roughly 50 cents of Claude for five minutes, most of it the
   notes and thinking; the spoken words were about 4,600 characters): Claude
@@ -263,9 +266,13 @@ the same moments go to a live conversation instead:
   its goodbye (the notes it is shown always say `end_call` false, so a goodbye
   is a change). A reply without notes keeps the last ones. Notes from a reply
   the caller talked over, or one that failed (the brain attaches them to the
-  error), are kept too, never as a goodbye. When the caller speaks again,
-  `hold` is turned off until Claude sets it again. Each round's log line says
+  error), are kept too, never as a goodbye, and from a talked-over reply never
+  on hold. Calls to Claude are numbered, so notes from an older one never
+  replace newer ones. `hold` stays as Claude set it (it is shown to Claude);
+  the long wait is given once, then the usual. Each round's log line says
   whether it gave notes and whether the fixed words were said.
+- A turn ending in a road or a number ("on the A9", "the M8", "205") is
+  whole: before, "A9" read as "a" and the reply waited 2 s for the rest.
 - Tyre sizes, places and names: it never suggests one the caller didn't say
   (it once offered the example size from its own instructions, and in the
   18:14 call it took "I just fast first" for Perth and "Best" for yes); if it
