@@ -31,6 +31,12 @@ export const MAX_LOOKUP_ROUNDS = 2;
 export const ANSWER_NOW = 'Now tell the caller what you found, in spoken words, and carry on: ask the next thing you need or say what happens next. No more tools in this reply.';
 /** One lookup that takes longer is given up on. */
 export const LOOKUP_LIMIT_MS = 4_000;
+/**
+ * Said for Claude when it starts a lookup without a word first, so the caller
+ * isn't left in silence while it checks and then answers. Taken in turn, so
+ * the same one isn't heard twice running.
+ */
+export const LOOKUP_FILLERS = ['One sec, let me check.', 'Bear with me a moment.', 'Let me just have a look.'] as const;
 
 const NotesSchema = z.object({
   send_link: z.boolean(),
@@ -48,7 +54,7 @@ const nullableText = (description: string) => ({ type: ['string', 'null'], descr
 
 export const CALL_NOTES_TOOL = {
   name: 'call_notes',
-  description: 'What you know about the call so far. Call it once at the end of every reply, after your spoken words.',
+  description: 'What you know about the call so far, all of it each time. Call it once, after your spoken words, only when something in it has changed since you last called it (or you have not called it yet), and always with your goodbye.',
   input_schema: {
     type: 'object' as const,
     properties: {
@@ -139,11 +145,26 @@ export async function runLookup(lookups: BrainLookups | undefined, name: LookupN
   }
 }
 
+/** The notes Claude gave last, as it gives them, so it can tell whether anything has changed. */
+export function notesSoFar(known: LiveNotes | null): string {
+  if (!known) return 'You have not called call_notes yet on this call.';
+  return `Your call notes so far: ${JSON.stringify({
+    send_link: known.sendLink,
+    call_back: known.callBack,
+    hold: known.hold ?? false,
+    name: known.name,
+    problem: known.problem,
+    tyre_size: known.tyreSize,
+    location: known.location,
+  })}`;
+}
+
 /**
  * The conversation as Claude reads it: one turn per block, so the part already
  * seen is read from the cache next time (the last turn carries the marker).
+ * The notes so far follow it, after the cached part: they change.
  */
-export function conversationBlocks(turns: ReceptionistTurn[]) {
+export function conversationBlocks(turns: ReceptionistTurn[], known?: LiveNotes | null) {
   const lines = turns.map((turn) => (turn.role === 'caller'
     ? `Caller (speech recognition): ${turn.text}`
     : `You said: ${turn.text}`));
@@ -152,6 +173,7 @@ export function conversationBlocks(turns: ReceptionistTurn[]) {
     ...lines.map((text) => ({ type: 'text' as const, text })),
   ];
   blocks[blocks.length - 1].cache_control = { type: 'ephemeral' };
+  if (known !== undefined) blocks.push({ type: 'text', text: notesSoFar(known) });
   blocks.push({ type: 'text', text: 'Give your next reply.' });
   return blocks;
 }
@@ -189,6 +211,7 @@ export function claudeLiveBrain(
   // Fast mode writes several times quicker (at a higher price per word): a caller is waiting.
   const fastWanted = !/^standard$/i.test(env.PHONE_AI_SPEED?.trim() ?? '') && /^claude-opus-5-5/.test(model);
   let client: Anthropic | null = null;
+  let fillers = 0;
 
   type Content = ReadonlyArray<{ type: string; id?: string; name?: string; input?: unknown }>;
 
@@ -205,18 +228,19 @@ export function claudeLiveBrain(
 
   const once = async (
     turns: ReceptionistTurn[], onText: (delta: string) => void, signal: AbortSignal, said: { any: boolean },
-    lookups: BrainLookups | undefined, fast: boolean,
+    lookups: BrainLookups | undefined, fast: boolean, known: LiveNotes | null,
   ) => {
     client ??= new Anthropic({ apiKey: env.ANTHROPIC_API_KEY!.trim(), maxRetries: 0, ...(options.fetch ? { fetch: options.fetch } : {}) });
     const started = Date.now();
     let firstText: number | null = null;
     let notes: LiveNotes | null = null;
-    const messages: Anthropic.Beta.Messages.BetaMessageParam[] = [{ role: 'user', content: conversationBlocks(turns) }];
+    const messages: Anthropic.Beta.Messages.BetaMessageParam[] = [{ role: 'user', content: conversationBlocks(turns, known) }];
 
     for (let round = 1; ; round += 1) {
       // The answer round: no tools, so the answer is spoken words.
       const lastRound = round >= MAX_LOOKUP_ROUNDS;
       let roundSpoke = false;
+      let filler = false;
       // The SDK's own timeout stops at the first byte: a stream that stalls after
       // that would leave the caller in silence. Until it starts, the usual limit.
       const idle = new AbortController();
@@ -231,7 +255,18 @@ export function claudeLiveBrain(
         tool_choice: lastRound ? { type: 'none' } : { type: 'auto' },
         messages,
       }, { signal: AbortSignal.any([signal, idle.signal]), timeout: REPLY_TIMEOUT_MS });
-      stream.on('streamEvent', stillGoing);
+      stream.on('streamEvent', (event) => {
+        stillGoing();
+        // A lookup with nothing said first: a few words now, so the caller isn't
+        // left in silence while it runs and the answer is written.
+        if (round === 1 && !roundSpoke && !filler && event.type === 'content_block_start'
+          && event.content_block.type === 'tool_use' && isLookup(event.content_block.name)) {
+          filler = true;
+          said.any = true;
+          onText(`${LOOKUP_FILLERS[fillers % LOOKUP_FILLERS.length]}\n`);
+          fillers += 1;
+        }
+      });
       stream.on('text', (delta) => {
         firstText ??= Date.now() - started;
         said.any = true;
@@ -255,6 +290,8 @@ export function claudeLiveBrain(
       console.info('[phone] live reply', JSON.stringify({
         round,
         spoke: roundSpoke,
+        filler,
+        notes: notesFromContent(message.content as Content) !== null,
         firstTextMs: firstText,
         ms: Date.now() - started,
         model: message.model,
@@ -316,10 +353,12 @@ export function claudeLiveBrain(
     );
   };
 
-  const brain = async (turns: ReceptionistTurn[], onText: (delta: string) => void, signal: AbortSignal, lookups?: BrainLookups) => {
+  const brain = async (
+    turns: ReceptionistTurn[], onText: (delta: string) => void, signal: AbortSignal, lookups?: BrainLookups, known: LiveNotes | null = null,
+  ) => {
     const said = { any: false };
     try {
-      return await once(turns, onText, signal, said, lookups, fastWanted);
+      return await once(turns, onText, signal, said, lookups, fastWanted, known);
     } catch (error) {
       // Turned away at once (busy, overloaded, or fast mode refused): one more try, at
       // standard speed, if nothing was said yet.
@@ -327,7 +366,7 @@ export function claudeLiveBrain(
       const retry = BUSY.has(status) || (fastWanted && status === 400);
       if (!retry || said.any || signal.aborted) throw error;
       console.info('[phone] live reply retry', JSON.stringify({ status }));
-      return once(turns, onText, signal, said, lookups, false);
+      return once(turns, onText, signal, said, lookups, false, known);
     }
   };
   return Object.assign(brain, { warm });

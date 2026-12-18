@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { LIVE_CALL_LIMIT_SECONDS } from '@/lib/phone/ncco';
-import { ANSWER_NOW, CALL_NOTES_TOOL, MAX_LOOKUP_ROUNDS, claudeLiveBrain, conversationBlocks, notesFromContent, runLookup } from '@/lib/phone/live/claude-live';
+import { ANSWER_NOW, CALL_NOTES_TOOL, LOOKUP_FILLERS, MAX_LOOKUP_ROUNDS, claudeLiveBrain, conversationBlocks, notesFromContent, notesSoFar, runLookup } from '@/lib/phone/live/claude-live';
 import { elevenLabsVoice } from '@/lib/phone/live/elevenlabs';
 import { deepgramUrl, turnFromMessage } from '@/lib/phone/live/deepgram';
 import { FRAME_BYTES, FrameBuffer, firstPieceEnd, sentenceEnd } from '@/lib/phone/live/frames';
@@ -197,6 +197,8 @@ function setup(options: {
     closes: [] as string[],
     spoken: [] as string[],
     asked: [] as ReceptionistTurn[][],
+    /** The notes each call to Claude was shown. */
+    known: [] as (LiveNotes | null | undefined)[],
     /** Each call to Claude's signal, in order: aborted once it was dropped. */
     signals: [] as AbortSignal[],
     logs: [] as { what: string; details?: Record<string, unknown> }[],
@@ -226,11 +228,12 @@ function setup(options: {
       return { send: () => { t.heardAudio += 1; }, close: () => { t.earsClosed += 1; } };
     },
     speak,
-    brain: Object.assign(async (turns: ReceptionistTurn[], onText: (delta: string) => void, signal: AbortSignal, lookups?: BrainLookups) => {
+    brain: Object.assign(async (turns: ReceptionistTurn[], onText: (delta: string) => void, signal: AbortSignal, lookups?: BrainLookups, known?: LiveNotes | null) => {
       t.asked.push(turns.map((turn) => ({ ...turn })));
+      t.known.push(known);
       t.signals.push(signal);
       const next = brains.shift();
-      return next ? next(turns, onText, signal, lookups) : says('Right. And your name?')(turns, onText, signal);
+      return next ? next(turns, onText, signal, lookups, known) : says('Right. And your name?')(turns, onText, signal);
     }, { warm: options.warm }),
     record: {
       write: async (expected, next) => {
@@ -1323,6 +1326,104 @@ describe('Claude on the live call: lookups, caching and fast mode', () => {
       .rejects.toThrow('no answer after lookup');
   });
 
+  // 18 Dec, 18:15: Claude went straight to a lookup with no words first, and the answer
+  // took 3.3 s more: about five seconds of silence. Now a few words are said for it.
+  it('says a few words for Claude when it starts a lookup without any, a different one each time', async () => {
+    const lookupFirst = () => [
+      [start, ...tool(0, 'tu_1', 'check_area', { place: 'Moffat' }), ...tool(1, 'tu_2', 'call_notes', callNotes), ...end('tool_use')],
+      [start, ...text(0, "That's usually two to three hours."), ...end('end_turn')],
+    ];
+    const replies = [...lookupFirst(), ...lookupFirst()];
+    const fetcher = (async () => respond(replies.shift()!)) as unknown as typeof fetch;
+    const brain = claudeLiveBrain({ ANTHROPIC_API_KEY: 'test' }, { fetch: fetcher })!;
+    const first: string[] = [];
+    await brain([{ role: 'caller', text: 'near Moffat' }], (delta) => first.push(delta), new AbortController().signal, fakeLookups);
+    expect(first.join('')).toBe(`${LOOKUP_FILLERS[0]}\nThat's usually two to three hours.\n`);
+    const second: string[] = [];
+    await brain([{ role: 'caller', text: 'near Moffat' }], (delta) => second.push(delta), new AbortController().signal, fakeLookups);
+    expect(second.join('')).toBe(`${LOOKUP_FILLERS[1]}\nThat's usually two to three hours.\n`);
+    expect(LOOKUP_FILLERS[0]).not.toBe(LOOKUP_FILLERS[1]);
+  });
+
+  it('adds no words when Claude spoke before its lookup, or only wrote its notes', async () => {
+    const replies = [
+      [start, ...text(0, 'Let me have a look.'), ...tool(1, 'tu_1', 'check_area', { place: 'G31' }), ...end('tool_use')],
+      [start, ...text(0, "You're in Greater Glasgow."), ...end('end_turn')],
+      [start, ...tool(0, 'tu_3', 'call_notes', callNotes), ...end('tool_use')],
+    ];
+    const fetcher = (async () => respond(replies.shift()!)) as unknown as typeof fetch;
+    const brain = claudeLiveBrain({ ANTHROPIC_API_KEY: 'test' }, { fetch: fetcher })!;
+    const said: string[] = [];
+    await brain([{ role: 'caller', text: 'G31' }], (delta) => said.push(delta), new AbortController().signal, fakeLookups);
+    expect(said.join('')).toBe("Let me have a look.\nYou're in Greater Glasgow.\n");
+    const notesOnly: string[] = [];
+    await brain([{ role: 'caller', text: 'thanks' }], (delta) => notesOnly.push(delta), new AbortController().signal, fakeLookups);
+    expect(notesOnly.join('')).toBe('');
+  });
+
+  it('once the filler is said, a reply turned away is not tried again (it would say it twice)', async () => {
+    let calls = 0;
+    const fetcher = (async () => {
+      calls += 1;
+      return respond([start, ...tool(0, 'tu_1', 'check_area', { place: 'Moffat' }).slice(0, 1),
+        { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }]);
+    }) as unknown as typeof fetch;
+    const brain = claudeLiveBrain({ ANTHROPIC_API_KEY: 'test' }, { fetch: fetcher })!;
+    const said: string[] = [];
+    await expect(brain([{ role: 'caller', text: 'near Moffat' }], (delta) => said.push(delta), new AbortController().signal, fakeLookups)).rejects.toThrow();
+    expect(calls).toBe(1);
+    expect(said).toEqual([`${LOOKUP_FILLERS[0]}\n`]);
+  });
+
+  it('shows Claude the notes it gave last, after the cached part, so it writes them only when they change', async () => {
+    const turns: ReceptionistTurn[] = [{ role: 'caller', text: 'flat tyre' }, { role: 'receptionist', text: 'Which one?' }, { role: 'caller', text: 'front left' }];
+    const none = conversationBlocks(turns, null);
+    expect(none.map((block) => block.text).slice(-2)).toEqual(['You have not called call_notes yet on this call.', 'Give your next reply.']);
+    expect(none.filter((block) => block.cache_control)).toEqual([none[3]]);
+    const known = conversationBlocks(turns, notes({ name: 'Omar', hold: true, sendLink: true, location: 'Perth' }));
+    expect(known[4].text).toBe(notesSoFar(notes({ name: 'Omar', hold: true, sendLink: true, location: 'Perth' })));
+    expect(known[4].text).toContain('"name":"Omar"');
+    expect(known[4].text).toContain('"hold":true');
+    expect(known[4].cache_control).toBeUndefined();
+
+    const bodies: Record<string, unknown>[] = [];
+    const fetcher = (async (_url: unknown, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return respond([start, ...text(0, 'Right.'), ...end('end_turn')]);
+    }) as typeof fetch;
+    const brain = claudeLiveBrain({ ANTHROPIC_API_KEY: 'test' }, { fetch: fetcher })!;
+    await brain(turns, () => undefined, new AbortController().signal, fakeLookups, notes({ name: 'Omar' }));
+    await brain(turns, () => undefined, new AbortController().signal, fakeLookups);
+    const shown = bodies.map((body) => (body.messages as { content: { text?: string }[] }[])[0].content.at(-2)!.text);
+    expect(shown[0]).toContain('"name":"Omar"');
+    expect(shown[1]).toBe('You have not called call_notes yet on this call.');
+  });
+
+  it('a reply tried again at standard speed is shown the same notes', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const fetcher = (async (_url: unknown, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      if (bodies.length === 1) return new Response(JSON.stringify({ type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }), { status: 529, headers: { 'content-type': 'application/json' } });
+      return respond([start, ...text(0, 'Right.'), ...end('end_turn')]);
+    }) as typeof fetch;
+    const brain = claudeLiveBrain({ ANTHROPIC_API_KEY: 'test' }, { fetch: fetcher })!;
+    await brain([{ role: 'caller', text: 'hi' }], () => undefined, new AbortController().signal, fakeLookups, notes({ name: 'Omar' }));
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1].speed).toBeUndefined();
+    const shown = bodies.map((body) => (body.messages as { content: { text?: string }[] }[])[0].content.at(-2)!.text);
+    expect(shown[1]).toBe(shown[0]);
+    expect(shown[1]).toContain('"name":"Omar"');
+  });
+
+  it('writes its notes only when something changed, and always with the goodbye', () => {
+    expect(CALL_NOTES_TOOL.description).toContain('only when something in it has changed');
+    expect(CALL_NOTES_TOOL.description).toContain('always with your goodbye');
+    expect(LIVE_SYSTEM_PROMPT).not.toContain('Always end your reply by calling the call_notes tool');
+    expect(LIVE_SYSTEM_PROMPT).toContain("if nothing in them has changed, don't call it");
+    expect(LIVE_SYSTEM_PROMPT).toContain('once they\'re back, call it again with hold false');
+    expect(LIVE_SYSTEM_PROMPT).toContain("when they say they don't want a text");
+  });
+
   it('warms up with the same model, speed, instructions and tools as the replies, and never throws', async () => {
     const bodies: Record<string, unknown>[] = [];
     const fetcher = (async (_url: unknown, init?: RequestInit) => {
@@ -1589,3 +1690,47 @@ describe('the test call of 18 Dec, 16:14', () => {
     expect(url).not.toContain('keyterm=M8&');
   });
 });
+
+describe('the test call of 18 Dec, 18:14', () => {
+  it('shows each reply the notes Claude gave last; a reply without notes keeps them', async () => {
+    const s = setup({ brains: [
+      says('Thanks, Omar. Where are you?', notes({ name: 'Omar', sendLink: true })),
+      says('Right, no bother.', null),
+      says('And the tyre size?', notes({ name: 'Omar', sendLink: true, location: 'Perth' })),
+    ] });
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'my name is Omar');
+    await s.played();
+    await s.hear('end', 'ok');
+    await s.hear('end', 'I am in Perth sorry');
+    await s.played();
+    await s.hear('end', 'I am near Perth');
+    await s.played();
+    expect(s.t.known.slice(0, 4)).toEqual([
+      null,
+      notes({ name: 'Omar', sendLink: true }),
+      notes({ name: 'Omar', sendLink: true }),
+      notes({ name: 'Omar', sendLink: true, location: 'Perth' }),
+    ]);
+  });
+
+  it('the reply got ready early is shown the notes too', async () => {
+    const s = setup({ brains: [says('Thanks, Omar.', notes({ name: 'Omar' }))] });
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'my name is Omar');
+    await s.played();
+    await s.hear('eager', 'I have a flat');
+    expect(s.t.known.at(-1)).toEqual(notes({ name: 'Omar' }));
+  });
+
+  it('never guesses a place, and an unclear answer is not a yes', () => {
+    expect(LIVE_SYSTEM_PROMPT).toContain('tyre size, postcode, town, road or name the caller didn\'t say');
+    expect(LIVE_SYSTEM_PROMPT).toContain('Only a clear yes is a yes');
+    expect(LIVE_SYSTEM_PROMPT).toContain('without guessing what they meant');
+    expect(LIVE_SYSTEM_PROMPT).not.toContain('make a sensible guess');
+    expect(LIVE_SYSTEM_PROMPT).toContain('Only look up a place, size or name the caller clearly said');
+  });
+});
+

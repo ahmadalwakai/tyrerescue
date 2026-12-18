@@ -75,6 +75,8 @@ export interface BrainLookups {
 /** Claude: its words as it writes them (onText), then its notes (null: it gave none). */
 export type LiveBrain = ((
   turns: ReceptionistTurn[], onText: (delta: string) => void, signal: AbortSignal, lookups?: BrainLookups,
+  /** The notes Claude gave last (null: none yet). It calls call_notes again only when something changed. */
+  known?: LiveNotes | null,
 ) => Promise<LiveNotes | null>) & {
   /** Gets ready while the greeting plays, so the first reply is quick too. Best effort. */
   warm?: () => void;
@@ -440,6 +442,7 @@ export class LiveCall {
       },
       controller.signal,
       this.brainLookups(),
+      this.notes,
     );
     // Dropped ones are never awaited.
     prefetch.result.catch(() => undefined);
@@ -589,7 +592,7 @@ export class LiveCall {
         prefetch.listener = onText;
         notes = await prefetch.result;
       } else {
-        notes = await this.deps.brain([...this.turns], onText, signal, this.brainLookups());
+        notes = await this.deps.brain([...this.turns], onText, signal, this.brainLookups(), this.notes);
       }
     } catch (error) {
       if (signal.aborted) return;

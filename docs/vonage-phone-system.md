@@ -243,11 +243,27 @@ the same moments go to a live conversation instead:
 - Warm-up: as the call starts, one short request with the same model, speed,
   instructions and tools writes the cached part and opens the connection while
   the greeting plays (the first reply of that test call took 5.4 s, the rest
-  0.5 to 1.4 s). Best effort: a failed warm-up is only logged.
-- Tyre sizes: it never suggests a size the caller didn't say (it once offered
-  the example size from its own instructions); if it caught only part, it asks
-  for it again slowly. Deepgram also listens out for "motorway" and
-  "junction".
+  0.5 to 1.4 s; in the 18:14 call, 0.38 s). Best effort: a failed warm-up is
+  only logged.
+- A lookup with nothing said first (18 Dec 18:15: Claude went straight to
+  `check_area` and the answer took 3.3 s more, about five seconds of silence):
+  as soon as the lookup starts, a few fixed words are said for Claude ("One
+  sec, let me check.", taken in turn so the same one isn't heard twice
+  running). They count as words said, so the reply isn't tried again.
+- Notes only when they change (the 18:14 call: about 10,500 output tokens in
+  24 replies, roughly 50 cents of Claude for five minutes, most of it the
+  notes and thinking; the spoken words were about 4,600 characters): Claude
+  is shown the notes it gave last, after the cached part of the conversation,
+  and calls `call_notes` only when something in them changed, and always with
+  its goodbye. A reply without notes keeps the last ones. Each round's log line
+  says whether it gave notes and whether the fixed words were said.
+- Tyre sizes, places and names: it never suggests one the caller didn't say
+  (it once offered the example size from its own instructions, and in the
+  18:14 call it took "I just fast first" for Perth and "Best" for yes); if it
+  caught only part, it asks for it again slowly (a size number by number, a
+  town or a name spelled out, or the postcode). Only a clear yes is a yes. It
+  looks up only a place the caller clearly said. Deepgram also listens out for
+  "motorway" and "junction".
 - The caller can talk over it: two words or more (not "yeah" or "okay") and
   the voice stops at once (`clear`); what they heard is kept with `…`. A short
   "yes" said over the last moments of a question is taken as the answer once
