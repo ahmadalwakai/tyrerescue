@@ -53,6 +53,16 @@ describe('the last check on what is said', () => {
       "Usually thirty to sixty minutes to get to you, though I can't promise when they'll arrive.",
       'A text with a link is on its way.', "We're open from eight in the morning till midnight.",
       'Your booking is for tomorrow at ten.', 'Mid-range tyres cost more and take two to three working days.',
+      // Second review: what the brief says must get through.
+      "Call 999 if anyone's in danger, and stay behind the barrier until the fitter arrives.",
+      'One of our fitters usually reaches you in thirty to sixty minutes.',
+      "G thirty-one's Greater Glasgow, so a fitter usually gets there in thirty to sixty minutes.",
+      "Book a time between ten and six so it's ready when you arrive.", 'Premium tyres usually arrive in two or three days.',
+      'It should be with you in a few seconds.', "That'll be with you in a sec.", 'The text should arrive in a minute.',
+      'The team will confirm the price for two oh five fifty-five sixteens on the link.',
+      'No callout charge if you book a slot between ten and six.', "In Glasgow it'll be round the clock.",
+      'Cancel at least two hours before for a full refund.', "We're open twenty-four hours in Glasgow.",
+      'The islands need forty-eight hours notice.', 'Can we get all four fitted for you?',
     ]) expect([text, soundsLikePriceOrTime(text)]).toEqual([text, false]);
     // Not part of a bigger number.
     expect(soundsLikePriceOrTime('About 130 to 60 minutes.')).toBe(true);
@@ -63,6 +73,12 @@ describe('the last check on what is said', () => {
       "He'll be with you by three o'clock.", "They'll be there at about half four.", 'It costs sixty-five each, fitted.',
       'The fitter should arrive around ten.', 'The van is en route.', 'They can be there shortly.', "That's 70 each.",
       'The fee is twenty for the callout.',
+      // A promise to be there, even with no time in it.
+      "Don't worry, we'll be with you as fast as we can.", 'Someone should be there before long.',
+      // Second review: hyphenated and small numbers, day parts, a curly apostrophe, a split price.
+      "We'll have someone out to you in twenty-five minutes.", 'A fitter will arrive this afternoon.', 'He\u2019ll be with you today.', 'He\u2019ll be with you as fast as he can.',
+      'A fitter can get to you, hopefully, by half three.', 'The price for those, I think, is seventy.', 'About five minutes.',
+      'A couple of hours.', "It'll arrive in thirty minutes.",
     ]) expect([text, soundsLikePriceOrTime(text)]).toEqual([text, true]);
     expect(soundsLikePriceOrTime('Your fitter is en route now.', { onTheWay: true })).toBe(false);
   });
@@ -111,6 +127,9 @@ describe('checking an area on the call', () => {
     }
     expect(areaAnswer('M8')).toContain('is a road');
     expect(postcodeIn('on the M8 near G31')).toBe('G31');
+    // An ordinal is not the second half of a postcode.
+    expect(postcodeIn('A77 1st exit')).toBeNull();
+    expect(areaAnswer('A77 1st exit')).not.toContain('outside');
     expect(areaAnswer('on the M8 near G31')).toContain('Greater Glasgow');
   });
 });

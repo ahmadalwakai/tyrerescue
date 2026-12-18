@@ -198,6 +198,7 @@ function setup(options: {
     asked: [] as ReceptionistTurn[][],
     /** Each call to Claude's signal, in order: aborted once it was dropped. */
     signals: [] as AbortSignal[],
+    logs: [] as { what: string; details?: Record<string, unknown> }[],
     heardAudio: 0,
     earsClosed: 0,
     record: {
@@ -259,6 +260,7 @@ function setup(options: {
       hungUp: async () => { t.record.hungUps += 1; },
     },
     lookups: options.lookups,
+    log: (what, details) => { t.logs.push({ what, details }); },
     line: {
       audio: (frames) => { t.audio.push(frames); },
       command: (message) => { t.commands.push(message); },
@@ -1393,5 +1395,69 @@ describe('the review of the full receptionist (18 Dec)', () => {
     await settle();
     expect(s.hasTimer(LIVE_GOODBYE_WAIT_MS)).toBe(false);
     expect(s.hasTimer(10_000)).toBe(true);
+  });
+});
+
+describe('the second review (18 Dec)', () => {
+  it('checks a piece cut at a comma again with the rest of its sentence', async () => {
+    const s = setup({ brains: [says('Our fitter can get out to you, hopefully, by half three.')] });
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'when will they come');
+    expect(s.t.spoken.slice(1)).toEqual(['Our fitter can get out to you,', NO_PRICE_OR_TIME]);
+  });
+
+  it("a goodbye with a stopped sentence in it doesn't end the call: they were just asked if there's anything else", async () => {
+    const s = setup({ brains: [says("Thanks Sam. It'll arrive in ten minutes. Goodbye.", notes({ sendLink: true, endCall: true }))] });
+    await s.connect();
+    await s.played();
+    await s.hear('end', "that's everything, thanks");
+    expect(s.t.spoken.slice(1)).toEqual(['Thanks Sam.', NO_PRICE_OR_TIME]);
+    await s.played();
+    expect(s.t.record.finished).toHaveLength(0);
+    expect(s.t.closes).toEqual([]);
+    expect(s.hasTimer(LIVE_SILENCE_MS)).toBe(true);
+  });
+
+  it('still looking things up with nothing said: says so, and the team is asked to ring them', async () => {
+    const runsOut: LiveBrain = async () => { throw new Error('lookups ran out'); };
+    const s = setup({ brains: [runsOut, says('Okay, bye for now.', notes({ sendLink: false, endCall: true, name: 'Sam' }))] });
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'is my booking paid');
+    expect(s.t.spoken.slice(1)).toEqual([LIVE_REPLY_TROUBLE]);
+    await s.played();
+    expect(s.t.record.finished).toHaveLength(0);
+    await s.hear('end', "no that's all");
+    await s.played();
+    // Claude's own notes said no call back: the promise made on the call still stands.
+    expect(s.t.record.finished[0].closing.summary).toBe('Name: Sam. Wants a call back.');
+  });
+
+  it('no "I couldn\'t check that" after a stopped sentence: they were already asked if there is anything else', async () => {
+    const pricesThenFails: LiveBrain = async (_turns, onText) => {
+      onText("That'd be £60 all in. ");
+      await Promise.resolve();
+      throw new Error('the reply stalled');
+    };
+    const s = setup({ brains: [pricesThenFails] });
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'how much');
+    await s.played();
+    expect(s.t.spoken.slice(1)).toEqual([NO_PRICE_OR_TIME]);
+  });
+
+  it('logs no database query text (it carries the conversation and the number)', async () => {
+    const s = setup({ writesThrowFrom: 2 });
+    (s.call as unknown as { deps: { record: { write: unknown } } }).deps.record.write = async () => {
+      throw new Error('Failed query: update "phone_calls" set ... params: 07700900123,Problem: flat tyre');
+    };
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'flat tyre');
+    const logged = JSON.stringify(s.t.logs);
+    expect(logged).not.toContain('07700900123');
+    expect(logged).toContain('database query failed');
   });
 });

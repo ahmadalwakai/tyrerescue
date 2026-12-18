@@ -267,6 +267,8 @@ export class LiveCall {
   private earlyReplies = { started: 0, used: 0 };
   /** When the goodbye started: the call is hung up within LIVE_GOODBYE_LIMIT_MS of it, whatever happens. */
   private goodbyeAt = 0;
+  /** We told them the team will confirm something: the call is marked for a call back from then on. */
+  private promisedCallBack = false;
   private saving: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly deps: LiveDeps) {
@@ -531,12 +533,17 @@ export class LiveCall {
     let blocked = false;
     let failure: unknown = null;
     let queue: Promise<void> = Promise.resolve();
+    // A piece cut at a comma is checked again with the rest of its sentence, so a
+    // price or a time split across the cut ("get to you, hopefully, by half three") is still stopped.
+    let carry = '';
     const speakNext = (sentence: string) => {
+      const whole = carry ? `${carry} ${sentence}` : sentence;
+      carry = sentence.endsWith(',') ? whole : '';
       queue = queue.then(async () => {
         if (signal.aborted || blocked || this.closed) return;
         // Never a price or an arrival time, whatever Claude wrote.
         let text = sentence;
-        if (soundsLikePriceOrTime(text, { onTheWay: this.enRoute })) {
+        if (soundsLikePriceOrTime(whole, { onTheWay: this.enRoute })) {
           text = NO_PRICE_OR_TIME;
           blocked = true;
         }
@@ -584,9 +591,11 @@ export class LiveCall {
     if (signal.aborted || this.closed) return;
     this.utterance = null;
 
-    if (notes) this.notes = notes;
+    if (notes) this.notes = this.promisedCallBack ? { ...notes, callBack: true } : notes;
     const said = utterance.sent.join(' ');
-    if (failure !== null && !said) {
+    // Claude still looking things up after the last round: the voice works, so it can say so.
+    const lookupTrouble = failure instanceof Error && failure.message === 'lookups ran out';
+    if (failure !== null && !said && !lookupTrouble) {
       // Claude or the voice failed before a word: the caller still gets the link, not dead air.
       this.log('reply failed', failure);
       await this.endWith(this.fallbackClosing(), 'reply-failed');
@@ -595,30 +604,34 @@ export class LiveCall {
 
     const known = this.notes;
     const mustEnd = this.timeUp || callerTurnCount(this.turns) >= LIVE_MAX_CALLER_TURNS;
-    if (notes?.endCall || mustEnd) {
+    // Claude's goodbye stands only if none of it was stopped: a stopped sentence asked "anything else?".
+    const goodbyeStands = notes?.endCall === true && !blocked;
+    if (goodbyeStands || mustEnd) {
       const sendLink = known?.sendLink ?? true;
       // Cut short by the ceiling: the team rings back to finish.
       const goodbye = !notes?.endCall ? liveTimeUpGoodbye(sendLink) : sendLink ? RECEPTIONIST_FALLBACK_GOODBYE : PLAIN_GOODBYE;
       // The goodbye must say the link is coming, and a call out of time can't run on.
       let words = said;
       if (!said) words = goodbye;
-      else if (!notes?.endCall) words = `${said} ${goodbye}`;
+      else if (!goodbyeStands) words = `${said} ${goodbye}`;
       else if (sendLink && !/\b(text|link)\b/i.test(said)) words = `${said} ${RECEPTIONIST_LINK_SENTENCE}`;
       const extra = words.slice(said.length).trim();
-      const summary = notes?.endCall ? (known ? receptionistSummary(known) : this.fallbackClosing().summary) : this.fallbackClosing(true).summary;
+      const summary = goodbyeStands ? (known ? receptionistSummary(known) : this.fallbackClosing().summary) : this.fallbackClosing(true).summary;
       await this.endWith({
         words,
         summary,
         sendLink,
         name: cleanName(known?.name),
-      }, notes?.endCall ? 'goodbye' : 'time-up', { already: said, extra });
+      }, goodbyeStands ? 'goodbye' : 'time-up', { already: said, extra });
       return;
     }
 
-    if (failure !== null) {
-      // Words went out, then Claude or the voice failed (a lookup never came back): say so, not silence.
+    if (failure !== null && !blocked) {
+      // Claude failed after its first words, or still wanted to look things up: say so, not silence,
+      // and the team is asked to ring them about it. (After a stopped sentence they were already asked "anything else?".)
       this.log('reply failed after words', failure);
-      this.turns.push({ role: 'receptionist', text: said });
+      if (said) this.turns.push({ role: 'receptionist', text: said });
+      this.promiseCallBack();
       const recovered = await this.say(LIVE_REPLY_TROUBLE, true);
       if (recovered === 'failed') await this.endWith(this.fallbackClosing(), 'voice-failed');
       return;
@@ -786,8 +799,15 @@ export class LiveCall {
     this.run(this.endWith({ ...closing, words: liveTimeUpGoodbye(closing.sendLink) }, 'time-up'), 'goodbye');
   }
 
+  /** From now on the call is marked for a call back: we told them the team will confirm something. */
+  private promiseCallBack(): void {
+    this.promisedCallBack = true;
+    if (this.notes) this.notes = { ...this.notes, callBack: true };
+  }
+
   /** The closing when Claude gave none; callBack when the goodbye promises the team will ring them. */
-  private fallbackClosing(callBack = false): LiveClosing {
+  private fallbackClosing(wantsCallBack = false): LiveClosing {
+    const callBack = wantsCallBack || this.promisedCallBack;
     const known = this.notes;
     const first = this.turns.find((turn) => turn.role === 'caller');
     const sendLink = known?.sendLink ?? true;
@@ -946,7 +966,8 @@ export class LiveCall {
 
   private log(what: string, details?: unknown): void {
     if (!this.deps.log) return;
-    if (details instanceof Error) this.deps.log(what, { error: details.message });
+    // A database error's message carries the query and its values (the conversation, the caller's number).
+    if (details instanceof Error) this.deps.log(what, { error: /failed query|params:/i.test(details.message) ? 'database query failed' : details.message.slice(0, 200) });
     else if (details && typeof details === 'object') this.deps.log(what, details as Record<string, unknown>);
     else this.deps.log(what);
   }

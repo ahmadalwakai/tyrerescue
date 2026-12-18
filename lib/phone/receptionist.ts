@@ -193,43 +193,50 @@ export function hungUpSummary(transcript: string): string {
 // A last check on what is said: the prompt forbids prices and arrival times,
 // and anything that still looks like one is never spoken.
 
+/** A number said as words, up to ninety-nine ("five", "twenty-five", "forty five"). */
+const NUMBER_WORD = String.raw`(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)`;
+
 const PRICE_OR_TIME = new RegExp([
-  '£', '\\bpounds?\\b', '\\bquid\\b', '\\bdiscount',
+  String.raw`£`, String.raw`\bpounds?\b`, String.raw`\bquid\b`, String.raw`\bdiscount`,
   // Minutes, or a few hours: "24 hours a day" and the islands' "48 hours" are not arrival times.
-  '\\b\\d+\\s*(?:minutes?|mins?)\\b', '\\b(?:[1-9]|1[0-2])\\s*(?:hours?|hrs?)\\b',
-  '\\b(?:ten|fifteen|twenty|thirty|forty|forty-five|fifty|sixty|ninety)\\s+(?:minutes?|mins?)\\b',
-  '\\b(?:an|one|two|three|half an)\\s+hours?\\b', '\\bwithin the hour\\b',
+  String.raw`\b\d+\s*(?:minutes?|mins?)\b`, String.raw`\b(?:[1-9]|1[0-2])\s*(?:hours?|hrs?)\b`,
+  String.raw`\b(?:${NUMBER_WORD}|a few|a couple of|couple of|several)\s+(?:minutes?|mins?)\b`,
+  String.raw`\b(?:an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half an|a few|a couple of|couple of|several)\s+hours?\b`,
+  String.raw`\bwithin the hour\b`,
   // Not "on its way": that is the text with the link, said on most calls.
-  '\\bon (?:the|their|his|her) way\\b', '\\ben route\\b',
+  String.raw`\bon (?:the|their|his|her) way\b`, String.raw`\ben route\b`,
   // A promise to be there, with or without a time.
-  "\\b(?:will|'ll|should|shall|could|would|can|might|may)\\s+be\\s+(?:with you|there|at yours?|round|over)\\b",
-  // A price said without a pound sign: "sixty-five each", "it costs seventy".
-  '\\b(?:\\d+(?:\\.\\d+)?|(?:ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?)\\s+(?:each|a tyre|per tyre|a corner|for the (?:pair|set|lot)|all in|fitted)\\b',
-  '\\b(?:costs?|costing|priced?|prices|charges?|charged|fees?)\\b[^.?!]{0,30}?(?:\\d|\\b(?:ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)\\b)',
+  String.raw`\b(?:will|'ll|should|shall|could|would|can|might|may)\s+be\s+(?:with you|there|at yours?|over)\b`,
+  // A price said without a pound sign: "sixty-five each", "it costs seventy", "the price for those, I think, is seventy".
+  String.raw`\b(?:\d+(?:\.\d+)?|${NUMBER_WORD}|hundred)\s+(?:each|a tyre|per tyre|a corner|for the (?:pair|set|lot)|all in)\b`,
+  String.raw`\b(?:costs?|costing|price[sd]?|prices|charges?|charged|fees?)\b(?:,?\s+(?:is|are|was|of|would be|will be|comes to|at|around|about|roughly|from|just|only|starts? at|starting at|you|me|them|it|it's|that's|for (?:it|that|those|them|these|each)|I think|probably|maybe|usually|normally)\b)*,?\s+(?:£|\d|(?:${NUMBER_WORD}|hundred)\b)`,
+  // Getting to them, then a time straight after: "arrive around ten", "get to you, hopefully, by half three".
+  String.raw`\b(?:be (?:with you|there|at yours?)|gets? (?:to you|there|out to you)|reach(?:es)? you|arriv(?:e|es|ing)|turns? up|shows? up|(?:have|has|get|send|sends) (?:someone|somebody|a fitter|a van|them|him|her) (?:out|over|round|there)(?: to you)?|ETA)\b[^.?!]{0,30}?\b(?:(?:in|within|by|at|around|about|before|after|under|inside)\s+(?:about\s+|around\s+|roughly\s+|just\s+|the next\s+)?(?:\d|(?:${NUMBER_WORD}|half|quarter|noon|midday|lunchtime|tea ?time)\b|an? (?:hour|few|couple)\b)|soon\b|shortly\b|any minute|today\b|tonight\b|tomorrow\b|this (?:morning|afternoon|evening)\b|first thing\b|o'?clock\b)`,
 ].join('|'), 'i');
 
-/** Words about a fitter getting to them: with any time or number in the same sentence, it's an arrival time. */
-const ARRIVAL = /\b(?:be (?:with you|there|at yours?|round)|gets? (?:to you|there|out to you)|reach(?:es)? you|arriv\w*|turns? up|shows? up|ETA)\b/i;
-const TIME_HINT = /\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|ninety|half|quarter|o'?clock|noon|midday|minutes?|mins?|hours?|soon|shortly)\b/i;
+/** The text with the link coming through: "it should be with you in a few seconds". Not a fitter. */
+const TEXT_COMING = /\b(?:it|that|this|the (?:text|link|message|sms))(?:'ll| will| should| shall| can| might| may)?\s+(?:be with you|arrive|come through|reach you|pop up|land)(?:\s+(?:in|within)\s+(?:a|the next)\s+(?:(?:few|couple of)\s+)?(?:sec(?:ond)?s?|moments?|minutes?|jiffy)(?: or two)?)?/gi;
 
 /**
  * What the brief lets it say about time: the usual reach times by area, said
- * the way the site says them (in figures or words), and the cancellation window.
+ * the way the site says them (in figures or words), opening round the clock,
+ * the islands' notice, tyres ordered in, and the cancellation window.
  */
 const ALLOWED_TIMES = new RegExp([
-  '\\b(?:30|thirty)\\s*(?:–|-|to|or)\\s*(?:60|sixty)\\s*(?:minutes?|mins?)',
-  '\\bbetween (?:30|thirty) and (?:60|sixty) (?:minutes?|mins?)',
-  '\\bhalf an hour (?:to|or) (?:an|one) hour',
-  '\\b(?:60|sixty)\\s*(?:–|-|to|or)\\s*(?:90|ninety)\\s*(?:minutes?|mins?)',
-  '\\bbetween (?:60|sixty) and (?:90|ninety) (?:minutes?|mins?)',
-  '\\b(?:an|one) hour (?:to|or) (?:an|one) hour and a half',
-  '\\b(?:1|one)\\s*(?:–|-|to|or)\\s*(?:2|two)\\s*(?:hours?|hrs?)',
-  '\\bbetween (?:1|one|an) (?:hour )?and (?:2|two) hours?',
-  '\\ban hour or two\\b',
-  '\\b(?:2|two)\\s*(?:–|-|to|or)\\s*(?:3|three)\\s*(?:hours?|hrs?)',
-  '\\bbetween (?:2|two) and (?:3|three) hours?',
-  '\\b(?:2|two)\\s*(?:–|-|to|or)\\s*(?:3|three)\\s*working days',
-  '\\bmore than (?:2|two) hours? (?:before|beforehand|ahead|in advance)',
+  String.raw`\b(?:30|thirty)\s*(?:–|-|to|or)\s*(?:60|sixty)\s*(?:minutes?|mins?)`,
+  String.raw`\bbetween (?:30|thirty) and (?:60|sixty) (?:minutes?|mins?)`,
+  String.raw`\bhalf an hour (?:to|or) (?:an|one) hour`,
+  String.raw`\b(?:60|sixty)\s*(?:–|-|to|or)\s*(?:90|ninety)\s*(?:minutes?|mins?)`,
+  String.raw`\bbetween (?:60|sixty) and (?:90|ninety) (?:minutes?|mins?)`,
+  String.raw`\b(?:an|one) hour (?:to|or) (?:an|one) hour and a half`,
+  String.raw`\b(?:1|one)\s*(?:–|-|to|or)\s*(?:2|two)\s*(?:hours?|hrs?)`,
+  String.raw`\bbetween (?:1|one|an) (?:hour )?and (?:2|two) hours?`,
+  String.raw`\ban hour or two\b`,
+  String.raw`\b(?:2|two)\s*(?:–|-|to|or)\s*(?:3|three)\s*(?:hours?|hrs?)`,
+  String.raw`\bbetween (?:2|two) and (?:3|three) hours?`,
+  String.raw`\b(?:2|two)\s*(?:–|-|to|or)\s*(?:3|three)\s*(?:working )?days`,
+  String.raw`\b(?:24|twenty[- ]four)\s*hours?`, String.raw`\b(?:48|forty[- ]eight)\s*hours?`,
+  String.raw`\b(?:more than|at least|over|up to)\s+(?:2|two)\s+hours?\s+(?:before|beforehand|ahead|in advance)`,
 ].join('|'), 'gi');
 
 export const NO_PRICE_OR_TIME =
@@ -241,9 +248,9 @@ export const NO_PRICE_OR_TIME =
  * booking shows a fitter driving to them.
  */
 export function soundsLikePriceOrTime(text: string, allow: { onTheWay?: boolean } = {}): boolean {
-  let rest = text.replace(ALLOWED_TIMES, ' ');
+  let rest = text.replace(/[\u2018\u2019]/g, "'").replace(TEXT_COMING, ' ').replace(ALLOWED_TIMES, ' ');
   if (allow.onTheWay) rest = rest.replace(/\b(?:on (?:the|their|his|her) way|en route)\b/gi, ' ');
-  return PRICE_OR_TIME.test(rest) || (ARRIVAL.test(rest) && TIME_HINT.test(rest));
+  return PRICE_OR_TIME.test(rest);
 }
 
 /** A name fit for a text message and a booking, or null. */

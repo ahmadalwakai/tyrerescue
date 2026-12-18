@@ -6,7 +6,7 @@ import { productionDeps } from '@/lib/phone/webhook';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-// The caller decides when a live conversation ends: it is only wrapped up at twelve
+// The caller decides when a live conversation ends: it is only wrapped up at eleven and a half
 // minutes, and Vonage ends the socket at 790 s. 800 s is the Pro plan's limit.
 export const maxDuration = 800;
 

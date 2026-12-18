@@ -211,9 +211,17 @@ the same moments go to a live conversation instead:
   minutes", "an hour or two"), and "on the way" or "en route" only once the
   caller's own booking shows a fitter driving to them. The last check also
   stops a promise to be there ("they'll be with you", "should be there"), an
-  arrival word with any time ("arrive around ten"), and a price without a pound
-  sign ("sixty-five each", "it costs seventy"). The caller's own booking time
-  ("your booking is for tomorrow at ten") may be said.
+  arrival word with a time right after it ("arrive around ten", "get to you,
+  hopefully, by half three"), and a price without a pound sign ("sixty-five
+  each", "the price for those is seventy"). It lets through what the brief
+  says: the safety advice ("until the fitter arrives"), the text coming ("it
+  should be with you in a few seconds"), "twenty-four hours", "forty-eight
+  hours notice", tyres ordered in "in two or three days", and the caller's own
+  booking time ("your booking is for tomorrow at ten"). A piece spoken at a
+  comma is checked again with the rest of its sentence. A goodbye with a
+  stopped sentence in it doesn't end the call, since the stopped sentence asked
+  if there's anything else; and once it says the team will confirm something,
+  the call is marked for a call back.
 - What it can check on the call (`lookups.ts`), each answered in plain
   sentences, never a price, at most three rounds a reply and 4 s a lookup:
   `check_area` (postcode or town: the area, round the clock or not, the usual

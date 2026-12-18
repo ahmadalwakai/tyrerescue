@@ -24,7 +24,8 @@ const ROAD = /^(?:[AMBJ]\d{1,4})$/i;
 /** A UK postcode or district in what was said ("G31 1PD", "g31", "PA34 4AB"), upper case; null if none. Roads are skipped. */
 export function postcodeIn(text: string): string | null {
   for (const match of text.trim().matchAll(/\b([A-Z]{1,2}\d[A-Z\d]?)(?:\s*(\d[A-Z]{2}))?\b/gi)) {
-    if (match[2]) return `${match[1]} ${match[2]}`.toUpperCase();
+    // "A77 1st exit": an ordinal is not the second half of a postcode.
+    if (match[2] && !/^\d(?:st|nd|rd|th)$/i.test(match[2])) return `${match[1]} ${match[2]}`.toUpperCase();
     if (!ROAD.test(match[1])) return match[1].toUpperCase();
   }
   return null;
