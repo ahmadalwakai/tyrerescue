@@ -4,7 +4,7 @@ import { elevenLabsVoice } from '@/lib/phone/live/elevenlabs';
 import { deepgramUrl, turnFromMessage } from '@/lib/phone/live/deepgram';
 import { FRAME_BYTES, FrameBuffer, sentenceEnd } from '@/lib/phone/live/frames';
 import {
-  LIVE_ANSWER_WINDOW_MS, LIVE_CONNECT_WAIT_MS, LIVE_GOODBYE_WAIT_MS, LIVE_MAX_CALLER_TURNS, LIVE_SILENCE_AGAIN_MS, LIVE_SILENCE_MS,
+  LIVE_ANSWER_WINDOW_MS, LIVE_CONNECT_WAIT_MS, LIVE_GOODBYE_LIMIT_MS, LIVE_GOODBYE_WAIT_MS, LIVE_WRITE_LIMIT_MS, LIVE_MAX_CALLER_TURNS, LIVE_SILENCE_AGAIN_MS, LIVE_SILENCE_MS,
   LIVE_STILL_THERE, LIVE_TALK_LIMIT_MS, LIVE_TIME_UP_GRACE_MS, LiveCall, isBackchannel,
   type EarsEvents, type LiveBrain, type LiveClosing, type LiveNotes, type Speak,
 } from '@/lib/phone/live/session';
@@ -658,15 +658,78 @@ describe('the live receptionist when things go wrong (review)', () => {
   });
 
   it('"yes" said over the end of a question is the answer', async () => {
-    const s = setup();
+    const s = setup({ brains: [says('Is that on the M8?')] });
     await s.connect();
+    await s.played();
+    await s.hear('end', 'flat tyre');
+    expect(s.t.asked).toHaveLength(1);
     s.clock.now = 1_000;
     await s.hear('end', 'yeah');
-    expect(s.t.asked).toHaveLength(0);
+    expect(s.t.asked).toHaveLength(1);
     s.clock.now = 1_000 + LIVE_ANSWER_WINDOW_MS;
     await s.played();
-    expect(s.t.asked).toHaveLength(1);
-    expect(s.t.asked[0].at(-1)).toEqual({ role: 'caller', text: 'yeah' });
+    expect(s.t.asked).toHaveLength(2);
+    expect(s.t.asked[1].at(-1)).toEqual({ role: 'caller', text: 'yeah' });
+  });
+
+  it('only "yes" kinds of word, and never over the greeting', async () => {
+    const greeting = setup();
+    await greeting.connect();
+    await greeting.hear('end', 'yeah');
+    await greeting.played();
+    expect(greeting.t.asked).toHaveLength(0);
+    expect(greeting.hasTimer(LIVE_SILENCE_MS)).toBe(true);
+
+    const filler = setup({ brains: [says('Is that on the M8?')] });
+    await filler.connect();
+    await filler.played();
+    await filler.hear('end', 'flat tyre');
+    await filler.hear('end', 'hmm');
+    await filler.played();
+    expect(filler.t.asked).toHaveLength(1);
+  });
+
+  it('a write that hangs counts as failed: the call is handed over', async () => {
+    const s = setup({ holdWrite: 2 });
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'flat tyre');
+    expect(s.t.closes).toEqual([]);
+    await s.fire(LIVE_WRITE_LIMIT_MS);
+    expect(s.t.closes).toEqual(['record-failed']);
+    s.release();
+    await settle();
+  });
+
+  it('no words from Claude and no voice to ask again: goodbye and the link, not silence', async () => {
+    const s = setup({ brains: [says('', notes({ sendLink: true }))], voiceFails: (text) => text.startsWith('Sorry') });
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'flat tyre');
+    expect(s.t.record.finished).toHaveLength(1);
+    expect(s.t.spoken.at(-1)).toBe(RECEPTIONIST_FALLBACK_GOODBYE);
+  });
+
+  it('wrapping up that hangs still ends the call, and once wrapped up the goodbye gets its own wait', async () => {
+    const hangs = setup({ holdFinish: true, brains: [saysThenWaits('Right.')] });
+    await hangs.connect();
+    await hangs.played();
+    await hangs.hear('end', 'flat tyre');
+    await hangs.hearingLost();
+    expect(hangs.hasTimer(LIVE_GOODBYE_LIMIT_MS)).toBe(true);
+    await hangs.fire(LIVE_GOODBYE_LIMIT_MS);
+    expect(hangs.t.closes).toEqual(['done']);
+    hangs.release();
+    await settle();
+
+    const done = setup({ brains: [saysThenWaits('Right.')] });
+    await done.connect();
+    await done.played();
+    await done.hear('end', 'flat tyre');
+    await done.hearingLost();
+    expect(done.t.record.finished).toHaveLength(1);
+    expect(done.hasTimer(LIVE_GOODBYE_LIMIT_MS)).toBe(false);
+    expect(done.hasTimer(LIVE_GOODBYE_WAIT_MS)).toBe(true);
   });
 
   it('"yeah" said early in a question, or over a statement, is only listening', async () => {
@@ -725,6 +788,30 @@ describe('the services, when they stall mid-stream', () => {
     await expect(brain([{ role: 'caller', text: 'flat tyre' }], (delta) => text.push(delta), new AbortController().signal)).rejects.toThrow('the reply stalled');
     expect(text.join('')).toBe("What's your name?\n");
     expect(sentenceEnd(text.join(''))).toBe("What's your name?".length);
+  });
+
+  it('Claude: the short limit is only for a stream that has started, not for its first word', async () => {
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        setTimeout(() => {
+          controller.enqueue(encoder.encode(sse([
+            { type: 'message_start', message: { id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-opus-5-5', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 1 } } },
+            { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+            { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Right, where are you?' } },
+            { type: 'content_block_stop', index: 0 },
+            { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 6 } },
+            { type: 'message_stop' },
+          ])));
+          controller.close();
+        }, 150);
+      },
+    });
+    const fetcher = (async () => new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })) as typeof fetch;
+    const brain = claudeLiveBrain({ ANTHROPIC_API_KEY: 'test' }, { fetch: fetcher, idleMs: 50 })!;
+    const text: string[] = [];
+    await expect(brain([{ role: 'caller', text: 'flat tyre' }], (delta) => text.push(delta), new AbortController().signal)).resolves.toBeNull();
+    expect(text.join('')).toBe('Right, where are you?\n');
   });
 
   it('ElevenLabs: audio that stops coming mid-piece is an error, not silence forever', async () => {

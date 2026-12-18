@@ -87,9 +87,9 @@ export function claudeLiveBrain(
     const started = Date.now();
     let firstText: number | null = null;
     // The SDK's own timeout stops at the first byte: a stream that stalls after
-    // that would leave the caller in silence.
+    // that would leave the caller in silence. Until it starts, the usual limit.
     const idle = new AbortController();
-    let idleTimer = setTimeout(() => idle.abort(), idleMs);
+    let idleTimer = setTimeout(() => idle.abort(), REPLY_TIMEOUT_MS);
     const stillGoing = () => {
       clearTimeout(idleTimer);
       idleTimer = setTimeout(() => idle.abort(), idleMs);

@@ -105,10 +105,17 @@ export const LIVE_SILENCE_AGAIN_MS = 7_000;
 export const LIVE_TALK_LIMIT_MS = 210_000;
 /** Once time is up, how long a reply on its way may take before it is cut short. */
 export const LIVE_TIME_UP_GRACE_MS = 15_000;
-/** From the start of the goodbye: hung up by then whatever happens. */
+/** Once the call is wrapped up: hung up by then if Vonage never says the goodbye has played. */
 export const LIVE_GOODBYE_WAIT_MS = 25_000;
+/** From the start of the goodbye: hung up by then whatever happens. */
+export const LIVE_GOODBYE_LIMIT_MS = 40_000;
 /** "Yes" said over the end of a question: an answer, not "I'm listening". */
 export const LIVE_ANSWER_WINDOW_MS = 2_500;
+/** A write of the conversation that takes longer has failed. */
+export const LIVE_WRITE_LIMIT_MS = 8_000;
+
+/** Short answers to a question ("Is that right?" "Yeah."). */
+const AFFIRMATIVE = new Set(['yeah', 'yes', 'yep', 'yup', 'ok', 'okay', 'right', 'sure', 'alright', 'fine', 'correct']);
 /** Waiting for Vonage's first message on the socket. */
 export const LIVE_CONNECT_WAIT_MS = 10_000;
 /** Caller turns before the call is wrapped up whatever Claude says. */
@@ -169,8 +176,8 @@ export class LiveCall {
   private connectTimer: unknown = null;
   private goodbyeTimer: unknown = null;
   private graceTimer: unknown = null;
-  /** A short "yes" heard while a question was still playing, and when. */
-  private heldAnswer: { text: string; at: number } | null = null;
+  /** A short "yes" heard while a question was still playing: when, and the question's marker. */
+  private heldAnswer: { text: string; at: number; mark: string } | null = null;
   private saving: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly deps: LiveDeps) {
@@ -267,8 +274,12 @@ export class LiveCall {
     }
     this.stopSilenceTimer();
     if (this.speaking() && isBackchannel(text)) {
-      // Said over the end of a question, "yes" is the answer: kept until the question has played.
-      if (this.lastSpoken?.trim().endsWith('?')) this.heldAnswer = { text, at: this.now() };
+      // Said over the end of a question (all of it sent, still playing), "yes" is the
+      // answer: kept until that question has played. Not over the greeting.
+      if (this.utterance === null && this.playing !== null && this.lastSpoken?.trim().endsWith('?')
+        && callerTurnCount(this.turns) > 0 && words(text).every((word) => AFFIRMATIVE.has(word))) {
+        this.heldAnswer = { text, at: this.now(), mark: this.playing };
+      }
       return;
     }
     if (this.speaking()) this.interrupt();
@@ -373,7 +384,8 @@ export class LiveCall {
 
     if (!said) {
       // Claude gave notes but no words: ask again rather than leave silence.
-      await this.say("Sorry, could you say that again?", true);
+      const again = await this.say("Sorry, could you say that again?", true);
+      if (again === 'failed') await this.endWith(this.fallbackClosing(), 'voice-failed');
       return;
     }
     this.turns.push({ role: 'receptionist', text: said });
@@ -467,7 +479,7 @@ export class LiveCall {
     }
     const held = this.heldAnswer;
     this.heldAnswer = null;
-    if (held && this.now() - held.at <= LIVE_ANSWER_WINDOW_MS) {
+    if (held && held.mark === mark && this.now() - held.at <= LIVE_ANSWER_WINDOW_MS) {
       this.run(this.callerSaid(held.text), 'reply');
       return;
     }
@@ -551,7 +563,7 @@ export class LiveCall {
     this.stopSilenceTimer();
     // Only the goodbye's own marker ends the call, not one still out for earlier words.
     this.playing = null;
-    this.goodbyeTimer = this.timers.set(() => this.hangUp('done'), LIVE_GOODBYE_WAIT_MS);
+    this.goodbyeTimer = this.timers.set(() => this.hangUp('done'), LIVE_GOODBYE_LIMIT_MS);
     const toSay = spoken ? spoken.extra : closing.words;
     if (toSay) {
       const utterance = this.begin(false);
@@ -578,6 +590,9 @@ export class LiveCall {
     }
     this.log('wrapped up', { reason, finished, callerTurns: callerTurnCount(this.turns), sendLink: closing.sendLink });
     if (this.closed) return;
+    // Wrapped up (the link has gone): now only the goodbye's playing is waited for.
+    this.timers.clear(this.goodbyeTimer);
+    this.goodbyeTimer = this.timers.set(() => this.hangUp('done'), LIVE_GOODBYE_WAIT_MS);
     this.waitForPlayback();
   }
 
@@ -589,7 +604,7 @@ export class LiveCall {
       if (next === this.transcript) return true;
       let saved: Awaited<ReturnType<LiveRecord['write']>>;
       try {
-        saved = await this.deps.record.write(this.transcript, next);
+        saved = await this.within(this.deps.record.write(this.transcript, next), LIVE_WRITE_LIMIT_MS);
       } catch (error) {
         // Can't keep the conversation: the event webhook carries on from what was kept.
         this.log('keeping the conversation failed', error);
@@ -626,6 +641,15 @@ export class LiveCall {
       this.log(`${what} failed`, error);
       this.hangUp('error');
     });
+  }
+
+  /** The task, or an error if it takes longer than this. */
+  private within<T>(task: Promise<T>, ms: number): Promise<T> {
+    let timer: unknown = null;
+    const late = new Promise<never>((_, reject) => {
+      timer = this.timers.set(() => reject(new Error('too slow')), ms);
+    });
+    return Promise.race([task, late]).finally(() => this.timers.clear(timer));
   }
 
   private now(): number {
