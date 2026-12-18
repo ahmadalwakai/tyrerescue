@@ -423,7 +423,7 @@ describe('the live receptionist socket', () => {
     expect((await pg.query('SELECT count(*)::int AS n FROM phone_calls')).rows[0]).toEqual({ n: 1 });
   });
 
-  it('when our side fails: a socket that never opened still gets the turn-based receptionist, a closed one ends', async () => {
+  it('when our side fails: a socket that never opened gets the turn-based receptionist, a closed one voicemail', async () => {
     const connect = await liveStart();
     const event = new URL(connect.eventUrl[0]);
     await pg.exec('ALTER TABLE phone_calls RENAME TO phone_calls_away');
@@ -433,7 +433,9 @@ describe('the live receptionist socket', () => {
       const next = await response.json() as { action: string }[];
       expect(next.some((step) => step.action === 'input')).toBe(true);
       const closed = await call(await signed('event', { uuid: 'socket-1', status: 'disconnected' }, SECRET, event.search), 'event');
-      expect(closed.status).toBe(500);
+      expect(closed.status).toBe(200);
+      const after = await closed.json() as { action: string }[];
+      expect(after.some((step) => step.action === 'record')).toBe(true);
     } finally {
       await pg.exec('ALTER TABLE phone_calls_away RENAME TO phone_calls');
     }

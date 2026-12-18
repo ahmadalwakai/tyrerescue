@@ -1,14 +1,13 @@
 /**
- * Vonage takes the call's audio over the WebSocket as 16-bit, 16 kHz mono PCM
- * in 20 ms frames (640 bytes). Every message must be a whole number of frames
- * (a part frame at the end is dropped), and one message may carry at most
- * 3072 frames. The voice's audio arrives in pieces of any size: this cuts it
- * into messages Vonage will play.
+ * Vonage takes the call's audio over the WebSocket as 16-bit, 16 kHz mono PCM,
+ * one 20 ms frame (640 bytes) per message, and buffers up to 3072 messages
+ * (about a minute). The voice's audio arrives in pieces of any size: this cuts
+ * it into frames, the last one padded with silence.
  */
 
 export const FRAME_BYTES = 640;
-/** Frames per message: well under Vonage's 3072, so playback can start early. */
-const FRAMES_PER_MESSAGE = 50;
+/** One frame per message, as Vonage plays it. */
+const FRAMES_PER_MESSAGE = 1;
 
 export class FrameBuffer {
   private rest: Buffer = Buffer.alloc(0);

@@ -102,8 +102,10 @@ export async function handleVonageWebhook(hook: VonageHook, request: Request): P
     }
     if (NCCO_HOOKS.has(hook)) return ncco([]);
     // The live receptionist's socket never opened: the turn-based one rather than an error
-    // (which would end the call). Closed mid-call: the call ends.
-    if (hook === 'event' && query.kind === 'live' && query.call && body.status !== 'disconnected') {
+    // (which would end the call). Closed mid-call and we can't tell how far it got: a
+    // message after the tone rather than cutting the caller off.
+    if (hook === 'event' && query.kind === 'live' && query.call) {
+      if (body.status === 'disconnected') return ncco(voicemailNcco(config, query.call));
       return ncco(deps.receptionist ? receptionistStartNcco(config, query.call) : assistantStartNcco(config, query.call));
     }
     // Vonage sends a recording or a transcript once, and tries again only after 503

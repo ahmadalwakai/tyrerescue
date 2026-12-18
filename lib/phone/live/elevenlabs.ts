@@ -13,16 +13,32 @@ export const DEFAULT_VOICE_ID = 'JBFqnCBsd6RMkjVDRZzb';
 export const DEFAULT_VOICE_MODEL = 'eleven_flash_v2_5';
 /** How long the voice may take to start a piece of speech. */
 const FIRST_AUDIO_TIMEOUT_MS = 6_000;
+/** How long it may then go quiet mid-piece before we give up on it. */
+const NEXT_AUDIO_TIMEOUT_MS = 5_000;
+
+/** The next piece of audio, or an error if the stream has stalled. */
+async function readWithin(reader: ReadableStreamDefaultReader<Uint8Array>, ms: number): Promise<ReadableStreamReadResult<Uint8Array>> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stalled = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('the voice stalled')), ms);
+  });
+  try {
+    return await Promise.race([reader.read(), stalled]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export function elevenLabsVoice(
   env: Record<string, string | undefined> = process.env,
-  options: { fetch?: typeof fetch } = {},
+  options: { fetch?: typeof fetch; stallMs?: number } = {},
 ): Speak | undefined {
   const key = env.ELEVENLABS_API_KEY?.trim();
   if (!key) return undefined;
   const voice = env.PHONE_VOICE_ID?.trim() || DEFAULT_VOICE_ID;
   const model = env.PHONE_VOICE_MODEL?.trim() || DEFAULT_VOICE_MODEL;
   const send = options.fetch ?? fetch;
+  const stallMs = options.stallMs ?? NEXT_AUDIO_TIMEOUT_MS;
 
   return async function* speak(text: string, previous: string | null, signal: AbortSignal) {
     const started = Date.now();
@@ -56,7 +72,7 @@ export function elevenLabsVoice(
     try {
       for (;;) {
         if (signal.aborted) return;
-        const { done, value } = await reader.read();
+        const { done, value } = await readWithin(reader, stallMs);
         if (done) return;
         if (value) yield value;
       }

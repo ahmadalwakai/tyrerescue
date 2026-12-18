@@ -92,6 +92,7 @@ export interface LiveDeps {
   record: LiveRecord;
   line: CallLine;
   timers?: Timers;
+  now?: () => number;
   /** Timings and reasons only: nothing the caller said. */
   log?: (what: string, details?: Record<string, unknown>) => void;
 }
@@ -100,10 +101,14 @@ export interface LiveDeps {
 export const LIVE_SILENCE_MS = 9_000;
 /** After asking if they're still there. */
 export const LIVE_SILENCE_AGAIN_MS = 7_000;
-/** The conversation is wrapped up after this, before Vonage's own limit on the socket. */
-export const LIVE_TALK_LIMIT_MS = 4 * 60_000;
-/** Waiting for Vonage to say the goodbye has played, before hanging up anyway. */
+/** The conversation is wrapped up after this, well before the 300 s the function may run. */
+export const LIVE_TALK_LIMIT_MS = 210_000;
+/** Once time is up, how long a reply on its way may take before it is cut short. */
+export const LIVE_TIME_UP_GRACE_MS = 15_000;
+/** From the start of the goodbye: hung up by then whatever happens. */
 export const LIVE_GOODBYE_WAIT_MS = 25_000;
+/** "Yes" said over the end of a question: an answer, not "I'm listening". */
+export const LIVE_ANSWER_WINDOW_MS = 2_500;
 /** Waiting for Vonage's first message on the socket. */
 export const LIVE_CONNECT_WAIT_MS = 10_000;
 /** Caller turns before the call is wrapped up whatever Claude says. */
@@ -163,6 +168,9 @@ export class LiveCall {
   private talkTimer: unknown = null;
   private connectTimer: unknown = null;
   private goodbyeTimer: unknown = null;
+  private graceTimer: unknown = null;
+  /** A short "yes" heard while a question was still playing, and when. */
+  private heldAnswer: { text: string; at: number } | null = null;
   private saving: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly deps: LiveDeps) {
@@ -181,7 +189,7 @@ export class LiveCall {
     } catch {
       return;
     }
-    if (event.event === 'websocket:connected') void this.start();
+    if (event.event === 'websocket:connected') this.run(this.start(), 'start');
     else if (event.event === 'websocket:notify') this.played(typeof event.payload?.mark === 'string' ? event.payload.mark : null);
   }
 
@@ -228,7 +236,6 @@ export class LiveCall {
     const spoke = await this.say(LIVE_GREETING, false);
     // No voice at all: the turn-based receptionist instead (it has its own).
     if (spoke === 'failed') await this.giveBack('voice-failed');
-    else if (spoke === 'said') this.waitForPlayback();
   }
 
   /** Never got going: "nothing kept" again, so the event webhook starts the turn-based receptionist. */
@@ -259,12 +266,17 @@ export class LiveCall {
       return;
     }
     this.stopSilenceTimer();
-    if (this.speaking() && isBackchannel(text)) return;
+    if (this.speaking() && isBackchannel(text)) {
+      // Said over the end of a question, "yes" is the answer: kept until the question has played.
+      if (this.lastSpoken?.trim().endsWith('?')) this.heldAnswer = { text, at: this.now() };
+      return;
+    }
     if (this.speaking()) this.interrupt();
-    void this.callerSaid(text);
+    this.run(this.callerSaid(text), 'reply');
   }
 
   private async callerSaid(text: string): Promise<void> {
+    this.heldAnswer = null;
     this.askedStillThere = false;
     this.heardTurns += 1;
     const turn = this.heardTurns;
@@ -280,7 +292,7 @@ export class LiveCall {
     this.log('hearing stopped', error);
     // Can't hear them any more: goodbye with what we know, or voicemail if nothing yet.
     if (callerTurnCount(this.turns) === 0) this.hangUp('hearing-lost');
-    else void this.endWith(this.fallbackClosing(), 'hearing-lost');
+    else this.run(this.endWith(this.fallbackClosing(), 'hearing-lost'), 'goodbye');
   }
 
   // -------------------------------------------------------------------------
@@ -361,16 +373,16 @@ export class LiveCall {
 
     if (!said) {
       // Claude gave notes but no words: ask again rather than leave silence.
-      const again = await this.say("Sorry, could you say that again?", true);
-      if (again === 'said') this.waitForPlayback();
+      await this.say("Sorry, could you say that again?", true);
       return;
     }
     this.turns.push({ role: 'receptionist', text: said });
-    if (!(await this.keep())) return;
+    // Still playing while it is kept: the caller can talk over it meanwhile.
     this.waitForPlayback();
+    await this.keep();
   }
 
-  /** Says fixed words; the caller can talk over them. */
+  /** Says fixed words, then waits for them to play; the caller can talk over them. */
   private async say(text: string, keep: boolean): Promise<'said' | 'stopped' | 'failed'> {
     const utterance = this.begin(keep);
     try {
@@ -379,10 +391,13 @@ export class LiveCall {
       if (utterance.controller.signal.aborted) return 'stopped';
       this.log('voice failed', error);
       if (this.utterance === utterance) this.utterance = null;
-      return utterance.sent.length > 0 ? 'said' : 'failed';
+      if (utterance.sent.length === 0) return 'failed';
+      this.waitForPlayback();
+      return 'said';
     }
     if (utterance.controller.signal.aborted || this.closed) return 'stopped';
     if (this.utterance === utterance) this.utterance = null;
+    this.waitForPlayback();
     if (keep) {
       this.turns.push({ role: 'receptionist', text });
       if (!(await this.keep())) return 'stopped';
@@ -418,6 +433,7 @@ export class LiveCall {
 
   /** The caller talked over us: our audio stops, and what they heard is kept. */
   private interrupt(): void {
+    this.heldAnswer = null;
     const utterance = this.utterance;
     this.utterance = null;
     utterance?.controller.abort();
@@ -445,6 +461,16 @@ export class LiveCall {
       this.hangUp('done');
       return;
     }
+    if (this.timeUp) {
+      this.timeIsUp();
+      return;
+    }
+    const held = this.heldAnswer;
+    this.heldAnswer = null;
+    if (held && this.now() - held.at <= LIVE_ANSWER_WINDOW_MS) {
+      this.run(this.callerSaid(held.text), 'reply');
+      return;
+    }
     this.startSilenceTimer();
   }
 
@@ -453,7 +479,7 @@ export class LiveCall {
 
   private startSilenceTimer(): void {
     this.stopSilenceTimer();
-    this.silenceTimer = this.timers.set(() => void this.silent(), this.askedStillThere ? LIVE_SILENCE_AGAIN_MS : LIVE_SILENCE_MS);
+    this.silenceTimer = this.timers.set(() => this.run(this.silent(), 'silence'), this.askedStillThere ? LIVE_SILENCE_AGAIN_MS : LIVE_SILENCE_MS);
   }
 
   private stopSilenceTimer(): void {
@@ -467,8 +493,7 @@ export class LiveCall {
     if (!this.askedStillThere) {
       this.askedStillThere = true;
       const asked = await this.say(LIVE_STILL_THERE, callerTurnCount(this.turns) > 0);
-      if (asked === 'said') this.waitForPlayback();
-      else if (asked === 'failed') this.hangUp('voice-failed');
+      if (asked === 'failed') this.hangUp('voice-failed');
       return;
     }
     // Still nothing: a message after the tone if they never spoke, else goodbye and the link.
@@ -478,9 +503,26 @@ export class LiveCall {
 
   private onTimeUp(): void {
     this.timeUp = true;
-    if (this.closed || this.ending || this.utterance !== null) return;
+    if (this.closed || this.ending) return;
+    if (this.utterance === null && this.playing === null) {
+      this.timeIsUp();
+      return;
+    }
+    // Words on their way end the call themselves once they have played (a reply sees
+    // the time is up); if they never get there, they are cut short.
+    this.graceTimer = this.timers.set(() => {
+      if (this.closed || this.ending) return;
+      const utterance = this.utterance;
+      this.utterance = null;
+      utterance?.controller.abort();
+      this.timeIsUp();
+    }, LIVE_TIME_UP_GRACE_MS);
+  }
+
+  private timeIsUp(): void {
+    if (this.closed || this.ending) return;
     if (callerTurnCount(this.turns) === 0) this.hangUp('time-up');
-    else void this.endWith(this.fallbackClosing(), 'time-up');
+    else this.run(this.endWith(this.fallbackClosing(), 'time-up'), 'goodbye');
   }
 
   private fallbackClosing(): LiveClosing {
@@ -505,7 +547,11 @@ export class LiveCall {
   private async endWith(closing: LiveClosing, reason: string, spoken?: { already: string; extra: string }): Promise<void> {
     if (this.closed || this.ending) return;
     this.ending = true;
+    this.heldAnswer = null;
     this.stopSilenceTimer();
+    // Only the goodbye's own marker ends the call, not one still out for earlier words.
+    this.playing = null;
+    this.goodbyeTimer = this.timers.set(() => this.hangUp('done'), LIVE_GOODBYE_WAIT_MS);
     const toSay = spoken ? spoken.extra : closing.words;
     if (toSay) {
       const utterance = this.begin(false);
@@ -521,13 +567,18 @@ export class LiveCall {
       if (this.closed) return;
       this.utterance = null;
     }
-    const finished = await this.whenSaved(() => this.transcript !== null
-      ? this.deps.record.finish(this.transcript, [...this.turns], closing)
-      : Promise.resolve(false));
+    let finished = false;
+    try {
+      finished = await this.whenSaved(() => this.transcript !== null
+        ? this.deps.record.finish(this.transcript, [...this.turns], closing)
+        : Promise.resolve(false));
+    } catch (error) {
+      // Not kept: once this socket closes, the event webhook wraps up from what was.
+      this.log('wrapping up failed', error);
+    }
     this.log('wrapped up', { reason, finished, callerTurns: callerTurnCount(this.turns), sendLink: closing.sendLink });
     if (this.closed) return;
     this.waitForPlayback();
-    this.goodbyeTimer = this.timers.set(() => this.hangUp('done'), LIVE_GOODBYE_WAIT_MS);
   }
 
   /** Keeps the conversation as it now stands (after any write already on its way). False: the call has gone. */
@@ -536,7 +587,15 @@ export class LiveCall {
       if (this.closed) return false;
       const next = renderTranscript(this.turns, this.notes ? { soFar: soFarNotes(this.notes) } : null);
       if (next === this.transcript) return true;
-      const saved = await this.deps.record.write(this.transcript, next);
+      let saved: Awaited<ReturnType<LiveRecord['write']>>;
+      try {
+        saved = await this.deps.record.write(this.transcript, next);
+      } catch (error) {
+        // Can't keep the conversation: the event webhook carries on from what was kept.
+        this.log('keeping the conversation failed', error);
+        this.hangUp('record-failed');
+        return false;
+      }
       if (!saved) {
         // Wrapped up elsewhere (the caller hung up), or no longer ours.
         this.hangUp('record-changed');
@@ -561,6 +620,18 @@ export class LiveCall {
     return run;
   }
 
+  /** Runs a step of the call in the background; if it throws, the call is handed to the event webhook. */
+  private run(task: Promise<unknown>, what: string): void {
+    task.catch((error: unknown) => {
+      this.log(`${what} failed`, error);
+      this.hangUp('error');
+    });
+  }
+
+  private now(): number {
+    return this.deps.now?.() ?? Date.now();
+  }
+
   /** We end the call: the socket closes, and the event webhook does what is left (if anything). */
   private hangUp(reason: string): void {
     if (this.closed) return;
@@ -575,7 +646,8 @@ export class LiveCall {
 
   private shutDown(): void {
     this.closed = true;
-    for (const timer of [this.silenceTimer, this.talkTimer, this.connectTimer, this.goodbyeTimer]) {
+    this.heldAnswer = null;
+    for (const timer of [this.silenceTimer, this.talkTimer, this.connectTimer, this.goodbyeTimer, this.graceTimer]) {
       if (timer !== null) this.timers.clear(timer);
     }
     this.silenceTimer = null;

@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { CALL_NOTES_TOOL, notesFromContent } from '@/lib/phone/live/claude-live';
+import { CALL_NOTES_TOOL, claudeLiveBrain, notesFromContent } from '@/lib/phone/live/claude-live';
+import { elevenLabsVoice } from '@/lib/phone/live/elevenlabs';
 import { deepgramUrl, turnFromMessage } from '@/lib/phone/live/deepgram';
 import { FRAME_BYTES, FrameBuffer, sentenceEnd } from '@/lib/phone/live/frames';
 import {
-  LIVE_CONNECT_WAIT_MS, LIVE_GOODBYE_WAIT_MS, LIVE_MAX_CALLER_TURNS, LIVE_SILENCE_AGAIN_MS, LIVE_SILENCE_MS, LIVE_STILL_THERE,
-  LIVE_TALK_LIMIT_MS, LiveCall, isBackchannel,
+  LIVE_ANSWER_WINDOW_MS, LIVE_CONNECT_WAIT_MS, LIVE_GOODBYE_WAIT_MS, LIVE_MAX_CALLER_TURNS, LIVE_SILENCE_AGAIN_MS, LIVE_SILENCE_MS,
+  LIVE_STILL_THERE, LIVE_TALK_LIMIT_MS, LIVE_TIME_UP_GRACE_MS, LiveCall, isBackchannel,
   type EarsEvents, type LiveBrain, type LiveClosing, type LiveNotes, type Speak,
 } from '@/lib/phone/live/session';
 import {
@@ -18,7 +19,7 @@ describe('audio for Vonage', () => {
     const frames = new FrameBuffer();
     expect(frames.push(new Uint8Array(600))).toEqual([]);
     const first = frames.push(new Uint8Array(700));
-    expect(first.map((message) => message.length)).toEqual([2 * FRAME_BYTES]);
+    expect(first.map((message) => message.length)).toEqual([FRAME_BYTES, FRAME_BYTES]);
     // 1300 - 1280 = 20 bytes left, padded to one frame at the end.
     const tail = frames.flush();
     expect(tail?.length).toBe(FRAME_BYTES);
@@ -34,9 +35,10 @@ describe('audio for Vonage', () => {
     expect(out.subarray(1000).every((byte) => byte === 0)).toBe(true);
   });
 
-  it('never sends Vonage more than 50 frames in one message', () => {
+  it('sends Vonage one 20 ms frame per message, as it plays them', () => {
     const messages = new FrameBuffer().push(new Uint8Array(FRAME_BYTES * 120));
-    expect(messages.map((message) => message.length / FRAME_BYTES)).toEqual([50, 50, 20]);
+    expect(messages).toHaveLength(120);
+    expect(messages.every((message) => message.length === FRAME_BYTES)).toBe(true);
   });
 });
 
@@ -101,6 +103,12 @@ describe("Claude's notes", () => {
     expect(CALL_NOTES_TOOL.strict).toBe(true);
   });
 
+  it('keep the motorway safety advice word for word as the turn-based receptionist has it', () => {
+    const advice = 'tell them to get out of the car on the side away from the traffic and wait behind the barrier, and to call 999 if anyone is in danger';
+    expect(RECEPTIONIST_SYSTEM_PROMPT).toContain(advice);
+    expect(LIVE_SYSTEM_PROMPT).toContain(advice);
+  });
+
   it('keep the same rules as the turn-based receptionist, with spoken style for live', () => {
     for (const rule of ['Never give a price', 'Never take card or bank details', 'Never claim to be a person', 'call 999']) {
       expect(LIVE_SYSTEM_PROMPT).toContain(rule);
@@ -137,8 +145,20 @@ async function settle(): Promise<void> {
   for (let index = 0; index < 30; index += 1) await new Promise((resolve) => setImmediate(resolve));
 }
 
-function setup(options: { brains?: LiveBrain[]; earsFail?: boolean; voiceFails?: (text: string) => boolean; writesFail?: boolean } = {}) {
+function setup(options: {
+  brains?: LiveBrain[]; earsFail?: boolean; voiceFails?: (text: string) => boolean; writesFail?: boolean;
+  /** The database errors from this write on (1: the first). */
+  writesThrowFrom?: number; finishThrows?: boolean;
+  /** This write waits until released. */
+  holdWrite?: number;
+  /** Wrapping up waits until released. */
+  holdFinish?: boolean;
+} = {}) {
   const brains = [...(options.brains ?? [])];
+  const clock = { now: 0 };
+  let writes = 0;
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => { release = resolve; });
   const timers = new Map<number, { task: () => void; ms: number }>();
   let timerId = 0;
   let events: EarsEvents | null = null;
@@ -181,6 +201,9 @@ function setup(options: { brains?: LiveBrain[]; earsFail?: boolean; voiceFails?:
     },
     record: {
       write: async (expected, next) => {
+        writes += 1;
+        if (options.writesThrowFrom !== undefined && writes >= options.writesThrowFrom) throw new Error('database down');
+        if (writes === options.holdWrite) await held;
         const r = t.record;
         if (options.writesFail || r.status === 'assistant-sent' || r.transcript !== expected) return null;
         r.transcript = next;
@@ -195,6 +218,8 @@ function setup(options: { brains?: LiveBrain[]; earsFail?: boolean; voiceFails?:
         return true;
       },
       finish: async (expected, turns, closing) => {
+        if (options.finishThrows) throw new Error('database down');
+        if (options.holdFinish) await held;
         if (t.record.transcript !== expected || t.record.status !== 'assistant') return false;
         t.record.status = 'assistant-sent';
         t.record.finished.push({ turns, closing });
@@ -211,10 +236,23 @@ function setup(options: { brains?: LiveBrain[]; earsFail?: boolean; voiceFails?:
       set: (task, ms) => { timerId += 1; timers.set(timerId, { task, ms }); return timerId; },
       clear: (handle) => { timers.delete(handle as number); },
     },
+    now: () => clock.now,
   });
   return {
     t,
     call,
+    clock,
+    release: () => release(),
+    /** Vonage: the audio up to this marker has played. */
+    async playedMark(mark: unknown) {
+      call.message(JSON.stringify({ event: 'websocket:notify', payload: { mark } }));
+      await settle();
+    },
+    lastMark: () => ([...t.commands].reverse().find((command) => command.action === 'notify')?.payload as { mark?: string } | undefined)?.mark,
+    async hearingLost() {
+      events!.closed(new Error('hearing lost'));
+      await settle();
+    },
     async connect() {
       call.message(JSON.stringify({ event: 'websocket:connected', 'content-type': 'audio/l16;rate=16000' }));
       await settle();
@@ -529,5 +567,178 @@ describe('the live receptionist on a call', () => {
     await s.connect();
     expect(s.t.closes).toEqual(['record-changed']);
     expect(s.t.spoken).toEqual([]);
+  });
+});
+
+describe('the live receptionist when things go wrong (review)', () => {
+  it("only the goodbye's own marker ends the call, not one still out for an earlier reply", async () => {
+    const s = setup({ holdFinish: true });
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'I have a flat tyre on the M8');
+    const stale = s.lastMark();
+    expect(stale).toBeTruthy();
+    // Hearing is lost while that reply is still playing: the goodbye starts, and
+    // the earlier reply finishes playing while the call is being wrapped up.
+    await s.hearingLost();
+    await s.playedMark(stale);
+    expect(s.t.closes).toEqual([]);
+    s.release();
+    await settle();
+    expect(s.t.record.finished).toHaveLength(1);
+    expect(s.lastMark()).not.toBe(stale);
+    await s.played();
+    expect(s.t.closes).toEqual(['done']);
+  });
+
+  it('a database error at the start hands the call over, without a greeting', async () => {
+    const s = setup({ writesThrowFrom: 1 });
+    await s.connect();
+    expect(s.t.closes).toEqual(['record-failed']);
+    expect(s.t.spoken).toEqual([]);
+    expect(s.t.earsClosed).toBe(1);
+  });
+
+  it('a database error mid-call hands the call over rather than leaving silence', async () => {
+    const s = setup({ writesThrowFrom: 2 });
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'flat tyre');
+    expect(s.t.closes).toEqual(['record-failed']);
+    expect(s.t.earsClosed).toBe(1);
+  });
+
+  it('a database error while wrapping up still waits for the goodbye, then hangs up', async () => {
+    const s = setup({ finishThrows: true, brains: [says('Lovely, I will text you a link now. Bye!', notes({ sendLink: true, endCall: true }))] });
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'flat tyre, my name is Sam');
+    expect(s.t.closes).toEqual([]);
+    expect(s.hasTimer(LIVE_GOODBYE_WAIT_MS)).toBe(true);
+    await s.played();
+    expect(s.t.closes).toEqual(['done']);
+  });
+
+  it('the goodbye is timed from its start, so a stalled goodbye still hangs up', async () => {
+    const s = setup({ brains: [saysThenWaits('Right.')] });
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'flat tyre');
+    await s.hearingLost();
+    expect(s.hasTimer(LIVE_GOODBYE_WAIT_MS)).toBe(true);
+    await s.fire(LIVE_GOODBYE_WAIT_MS);
+    expect(s.t.closes).toEqual(['done']);
+  });
+
+  it('time up during a reply that never finishes: cut short, then goodbye and the link', async () => {
+    const s = setup({ brains: [saysThenWaits('Right.')] });
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'flat tyre');
+    await s.fire(LIVE_TALK_LIMIT_MS);
+    expect(s.t.record.finished).toHaveLength(0);
+    await s.fire(LIVE_TIME_UP_GRACE_MS);
+    expect(s.t.record.finished).toHaveLength(1);
+    expect(s.t.spoken.at(-1)).toBe(RECEPTIONIST_FALLBACK_GOODBYE);
+    await s.played();
+    expect(s.t.closes).toEqual(['done']);
+  });
+
+  it('time up while words are still playing: the goodbye once they have played', async () => {
+    const s = setup();
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'flat tyre');
+    await s.fire(LIVE_TALK_LIMIT_MS);
+    expect(s.t.record.finished).toHaveLength(0);
+    await s.played();
+    expect(s.t.record.finished).toHaveLength(1);
+    await s.played();
+    expect(s.t.closes).toEqual(['done']);
+  });
+
+  it('"yes" said over the end of a question is the answer', async () => {
+    const s = setup();
+    await s.connect();
+    s.clock.now = 1_000;
+    await s.hear('end', 'yeah');
+    expect(s.t.asked).toHaveLength(0);
+    s.clock.now = 1_000 + LIVE_ANSWER_WINDOW_MS;
+    await s.played();
+    expect(s.t.asked).toHaveLength(1);
+    expect(s.t.asked[0].at(-1)).toEqual({ role: 'caller', text: 'yeah' });
+  });
+
+  it('"yeah" said early in a question, or over a statement, is only listening', async () => {
+    const early = setup();
+    await early.connect();
+    await early.hear('end', 'yeah');
+    early.clock.now = LIVE_ANSWER_WINDOW_MS + 1;
+    await early.played();
+    expect(early.t.asked).toHaveLength(0);
+    expect(early.hasTimer(LIVE_SILENCE_MS)).toBe(true);
+
+    const statement = setup({ brains: [says('Right, I will text you a link.')] });
+    await statement.connect();
+    await statement.played();
+    await statement.hear('end', 'flat tyre');
+    await statement.hear('end', 'okay');
+    await statement.played();
+    expect(statement.t.asked).toHaveLength(1);
+    expect(statement.hasTimer(LIVE_SILENCE_MS)).toBe(true);
+  });
+
+  it('the caller can talk over a reply while it is being kept', async () => {
+    // Writes: 1 the greeting, 2 the caller's turn, 3 the reply (held).
+    const s = setup({ holdWrite: 3 });
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'flat tyre');
+    expect(s.t.spoken.at(-1)).toBe('And your name?');
+    const clears = s.t.commands.filter((command) => command.action === 'clear').length;
+    await s.hear('update', 'hang on a second');
+    expect(s.t.commands.filter((command) => command.action === 'clear')).toHaveLength(clears + 1);
+    s.release();
+    await settle();
+  });
+});
+
+describe('the services, when they stall mid-stream', () => {
+  const sse = (events: Record<string, unknown>[]) => events.map((event) => `event: ${String(event.type)}\ndata: ${JSON.stringify(event)}\n\n`).join('');
+
+  it("Claude: its last sentence is spoken as soon as the words end, and a stalled reply errors", async () => {
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode(sse([
+          { type: 'message_start', message: { id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-opus-5-5', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 1 } } },
+          { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+          { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: "What's your name?" } },
+          { type: 'content_block_stop', index: 0 },
+        ])));
+        // ...and then nothing more.
+      },
+    });
+    const fetcher = (async () => new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })) as typeof fetch;
+    const brain = claudeLiveBrain({ ANTHROPIC_API_KEY: 'test' }, { fetch: fetcher, idleMs: 50 })!;
+    const text: string[] = [];
+    await expect(brain([{ role: 'caller', text: 'flat tyre' }], (delta) => text.push(delta), new AbortController().signal)).rejects.toThrow('the reply stalled');
+    expect(text.join('')).toBe("What's your name?\n");
+    expect(sentenceEnd(text.join(''))).toBe("What's your name?".length);
+  });
+
+  it('ElevenLabs: audio that stops coming mid-piece is an error, not silence forever', async () => {
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(640));
+      },
+    });
+    const fetcher = (async () => new Response(body, { status: 200 })) as typeof fetch;
+    const speak = elevenLabsVoice({ ELEVENLABS_API_KEY: 'test' }, { fetch: fetcher, stallMs: 50 })!;
+    const got: number[] = [];
+    await expect((async () => {
+      for await (const chunk of speak('Hello there.', null, new AbortController().signal)) got.push(chunk.length);
+    })()).rejects.toThrow('the voice stalled');
+    expect(got).toEqual([640]);
   });
 });

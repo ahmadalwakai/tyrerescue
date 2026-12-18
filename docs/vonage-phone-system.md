@@ -179,15 +179,25 @@ the same moments go to a live conversation instead:
   default) as soon as Claude has written it, so the voice starts after about a
   second. What Claude knows comes from its `call_notes` tool after the words.
 - The caller can talk over it: two words or more (not "yeah" or "okay") and
-  the voice stops at once (`clear`); what they heard is kept with `…`.
+  the voice stops at once (`clear`); what they heard is kept with `…`. A short
+  "yes" said over the last moments of a question is taken as the answer once
+  the question has played.
+- Audio goes to Vonage one 20 ms frame (640 bytes) per message, as its docs
+  require; Vonage buffers about a minute of it.
 - Same rules as the turn-based receptionist (the brief is shared), the same
   last check against prices and times on every sentence, and the conversation
   kept on the call in the same form, from the greeting on, so a hang-up, the
   sweep and the apps work unchanged. A caller who hangs up before a word gets no
   link.
 - Silence: "Are you still there?" after 9 s, then voicemail (never spoke) or
-  goodbye and the link. Wrapped up at four minutes or 14 caller turns; Vonage
-  ends the socket at 330 s, the function at 300 s.
+  goodbye and the link. Wrapped up at three and a half minutes or 14 caller
+  turns (a reply still on its way gets 15 s more, then is cut short); the
+  goodbye hangs up within 25 s of starting whatever happens. Vonage ends the
+  socket at 330 s, the function at 300 s.
+- Claude or ElevenLabs going quiet mid-stream (8 s and 5 s) counts as a
+  failure, so the caller is never left in silence. A database error closes the
+  socket and the event webhook carries on from what was kept; if even that
+  fails, the caller gets voicemail rather than being cut off.
 - When anything fails, Vonage asks the connect's event URL (`kind=live`) what
   next (`handleLiveEvent`): the socket never opened, or closed with nothing
   kept, gives the turn-based receptionist; greeted but never heard gives

@@ -14,6 +14,8 @@ import type { LiveBrain, LiveNotes } from './session';
 const DEFAULT_MODEL = 'claude-opus-5-5';
 /** The whole reply, words and notes. */
 const REPLY_TIMEOUT_MS = 15_000;
+/** Once it has started, the reply may go quiet this long before we give up on it. */
+export const REPLY_IDLE_MS = 8_000;
 const BUSY = new Set([429, 500, 502, 503, 504, 529]);
 
 const NotesSchema = z.object({
@@ -72,17 +74,26 @@ export function notesFromContent(content: ReadonlyArray<{ type: string; name?: s
 
 export function claudeLiveBrain(
   env: Record<string, string | undefined> = process.env,
-  options: { fetch?: typeof fetch } = {},
+  options: { fetch?: typeof fetch; idleMs?: number } = {},
 ): LiveBrain | undefined {
   if (!env.ANTHROPIC_API_KEY?.trim()) return undefined;
   if (/^(off|false|0|no|disabled)$/i.test(env.PHONE_AI?.trim() ?? '')) return undefined;
   const model = env.PHONE_AI_MODEL?.trim() || DEFAULT_MODEL;
+  const idleMs = options.idleMs ?? REPLY_IDLE_MS;
   let client: Anthropic | null = null;
 
   const once = async (turns: ReceptionistTurn[], onText: (delta: string) => void, signal: AbortSignal, said: { any: boolean }) => {
     client ??= new Anthropic({ apiKey: env.ANTHROPIC_API_KEY!.trim(), maxRetries: 0, ...(options.fetch ? { fetch: options.fetch } : {}) });
     const started = Date.now();
     let firstText: number | null = null;
+    // The SDK's own timeout stops at the first byte: a stream that stalls after
+    // that would leave the caller in silence.
+    const idle = new AbortController();
+    let idleTimer = setTimeout(() => idle.abort(), idleMs);
+    const stillGoing = () => {
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => idle.abort(), idleMs);
+    };
     const stream = client.beta.messages.stream({
       model,
       max_tokens: 1_500,
@@ -93,13 +104,26 @@ export function claudeLiveBrain(
       messages: [{ role: 'user', content: conversationForClaude(turns) }],
       // A phone call: answering quickly matters more than a long think.
       output_config: { effort: 'low' },
-    }, { signal, timeout: REPLY_TIMEOUT_MS });
+    }, { signal: AbortSignal.any([signal, idle.signal]), timeout: REPLY_TIMEOUT_MS });
+    stream.on('streamEvent', stillGoing);
     stream.on('text', (delta) => {
       firstText ??= Date.now() - started;
       said.any = true;
       onText(delta);
     });
-    const message = await stream.finalMessage();
+    // The words are done (the notes follow): the last sentence can be spoken now.
+    stream.on('contentBlock', (block) => {
+      if (block.type === 'text') onText('\n');
+    });
+    let message: Awaited<ReturnType<typeof stream.finalMessage>>;
+    try {
+      message = await stream.finalMessage();
+    } catch (error) {
+      if (idle.signal.aborted && !signal.aborted) throw new Error('the reply stalled');
+      throw error;
+    } finally {
+      clearTimeout(idleTimer);
+    }
     // Timings and token counts only: what the caller said stays out of the logs.
     console.info('[phone] live reply', JSON.stringify({
       firstTextMs: firstText,
