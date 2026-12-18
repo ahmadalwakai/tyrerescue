@@ -70,6 +70,11 @@ export interface PhoneConfig {
   assistant?: AssistantMode;
   /** Who the AI receptionist rings for a caller who wants a person (PHONE_TEAM_NUMBER). Left out: nobody. */
   team?: PhoneTeamContact | null;
+  /**
+   * Until when (ms) a caller that isn't a UK mobile is taken as WhatsApp's
+   * verification call for our number: recorded from its first word, no menu.
+   */
+  codeCallsUntil?: number;
 }
 
 /**
@@ -160,6 +165,21 @@ function httpsBase(raw: string | undefined, fallback: string): string {
   return /^https:\/\/[^\s/]+$/.test(value) ? value : fallback;
 }
 
+/**
+ * Meta reads WhatsApp's verification code out by phone, and hangs up within
+ * about 17 seconds: before our menu would ring anyone. For this window such
+ * calls are recorded and transcribed straight away instead (temporary).
+ */
+export const CODE_CALLS_UNTIL = Date.parse('2026-12-18T23:00:00Z');
+/** The number Meta's verification call came from (2026-12-18). */
+export const CODE_CALLERS: readonly string[] = ['441202057103'];
+
+/** WhatsApp's verification call for our number, as best we can tell. */
+export function isCodeCall(config: PhoneConfig, fromNumber: string | null, now = Date.now()): boolean {
+  if (fromNumber && CODE_CALLERS.includes(fromNumber)) return true;
+  return config.codeCallsUntil !== undefined && now < config.codeCallsUntil && !fromNumber?.startsWith('447');
+}
+
 export function getPhoneConfig(env: NodeJS.ProcessEnv = process.env): PhoneConfig | null {
   const applicationId = env.VONAGE_APPLICATION_ID?.trim() ?? '';
   const privateKey = (env.VONAGE_PRIVATE_KEY ?? '').replace(/\\n/g, '\n').trim();
@@ -182,6 +202,7 @@ export function getPhoneConfig(env: NodeJS.ProcessEnv = process.env): PhoneConfi
       : 'uk.tyrerescue.assistedchat',
     assistant: parseAssistantMode(env.PHONE_ASSISTANT),
     team: parseTeamContact(env.PHONE_TEAM_NUMBER),
+    codeCallsUntil: CODE_CALLS_UNTIL,
   };
 }
 

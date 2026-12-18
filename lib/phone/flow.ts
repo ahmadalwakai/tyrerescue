@@ -3,14 +3,14 @@ import {
   assistantTakesUnanswered, assistantTestAllowed, heardSpeech, spokenName, type AssistantLinkSender,
 } from './assistant';
 import { staffUserId } from './auth';
-import { PANEL_USER, formatUkNumber, isDiallableUkNumber, isVonageApiUrl, normaliseUkNumber, webhookUrl, type PhoneConfig } from './config';
+import { PANEL_USER, formatUkNumber, isCodeCall, isDiallableUkNumber, isVonageApiUrl, normaliseUkNumber, webhookUrl, type PhoneConfig } from './config';
 import {
   ASSISTANT_STEPS, ASSISTANT_TEST_KEY, assistantGoodbyeNcco, assistantNameNcco, assistantProblemAgainNcco, assistantStartNcco,
   type AssistantStep,
   RECEPTIONIST_STEPS, receptionistAgainNcco, receptionistGoodbyeNcco, receptionistReplyNcco, receptionistStartNcco,
   type ReceptionistStep,
   liveStartNcco,
-  DEPARTMENT_LABELS, MENU_WAIT_SECONDS, agentJoinNcco, alreadyTakenNcco, callIdFromConversationName, callOverNcco, callerWaitNcco, dialOutNcco,
+  DEPARTMENT_LABELS, MENU_WAIT_SECONDS, agentJoinNcco, alreadyTakenNcco, codeCallNcco, callIdFromConversationName, callOverNcco, callerWaitNcco, dialOutNcco,
   menuDepartment, menuNcco, mobileWhisperNcco, rejectedDialNcco, voicemailNcco, type Department, type Ncco,
   TEAM_RING_SECONDS, teamBriefNcco, teamBriefText, teamCallerJoinNcco, teamJoinNcco, teamLaterNcco, teamTooLateNcco,
 } from './ncco';
@@ -157,6 +157,8 @@ async function answerInbound(deps: FlowDeps, body: Body, legUuid: string): Promi
   // A repeated answer webhook: the caller heard nothing from the first, so the
   // same again, and never ring everyone a second time.
   if (!call.inserted && call.rang) return callerWaitNcco(config, call.id, call.department);
+  // WhatsApp's code read out by Meta: kept as a message, with its words, before it hangs up.
+  if (call.inserted && isCodeCall(config, fromNumber)) return codeCallNcco(config, call.id);
   return menuNcco(config, call.id, false);
 }
 
