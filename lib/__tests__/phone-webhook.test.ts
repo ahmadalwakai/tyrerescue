@@ -85,7 +85,7 @@ describe('Vonage voice webhooks', () => {
   /** A caller rings in, hears the menu and presses a key, as Vonage would send it. */
   async function callAndPress(key: string) {
     const menu = await (await call(await signed('answer', answer), 'answer')).json() as Record<string, unknown>[];
-    const input = new URL((menu[1] as { eventUrl: string[] }).eventUrl[0]);
+    const input = new URL((menu.find((step) => step.action === 'input') as { eventUrl: string[] }).eventUrl[0]);
     const response = await call(await signed('input', { uuid: 'caller-1', dtmf: { digits: key, timed_out: false } }, SECRET, input.search), 'input');
     await Promise.all(state.deferred);
     return { menu, response };
@@ -93,8 +93,9 @@ describe('Vonage voice webhooks', () => {
 
   it('answers a signed call with the menu, then rings the panel and staff through the EU API', async () => {
     const { menu, response } = await callAndPress('1');
-    expect(menu[0]).toMatchObject({ action: 'talk', bargeIn: true });
-    expect(menu[1]).toMatchObject({ action: 'input', type: ['dtmf'] });
+    expect(menu[0]).toMatchObject({ action: 'talk', text: expect.stringContaining('Calls may be recorded') });
+    expect(menu[1]).toMatchObject({ action: 'talk', bargeIn: true });
+    expect(menu[2]).toMatchObject({ action: 'input', type: ['dtmf'] });
     expect(response.status).toBe(200);
     const ncco = await response.json();
     expect(ncco[1]).toMatchObject({ action: 'conversation', startOnEnter: false });
@@ -127,7 +128,7 @@ describe('Vonage voice webhooks', () => {
 
   it('takes a menu key only for the call and step we signed', async () => {
     const menu = await (await call(await signed('answer', answer), 'answer')).json() as { eventUrl?: string[] }[];
-    const input = new URL(menu[1].eventUrl![0]);
+    const input = new URL(menu[2].eventUrl![0]);
     expect(input.searchParams.get('mode')).toBe('menu');
     // Skipping straight to "put through" by changing the step: refused, and nothing rings.
     const skipped = new URLSearchParams(input.search);
@@ -141,7 +142,7 @@ describe('Vonage voice webhooks', () => {
 
   it('tells a caller at the menu to try again, rather than hang up on them, when the server fails', async () => {
     const menu = await (await call(await signed('answer', answer), 'answer')).json() as { eventUrl?: string[] }[];
-    const input = new URL(menu[1].eventUrl![0]);
+    const input = new URL(menu[2].eventUrl![0]);
     const working = state.execute;
     state.execute = async () => { throw new Error('database unreachable'); };
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);

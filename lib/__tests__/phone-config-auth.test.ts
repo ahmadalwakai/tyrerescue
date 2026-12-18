@@ -6,7 +6,9 @@ import {
   formatUkNumber, getPhoneConfig, isDiallableUkNumber, isOurWebhookQuery, isVonageApiUrl, normaliseUkNumber,
   parseRingSeconds, parseStaff, webhookUrl, type PhoneConfig,
 } from '@/lib/phone/config';
-import { spokenNumber, voicemailNcco } from '@/lib/phone/ncco';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { VOICEMAIL_TONE_PATH, spokenNumber, voicemailNcco } from '@/lib/phone/ncco';
 
 const { privateKey, publicKey } = generateKeyPairSync('rsa', {
   modulusLength: 2048,
@@ -116,10 +118,32 @@ describe('phone config', () => {
   });
 
   it('records voicemail with a transcript, both reported back for this call', () => {
-    const [, record] = voicemailNcco(config(), 'call-1');
-    expect(record).toMatchObject({ action: 'record', beepStart: true, format: 'mp3' });
+    const [, , record] = voicemailNcco(config(), 'call-1');
+    expect(record).toMatchObject({ action: 'record', format: 'mp3' });
     expect(JSON.stringify(record)).toContain('recording?call=call-1');
     expect(JSON.stringify(record)).toContain('transcription?call=call-1');
+  });
+
+  it('plays our tone before the recording starts, so no message begins with a beep', () => {
+    const ncco = voicemailNcco(config(), 'call-1');
+    expect(ncco.map((step) => step.action)).toEqual(['talk', 'stream', 'record', 'talk']);
+    expect(ncco[1]).toEqual({ action: 'stream', streamUrl: ['https://www.tyrerescue.uk/audio/voicemail-tone.wav'] });
+    // Vonage's own beep would be inside the recording.
+    expect(ncco[2].beepStart).toBe(false);
+  });
+
+  it('ships the tone as the 16-bit WAV a stream step can play', () => {
+    const wav = readFileSync(join(process.cwd(), 'public', VOICEMAIL_TONE_PATH));
+    expect(wav.toString('ascii', 0, 4)).toBe('RIFF');
+    expect(wav.toString('ascii', 8, 12)).toBe('WAVE');
+    expect(wav.readUInt16LE(20)).toBe(1); // PCM
+    expect(wav.readUInt16LE(22)).toBe(1); // mono
+    expect(wav.readUInt16LE(34)).toBe(16); // bits per sample
+    expect(wav.toString('ascii', 36, 40)).toBe('data');
+    const seconds = wav.readUInt32LE(40) / wav.readUInt32LE(28);
+    expect(seconds).toBeGreaterThan(0.3);
+    expect(seconds).toBeLessThan(1);
+    expect(wav.length).toBe(44 + wav.readUInt32LE(40));
   });
 });
 

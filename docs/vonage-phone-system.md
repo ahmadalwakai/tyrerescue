@@ -10,9 +10,11 @@ Number: **0131 287 7618** (Vonage, Edinburgh landline, $1.22/month, renews on th
 ## How a call goes
 
 1. A customer rings 0131 287 7618. Vonage asks `/api/webhooks/vonage/voice/answer`.
-2. The customer hears the menu: "Thanks for calling Tyre Rescue. For emergency mobile tyre
-   fitting, press 1. To book an appointment at our garage, press 2. For general enquiries,
-   press 3." A key pressed while it speaks counts. Nothing rings yet.
+2. The customer hears "Thanks for calling Tyre Rescue. Calls may be recorded for training
+   and monitoring purposes." in full (a key cannot skip it), then the menu: "For emergency
+   mobile tyre fitting, press 1. To book an appointment at our garage, press 2. For general
+   enquiries, press 3." A key pressed while the menu speaks counts. Nothing rings yet.
+   Today only voicemails are recorded; answered calls are not.
    - No key within 5 s, or a key not on the menu: "Sorry, we did not catch that." and the
      menu once more. Still nothing: put through anyway, with no department.
    - The key is saved on the call (`department`: emergency, garage, enquiry) and shown on
@@ -31,7 +33,9 @@ Number: **0131 287 7618** (Vonage, Edinburgh landline, $1.22/month, renews on th
 6. The first to answer takes the call (one atomic update in the database); the other legs
    stop ringing.
 7. If nobody takes it, the customer is moved to our voicemail: "leave your name, your number
-   and where you are after the tone". The recording is transcribed (en-GB).
+   and where you are after the tone". The tone is ours (`public/audio/voicemail-tone.wav`,
+   a `stream` step) and ends before the recording starts, so no message begins with a beep
+   (Vonage's `beepStart` beep lands inside the recording). The recording is transcribed (en-GB).
 8. Staff iPhones (Assisted Chat) get a **Missed call** alert at once, and a **Voicemail**
    alert with the transcript when it is ready, both with what the caller pressed. A caller
    who hangs up while it rings, or at the menu, also gives a Missed call alert.

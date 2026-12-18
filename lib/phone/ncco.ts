@@ -61,15 +61,23 @@ export function spokenNumber(e164: string | null | undefined): string {
     .join(', ');
 }
 
+/** Every caller hears this first, in full: a key cannot skip it. */
+export const RECORDING_NOTICE = 'Calls may be recorded for training and monitoring purposes.';
+
 /**
- * The customer, first: the menu. A key pressed while it speaks counts. The
- * second time round says it did not catch a key.
+ * The customer, first: the greeting and the recording notice, then the menu.
+ * A key pressed while the menu speaks counts. The second time round says it
+ * did not catch a key, and gives the menu alone.
  */
 export function menuNcco(config: PhoneConfig, callId: string, again: boolean): Ncco {
+  const greeting: Ncco = again ? [] : [
+    { action: 'talk', text: `Thanks for calling Tyre Rescue. ${RECORDING_NOTICE}`, ...VOICE },
+  ];
   return [
+    ...greeting,
     {
       action: 'talk',
-      text: again ? `Sorry, we did not catch that. ${MENU_OPTIONS}` : `Thanks for calling Tyre Rescue. ${MENU_OPTIONS}`,
+      text: again ? `Sorry, we did not catch that. ${MENU_OPTIONS}` : MENU_OPTIONS,
       bargeIn: true,
       ...VOICE,
     },
@@ -146,7 +154,14 @@ export function alreadyTakenNcco(): Ncco {
   return [{ action: 'talk', text: 'This call has already been answered, or the caller has gone. Goodbye.', ...VOICE }];
 }
 
-/** The customer, when nobody took the call: leave a message after the tone. */
+/** The tone before a voicemail: a 16-bit WAV, as Vonage's stream step needs. */
+export const VOICEMAIL_TONE_PATH = '/audio/voicemail-tone.wav';
+
+/**
+ * The customer, when nobody took the call: leave a message after the tone.
+ * The tone is ours and ends before the recording starts: Vonage's own
+ * (beepStart) would be at the start of every message staff play back.
+ */
 export function voicemailNcco(config: PhoneConfig, callId: string): Ncco {
   return [
     {
@@ -154,10 +169,11 @@ export function voicemailNcco(config: PhoneConfig, callId: string): Ncco {
       text: 'Sorry, nobody can take your call right now. Please leave your name, your number and where you are after the tone, and we will call you back.',
       ...VOICE,
     },
+    { action: 'stream', streamUrl: [new URL(VOICEMAIL_TONE_PATH, config.baseUrl).toString()] },
     {
       action: 'record',
       format: 'mp3',
-      beepStart: true,
+      beepStart: false,
       endOnSilence: 5,
       endOnKey: '#',
       timeOut: 180,

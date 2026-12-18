@@ -388,10 +388,18 @@ describe('the menu', () => {
     const h = harness();
     const menu = await handleAnswer(h.deps, inbound());
     const callId = String((await callRow()).id);
-    expect(menu[0]).toMatchObject({ action: 'talk', bargeIn: true });
-    expect(String(menu[0].text)).toBe('Thanks for calling Tyre Rescue. For emergency mobile tyre fitting, press 1. '
+    // The greeting and the recording notice first, in full: a key cannot cut them short.
+    expect(menu[0]).toEqual({
+      action: 'talk',
+      text: 'Thanks for calling Tyre Rescue. Calls may be recorded for training and monitoring purposes.',
+      language: 'en-GB',
+      style: 0,
+    });
+    expect(menu[1]).toMatchObject({ action: 'talk', bargeIn: true });
+    expect(String(menu[1].text)).toBe('For emergency mobile tyre fitting, press 1. '
       + 'To book an appointment at our garage, press 2. For general enquiries, press 3.');
-    expect(menu[1]).toMatchObject({ action: 'input', type: ['dtmf'], dtmf: { maxDigits: 1, timeOut: 5 } });
+    expect(menu[2]).toMatchObject({ action: 'input', type: ['dtmf'], dtmf: { maxDigits: 1, timeOut: 5 } });
+    expect(menu).toHaveLength(3);
     expect(menuQuery(menu)).toMatchObject({ call: callId, mode: 'menu' });
     await h.flush();
     expect(h.created).toHaveLength(0);
@@ -425,6 +433,9 @@ describe('the menu', () => {
     const menu = await handleAnswer(h.deps, inbound());
     const again = await handleInput(h.deps, menuQuery(menu)!, pressed('9'));
     expect(String(again[0].text)).toMatch(/^Sorry, we did not catch that\. For emergency mobile tyre fitting, press 1\./);
+    // The notice was said once, at the start; the second menu is the menu alone.
+    expect(JSON.stringify(again)).not.toContain('may be recorded');
+    expect(again.map((step) => step.action)).toEqual(['talk', 'input']);
     expect(menuQuery(again)).toMatchObject({ mode: 'menu-again' });
     await h.flush();
     expect(h.created).toHaveLength(0);
