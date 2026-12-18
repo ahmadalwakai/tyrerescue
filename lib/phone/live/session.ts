@@ -73,9 +73,12 @@ export interface BrainLookups {
 }
 
 /** Claude: its words as it writes them (onText), then its notes (null: it gave none). */
-export type LiveBrain = (
+export type LiveBrain = ((
   turns: ReceptionistTurn[], onText: (delta: string) => void, signal: AbortSignal, lookups?: BrainLookups,
-) => Promise<LiveNotes | null>;
+) => Promise<LiveNotes | null>) & {
+  /** Gets ready while the greeting plays, so the first reply is quick too. Best effort. */
+  warm?: () => void;
+};
 
 /** Our end of Vonage's WebSocket. */
 export interface CallLine {
@@ -152,6 +155,8 @@ export const LIVE_MAX_CALLER_TURNS = 80;
 
 export const LIVE_STILL_THERE = 'Are you still there?';
 
+/** Claude still looking things up at the end, or saying nothing about what it found: the trouble line. */
+const LOOKUP_TROUBLE = new Set(['lookups ran out', 'no answer after lookup']);
 /** Words went out, then the reply failed (a lookup that never came back): said rather than left in silence. */
 export const LIVE_REPLY_TROUBLE =
   "Sorry, I couldn't check that just now, but the team will confirm it for you. Is there anything else I can help with?";
@@ -309,6 +314,11 @@ export class LiveCall {
     if (this.started || this.closed) return;
     this.started = true;
     this.timers.clear(this.connectTimer);
+    try {
+      this.deps.brain.warm?.();
+    } catch (error) {
+      this.log('warm-up failed', error);
+    }
     // Hearing opens while the call is marked as the AI's (kept before the
     // greeting, so a caller who goes now is wrapped up as an AI call).
     const opening = this.deps.ears({
@@ -594,7 +604,7 @@ export class LiveCall {
     if (notes) this.notes = this.promisedCallBack ? { ...notes, callBack: true } : notes;
     const said = utterance.sent.join(' ');
     // Claude still looking things up after the last round: the voice works, so it can say so.
-    const lookupTrouble = failure instanceof Error && failure.message === 'lookups ran out';
+    const lookupTrouble = failure instanceof Error && LOOKUP_TROUBLE.has(failure.message);
     if (failure !== null && !said && !lookupTrouble) {
       // Claude or the voice failed before a word: the caller still gets the link, not dead air.
       this.log('reply failed', failure);

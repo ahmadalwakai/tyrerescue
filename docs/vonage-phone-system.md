@@ -223,16 +223,31 @@ the same moments go to a live conversation instead:
   if there's anything else; and once it says the team will confirm something,
   the call is marked for a call back.
 - What it can check on the call (`lookups.ts`), each answered in plain
-  sentences, never a price, at most three rounds a reply and 4 s a lookup:
+  sentences, never a price, one go at lookups a reply (several at once) and
+  4 s a lookup:
   `check_area` (postcode or town: the area, round the clock or not, the usual
   time; a road like "M8" or "A82" is not read as a postcode, and only a whole
   postcode is ever called outside the area), `check_tyre_stock` (on the shelf
   now, priced, or ordered in), and `caller_bookings` (bookings and texted
   links from the number calling, last 60 and 3 days, matched on the last ten
-  digits; where each is up to). On the last round Claude is told to answer
-  with what it has; if a reply fails after its first words ("Let me have a
-  look."), the caller hears that the team will confirm it, not silence. A
-  failed lookup is logged by reason only, never the query.
+  digits; where each is up to). After the results comes the answer round,
+  with `tool_choice` `none`: in the 18 Dec 16:14 test call Claude wrote its
+  answer after a lookup and then its notes, and Opus 5.5 returned the answer
+  as a hidden progress note (words written before a further tool call), so the
+  caller heard "Let me have a look" and then nothing. With no tools in the
+  answer round the answer is always words; the notes made alongside the lookup
+  stand. For a motorway or road Claude checks the nearest town. If the answer
+  round says nothing, or a reply fails after its first words, the caller hears
+  that the team will confirm it, not silence. A failed lookup is logged by
+  reason only, never the query. Each round's log line says whether it spoke.
+- Warm-up: as the call starts, one short request with the same model, speed,
+  instructions and tools writes the cached part and opens the connection while
+  the greeting plays (the first reply of that test call took 5.4 s, the rest
+  0.5 to 1.4 s). Best effort: a failed warm-up is only logged.
+- Tyre sizes: it never suggests a size the caller didn't say (it once offered
+  the example size from its own instructions); if it caught only part, it asks
+  for it again slowly. Deepgram also listens out for "motorway" and
+  "junction".
 - The caller can talk over it: two words or more (not "yeah" or "okay") and
   the voice stops at once (`clear`); what they heard is kept with `…`. A short
   "yes" said over the last moments of a question is taken as the answer once

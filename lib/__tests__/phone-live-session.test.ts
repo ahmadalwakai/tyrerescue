@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { LIVE_CALL_LIMIT_SECONDS } from '@/lib/phone/ncco';
-import { CALL_NOTES_TOOL, MAX_LOOKUP_ROUNDS, claudeLiveBrain, conversationBlocks, notesFromContent, runLookup } from '@/lib/phone/live/claude-live';
+import { ANSWER_NOW, CALL_NOTES_TOOL, MAX_LOOKUP_ROUNDS, claudeLiveBrain, conversationBlocks, notesFromContent, runLookup } from '@/lib/phone/live/claude-live';
 import { elevenLabsVoice } from '@/lib/phone/live/elevenlabs';
 import { deepgramUrl, turnFromMessage } from '@/lib/phone/live/deepgram';
 import { FRAME_BYTES, FrameBuffer, firstPieceEnd, sentenceEnd } from '@/lib/phone/live/frames';
@@ -10,6 +10,7 @@ import {
   LIVE_ANSWER_WINDOW_MS, LIVE_CONNECT_WAIT_MS, LIVE_GOODBYE_LIMIT_MS, LIVE_GOODBYE_WAIT_MS, LIVE_HOLD_SILENCE_MS, LIVE_WRITE_LIMIT_MS, LIVE_MAX_CALLER_TURNS, LIVE_SILENCE_AGAIN_MS, LIVE_SILENCE_MS,
   LIVE_REPLY_TROUBLE, LIVE_STILL_THERE, LIVE_TALK_LIMIT_MS, LIVE_TIME_UP_GRACE_MS, LIVE_UNFINISHED_WAIT_MS, LiveCall, isBackchannel, liveTimeUpGoodbye, soundsUnfinished,
   type EarsEvents, type LiveBrain, type LiveClosing, type LiveLookups, type LiveNotes, type Speak, type TurnKind,
+  type BrainLookups,
 } from '@/lib/phone/live/session';
 import {
   LIVE_GREETING, LIVE_SYSTEM_PROMPT, NO_PRICE_OR_TIME, RECEPTIONIST_FALLBACK_GOODBYE, RECEPTIONIST_HEADER,
@@ -173,7 +174,7 @@ async function settle(): Promise<void> {
 }
 
 function setup(options: {
-  brains?: LiveBrain[]; earsFail?: boolean; voiceFails?: (text: string) => boolean; writesFail?: boolean;
+  brains?: LiveBrain[]; warm?: () => void; earsFail?: boolean; voiceFails?: (text: string) => boolean; writesFail?: boolean;
   /** The database errors from this write on (1: the first). */
   writesThrowFrom?: number; finishThrows?: boolean;
   /** This write waits until released. */
@@ -225,12 +226,12 @@ function setup(options: {
       return { send: () => { t.heardAudio += 1; }, close: () => { t.earsClosed += 1; } };
     },
     speak,
-    brain: async (turns, onText, signal, lookups) => {
+    brain: Object.assign(async (turns: ReceptionistTurn[], onText: (delta: string) => void, signal: AbortSignal, lookups?: BrainLookups) => {
       t.asked.push(turns.map((turn) => ({ ...turn })));
       t.signals.push(signal);
       const next = brains.shift();
       return next ? next(turns, onText, signal, lookups) : says('Right. And your name?')(turns, onText, signal);
-    },
+    }, { warm: options.warm }),
     record: {
       write: async (expected, next) => {
         writes += 1;
@@ -1250,7 +1251,7 @@ describe('Claude on the live call: lookups, caching and fast mode', () => {
     expect(bodies).toHaveLength(2);
     const second = bodies[1].messages as { role: string; content: unknown }[];
     expect(second.map((message) => message.role)).toEqual(['user', 'assistant', 'user']);
-    expect(second[2].content).toEqual([{ type: 'tool_result', tool_use_id: 'tu_1', content: 'G31 is in Greater Glasgow.' }]);
+    expect(second[2].content).toEqual([{ type: 'tool_result', tool_use_id: 'tu_1', content: 'G31 is in Greater Glasgow.' }, { type: 'text', text: ANSWER_NOW }]);
     // Fast mode on Opus 5.5, every tool there, and the conversation cached turn by turn.
     expect(bodies[0].speed).toBe('fast');
     expect((bodies[0].tools as { name: string }[]).map((item) => item.name)).toEqual(['check_area', 'check_tyre_stock', 'caller_bookings', 'call_notes']);
@@ -1271,9 +1272,78 @@ describe('Claude on the live call: lookups, caching and fast mode', () => {
       .rejects.toThrow('lookups ran out');
     expect(bodies).toHaveLength(MAX_LOOKUP_ROUNDS);
     const lastAsk = (bodies.at(-1)!.messages as { content: { type: string; text?: string }[] }[]).at(-1)!.content;
-    expect(lastAsk.at(-1)).toEqual({ type: 'text', text: 'No more lookups for this reply: answer the caller now with what you have.' });
-    const earlierAsk = (bodies[1].messages as { content: { type: string }[] }[]).at(-1)!.content;
-    expect(earlierAsk.every((block) => block.type === 'tool_result')).toBe(true);
+    expect(lastAsk.at(-1)).toEqual({ type: 'text', text: ANSWER_NOW });
+    expect(lastAsk.slice(0, -1).every((block) => block.type === 'tool_result')).toBe(true);
+  });
+
+  // 18 Dec, 16:16 and 16:17: after a lookup Claude wrote its answer and then its notes, and Opus 5.5
+  // gave the answer back as a hidden progress note: the caller heard "Let me have a look" and then nothing.
+  it('one go at lookups, then an answer round with no tools, so the answer is spoken words', async () => {
+    expect(MAX_LOOKUP_ROUNDS).toBe(2);
+    const bodies: Record<string, unknown>[] = [];
+    const replies = [
+      [start, ...text(0, 'Let me just check.'), ...tool(1, 'tu_1', 'check_tyre_stock', { size: '225/45 R17' }), ...tool(2, 'tu_2', 'call_notes', callNotes), ...end('tool_use')],
+      [start, ...text(0, "Yes, we've got those on the shelf."), ...end('end_turn')],
+    ];
+    const fetcher = (async (_url: unknown, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return respond(replies.shift()!);
+    }) as typeof fetch;
+    const brain = claudeLiveBrain({ ANTHROPIC_API_KEY: 'test' }, { fetch: fetcher })!;
+    const said: string[] = [];
+    const got = await brain([{ role: 'caller', text: 'have you got 225 45 17' }], (delta) => said.push(delta), new AbortController().signal, fakeLookups);
+    expect(said.join('')).toBe("Let me just check.\nYes, we've got those on the shelf.\n");
+    // The notes made alongside the lookup stand.
+    expect(got).toMatchObject({ sendLink: true, location: 'G31' });
+    expect(bodies.map((body) => body.tool_choice)).toEqual([{ type: 'auto' }, { type: 'none' }]);
+    // Same tools and instructions on both, so the cached part is shared.
+    expect(bodies[1].tools).toEqual(bodies[0].tools);
+    expect(bodies[1].system).toEqual(bodies[0].system);
+    const ask = (bodies[1].messages as { content: { type: string; text?: string }[] }[]).at(-1)!.content;
+    expect(ask).toEqual([
+      { type: 'tool_result', tool_use_id: 'tu_1', content: 'In stock.' },
+      { type: 'tool_result', tool_use_id: 'tu_2', content: 'Noted.' },
+      { type: 'text', text: ANSWER_NOW },
+    ]);
+  });
+
+  it('fails (so the caller hears so) when the answer round says nothing', async () => {
+    const replies = [
+      [start, ...text(0, 'Let me have a look.'), ...tool(1, 'tu_1', 'check_area', { place: 'Moffat' }), ...end('tool_use')],
+      [start, { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '', signature: 'sig' } },
+        { type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'sig' } },
+        { type: 'content_block_stop', index: 0 }, ...text(1, '  '), ...end('end_turn')],
+    ];
+    const fetcher = (async () => respond(replies.shift()!)) as unknown as typeof fetch;
+    const brain = claudeLiveBrain({ ANTHROPIC_API_KEY: 'test' }, { fetch: fetcher })!;
+    await expect(brain([{ role: 'caller', text: 'junction 16 on the M74' }], () => undefined, new AbortController().signal, fakeLookups))
+      .rejects.toThrow('no answer after lookup');
+  });
+
+  it('warms up with the same model, speed, instructions and tools as the replies, and never throws', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const fetcher = (async (_url: unknown, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      if (bodies.length === 1) {
+        return new Response(JSON.stringify({ id: 'msg_w', type: 'message', role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'text', text: 'Ready' }], stop_reason: 'max_tokens', stop_sequence: null, usage: { input_tokens: 20, output_tokens: 16, cache_creation_input_tokens: 3900 } }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return respond([start, ...text(0, 'Right.'), ...end('end_turn')]);
+    }) as typeof fetch;
+    const brain = claudeLiveBrain({ ANTHROPIC_API_KEY: 'test' }, { fetch: fetcher })!;
+    brain.warm!();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await brain([{ role: 'caller', text: 'hi' }], () => undefined, new AbortController().signal);
+    expect(bodies).toHaveLength(2);
+    for (const key of ['model', 'speed', 'system', 'tools', 'tool_choice', 'output_config', 'fallbacks']) expect(bodies[0][key]).toEqual(bodies[1][key]);
+    expect(bodies[0].max_tokens).toBe(16);
+    expect(bodies[0].stream).toBeFalsy();
+
+    // A refused warm-up is only logged: the call carries on.
+    const refused = claudeLiveBrain({ ANTHROPIC_API_KEY: 'test' }, {
+      fetch: (async () => new Response(JSON.stringify({ type: 'error', error: { type: 'overloaded_error', message: 'busy' } }), { status: 529, headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch,
+    })!;
+    expect(() => refused.warm!()).not.toThrow();
+    await new Promise((resolve) => setTimeout(resolve, 20));
   });
 
   it('tries once more at standard speed when fast mode is refused, and never with PHONE_AI_SPEED=standard', async () => {
@@ -1459,5 +1529,60 @@ describe('the second review (18 Dec)', () => {
     const logged = JSON.stringify(s.t.logs);
     expect(logged).not.toContain('07700900123');
     expect(logged).toContain('database query failed');
+  });
+});
+
+describe('the test call of 18 Dec, 16:14', () => {
+  it('warms Claude up as the call starts, and a warm-up that throws changes nothing', async () => {
+    let warmed = 0;
+    const s = setup({ warm: () => { warmed += 1; } });
+    await s.connect();
+    expect(warmed).toBe(1);
+    await s.played();
+    expect(s.t.spoken).toEqual([LIVE_GREETING]);
+
+    const broken = setup({ warm: () => { throw new Error('no client'); } });
+    await broken.connect();
+    await broken.played();
+    expect(broken.t.spoken).toEqual([LIVE_GREETING]);
+  });
+
+  it('says so when Claude looked something up and then said nothing about it', async () => {
+    const quietAfterLookup: LiveBrain = async (_turns, onText) => {
+      onText('Let me just check we have that on the shelf.\n');
+      await Promise.resolve();
+      throw new Error('no answer after lookup');
+    };
+    const s = setup({ brains: [quietAfterLookup] });
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'have you got 225 45 17');
+    await s.played();
+    expect(s.t.spoken.slice(1)).toEqual(['Let me just check we have that on the shelf.', LIVE_REPLY_TROUBLE]);
+    expect(s.t.record.finished).toHaveLength(0);
+    expect(s.hasTimer(LIVE_SILENCE_MS)).toBe(true);
+
+    const nothingAtAll: LiveBrain = async () => { throw new Error('no answer after lookup'); };
+    const t = setup({ brains: [nothingAtAll] });
+    await t.connect();
+    await t.played();
+    await t.hear('end', 'is my booking paid');
+    expect(t.t.spoken.slice(1)).toEqual([LIVE_REPLY_TROUBLE]);
+    expect(t.t.record.finished).toHaveLength(0);
+  });
+
+  it('never suggests a tyre size from its own instructions, and looks up the town for a motorway', () => {
+    expect(LIVE_SYSTEM_PROMPT).not.toMatch(/two oh five|205\/55/);
+    expect(LIVE_SYSTEM_PROMPT).toContain('Never fill in, guess or suggest a tyre size');
+    expect(LIVE_SYSTEM_PROMPT).toContain('Only repeat back what they actually said');
+    expect(LIVE_SYSTEM_PROMPT).toContain('you get one go at looking things up in a reply');
+    expect(LIVE_SYSTEM_PROMPT).toContain('check the nearest town');
+  });
+
+  it('listens out for "motorway" and "junction"', () => {
+    const url = deepgramUrl();
+    expect(url).toContain('keyterm=motorway');
+    expect(url).toContain('keyterm=junction');
+    expect(url).not.toContain('keyterm=M8&');
   });
 });

@@ -19,7 +19,7 @@ const OPEN_TIMEOUT_MS = 5_000;
  */
 const KEY_TERMS = [
   'Tyre Rescue', 'tyre', 'tyres', 'puncture', 'flat tyre', 'alloy', 'run flat', 'locking wheel nut', 'spare wheel',
-  'hard shoulder', 'M74', 'M77', 'M80', 'M9', 'M90', 'Glasgow', 'Edinburgh', 'postcode',
+  'hard shoulder', 'motorway', 'junction', 'M74', 'M77', 'M80', 'M9', 'M90', 'Glasgow', 'Edinburgh', 'postcode',
 ];
 
 const EVENTS: Record<string, TurnKind | undefined> = {

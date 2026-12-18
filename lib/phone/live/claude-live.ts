@@ -20,8 +20,15 @@ const REPLY_TIMEOUT_MS = 15_000;
 /** Once it has started, the reply may go quiet this long before we give up on it. */
 export const REPLY_IDLE_MS = 8_000;
 const BUSY = new Set([429, 500, 502, 503, 504, 529]);
-/** Rounds of looking things up in one reply, at most. */
-export const MAX_LOOKUP_ROUNDS = 3;
+/**
+ * Requests in one reply, at most: one go at looking things up, then the answer.
+ * The answer round may not call tools, so what Claude found comes back as
+ * words: on Opus 5.5, words written before a further tool call (the notes)
+ * can come back as hidden progress notes, and the caller would hear nothing.
+ */
+export const MAX_LOOKUP_ROUNDS = 2;
+/** Sent with the lookup results: the next round is the answer. */
+export const ANSWER_NOW = 'Now tell the caller what you found, in spoken words. No more tools in this reply.';
 /** One lookup that takes longer is given up on. */
 export const LOOKUP_LIMIT_MS = 4_000;
 
@@ -185,6 +192,17 @@ export function claudeLiveBrain(
 
   type Content = ReadonlyArray<{ type: string; id?: string; name?: string; input?: unknown }>;
 
+  // The same for every request on the call, so the cached part is shared (the warm-up's too).
+  const shared = (fast: boolean) => ({
+    model,
+    ...(takesFallbacks(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
+    ...(fast ? { speed: 'fast' as const } : {}),
+    system: [{ type: 'text' as const, text: LIVE_SYSTEM_PROMPT, cache_control: { type: 'ephemeral' as const } }],
+    tools: [CHECK_AREA_TOOL, CHECK_TYRE_STOCK_TOOL, CALLER_BOOKINGS_TOOL, CALL_NOTES_TOOL],
+    // A phone call: answering quickly matters more than a long think.
+    output_config: { effort: 'low' as const },
+  });
+
   const once = async (
     turns: ReceptionistTurn[], onText: (delta: string) => void, signal: AbortSignal, said: { any: boolean },
     lookups: BrainLookups | undefined, fast: boolean,
@@ -196,6 +214,9 @@ export function claudeLiveBrain(
     const messages: Anthropic.Beta.Messages.BetaMessageParam[] = [{ role: 'user', content: conversationBlocks(turns) }];
 
     for (let round = 1; ; round += 1) {
+      // The answer round: no tools, so the answer is spoken words.
+      const lastRound = round >= MAX_LOOKUP_ROUNDS;
+      let roundSpoke = false;
       // The SDK's own timeout stops at the first byte: a stream that stalls after
       // that would leave the caller in silence. Until it starts, the usual limit.
       const idle = new AbortController();
@@ -205,21 +226,16 @@ export function claudeLiveBrain(
         idleTimer = setTimeout(() => idle.abort(), idleMs);
       };
       const stream = client.beta.messages.stream({
-        model,
+        ...shared(fast),
         max_tokens: 1_500,
-        ...(takesFallbacks(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
-        ...(fast ? { speed: 'fast' as const } : {}),
-        system: [{ type: 'text', text: LIVE_SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
-        tools: [CHECK_AREA_TOOL, CHECK_TYRE_STOCK_TOOL, CALLER_BOOKINGS_TOOL, CALL_NOTES_TOOL],
-        tool_choice: { type: 'auto' },
+        tool_choice: lastRound ? { type: 'none' } : { type: 'auto' },
         messages,
-        // A phone call: answering quickly matters more than a long think.
-        output_config: { effort: 'low' },
       }, { signal: AbortSignal.any([signal, idle.signal]), timeout: REPLY_TIMEOUT_MS });
       stream.on('streamEvent', stillGoing);
       stream.on('text', (delta) => {
         firstText ??= Date.now() - started;
         said.any = true;
+        if (delta.trim()) roundSpoke = true;
         onText(delta);
       });
       // The words are done (the notes or a lookup follow): the last sentence can be spoken now.
@@ -238,6 +254,7 @@ export function claudeLiveBrain(
       // Timings and token counts only: what the caller said stays out of the logs.
       console.info('[phone] live reply', JSON.stringify({
         round,
+        spoke: roundSpoke,
         firstTextMs: firstText,
         ms: Date.now() - started,
         model: message.model,
@@ -250,6 +267,8 @@ export function claudeLiveBrain(
       if (message.stop_reason === 'refusal') throw new Error('declined');
       const content = message.content as Content;
       notes = notesFromContent(content) ?? notes;
+      // After a lookup Claude must say what it found: nothing said is a failure, so the caller hears so, not silence.
+      if (round > 1 && !roundSpoke && !signal.aborted) throw new Error('no answer after lookup');
       const asked = content.filter((block) => block.type === 'tool_use' && isLookup(block.name));
       // Done: no lookup asked for, or cut short.
       if (asked.length === 0 || message.stop_reason !== 'tool_use' || signal.aborted) return notes;
@@ -264,20 +283,40 @@ export function claudeLiveBrain(
           content: isLookup(block.name) ? await runLookup(lookups, block.name, block.input, options.lookupMs) : 'Noted.',
         })));
       if (signal.aborted) return notes;
-      const lastRound = round + 1 >= MAX_LOOKUP_ROUNDS;
+      const answerNext = round + 1 >= MAX_LOOKUP_ROUNDS;
       messages.push(
         { role: 'assistant', content: message.content as Anthropic.Beta.Messages.BetaContentBlockParam[] },
         {
           role: 'user',
-          content: lastRound
-            ? [...results, { type: 'text' as const, text: 'No more lookups for this reply: answer the caller now with what you have.' }]
-            : results,
+          content: answerNext ? [...results, { type: 'text' as const, text: ANSWER_NOW }] : results,
         },
       );
     }
   };
 
-  return async (turns, onText, signal, lookups) => {
+  // Writes the cached part (instructions and tools) and opens the connection
+  // while the greeting plays, so the first reply is as quick as the rest.
+  const warm = () => {
+    client ??= new Anthropic({ apiKey: env.ANTHROPIC_API_KEY!.trim(), maxRetries: 0, ...(options.fetch ? { fetch: options.fetch } : {}) });
+    const started = Date.now();
+    client.beta.messages.create({
+      ...shared(fastWanted),
+      max_tokens: 16,
+      tool_choice: { type: 'auto' },
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'The call has just connected and the caller has not spoken yet. Reply with one word.' }] }],
+    }, { timeout: REPLY_TIMEOUT_MS }).then(
+      (message) => console.info('[phone] live warm', JSON.stringify({
+        ms: Date.now() - started,
+        written: message.usage.cache_creation_input_tokens ?? 0,
+        cached: message.usage.cache_read_input_tokens ?? 0,
+      })),
+      (error: unknown) => console.info('[phone] live warm failed', JSON.stringify({
+        status: error instanceof Anthropic.APIError ? error.status ?? 0 : 0,
+      })),
+    );
+  };
+
+  const brain = async (turns: ReceptionistTurn[], onText: (delta: string) => void, signal: AbortSignal, lookups?: BrainLookups) => {
     const said = { any: false };
     try {
       return await once(turns, onText, signal, said, lookups, fastWanted);
@@ -291,4 +330,5 @@ export function claudeLiveBrain(
       return once(turns, onText, signal, said, lookups, false);
     }
   };
+  return Object.assign(brain, { warm });
 }
