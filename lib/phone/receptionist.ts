@@ -30,7 +30,12 @@ export const RECEPTIONIST_FALLBACK_GOODBYE = `Thank you. ${RECEPTIONIST_LINK_SEN
 
 const CALLER = 'Caller: ';
 const RECEPTIONIST = 'AI: ';
+const SO_FAR = 'So far: ';
+const SUMMARY = 'Summary: ';
+const NO_LINK = 'No link needed.';
 const MAX_SAY = 400;
+/** What the caller said in one turn, kept: up to 40 s of speech. */
+export const MAX_CALLER_WORDS = 600;
 
 export interface ReceptionistTurn {
   role: 'caller' | 'receptionist';
@@ -42,7 +47,7 @@ export interface ReceptionistReply {
   say: string;
   /** 'listen' waits for the caller; 'finish' says `say` and ends the call. */
   action: 'listen' | 'finish';
-  /** On finish: text the location link. */
+  /** The caller needs a fitter or tyres, so is texted the link when the call ends (kept up to date each turn). */
   sendLink: boolean;
   /** The caller wants a person to ring them back. */
   callBack: boolean;
@@ -64,7 +69,40 @@ export function oneLine(text: string, max = MAX_SAY): string {
 
 /** A turn as it is kept on the call. */
 export function transcriptLine(turn: ReceptionistTurn): string {
-  return `\n${turn.role === 'caller' ? CALLER : RECEPTIONIST}${oneLine(turn.text)}`;
+  return `\n${turn.role === 'caller' ? CALLER : RECEPTIONIST}${oneLine(turn.text, MAX_CALLER_WORDS)}`;
+}
+
+/**
+ * The whole conversation as kept on the call: the turns, then one last line,
+ * either what the receptionist knows so far (while it goes on) or the summary
+ * (once it is over). The apps show it as it is.
+ */
+export function renderTranscript(turns: ReceptionistTurn[], last: { soFar: string } | { summary: string } | null): string {
+  const tail = last === null ? '' : 'soFar' in last ? `\n${SO_FAR}${last.soFar}` : `\n${SUMMARY}${last.summary}`;
+  return `${RECEPTIONIST_HEADER}${turns.map(transcriptLine).join('')}${tail}`;
+}
+
+/** What is known so far, as kept after each reply: the summary, and whether the link should go. */
+export function soFarNotes(reply: Pick<ReceptionistReply, 'name' | 'problem' | 'tyreSize' | 'location' | 'callBack' | 'sendLink'>): string {
+  return `${receptionistSummary(reply)}${reply.sendLink ? '' : ` ${NO_LINK}`}`;
+}
+
+export interface KnownSoFar {
+  summary: string;
+  name: string | null;
+  sendLink: boolean;
+}
+
+/** What the receptionist knew at its last reply, or null before its first. */
+export function knownSoFar(transcript: string | null | undefined): KnownSoFar | null {
+  if (!isReceptionistTranscript(transcript)) return null;
+  const line = transcript!.split('\n').find((item) => item.startsWith(SO_FAR));
+  if (!line) return null;
+  const notes = line.slice(SO_FAR.length).trim();
+  const sendLink = !notes.endsWith(NO_LINK);
+  const summary = (sendLink ? notes : notes.slice(0, -NO_LINK.length).trim()) || 'No details given.';
+  const name = /^Name: ([^.]+)\./.exec(summary)?.[1] ?? null;
+  return { summary, name: cleanName(name), sendLink };
 }
 
 /** True for a conversation kept by the AI receptionist (not the scripted assistant's notes). */
@@ -110,10 +148,12 @@ export function lastReceptionistWords(turns: ReceptionistTurn[]): string | null 
   return null;
 }
 
+export const PLAIN_GOODBYE = 'Thank you for calling Tyre Rescue. Goodbye.';
+
 /** The goodbye: Claude's own words, with the link sentence added if they did not mention it. */
 export function closingWords(reply: Pick<ReceptionistReply, 'say' | 'sendLink'>): string {
   const said = oneLine(reply.say);
-  if (!said) return reply.sendLink ? RECEPTIONIST_FALLBACK_GOODBYE : 'Thank you for calling Tyre Rescue. Goodbye.';
+  if (!said || soundsLikePriceOrTime(said)) return reply.sendLink ? RECEPTIONIST_FALLBACK_GOODBYE : PLAIN_GOODBYE;
   if (!reply.sendLink || /\b(text|link)\b/i.test(said)) return said;
   return `${said} ${RECEPTIONIST_LINK_SENTENCE}`;
 }
@@ -126,8 +166,9 @@ const field = (value: string | null | undefined, max = 120): string | null => {
 
 /** What the team needs, in one line: for the alert, the booking's notes and under the call. */
 export function receptionistSummary(reply: Pick<ReceptionistReply, 'name' | 'problem' | 'tyreSize' | 'location' | 'callBack'>): string {
+  const name = cleanName(reply.name);
   const parts = [
-    field(reply.name, 40) && `Name: ${field(reply.name, 40)}.`,
+    name && `Name: ${name}.`,
     field(reply.problem) && `Problem: ${field(reply.problem)}.`,
     field(reply.tyreSize, 30) && `Tyre size: ${field(reply.tyreSize, 30)}.`,
     field(reply.location) && `Location: ${field(reply.location)}.`,
@@ -143,6 +184,27 @@ export function receptionistSummary(reply: Pick<ReceptionistReply, 'name' | 'pro
 export function hungUpSummary(transcript: string): string {
   const first = parseTranscript(transcript).find((turn) => turn.role === 'caller');
   return first ? `Hung up mid-call. First said: "${oneLine(first.text, 160)}".` : 'Hung up mid-call.';
+}
+
+// ---------------------------------------------------------------------------
+// A last check on what is said: the prompt forbids prices and arrival times,
+// and anything that still looks like one is never spoken.
+
+const PRICE_OR_TIME = new RegExp([
+  '£', '\\bpounds?\\b', '\\bquid\\b', '\\bdiscount',
+  // Minutes, or a few hours: "24 hours a day" and the islands' "48 hours" are not arrival times.
+  '\\b\\d+\\s*(?:minutes?|mins?)\\b', '\\b(?:[1-9]|1[0-2])\\s*(?:hours?|hrs?)\\b',
+  '\\b(?:ten|fifteen|twenty|thirty|forty|forty-five|fifty|sixty|ninety)\\s+(?:minutes?|mins?)\\b',
+  '\\b(?:an|one|two|three|half an)\\s+hours?\\b', '\\bwithin the hour\\b',
+  '\\bon (?:the|their|his|her) way\\b', '\\bwill be (?:with you|there)\\b',
+].join('|'), 'i');
+
+export const NO_PRICE_OR_TIME =
+  "I can't give prices or times on the phone, but the team will confirm both on the link I text you. Is there anything else I should pass on?";
+
+/** True when the words look like a price, a discount or an arrival time. */
+export function soundsLikePriceOrTime(text: string): boolean {
+  return PRICE_OR_TIME.test(text);
 }
 
 /** A name fit for a text message and a booking, or null. */
@@ -183,7 +245,7 @@ British English, warm and calm, like a good receptionist. One or two short sente
 Your reply
 - say: what you say next.
 - action: "listen" to wait for the caller's answer, or "finish" to say your last words and end the call.
-- send_link: true when you finish for a caller who needs a fitter or tyres; then "say" tells them a text with a link is on its way and ends with goodbye.
+- send_link: true as soon as the caller seems to need a fitter or tyres, false for a wrong number, a sales call or a question only. Keep it up to date every turn: the link is texted when the call ends, even if they hang up. When you finish with it true, "say" tells them a text with a link is on its way and ends with goodbye.
 - call_back: true when the team should ring them back.
 - name, problem (a short summary for the team), tyre_size, location: what you know so far, or null.
 Finish once you know what happened and their name, or as soon as the caller wants to go. Keep the whole call under about two minutes.`;

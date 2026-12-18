@@ -129,17 +129,30 @@ notes.
 - It never gives a price, a discount or an arrival time, never says a fitter is
   on the way, and stops a caller reading out card details: payment is only on
   the link page. It says it is an AI if asked, and tells a caller on a motorway
-  to wait behind the barrier and ring 999 if anyone is in danger.
+  to wait behind the barrier and ring 999 if anyone is in danger. A last check
+  in the code replaces any reply that still sounds like a price or a time
+  (`£`, "40 minutes", "on the way"...) before it is spoken.
 - Each turn is one Claude call (`claude-opus-5-5`, low effort, structured reply,
-  7 s limit, server-side fallback if it declines). Claude slow or down: the
-  caller hears the goodbye and still gets the link. Eight turns at most.
-- The whole conversation is kept on the call (`Caller:` / `AI:` lines, then a
-  `Summary:` line), so the apps show it under the call as it happens.
+  7 s limit, server-side fallback if it declines; one more try within 8 s if the
+  API is busy). Claude slow or down: the caller hears the goodbye and still gets
+  the link. Eight turns at most.
+- Each reply also says what Claude knows so far (name, problem, tyre, where) and
+  whether the caller needs the link. It is kept on the call as a `So far:` line,
+  so a call that ends without Claude's last word (hang-up, silence, Claude down)
+  still files the booking under their name with those notes, and a wrong number
+  or a sales call gets no text.
+- The whole conversation is kept on the call (`Caller:` / `AI:` lines, then
+  `So far:` while it goes on and `Summary:` once it is over), so the apps show it
+  under the call as it happens.
 - A turn Vonage sends twice gets the same reply: each answer carries its signed
-  turn number, and a turn is only added to the conversation as it was read.
-- Silence: asked again once, then voicemail (nothing said yet) or the link (they
-  had said what happened). A caller who hangs up after saying anything still
-  gets the link.
+  turn number, and the conversation is only written as it was read. A repeat
+  whose first copy never answers ends the call with the link, never a turn out
+  of step.
+- Silence: asked again once, then voicemail (nothing said yet) or the end (they
+  had said something). A caller who hangs up after saying anything still gets
+  the link if they needed one.
+- The every-minute sweep counts a conversation's age from the caller's last
+  turn, so a long one is never cut off.
 - `PHONE_AI=off` brings the scripted assistant back without removing the key.
   `PHONE_AI_MODEL` picks another model.
 - The receptionist speaks with Vonage's premium voice (a chargeable feature).

@@ -18,6 +18,11 @@ const DEFAULT_MODEL = 'claude-opus-5-5';
  * has to be back well before, or the caller falls back to the link and goodbye.
  */
 const CLAUDE_TIMEOUT_MS = 7_000;
+/** Both tries together, when the first is turned away at once (busy, overloaded). */
+const CLAUDE_DEADLINE_MS = 8_000;
+/** Time a second try needs to be worth making. */
+const RETRY_NEEDS_MS = 4_000;
+const BUSY = new Set([429, 500, 502, 503, 504, 529]);
 
 const ReplySchema = z.object({
   say: z.string(),
@@ -35,14 +40,17 @@ function takesFallbacks(model: string): boolean {
   return /^claude-(opus-5|sonnet-5-5|fable-5)/.test(model);
 }
 
-export function claudeReceptionist(env: Record<string, string | undefined> = process.env): ReceptionistBrain | undefined {
+export function claudeReceptionist(
+  env: Record<string, string | undefined> = process.env,
+  options: { fetch?: typeof fetch } = {},
+): ReceptionistBrain | undefined {
   if (!env.ANTHROPIC_API_KEY?.trim()) return undefined;
   if (/^(off|false|0|no|disabled)$/i.test(env.PHONE_AI?.trim() ?? '')) return undefined;
   const model = env.PHONE_AI_MODEL?.trim() || DEFAULT_MODEL;
   let client: Anthropic | null = null;
 
-  return async (turns: ReceptionistTurn[]) => {
-    client ??= new Anthropic({ timeout: CLAUDE_TIMEOUT_MS, maxRetries: 0 });
+  const ask = async (turns: ReceptionistTurn[], timeout: number) => {
+    client ??= new Anthropic({ apiKey: env.ANTHROPIC_API_KEY!.trim(), maxRetries: 0, ...(options.fetch ? { fetch: options.fetch } : {}) });
     const started = Date.now();
     const response = await client.beta.messages.parse({
       model,
@@ -52,7 +60,7 @@ export function claudeReceptionist(env: Record<string, string | undefined> = pro
       messages: [{ role: 'user', content: conversationForClaude(turns) }],
       // A phone call: a quick answer matters more than a long think.
       output_config: { effort: 'low', format: betaZodOutputFormat(ReplySchema) },
-    });
+    }, { timeout });
     // Timings and token counts only: what the caller said stays out of the logs.
     console.info('[phone] ai receptionist reply', JSON.stringify({
       ms: Date.now() - started,
@@ -74,5 +82,18 @@ export function claudeReceptionist(env: Record<string, string | undefined> = pro
       tyreSize: reply.tyre_size,
       location: reply.location,
     };
+  };
+
+  return async (turns: ReceptionistTurn[]) => {
+    const started = Date.now();
+    try {
+      return await ask(turns, CLAUDE_TIMEOUT_MS);
+    } catch (error) {
+      // Turned away at once (busy or overloaded): one more try if there is time.
+      const left = CLAUDE_DEADLINE_MS - (Date.now() - started);
+      if (!(error instanceof Anthropic.APIError) || !BUSY.has(error.status ?? 0) || left < RETRY_NEEDS_MS) throw error;
+      console.warn('[phone] ai receptionist retry', JSON.stringify({ status: error.status }));
+      return ask(turns, left);
+    }
   };
 }

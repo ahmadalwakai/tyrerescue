@@ -13,9 +13,10 @@ import {
   menuDepartment, menuNcco, mobileWhisperNcco, rejectedDialNcco, voicemailNcco, type Department, type Ncco,
 } from './ncco';
 import {
-  RECEPTIONIST_FALLBACK_GOODBYE, RECEPTIONIST_HEADER, RECEPTIONIST_MAX_CALLER_TURNS, callerTurnCount, cleanName, closingWords,
-  isReceptionistTranscript, hungUpSummary, lastReceptionistWords, oneLine, parseTranscript, receptionistSummary, replyToCallerTurn,
-  transcriptLine, RECEPTIONIST_AGAIN, type ReceptionistTurn, type ReceptionistBrain, type ReceptionistReply,
+  MAX_CALLER_WORDS, NO_PRICE_OR_TIME, PLAIN_GOODBYE, RECEPTIONIST_AGAIN, RECEPTIONIST_FALLBACK_GOODBYE, RECEPTIONIST_MAX_CALLER_TURNS,
+  callerTurnCount, cleanName, closingWords, hungUpSummary, isReceptionistTranscript, knownSoFar, lastReceptionistWords, oneLine,
+  parseTranscript, receptionistSummary, renderTranscript, replyToCallerTurn, soFarNotes, soundsLikePriceOrTime,
+  type KnownSoFar, type ReceptionistBrain, type ReceptionistReply, type ReceptionistTurn,
 } from './receptionist';
 import * as store from './store';
 import { isGoneLeg, isRejected, type VoiceApi } from './vonage-api';
@@ -593,11 +594,40 @@ async function assistantStep(deps: FlowDeps, callId: string, step: AssistantStep
   return assistantGoodbyeNcco(name);
 }
 
-/** The caller went after saying what happened: text them the link without a name (once). */
+/** The caller went after saying what happened: text them the link (once), after this response. */
 async function finishAndText(deps: FlowDeps, callId: string): Promise<boolean> {
-  const done = await store.finishAssistant(callId, null);
-  if (done) deps.defer(() => sendAssistantLink(deps, callId, done, null));
-  return done !== null;
+  const task = await wrapUpAfterHangUp(deps, callId);
+  if (task) deps.defer(task);
+  return task !== null;
+}
+
+/**
+ * Wraps up the assistant or the AI receptionist for a caller who went after
+ * saying something. Returns what is left to do (text the link, tell the
+ * iPhones), or null when it was wrapped up already.
+ */
+async function wrapUpAfterHangUp(deps: FlowDeps, callId: string): Promise<(() => Promise<void>) | null> {
+  let state = await store.receptionistState(callId);
+  if (!state || !isReceptionistTranscript(state.transcript)) {
+    const done = await store.finishAssistant(callId, null);
+    return done ? () => sendAssistantLink(deps, callId, done, null) : null;
+  }
+  // A turn may be written in the same moment: read again and retry.
+  for (let attempt = 0; attempt < 3 && state && state.status === 'assistant'; attempt += 1) {
+    const transcript = state.transcript!;
+    const known = knownSoFar(transcript);
+    const closing: Closing = {
+      words: '',
+      summary: known ? `Hung up mid-call. ${known.summary}` : hungUpSummary(transcript),
+      sendLink: known?.sendLink ?? true,
+      name: known?.name ?? null,
+    };
+    const final = renderTranscript(parseTranscript(transcript), { summary: closing.summary });
+    const finished = await store.finishReceptionistTranscript(callId, transcript, final);
+    if (finished) return receptionistOutcome(deps, callId, finished, closing);
+    state = await store.receptionistState(callId);
+  }
+  return null;
 }
 
 /**
@@ -640,6 +670,14 @@ function assistantOpeningNcco(deps: FlowDeps, callId: string): Ncco {
 /** How long a repeat of a turn waits for the first copy's reply. */
 const RECEPTIONIST_REPEAT_WAIT_MS = 6_000;
 
+/** How the receptionist's call ends: the last words, the summary, and whether the link goes. */
+interface Closing {
+  words: string;
+  summary: string;
+  sendLink: boolean;
+  name: string | null;
+}
+
 /**
  * One turn of the caller talking with the AI receptionist: what they said is
  * kept, Claude replies, and either the caller is listened to again or the call
@@ -669,17 +707,20 @@ async function receptionistStep(deps: FlowDeps, callId: string, step: Receptioni
   if (turn <= callerTurns) return repeatedTurn(deps, callId, turn);
   if (turn !== callerTurns + 1) return [];
 
-  const heard = heardSpeech(body);
+  const known = knownSoFar(state.transcript);
+  const heard = heardSpeech(body, MAX_CALLER_WORDS);
   if (!heard) {
     // Nothing heard: asked again once, then a message after the tone, or the
-    // link if they had already said what happened.
+    // end if they had already said what happened.
     if (step === 'ai-turn') return receptionistAgainNcco(config, callId, turn);
     if (callerTurns === 0) return voicemailNcco(config, callId);
-    return finishReceptionist(deps, callId, fallbackReply(turns));
+    return finishReceptionist(deps, callId, state.transcript!, turns, fallbackClosing(turns, known));
   }
 
-  const added = `${state.transcript === null ? RECEPTIONIST_HEADER : ''}${transcriptLine({ role: 'caller', text: heard })}`;
-  const saved = await store.appendReceptionistLines(callId, state.transcript, added);
+  const withCaller: ReceptionistTurn[] = [...turns, { role: 'caller', text: heard }];
+  const saved = await store.writeReceptionistTranscript(
+    callId, state.transcript, renderTranscript(withCaller, known ? { soFar: soFarLine(state.transcript) } : null),
+  );
   // Another copy of this webhook got there first: its reply.
   if (!saved) return repeatedTurn(deps, callId, turn);
   // The caller hung up before this reached us: the link still goes.
@@ -688,28 +729,45 @@ async function receptionistStep(deps: FlowDeps, callId: string, step: Receptioni
     return [];
   }
 
-  const conversation: ReceptionistTurn[] = [...turns, { role: 'caller', text: oneLine(heard) }];
   let reply: ReceptionistReply;
   try {
     if (!deps.receptionist) throw new Error('the AI receptionist is switched off');
-    reply = await deps.receptionist(conversation);
+    reply = await deps.receptionist(parseTranscript(saved.transcript));
   } catch (error) {
     // Claude slow or down: the caller still gets the link, rather than dead air.
     logFailure('asking the AI receptionist', error);
-    reply = fallbackReply(conversation);
+    return finishReceptionist(deps, callId, saved.transcript, withCaller, fallbackClosing(withCaller, known));
   }
-  // Time's up: the link and goodbye, whatever was next.
+  // Time's up: goodbye (with the link if they need one), whatever was next.
   if (reply.action === 'listen' && turn >= RECEPTIONIST_MAX_CALLER_TURNS) {
-    reply = { ...reply, action: 'finish', sendLink: true, say: RECEPTIONIST_FALLBACK_GOODBYE };
+    reply = { ...reply, action: 'finish', say: reply.sendLink ? RECEPTIONIST_FALLBACK_GOODBYE : PLAIN_GOODBYE };
   }
-  if (reply.action === 'finish') return finishReceptionist(deps, callId, reply);
+  if (reply.action === 'finish') {
+    return finishReceptionist(deps, callId, saved.transcript, withCaller, {
+      words: closingWords(reply), summary: receptionistSummary(reply), sendLink: reply.sendLink, name: cleanName(reply.name),
+    });
+  }
 
-  const say = oneLine(reply.say) || RECEPTIONIST_AGAIN;
-  await store.appendReceptionistLines(callId, saved.transcript, transcriptLine({ role: 'receptionist', text: say }));
+  const said = oneLine(reply.say);
+  // A last check: never a price or an arrival time, whatever Claude wrote.
+  const say = !said ? RECEPTIONIST_AGAIN : soundsLikePriceOrTime(said) ? NO_PRICE_OR_TIME : said;
+  await store.writeReceptionistTranscript(
+    callId, saved.transcript, renderTranscript([...withCaller, { role: 'receptionist', text: say }], { soFar: soFarNotes(reply) }),
+  );
   return receptionistReplyNcco(config, callId, turn + 1, say);
 }
 
-/** A turn already taken: the reply it got, waiting a little if it is still being worked out. */
+/** The "So far" line's notes, exactly as kept. */
+function soFarLine(transcript: string | null): string {
+  const line = (transcript ?? '').split('\n').find((item) => item.startsWith('So far: '));
+  return line ? line.slice('So far: '.length) : '';
+}
+
+/**
+ * A turn already taken: the reply it got, waiting a little if it is still
+ * being worked out. If it never comes (the first copy died), the call ends
+ * with what is known, rather than dead air or a turn out of step.
+ */
 async function repeatedTurn(deps: FlowDeps, callId: string, turn: number): Promise<Ncco> {
   for (let waited = 0; ; waited += 1_000) {
     const state = await store.receptionistState(callId);
@@ -719,46 +777,50 @@ async function repeatedTurn(deps: FlowDeps, callId: string, turn: number): Promi
       const last = lastReceptionistWords(turns);
       return last ? receptionistGoodbyeNcco(last) : [];
     }
+    if (state.status !== 'assistant') return [];
     const reply = replyToCallerTurn(turns, turn);
     if (reply) return receptionistReplyNcco(deps.config, callId, turn + 1, reply);
-    // Never dead air: asked to say it again.
-    if (waited >= RECEPTIONIST_REPEAT_WAIT_MS) return receptionistAgainNcco(deps.config, callId, turn + 1);
+    if (waited >= RECEPTIONIST_REPEAT_WAIT_MS) {
+      return finishReceptionist(deps, callId, state.transcript!, turns, fallbackClosing(turns, knownSoFar(state.transcript)));
+    }
     await wait(deps, 1_000);
   }
 }
 
-/** The end without Claude: the link, with what the caller said first as the problem. */
-function fallbackReply(turns: ReceptionistTurn[]): ReceptionistReply {
-  const first = turns.find((turn) => turn.role === 'caller');
+/** The end without Claude's last word: what it knew so far, else what the caller said first. */
+function fallbackClosing(turns: ReceptionistTurn[], known: KnownSoFar | null): Closing {
+  const first = turns.find((item) => item.role === 'caller');
+  const sendLink = known?.sendLink ?? true;
   return {
-    say: RECEPTIONIST_FALLBACK_GOODBYE, action: 'finish', sendLink: true, callBack: false,
-    name: null, problem: first ? first.text : null, tyreSize: null, location: null,
+    words: sendLink ? RECEPTIONIST_FALLBACK_GOODBYE : PLAIN_GOODBYE,
+    summary: known?.summary ?? (first ? receptionistSummary({ name: null, problem: first.text, tyreSize: null, location: null, callBack: false }) : 'No details given.'),
+    sendLink,
+    name: known?.name ?? null,
   };
 }
 
-/** The last words: kept with the summary, the link texted if asked for, the iPhones told either way. */
-async function finishReceptionist(deps: FlowDeps, callId: string, reply: ReceptionistReply): Promise<Ncco> {
-  const words = closingWords(reply);
-  const summary = receptionistSummary(reply);
-  const finished = await store.finishAssistantWith(
-    callId, `${transcriptLine({ role: 'receptionist', text: words })}\nSummary: ${summary}`,
-  );
+/** The last words: kept with the summary, then the link texted if it should go, the iPhones told either way. */
+async function finishReceptionist(
+  deps: FlowDeps, callId: string, expected: string, turns: ReceptionistTurn[], closing: Closing,
+): Promise<Ncco> {
+  const final = renderTranscript([...turns, { role: 'receptionist', text: closing.words }], { summary: closing.summary });
+  const finished = await store.finishReceptionistTranscript(callId, expected, final);
   // Wrapped up by another webhook or the hang-up already: the goodbye all the same.
-  if (!finished) return receptionistGoodbyeNcco(words);
-  const name = cleanName(reply.name);
-  if (reply.sendLink) {
-    deps.defer(() => sendAssistantLink(deps, callId, finished, name, summary));
-  } else {
-    deps.defer(async () => {
-      await deps.push({
-        kind: 'phone_voicemail',
-        title: `AI receptionist: ${callerLabel(finished.from)}`,
-        body: `${summary} No link sent.`,
-        data: { callId },
-      });
+  if (finished) deps.defer(receptionistOutcome(deps, callId, finished, closing));
+  return receptionistGoodbyeNcco(closing.words);
+}
+
+/** Texts the link when it should go; otherwise tells the iPhones what the call was. */
+function receptionistOutcome(deps: FlowDeps, callId: string, finished: store.AssistantFinish, closing: Closing): () => Promise<void> {
+  if (closing.sendLink) return () => sendAssistantLink(deps, callId, finished, closing.name, closing.summary);
+  return async () => {
+    await deps.push({
+      kind: 'phone_voicemail',
+      title: `AI receptionist: ${callerLabel(finished.from)}`,
+      body: `${closing.summary} No link sent.`,
+      data: { callId },
     });
-  }
-  return receptionistGoodbyeNcco(words);
+  };
 }
 
 /** Ends the customer's leg when nobody of ours is left on an answered call. */
@@ -962,9 +1024,9 @@ export async function sweepStuckCalls(deps: FlowDeps): Promise<SweepResult> {
 
   // Told the virtual assistant what happened and hung up, but the link never went.
   for (const callId of await store.unfinishedAssistantCallIds(ASSISTANT_GRACE_SECONDS)) {
-    const done = await store.finishAssistant(callId, null);
-    if (!done) continue;
-    await sendAssistantLink(deps, callId, done, null);
+    const task = await wrapUpAfterHangUp(deps, callId);
+    if (!task) continue;
+    await task();
     result.assistantTexts += 1;
   }
   return result;

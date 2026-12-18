@@ -403,15 +403,15 @@ export async function receptionistState(callId: string): Promise<{ transcript: s
 }
 
 /**
- * Adds turns to the AI receptionist's conversation, only if it is still as
- * `expected` (null before the first): a webhook Vonage sent twice adds nothing.
- * Never over a real voicemail, and not once the call is wrapped up.
+ * The AI receptionist's conversation, rewritten as `next` only if it is still
+ * as `expected` (null before the first turn): two copies of one webhook cannot
+ * both write. Never over a real voicemail, and not once the call is wrapped up.
  */
-export async function appendReceptionistLines(
-  callId: string, expected: string | null, added: string,
+export async function writeReceptionistTranscript(
+  callId: string, expected: string | null, next: string,
 ): Promise<{ ended: boolean; transcript: string } | null> {
   const [row] = await rows<{ ended: boolean; voicemail_transcript: string }>(sql`
-    UPDATE phone_calls SET voicemail_transcript = COALESCE(voicemail_transcript, '') || ${added},
+    UPDATE phone_calls SET voicemail_transcript = ${next},
       voicemail_transcript_status = 'assistant', updated_at = clock_timestamp()
     WHERE id = ${callId}::uuid AND direction = 'inbound' AND status = 'voicemail' AND voicemail_recording_url IS NULL
       AND (voicemail_transcript_status IS NULL OR voicemail_transcript_status = 'assistant')
@@ -419,6 +419,24 @@ export async function appendReceptionistLines(
     RETURNING ended_at IS NOT NULL AS ended, voicemail_transcript
   `);
   return row ? { ended: row.ended === true, transcript: row.voicemail_transcript } : null;
+}
+
+/**
+ * Wraps up the AI receptionist's conversation as `final`, if it is still as
+ * `expected`: exactly one of the last turn, the hang-up and the sweep wins,
+ * and only the winner texts the link.
+ */
+export async function finishReceptionistTranscript(callId: string, expected: string, final: string): Promise<AssistantFinish | null> {
+  const [row] = await rows<{ from_number: string | null; department: string | null; voicemail_transcript: string }>(sql`
+    UPDATE phone_calls SET voicemail_transcript = ${final},
+      voicemail_transcript_status = 'assistant-sent', updated_at = clock_timestamp()
+    WHERE id = ${callId}::uuid AND voicemail_transcript_status = 'assistant' AND voicemail_recording_url IS NULL
+      AND voicemail_transcript = ${expected}
+    RETURNING from_number, department, voicemail_transcript
+  `);
+  return row
+    ? { from: row.from_number, department: isDepartment(row.department) ? row.department : null, notes: row.voicemail_transcript }
+    : null;
 }
 
 export interface CallRef {
@@ -893,7 +911,9 @@ export async function strandedCallerLegs(input: { voicemailSeconds: number; alon
   const result = await rows<{ id: string; caller_leg_uuid: string }>(sql`
     SELECT c.id, c.caller_leg_uuid FROM phone_calls c
     WHERE c.direction = 'inbound' AND c.ended_at IS NULL AND (
-      (c.status = 'voicemail' AND c.voicemail_at < clock_timestamp() - make_interval(secs => ${input.voicemailSeconds}))
+      -- With the AI receptionist, counted from the caller's last turn: a long talk is not stuck.
+      (c.status = 'voicemail' AND GREATEST(c.voicemail_at, CASE WHEN c.voicemail_transcript_status = 'assistant' THEN c.updated_at END)
+        < clock_timestamp() - make_interval(secs => ${input.voicemailSeconds}))
       OR (c.status = 'answered'
         AND NOT EXISTS (
           SELECT 1 FROM phone_call_legs l

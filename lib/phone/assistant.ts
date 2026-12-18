@@ -37,7 +37,7 @@ export function assistantTakesUnanswered(config: PhoneConfig, call: { from: stri
 const MAX_HEARD = 200;
 
 /** The best guess of what the caller said, or null for silence or an error. */
-export function heardSpeech(body: Record<string, unknown>): string | null {
+export function heardSpeech(body: Record<string, unknown>, max = MAX_HEARD): string | null {
   const speech = body.speech && typeof body.speech === 'object' ? body.speech as Record<string, unknown> : null;
   const results = Array.isArray(speech?.results) ? speech.results : [];
   for (const result of results) {
@@ -45,7 +45,7 @@ export function heardSpeech(body: Record<string, unknown>): string | null {
     if (typeof text !== 'string') continue;
     // One line, no quote marks of its own: it is shown inside quotes.
     const clean = text.replace(/["“”]/g, "'").replace(/\s+/g, ' ').trim();
-    if (clean) return clean.length > MAX_HEARD ? `${clean.slice(0, MAX_HEARD - 1)}…` : clean;
+    if (clean) return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
   }
   return null;
 }
