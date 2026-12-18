@@ -179,7 +179,9 @@ the same moments go to a live conversation instead:
   to listen for tyre words and motorway numbers, but not "M8": in Glasgow
   "mate" sounds just like it. A turn that stops mid-sentence ("My name is",
   "Can I", a trailing comma) waits up to 2 s for the rest and is answered as
-  one turn; if nothing more comes, the half is answered. Claude (`claude-opus-5-5`, low effort, streamed) replies,
+  one turn; if nothing more comes, the half is answered. If the call is wrapped
+  up during that wait (hearing lost, time up), the half still counts as what
+  they said; a caller who hangs up mid-sentence loses only that half. Claude (`claude-opus-5-5`, low effort, streamed) replies,
   and each sentence goes to ElevenLabs (`eleven_flash_v2_5`, voice George by
   default) as soon as Claude has written it, so the voice starts after about a
   second. What Claude knows comes from its `call_notes` tool after the words.

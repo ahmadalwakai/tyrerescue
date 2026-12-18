@@ -318,6 +318,8 @@ export class LiveCall {
     // Only new words can leave it unfinished: a wordless turn after a half sentence gets the answer.
     if (said && soundsUnfinished(text)) {
       // "My name is…": a pause to think, not the end. Wait a little for the rest.
+      // A reply to their previous turn still being saved is dropped: one reply, to all of it.
+      this.heardTurns += 1;
       this.unfinished = { text, timer: this.timers.set(() => this.unfinishedTimeUp(), LIVE_UNFINISHED_WAIT_MS) };
       return;
     }
@@ -337,6 +339,13 @@ export class LiveCall {
     this.unfinished = null;
   }
 
+  /** The call is being wrapped up mid-wait: the half sentence still counts as what they said. */
+  private keepUnfinished(): void {
+    const held = this.unfinished;
+    this.dropUnfinished();
+    if (held) this.turns.push({ role: 'caller', text: oneLine(held.text, MAX_CALLER_WORDS) });
+  }
+
   private async callerSaid(text: string): Promise<void> {
     this.heldAnswer = null;
     this.askedStillThere = false;
@@ -352,6 +361,7 @@ export class LiveCall {
   private earsClosed(error: Error | null): void {
     if (this.closed || this.ending) return;
     this.log('hearing stopped', error);
+    this.keepUnfinished();
     // Can't hear them any more: goodbye with what we know, or voicemail if nothing yet.
     if (callerTurnCount(this.turns) === 0) this.hangUp('hearing-lost');
     else this.run(this.endWith(this.fallbackClosing(), 'hearing-lost'), 'goodbye');
@@ -584,6 +594,7 @@ export class LiveCall {
 
   private timeIsUp(): void {
     if (this.closed || this.ending) return;
+    this.keepUnfinished();
     if (callerTurnCount(this.turns) === 0) this.hangUp('time-up');
     else this.run(this.endWith(this.fallbackClosing(), 'time-up'), 'goodbye');
   }
@@ -611,7 +622,7 @@ export class LiveCall {
     if (this.closed || this.ending) return;
     this.ending = true;
     this.heldAnswer = null;
-    this.dropUnfinished();
+    this.keepUnfinished();
     this.stopSilenceTimer();
     // Only the goodbye's own marker ends the call, not one still out for earlier words.
     this.playing = null;

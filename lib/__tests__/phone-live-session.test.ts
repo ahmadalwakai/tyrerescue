@@ -455,7 +455,7 @@ describe('the live receptionist on a call', () => {
     expect(s.t.asked.at(-1)!.at(-1)).toEqual({ role: 'caller', text: 'sorry my name is Tony' });
   });
 
-  it('forgets a half sentence once the call is being wrapped up', async () => {
+  it('keeps a half sentence in the summary, unanswered, if the call is wrapped up while waiting', async () => {
     const s = setup();
     await s.connect();
     await s.played();
@@ -466,6 +466,61 @@ describe('the live receptionist on a call', () => {
     expect(s.hasTimer(LIVE_UNFINISHED_WAIT_MS)).toBe(false);
     await s.fire(LIVE_UNFINISHED_WAIT_MS);
     expect(s.t.asked).toHaveLength(1);
+    expect(s.t.record.finished).toHaveLength(1);
+    expect(s.t.record.finished[0].turns.filter((turn) => turn.role === 'caller').map((turn) => turn.text))
+      .toEqual(['flat tyre', 'my name is']);
+  });
+
+  it('a half sentence as their first words still counts if hearing is lost: goodbye and link, not voicemail', async () => {
+    const s = setup();
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'I have a puncture on the');
+    await s.hearingLost();
+    expect(s.t.closes).not.toContain('hearing-lost');
+    expect(s.t.record.finished).toHaveLength(1);
+    expect(s.t.record.finished[0].turns.filter((turn) => turn.role === 'caller').map((turn) => turn.text))
+      .toEqual(['I have a puncture on the']);
+    expect(s.t.record.finished[0].closing.sendLink).toBe(true);
+  });
+
+  it('keeps a half sentence when time runs out while waiting for the rest', async () => {
+    const s = setup();
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'flat tyre');
+    await s.played();
+    await s.hear('end', 'I am on the M8 near');
+    await s.fire(LIVE_TALK_LIMIT_MS);
+    expect(s.t.record.finished).toHaveLength(1);
+    expect(s.t.record.finished[0].turns.filter((turn) => turn.role === 'caller').map((turn) => turn.text))
+      .toEqual(['flat tyre', 'I am on the M8 near']);
+  });
+
+  it('a half sentence as their first words still counts when time runs out: goodbye, not a hang-up', async () => {
+    const s = setup();
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'Can I');
+    await s.fire(LIVE_TALK_LIMIT_MS);
+    expect(s.t.closes).not.toContain('time-up');
+    expect(s.t.record.finished).toHaveLength(1);
+    expect(s.t.record.finished[0].turns.filter((turn) => turn.role === 'caller').map((turn) => turn.text)).toEqual(['Can I']);
+  });
+
+  it('gives one reply when a half sentence comes in while their last turn is still being saved', async () => {
+    const s = setup({ holdWrite: 2 });
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'flat tyre');
+    await s.hear('end', "I'm on the");
+    s.release();
+    await settle();
+    expect(s.t.asked).toHaveLength(0);
+    await s.fire(LIVE_UNFINISHED_WAIT_MS);
+    expect(s.t.asked).toHaveLength(1);
+    expect(s.t.asked[0].filter((turn) => turn.role === 'caller').map((turn) => turn.text)).toEqual(['flat tyre', "I'm on the"]);
+    expect(s.t.commands.filter((command) => command.action === 'clear')).toHaveLength(0);
   });
 
   it('answers two quick turns with one reply', async () => {
