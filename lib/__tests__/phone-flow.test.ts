@@ -553,7 +553,7 @@ describe('the menu', () => {
     const { callId } = await ringInbound(h, 'caller-1', '1');
     // A slow caller: 40 s at the menu, ringing for 10 s so far.
     await pg.query(`UPDATE phone_calls SET started_at = now() - interval '50 seconds', rang_at = now() - interval '10 seconds' WHERE id = $1`, [callId]);
-    expect(await sweepStuckCalls(h.deps)).toEqual({ sentToVoicemail: 0, callersEnded: 0, closed: 0 });
+    expect(await sweepStuckCalls(h.deps)).toEqual({ sentToVoicemail: 0, callersEnded: 0, closed: 0, assistantTexts: 0 });
     expect(h.transfers).toHaveLength(0);
   });
 
@@ -562,9 +562,9 @@ describe('the menu', () => {
     await handleAnswer(h.deps, inbound());
     // 90 s: past the ring time plus grace, but not past the menu's own limit.
     await pg.query(`UPDATE phone_calls SET started_at = now() - interval '90 seconds'`);
-    expect(await sweepStuckCalls(h.deps)).toEqual({ sentToVoicemail: 0, callersEnded: 0, closed: 0 });
+    expect(await sweepStuckCalls(h.deps)).toEqual({ sentToVoicemail: 0, callersEnded: 0, closed: 0, assistantTexts: 0 });
     await pg.query(`UPDATE phone_calls SET started_at = now() - interval '3 minutes'`);
-    expect(await sweepStuckCalls(h.deps)).toEqual({ sentToVoicemail: 1, callersEnded: 0, closed: 0 });
+    expect(await sweepStuckCalls(h.deps)).toEqual({ sentToVoicemail: 1, callersEnded: 0, closed: 0, assistantTexts: 0 });
     expect(h.transfers.map((item) => item.uuid)).toEqual(['caller-1']);
   });
 });
@@ -724,18 +724,18 @@ describe('the sweep', () => {
     const h = harness();
     const { callId } = await ringInbound(h);
     await pg.query(`UPDATE phone_calls SET started_at = now() - interval '2 minutes', rang_at = now() - interval '2 minutes' WHERE id = $1`, [callId]);
-    expect(await sweepStuckCalls(h.deps)).toEqual({ sentToVoicemail: 1, callersEnded: 0, closed: 0 });
+    expect(await sweepStuckCalls(h.deps)).toEqual({ sentToVoicemail: 1, callersEnded: 0, closed: 0, assistantTexts: 0 });
     expect(h.transfers.map((item) => item.uuid)).toEqual(['caller-1']);
     expect(h.hungUp.sort()).toEqual(['leg-447700900123-2', 'leg-447700900456-3', 'leg-app-1'].sort());
     expect((await callRow(callId)).status).toBe('voicemail');
     // Nothing left to do the second time round.
-    expect(await sweepStuckCalls(h.deps)).toEqual({ sentToVoicemail: 0, callersEnded: 0, closed: 0 });
+    expect(await sweepStuckCalls(h.deps)).toEqual({ sentToVoicemail: 0, callersEnded: 0, closed: 0, assistantTexts: 0 });
   });
 
   it('leaves a call alone while it is still ringing normally', async () => {
     const h = harness();
     await ringInbound(h);
-    expect(await sweepStuckCalls(h.deps)).toEqual({ sentToVoicemail: 0, callersEnded: 0, closed: 0 });
+    expect(await sweepStuckCalls(h.deps)).toEqual({ sentToVoicemail: 0, callersEnded: 0, closed: 0, assistantTexts: 0 });
     expect(h.transfers).toHaveLength(0);
   });
 
@@ -748,7 +748,7 @@ describe('the sweep', () => {
     await pg.query(`UPDATE phone_call_legs SET status = 'completed', ended_at = now() - interval '2 minutes' WHERE call_id = $1`, [alone.callId]);
     // The voicemail caller had in fact gone; their last event never reached us.
     h.goneLegs.add('caller-a');
-    expect(await sweepStuckCalls(h.deps)).toEqual({ sentToVoicemail: 0, callersEnded: 2, closed: 0 });
+    expect(await sweepStuckCalls(h.deps)).toEqual({ sentToVoicemail: 0, callersEnded: 2, closed: 0, assistantTexts: 0 });
     expect(h.hungUp).toContain('caller-b');
     expect((await callRow(stuck.callId)).ended_at).not.toBeNull();
   });
@@ -758,7 +758,7 @@ describe('the sweep', () => {
     const { callId } = await ringInbound(h);
     await handleLegAnswer(h.deps, { call: callId, slot: 'panel' });
     await pg.query(`UPDATE phone_calls SET answered_at = now() - interval '10 minutes' WHERE id = $1`, [callId]);
-    expect(await sweepStuckCalls(h.deps)).toEqual({ sentToVoicemail: 0, callersEnded: 0, closed: 0 });
+    expect(await sweepStuckCalls(h.deps)).toEqual({ sentToVoicemail: 0, callersEnded: 0, closed: 0, assistantTexts: 0 });
     expect(h.hungUp).not.toContain('caller-1');
   });
 
@@ -767,7 +767,7 @@ describe('the sweep', () => {
     const { callId } = await ringInbound(h);
     await handleLegAnswer(h.deps, { call: callId, slot: 'panel' });
     await pg.query(`UPDATE phone_calls SET started_at = now() - interval '5 hours' WHERE id = $1`, [callId]);
-    expect(await sweepStuckCalls(h.deps)).toEqual({ sentToVoicemail: 0, callersEnded: 0, closed: 1 });
+    expect(await sweepStuckCalls(h.deps)).toEqual({ sentToVoicemail: 0, callersEnded: 0, closed: 1, assistantTexts: 0 });
     expect((await callRow(callId)).status).toBe('completed');
   });
 });

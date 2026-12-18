@@ -50,6 +50,8 @@ const RING_GRACE_SECONDS = 20;
  * for a key after each. A caller still at the menu after this is put right by the sweep.
  */
 const MENU_LIMIT_SECONDS = 2 * (15 + MENU_WAIT_SECONDS) + 20;
+/** After the caller hangs up, time for the assistant's last webhook before the sweep texts the link itself. */
+const ASSISTANT_GRACE_SECONDS = 30;
 
 type Body = Record<string, unknown>;
 type Query = Record<string, string | undefined>;
@@ -152,7 +154,11 @@ async function menuChoice(deps: FlowDeps, callId: string, again: boolean, body: 
     const call = await store.findCall(callId);
     if (call && !call.ended && call.direction === 'inbound' && assistantTestAllowed(deps.config, call.from)) {
       // Only while nothing has rung (a late 9 after a key that put them through does nothing).
-      return (await store.startAssistantFromMenu(callId)) ? assistantStartNcco(deps.config, callId) : [];
+      if (await store.startAssistantFromMenu(callId)) return assistantStartNcco(deps.config, callId);
+      // Vonage repeating the key press: the same first question, unless it has moved on.
+      const now = await store.findCall(callId);
+      return now && now.status === 'voicemail' && !now.rang && !now.ended && now.assistant === null
+        ? assistantStartNcco(deps.config, callId) : [];
     }
   }
   const department = menuDepartment(digits);
@@ -453,10 +459,7 @@ export async function handleEvent(deps: FlowDeps, query: Query, body: Body): Pro
     });
   }
   // Hung up on the virtual assistant after saying what happened: the link still goes.
-  if (call.direction === 'inbound' && finished.previousStatus === 'voicemail') {
-    const done = await store.finishAssistant(call.id, null);
-    if (done) deps.defer(() => sendAssistantLink(deps, call.id, done, null));
-  }
+  if (call.direction === 'inbound' && finished.previousStatus === 'voicemail') await finishAndText(deps, call.id);
 }
 
 async function legEvent(
@@ -521,8 +524,9 @@ async function startVoicemail(deps: FlowDeps, callId: string, voicemail: store.V
  */
 async function moveToVoicemail(deps: FlowDeps, callId: string, callerLegUuid: string, assistant = false): Promise<boolean> {
   const attempts = 3;
-  const steps = assistant ? assistantStartNcco(deps.config, callId) : voicemailNcco(deps.config, callId);
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    // The last try is plain voicemail: Vonage may be refusing the assistant's steps.
+    const steps = assistant && attempt < attempts ? assistantStartNcco(deps.config, callId) : voicemailNcco(deps.config, callId);
     try {
       await deps.api.transfer(callerLegUuid, steps);
       return true;
@@ -549,16 +553,35 @@ async function assistantStep(deps: FlowDeps, callId: string, step: AssistantStep
   const heard = heardSpeech(body);
 
   if (step !== 'assistant-name') {
+    // Done with this call already (a late webhook): nothing more to ask.
+    if (call.assistant !== null && call.assistant !== 'assistant') return [];
     if (!heard) return step === 'assistant-problem' ? assistantProblemAgainNcco(config, callId) : voicemailNcco(config, callId);
-    return (await store.saveAssistantProblem(callId, heard)) ? assistantNameNcco(config, callId) : [];
+    const saved = await store.saveAssistantProblem(callId, heard);
+    if (!saved) return [];
+    // The caller hung up before this reached us: the link still goes.
+    if (saved.ended) {
+      await finishAndText(deps, callId);
+      return [];
+    }
+    return assistantNameNcco(config, callId);
   }
 
   const name = spokenName(heard);
   const finished = await store.finishAssistant(callId, name);
-  // A repeat of this webhook (or the caller already hung up): the link is on its way.
-  if (!finished) return [];
+  if (!finished) {
+    // Vonage repeating this webhook: the same goodbye (the link is already on its way).
+    const now = await store.findCall(callId);
+    return now && !now.ended && now.assistant === 'assistant-sent' ? assistantGoodbyeNcco(name) : [];
+  }
   deps.defer(() => sendAssistantLink(deps, callId, finished, name));
   return assistantGoodbyeNcco(name);
+}
+
+/** The caller went after saying what happened: text them the link without a name (once). */
+async function finishAndText(deps: FlowDeps, callId: string): Promise<boolean> {
+  const done = await store.finishAssistant(callId, null);
+  if (done) deps.defer(() => sendAssistantLink(deps, callId, done, null));
+  return done !== null;
 }
 
 /** Texts the caller the location link, notes whether it went, and tells the iPhones. */
@@ -743,10 +766,12 @@ export interface SweepResult {
   sentToVoicemail: number;
   callersEnded: number;
   closed: number;
+  /** Callers who told the virtual assistant what happened and hung up, texted here. */
+  assistantTexts: number;
 }
 
 export async function sweepStuckCalls(deps: FlowDeps): Promise<SweepResult> {
-  const result: SweepResult = { sentToVoicemail: 0, callersEnded: 0, closed: 0 };
+  const result: SweepResult = { sentToVoicemail: 0, callersEnded: 0, closed: 0, assistantTexts: 0 };
 
   // Ringing for longer than any leg can ring: give up on the legs, go to voicemail.
   for (const callId of await store.stuckRingingCallIds(deps.config.ringSeconds + RING_GRACE_SECONDS, MENU_LIMIT_SECONDS)) {
@@ -776,6 +801,14 @@ export async function sweepStuckCalls(deps: FlowDeps): Promise<SweepResult> {
   // Still open after hours: the events that would have closed them never came.
   for (const callId of await store.staleOpenCallIds(4)) {
     if (await store.finishCall(callId, { duration: null, price: null })) result.closed += 1;
+  }
+
+  // Told the virtual assistant what happened and hung up, but the link never went.
+  for (const callId of await store.unfinishedAssistantCallIds(ASSISTANT_GRACE_SECONDS)) {
+    const done = await store.finishAssistant(callId, null);
+    if (!done) continue;
+    await sendAssistantLink(deps, callId, done, null);
+    result.assistantTexts += 1;
   }
   return result;
 }

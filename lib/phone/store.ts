@@ -329,15 +329,30 @@ export async function startAssistantFromMenu(callId: string): Promise<VoicemailS
  * the apps show it under the call. Never over a real voicemail, and not once
  * the assistant has finished (a late repeat of the webhook).
  */
-export async function saveAssistantProblem(callId: string, problem: string): Promise<boolean> {
+export async function saveAssistantProblem(callId: string, problem: string): Promise<{ ended: boolean } | null> {
   const notes = `Virtual assistant: "${problem}".`;
-  const result = await rows(sql`
+  const [row] = await rows<{ ended: boolean }>(sql`
     UPDATE phone_calls SET voicemail_transcript = ${notes}, voicemail_transcript_status = 'assistant', updated_at = clock_timestamp()
     WHERE id = ${callId}::uuid AND direction = 'inbound' AND status = 'voicemail' AND voicemail_recording_url IS NULL
       AND (voicemail_transcript_status IS NULL OR voicemail_transcript_status = 'assistant')
-    RETURNING id
+    RETURNING ended_at IS NOT NULL AS ended
   `);
-  return result.length > 0;
+  return row ? { ended: row.ended === true } : null;
+}
+
+/**
+ * Calls whose caller said what happened and then went, without the link being
+ * texted (the hang-up's own webhook failed): the sweep sends it.
+ */
+export async function unfinishedAssistantCallIds(graceSeconds: number): Promise<string[]> {
+  const result = await rows<{ id: string }>(sql`
+    SELECT id FROM phone_calls
+    WHERE voicemail_transcript_status = 'assistant' AND voicemail_recording_url IS NULL
+      AND ended_at IS NOT NULL AND ended_at < clock_timestamp() - make_interval(secs => ${graceSeconds})
+    ORDER BY ended_at
+    LIMIT 20
+  `);
+  return result.map((row) => String(row.id));
 }
 
 export interface AssistantFinish {
@@ -383,6 +398,11 @@ export interface CallRef {
   department: Department | null;
   /** Our phones have started ringing (false while the caller is at the menu). */
   rang: boolean;
+  /**
+   * Where the virtual assistant is: null before it heard anything, 'assistant'
+   * once it has what happened, 'assistant-sent' once the link is on its way.
+   */
+  assistant: string | null;
 }
 
 function toRef(row: Row): CallRef {
@@ -397,6 +417,8 @@ function toRef(row: Row): CallRef {
     ended: row.ended_at !== null && row.ended_at !== undefined,
     department: isDepartment(row.department) ? row.department : null,
     rang: row.rang_at !== null && row.rang_at !== undefined,
+    assistant: typeof row.voicemail_transcript_status === 'string' && row.voicemail_transcript_status.startsWith('assistant')
+      ? row.voicemail_transcript_status : null,
   };
 }
 
@@ -554,9 +576,14 @@ const PLAYABLE_RECORDING = sql`
 export async function saveVoicemailTranscript(callId: string, status: string, transcript: string | null): Promise<void> {
   await db.execute(sql`
     UPDATE phone_calls
-    SET voicemail_transcript = ${transcript}, voicemail_transcript_status = ${status.slice(0, 24)},
+    SET voicemail_transcript = CASE
+        -- After the virtual assistant's notes, the message is added to them.
+        WHEN voicemail_transcript_status LIKE 'assistant%'
+          THEN voicemail_transcript || COALESCE(' Voicemail: "' || ${transcript} || '"', '')
+        ELSE ${transcript} END,
+      voicemail_transcript_status = ${status.slice(0, 24)},
       updated_at = clock_timestamp()
-    WHERE id = ${callId}::uuid AND voicemail_transcript IS NULL
+    WHERE id = ${callId}::uuid AND (voicemail_transcript IS NULL OR voicemail_transcript_status LIKE 'assistant%')
   `);
 }
 

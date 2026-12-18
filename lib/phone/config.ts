@@ -57,10 +57,11 @@ export interface PhoneConfig {
  */
 export type AssistantMode = 'off' | 'test' | 'on';
 
-/** PHONE_ASSISTANT; anything else (or nothing) is 'test'. */
+/** PHONE_ASSISTANT: 'on'; 'off' (or false/0/no/disabled); anything else (or nothing) is 'test'. */
 export function parseAssistantMode(raw: string | undefined): AssistantMode {
   const value = (raw ?? '').trim().toLowerCase();
-  return value === 'off' || value === 'on' ? value : 'test';
+  if (value === 'on') return 'on';
+  return ['off', 'false', '0', 'no', 'disabled'].includes(value) ? 'off' : 'test';
 }
 
 const DEFAULT_RING_SECONDS = 25;

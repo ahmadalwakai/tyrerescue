@@ -511,8 +511,10 @@ export function PhoneClient() {
         <VStack gap={2} align="stretch">
           {calls.map((call) => {
             const other = call.direction === 'inbound' ? call.from : call.to;
+            // The virtual assistant took it: what it heard is shown instead of a message.
+            const assistant = call.transcriptStatus?.startsWith('assistant') ?? false;
             const status = call.status === 'voicemail' && !call.hasVoicemail
-              ? { label: 'Missed (no message)', color: '#EF4444' }
+              ? (assistant ? { label: 'Virtual assistant', color: '#F59E0B' } : { label: 'Missed (no message)', color: '#EF4444' })
               : STATUS[call.status];
             const needsAction = call.direction === 'inbound' && (call.status === 'missed' || call.status === 'voicemail') && !call.handledAt;
             return (
@@ -543,6 +545,11 @@ export function PhoneClient() {
                     )}
                   </HStack>
                 </Flex>
+                {!call.hasVoicemail && assistant && call.transcript && (
+                  <Box mt={3} borderTopWidth="1px" borderColor={c.border} pt={3}>
+                    <Text color={c.text} fontSize="sm">{call.transcript}</Text>
+                  </Box>
+                )}
                 {call.hasVoicemail && (
                   <Box mt={3} borderTopWidth="1px" borderColor={c.border} pt={3}>
                     {call.transcript ? (

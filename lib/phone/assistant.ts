@@ -53,6 +53,11 @@ export function heardSpeech(body: Record<string, unknown>): string | null {
 const NAME_LEAD_INS = /^(?:(?:hi|hello|hiya|yeah|yes|yep|um+|uh+|erm+|er|ok|okay|so|sure)\b[\s,.]*)+/i;
 const NAME_PHRASES = /^(?:my name is|my name's|name's|the name's|it is|it's|its|this is|i am|i'm|im|call me)\s+/i;
 const NOT_NAMES = new Set(['no', 'nope', 'skip', 'none', 'nothing', 'sorry', 'what', 'pardon', 'unknown', 'customer']);
+/** Words that mean what was said is not a name ("I don't know", "a flat tyre"). */
+const NOT_NAME_WORDS = new Set([
+  'i', 'a', 'an', 'the', 'my', 'me', 'it', 'is', 'we', 'you', 'not', "don't", 'dont', 'know', 'need', 'help', 'please',
+  'tyre', 'tyres', 'tire', 'tires', 'flat', 'puncture', 'wheel', 'car', 'van', 'on', 'at', 'in', 'just', 'got', 'have',
+]);
 
 /** A name from what was said ("my name's sam smith" is "Sam Smith"), or null when there is none. */
 export function spokenName(text: string | null): string | null {
@@ -65,6 +70,7 @@ export function spokenName(text: string | null): string | null {
     .filter(Boolean)
     .slice(0, 3);
   if (words.length === 0 || NOT_NAMES.has(words[0].toLowerCase())) return null;
+  if (words.some((word) => NOT_NAME_WORDS.has(word.toLowerCase()))) return null;
   const name = words
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
     .join(' ');

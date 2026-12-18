@@ -28,40 +28,59 @@ async function rows<T = Row>(query: ReturnType<typeof sql>): Promise<T[]> {
 }
 
 /**
- * The admin the booking is filed under (a quick booking must have one): whoever
- * has Assisted Chat on an iPhone, most recently active first.
+ * The admin the booking is filed under (a quick booking must have one): a
+ * verified admin, whoever has Assisted Chat on an iPhone (signed in) first,
+ * most recently active first.
  */
 async function filingAdmin(): Promise<string | null> {
   const [row] = await rows<{ id: string }>(sql`
     SELECT u.id FROM users u
     LEFT JOIN phone_app_devices d ON d.user_id = u.id AND d.disabled_at IS NULL
-    WHERE u.role = 'admin'
+      AND (d.device_session_id IS NULL OR EXISTS (
+        SELECT 1 FROM admin_device_sessions s
+        WHERE s.id = d.device_session_id AND s.user_id = d.user_id AND s.revoked_at IS NULL
+      ))
+    WHERE u.role = 'admin' AND u.email_verified = TRUE
     ORDER BY (d.user_id IS NOT NULL) DESC, d.updated_at DESC NULLS LAST, u.id
     LIMIT 1
   `);
   return row ? String(row.id) : null;
 }
 
-/** A link this number was sent in the last two hours and has not used: sent again, not made twice. */
-async function openLinkFor(national: string, international: string): Promise<{ token: string; name: string } | null> {
+/** What the assistant writes first in its bookings' notes: only those are ever sent again. */
+const NOTES_START = 'Phone call. Virtual assistant:';
+
+/**
+ * A link the assistant texted this number in the last two hours that has not
+ * been used: sent again (good for another two hours) rather than made twice.
+ * A link staff made (another brand, a repair, a scheduled job) is never reused.
+ */
+async function reuseOpenLink(national: string, international: string, name: string | null, expiry: string): Promise<{ token: string; name: string } | null> {
   const [row] = await rows<{ location_link_token: string; customer_name: string }>(sql`
-    SELECT location_link_token, customer_name FROM quick_bookings
-    WHERE regexp_replace(customer_phone, '[^0-9]', '', 'g') IN (${national}, ${international})
-      AND status = 'pending_location' AND location_link_token IS NOT NULL
-      AND COALESCE(location_link_used, FALSE) = FALSE
-      AND location_link_expiry > now() + interval '20 minutes'
-      AND created_at > now() - interval '2 hours'
-    ORDER BY created_at DESC
-    LIMIT 1
+    UPDATE quick_bookings SET
+      location_link_expiry = ${expiry}::timestamptz,
+      ${name ? sql`customer_name = CASE WHEN customer_name = ${NO_NAME} THEN ${name} ELSE customer_name END,` : sql``}
+      updated_at = now()
+    WHERE id = (
+      SELECT id FROM quick_bookings
+      WHERE regexp_replace(customer_phone, '[^0-9]', '', 'g') IN (${national}, ${international})
+        AND notes LIKE ${`${NOTES_START}%`} AND service_type = 'fit'
+        AND status = 'pending_location' AND location_link_token IS NOT NULL
+        AND COALESCE(location_link_used, FALSE) = FALSE
+        AND location_link_expiry > now()
+        AND created_at > now() - interval '2 hours'
+      ORDER BY created_at DESC
+      LIMIT 1
+    )
+    RETURNING location_link_token, customer_name
   `);
   return row ? { token: row.location_link_token, name: row.customer_name } : null;
 }
 
-async function createLinkBooking(input: AssistantLinkInput, national: string): Promise<string | null> {
+async function createLinkBooking(input: AssistantLinkInput, national: string, expiry: string): Promise<string | null> {
   const adminId = await filingAdmin();
   if (!adminId) return null;
   const token = randomBytes(32).toString('hex');
-  const expiry = new Date(Date.now() + LINK_HOURS * 60 * 60 * 1000).toISOString();
   const breakdown = withQuickBookWorkspace(
     withQuickBookSchedule({}, { bookingType: 'emergency', scheduledAt: null }),
     getProjectSource(TYRE_RESCUE_SOURCE_APP)!,
@@ -81,12 +100,13 @@ async function createLinkBooking(input: AssistantLinkInput, national: string): P
 export async function textLocationLink(input: AssistantLinkInput): Promise<AssistantLinkResult> {
   // input.phone is a UK mobile as E.164 digits (447...).
   const national = `0${input.phone.slice(2)}`;
-  const open = await openLinkFor(national, input.phone);
-  const token = open?.token ?? await createLinkBooking(input, national);
+  const expiry = new Date(Date.now() + LINK_HOURS * 60 * 60 * 1000).toISOString();
+  const open = await reuseOpenLink(national, input.phone, input.name, expiry);
+  const token = open?.token ?? await createLinkBooking(input, national, expiry);
   if (!token) return { ok: false, reused: false, error: 'No admin to file the booking under' };
 
   const message = buildLocationSmsMessage({
-    customerName: input.name ?? open?.name ?? NO_NAME,
+    customerName: open?.name ?? input.name ?? NO_NAME,
     locationLink: `${getOutboundUrl()}/locate/${token}`,
     serviceType: 'fit',
     expiryHours: LINK_HOURS,
