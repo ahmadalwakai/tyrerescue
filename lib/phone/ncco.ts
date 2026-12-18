@@ -1,4 +1,4 @@
-import { formatUkNumber, normaliseUkNumber, webhookUrl, type PhoneConfig } from './config';
+import { formatUkNumber, liveSocketUrl, normaliseUkNumber, webhookUrl, type PhoneConfig } from './config';
 import { RECEPTIONIST_AGAIN, RECEPTIONIST_GREETING } from './receptionist';
 
 /**
@@ -333,6 +333,33 @@ export function receptionistReplyNcco(config: PhoneConfig, callId: string, turn:
 /** The last words; the call ends after them. */
 export function receptionistGoodbyeNcco(text: string): Ncco {
   return [{ action: 'talk', text, ...RECEPTIONIST_VOICE }];
+}
+
+/** The longest a live conversation can last, in seconds, before Vonage ends it. */
+export const LIVE_CALL_LIMIT_SECONDS = 330;
+
+/**
+ * The live AI receptionist: the caller's audio goes both ways over a
+ * WebSocket to our server (live/session.ts), which hears them, asks Claude and
+ * speaks with a natural voice. If the socket cannot be opened, or closes before
+ * the call is wrapped up, the event webhook (kind "live") says what happens next.
+ */
+export function liveStartNcco(config: PhoneConfig, callId: string): Ncco {
+  return [{
+    action: 'connect',
+    eventType: 'synchronous',
+    eventUrl: [webhookUrl(config, 'event', { call: callId, kind: 'live' })],
+    eventMethod: 'POST',
+    from: config.number,
+    limit: LIVE_CALL_LIMIT_SECONDS,
+    endpoint: [{
+      type: 'websocket',
+      uri: liveSocketUrl(config, callId),
+      'content-type': 'audio/l16;rate=16000',
+      headers: { call: callId },
+      authorization: { type: 'vonage' },
+    }],
+  }];
 }
 
 /** Said to a customer we call, when they answer and before they hear us (a static NCCO). */

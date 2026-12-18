@@ -160,6 +160,51 @@ notes.
   `receptionist-claude.ts` (the Claude call), the `ai-*` steps in `flow.ts` and
   `ncco.ts`.
 
+## The live receptionist (phase 3)
+
+The turn-based receptionist sounds like an answering machine: Vonage's voice, a
+pause of five or six seconds before each reply, and no talking over it. With
+`DEEPGRAM_API_KEY` and `ELEVENLABS_API_KEY` set as well as `ANTHROPIC_API_KEY`,
+the same moments go to a live conversation instead:
+
+- The caller is moved to a `connect` with a WebSocket endpoint
+  (`liveStartNcco`): Vonage streams their audio (16-bit, 16 kHz) to
+  `/api/webhooks/vonage/live` on our site and plays back whatever audio we send.
+  The socket URL carries the call id signed by us, and Vonage signs a token for
+  the upgrade (`authorization: vonage`); the route also refuses a call that is
+  not waiting for the receptionist, or already has a conversation kept.
+- Deepgram Flux hears the caller and says when they have finished their turn
+  (not just paused). Claude (`claude-opus-5-5`, low effort, streamed) replies,
+  and each sentence goes to ElevenLabs (`eleven_flash_v2_5`, voice George by
+  default) as soon as Claude has written it, so the voice starts after about a
+  second. What Claude knows comes from its `call_notes` tool after the words.
+- The caller can talk over it: two words or more (not "yeah" or "okay") and
+  the voice stops at once (`clear`); what they heard is kept with `…`.
+- Same rules as the turn-based receptionist (the brief is shared), the same
+  last check against prices and times on every sentence, and the conversation
+  kept on the call in the same form, from the greeting on, so a hang-up, the
+  sweep and the apps work unchanged. A caller who hangs up before a word gets no
+  link.
+- Silence: "Are you still there?" after 9 s, then voicemail (never spoke) or
+  goodbye and the link. Wrapped up at four minutes or 14 caller turns; Vonage
+  ends the socket at 330 s, the function at 300 s.
+- When anything fails, Vonage asks the connect's event URL (`kind=live`) what
+  next (`handleLiveEvent`): the socket never opened, or closed with nothing
+  kept, gives the turn-based receptionist; greeted but never heard gives
+  voicemail; cut off mid-conversation gives a goodbye in Vonage's voice and the
+  link. A goodbye the live voice said ends the call. If Vonage will not take
+  the socket step at all, the next try is the turn-based receptionist.
+- `PHONE_AI_LIVE=off` goes back to the turn-based receptionist while the keys
+  stay. `PHONE_VOICE_ID` and `PHONE_VOICE_MODEL` pick another ElevenLabs voice
+  or model.
+- Logs carry timings only (time to Claude's first words, the voice's first
+  audio, why a call closed), never what was said.
+- Code: `lib/phone/live/` (`session.ts` the conversation, `deepgram.ts`,
+  `elevenlabs.ts`, `claude-live.ts`, `frames.ts` audio for Vonage, `socket.ts`
+  the route's checks), `app/api/webhooks/vonage/live/route.ts`, and
+  `handleLiveEvent` / `liveRecord` in `flow.ts`. The site's proxy leaves the
+  socket path alone.
+
 ## The iPhones (Assisted Chat)
 
 - Signing in to Assisted Chat registers the iPhone's VoIP token
@@ -237,6 +282,10 @@ URL are signed by us (`sig`), and a URL changed in any way gets 401.
 | `ANTHROPIC_API_KEY` | Claude API key (Claude Console): switches the AI receptionist on in the assistant's place |
 | `PHONE_AI` | `off` brings back the scripted assistant while the key stays |
 | `PHONE_AI_MODEL` | Another Claude model for the receptionist (default `claude-opus-5-5`) |
+| `DEEPGRAM_API_KEY` | Deepgram key: with the ElevenLabs and Claude keys, the live receptionist |
+| `ELEVENLABS_API_KEY` | ElevenLabs key (Text to Speech access): the live receptionist's voice |
+| `PHONE_AI_LIVE` | `off` keeps the turn-based receptionist while the keys stay |
+| `PHONE_VOICE_ID`, `PHONE_VOICE_MODEL` | Another ElevenLabs voice or model (default George, `eleven_flash_v2_5`) |
 
 Without the first four the system is off: webhooks answer 503 and the panel page says
 "not set up yet". `VONAGE_API_KEY`/`VONAGE_API_SECRET` are only used by the set-up script.

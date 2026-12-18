@@ -20,7 +20,7 @@ vi.mock('@/lib/voodoo-sms', () => ({
 
 import type { AssistantLinkInput } from '@/lib/phone/assistant';
 import { textLocationLink } from '@/lib/phone/assistant-link';
-import { handleAnswer, handleEvent, handleInput, sweepStuckCalls, type FlowDeps } from '@/lib/phone/flow';
+import { handleAnswer, handleEvent, handleInput, handleLiveEvent, liveRecord, sweepStuckCalls, type FlowDeps } from '@/lib/phone/flow';
 import type { Ncco } from '@/lib/phone/ncco';
 import {
   MAX_CALLER_WORDS, NO_PRICE_OR_TIME, PLAIN_GOODBYE, RECEPTIONIST_FALLBACK_GOODBYE, RECEPTIONIST_HEADER,
@@ -74,7 +74,7 @@ interface Harness {
  */
 function harness(
   replies: (ReceptionistReply | ((turns: ReceptionistTurn[]) => Promise<ReceptionistReply>))[] = [],
-  options: { assistant?: AssistantMode; realLink?: boolean; sleep?: () => Promise<void>; noBrain?: boolean } = {},
+  options: { assistant?: AssistantMode; realLink?: boolean; sleep?: () => Promise<void>; noBrain?: boolean; live?: boolean; transferFails?: number } = {},
 ): Harness {
   const created: CreateCallBody[] = [];
   const hangups: string[] = [];
@@ -84,6 +84,7 @@ function harness(
   const asked: ReceptionistTurn[][] = [];
   const pending: (() => Promise<void>)[] = [];
   let counter = 0;
+  let transfersToFail = options.transferFails ?? 0;
   const api: VoiceApi = {
     async createCall(body) {
       created.push(body);
@@ -92,7 +93,13 @@ function harness(
       return `leg-${target.type === 'app' ? 'app' : target.number}-${counter}`;
     },
     async hangup(uuid) { hangups.push(uuid); return true; },
-    async transfer(uuid, ncco) { transfers.push({ uuid, ncco: ncco as Ncco }); },
+    async transfer(uuid, ncco) {
+      transfers.push({ uuid, ncco: ncco as Ncco });
+      if (transfersToFail > 0) {
+        transfersToFail -= 1;
+        throw new Error('Vonage refused the steps');
+      }
+    },
     async fetchFile() { return new Response('{}'); },
     async ensureUser() { /* not used */ },
     async conversationName() { return null; },
@@ -116,6 +123,7 @@ function harness(
         return options.realLink ? textLocationLink(input) : { ok: true, reused: false };
       },
       ...(options.noBrain ? {} : { receptionist: brain }),
+      ...(options.live ? { live: true } : {}),
     },
     created, hangups, transfers, pushes, links, asked,
     flush: async () => { while (pending.length) await pending.shift()!(); },
@@ -763,5 +771,166 @@ describe('a call with the AI receptionist', () => {
     expect(state.sms).toHaveLength(2);
     expect(state.sms[0].message).toContain(`/locate/${String(rows[0].location_link_token)}`);
     expect(state.sms[1].message).toContain(`/locate/${String(rows[0].location_link_token)}`);
+  });
+});
+
+describe('the live receptionist (its call, and its socket closing)', () => {
+  const connect = (ncco: Ncco) => ncco.find((step) => step.action === 'connect') as {
+    eventType: string; eventUrl: string[]; limit: number;
+    endpoint: { type: string; uri: string; 'content-type': string; authorization: { type: string } }[];
+  };
+  const callId = async () => String((await callRow()).id);
+  const event = async (h: Harness, status: string, id?: string) => handleLiveEvent(h.deps, { call: id ?? await callId(), kind: 'live' }, { status, uuid: 'socket-1' });
+
+  it('puts the caller through to the live socket, on a URL we signed', async () => {
+    const h = harness([], { live: true });
+    const start = await startByKey(h);
+    const step = connect(start);
+    expect(step).toMatchObject({ eventType: 'synchronous', limit: 330 });
+    expect(step.endpoint[0]).toMatchObject({ type: 'websocket', 'content-type': 'audio/l16;rate=16000', authorization: { type: 'vonage' } });
+    const socket = new URL(step.endpoint[0].uri);
+    expect(socket.protocol).toBe('wss:');
+    expect(socket.pathname).toBe('/api/webhooks/vonage/live');
+    expect(socket.searchParams.get('call')).toBe(await callId());
+    expect(isOurWebhookQuery(h.deps.config, 'live', query(step.endpoint[0].uri))).toBe(true);
+    expect(isOurWebhookQuery(h.deps.config, 'live', { ...query(step.endpoint[0].uri), call: '00000000-0000-4000-8000-000000000000' })).toBe(false);
+    expect(query(step.eventUrl[0])).toMatchObject({ call: await callId(), kind: 'live' });
+    expect(isOurWebhookQuery(h.deps.config, 'event', query(step.eventUrl[0]))).toBe(true);
+  });
+
+  it('is the turn-based receptionist when live is not set up', async () => {
+    const h = harness([]);
+    expect(connect(await startByKey(h))).toBeUndefined();
+  });
+
+  it('an unanswered emergency goes live first, then turn-based if Vonage refuses the socket step', async () => {
+    const h = harness([], { assistant: 'on', live: true, transferFails: 1 });
+    const menu = await handleAnswer(h.deps, inbound());
+    await handleInput(h.deps, inputQuery(menu)!, pressed('1'));
+    await h.flush();
+    for (const body of h.created) {
+      const uuid = `leg-${body.to[0].type === 'app' ? 'app' : (body.to[0] as { number: string }).number}`;
+      await handleEvent(h.deps, query(body.event_url[0]), { uuid, status: 'unanswered' });
+    }
+    expect(h.transfers).toHaveLength(2);
+    expect(connect(h.transfers[0].ncco)).toBeDefined();
+    expect(inputQuery(h.transfers[1].ncco)).toMatchObject({ mode: 'ai-turn', turn: '1' });
+  });
+
+  it('a socket that never opened: the turn-based receptionist', async () => {
+    const h = harness([], { live: true });
+    await startByKey(h);
+    for (const status of ['failed', 'unanswered']) {
+      const next = await event(h, status);
+      expect(spoken(next!)).toBe(RECEPTIONIST_GREETING);
+      expect(inputQuery(next!)).toMatchObject({ mode: 'ai-turn', turn: '1' });
+    }
+  });
+
+  it('greeted but never heard: voicemail, with nothing kept', async () => {
+    const h = harness([], { live: true });
+    await startByKey(h);
+    const id = await callId();
+    expect(await writeReceptionistTranscript(id, null, RECEPTIONIST_HEADER)).toBeTruthy();
+    const next = await event(h, 'disconnected');
+    expect(next!.some((step) => step.action === 'record')).toBe(true);
+    const row = await callRow();
+    expect(row.voicemail_transcript).toBeNull();
+    expect(row.voicemail_transcript_status).toBeNull();
+  });
+
+  it('greeted but never heard, with a voicemail already saved: no second voicemail', async () => {
+    const h = harness([], { live: true });
+    await startByKey(h);
+    const id = await callId();
+    expect(await writeReceptionistTranscript(id, null, RECEPTIONIST_HEADER)).toBeTruthy();
+    await pg.query("UPDATE phone_calls SET voicemail_recording_url = 'https://api-eu.nexmo.com/v1/files/saved'");
+    expect(await event(h, 'disconnected')).toBeNull();
+    expect((await callRow()).voicemail_transcript).toBe(RECEPTIONIST_HEADER);
+  });
+
+  it('cut off mid-conversation: goodbye with what was known, and the link once', async () => {
+    const h = harness([], { live: true });
+    await startByKey(h);
+    const id = await callId();
+    const kept = renderTranscript([
+      { role: 'caller', text: 'flat tyre on the M8' },
+      { role: 'receptionist', text: 'Oh no. What is your name?' },
+    ], { soFar: 'Problem: Flat tyre on the M8.' });
+    await writeReceptionistTranscript(id, null, kept);
+    const next = await event(h, 'disconnected');
+    expect(spoken(next!)).toBe(RECEPTIONIST_FALLBACK_GOODBYE);
+    await h.flush();
+    expect(h.links).toHaveLength(1);
+    expect(h.links[0].notes).toBe('AI receptionist: Problem: Flat tyre on the M8.');
+    expect((await callRow()).voicemail_transcript_status).toBe('assistant-sent');
+    // Vonage asking again: nothing more.
+    expect(await event(h, 'disconnected')).toBeNull();
+    await h.flush();
+    expect(h.links).toHaveLength(1);
+  });
+
+  it('does nothing for a wrapped-up call, an ended call, or other socket news', async () => {
+    const h = harness([], { live: true });
+    await startByKey(h);
+    const id = await callId();
+    expect(await event(h, 'started')).toBeNull();
+    expect(await event(h, 'answered')).toBeNull();
+    await writeReceptionistTranscript(id, null, renderTranscript([{ role: 'caller', text: 'Sam' }], null));
+    await finishReceptionistTranscript(id, (await callRow()).voicemail_transcript as string, 'AI receptionist call.\nSummary: done');
+    expect(await event(h, 'disconnected')).toBeNull();
+    await pg.query('UPDATE phone_calls SET ended_at = now()');
+    expect(await event(h, 'failed')).toBeNull();
+    expect(await handleLiveEvent(h.deps, { kind: 'live' }, { status: 'failed' })).toBeNull();
+    expect(await event(h, 'failed', '00000000-0000-4000-8000-000000000000')).toBeNull();
+  });
+
+  it('does nothing for a call that has ended or been answered, even with nothing kept', async () => {
+    const h = harness([], { live: true });
+    await startByKey(h);
+    await pg.query("UPDATE phone_calls SET status = 'answered'");
+    expect(await event(h, 'failed')).toBeNull();
+    await pg.query("UPDATE phone_calls SET status = 'voicemail', ended_at = now()");
+    expect(await event(h, 'failed')).toBeNull();
+    expect(await event(h, 'disconnected')).toBeNull();
+  });
+
+  it('a caller who hangs up after the greeting, before a word, gets no link', async () => {
+    const h = harness([], { live: true });
+    await startByKey(h);
+    await writeReceptionistTranscript(await callId(), null, RECEPTIONIST_HEADER);
+    await handleEvent(h.deps, {}, { uuid: 'caller-1', status: 'completed', from: MOBILE });
+    await h.flush();
+    expect(h.links).toEqual([]);
+    expect(h.pushes.at(-1)).toMatchObject({ kind: 'phone_voicemail', body: 'Hung up before saying anything. No link sent.' });
+  });
+
+  it('keeps its conversation the same way, and wraps it up once', async () => {
+    const h = harness([], { live: true });
+    await startByKey(h);
+    const id = await callId();
+    const record = liveRecord(h.deps, id);
+    const first = await record.write(null, RECEPTIONIST_HEADER);
+    expect(first).toEqual({ ended: false, transcript: RECEPTIONIST_HEADER });
+    expect(await record.write(null, RECEPTIONIST_HEADER)).toBeNull();
+    const turns: ReceptionistTurn[] = [{ role: 'caller', text: 'puncture, I am Sam' }];
+    const kept = renderTranscript(turns, { soFar: 'Name: Sam. Problem: Puncture.' });
+    await record.write(RECEPTIONIST_HEADER, kept);
+    const closing = { words: "Thanks Sam, I'm texting you a link. Goodbye.", summary: 'Name: Sam. Problem: Puncture.', sendLink: true, name: 'Sam' };
+    expect(await record.finish(kept, turns, closing)).toBe(true);
+    expect(await record.finish(kept, turns, closing)).toBe(false);
+    expect(h.links).toEqual([expect.objectContaining({ name: 'Sam', notes: 'AI receptionist: Name: Sam. Problem: Puncture.' })]);
+    expect(parseTranscript((await callRow()).voicemail_transcript as string).at(-1)).toEqual({ role: 'receptionist', text: closing.words });
+    expect(await record.clear(kept)).toBe(false);
+  });
+
+  it('puts back "nothing kept" only while the greeting is all there is', async () => {
+    const h = harness([], { live: true });
+    await startByKey(h);
+    const record = liveRecord(h.deps, await callId());
+    await record.write(null, RECEPTIONIST_HEADER);
+    expect(await record.clear('something else')).toBe(false);
+    expect(await record.clear(RECEPTIONIST_HEADER)).toBe(true);
+    expect((await callRow()).voicemail_transcript_status).toBeNull();
   });
 });

@@ -426,6 +426,21 @@ export async function writeReceptionistTranscript(
  * `expected`: exactly one of the last turn, the hang-up and the sweep wins,
  * and only the winner texts the link.
  */
+/**
+ * Puts back "nothing kept" on a call the live receptionist greeted but never
+ * heard, so voicemail (or the turn-based receptionist) starts clean. False when
+ * it has changed since.
+ */
+export async function clearReceptionistTranscript(callId: string, expected: string): Promise<boolean> {
+  const [row] = await rows<{ id: string }>(sql`
+    UPDATE phone_calls SET voicemail_transcript = NULL, voicemail_transcript_status = NULL, updated_at = clock_timestamp()
+    WHERE id = ${callId}::uuid AND voicemail_transcript_status = 'assistant' AND voicemail_recording_url IS NULL
+      AND voicemail_transcript = ${expected}
+    RETURNING id
+  `);
+  return Boolean(row);
+}
+
 export async function finishReceptionistTranscript(callId: string, expected: string, final: string): Promise<AssistantFinish | null> {
   const [row] = await rows<{ from_number: string | null; department: string | null; voicemail_transcript: string }>(sql`
     UPDATE phone_calls SET voicemail_transcript = ${final},

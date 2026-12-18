@@ -3,13 +3,15 @@ import { sendAdminOpsPush } from '@/lib/notifications/admin-ops-push';
 import { verifyVonageWebhook } from './auth';
 import { getPhoneConfig, isOurWebhookQuery, type PhoneConfig } from './config';
 import {
-  handleAnswer, handleEvent, handleInput, handleLegAnswer, handleRecording, handleTranscription, sweepStuckCalls,
+  handleAnswer, handleEvent, handleInput, handleLegAnswer, handleLiveEvent, handleRecording, handleTranscription, sweepStuckCalls,
   type FlowDeps,
 } from './flow';
 import {
-  ASSISTANT_STEPS, RECEPTIONIST_STEPS, unavailableNcco, voicemailNcco, type AssistantStep, type Ncco, type ReceptionistStep,
+  ASSISTANT_STEPS, RECEPTIONIST_STEPS, assistantStartNcco, receptionistStartNcco, unavailableNcco, voicemailNcco,
+  type AssistantStep, type Ncco, type ReceptionistStep,
 } from './ncco';
 import { textLocationLink } from './assistant-link';
+import { liveParts } from './live/socket';
 import { claudeReceptionist } from './receptionist-claude';
 import { vonageVoiceApi } from './vonage-api';
 import { apnsVoipPusher } from './voip-push';
@@ -28,6 +30,7 @@ export function productionDeps(config: PhoneConfig): FlowDeps {
     voip: apnsVoipPusher(config.appBundleId),
     assistantLink: textLocationLink,
     receptionist: claudeReceptionist(),
+    live: liveParts() !== null,
     defer: (task) => after(() => task().catch((error: unknown) => {
       console.error('[phone] background step failed', error instanceof Error ? error.message : 'unknown error');
     })),
@@ -74,7 +77,15 @@ export async function handleVonageWebhook(hook: VonageHook, request: Request): P
       case 'answer': return ncco(await handleAnswer(deps, body));
       case 'leg-answer': return ncco(await handleLegAnswer(deps, query));
       case 'input': return ncco(await handleInput(deps, query, body));
-      case 'event': await handleEvent(deps, query, body); break;
+      case 'event': {
+        // The live receptionist's socket: its reply can be the caller's next steps.
+        if (query.kind === 'live') {
+          const steps = await handleLiveEvent(deps, query, body);
+          return steps ? ncco(steps) : new NextResponse(null, { status: 204 });
+        }
+        await handleEvent(deps, query, body);
+        break;
+      }
       case 'recording': await handleRecording(deps, query, body); break;
       case 'transcription': await handleTranscription(deps, query, body); break;
     }
@@ -90,6 +101,11 @@ export async function handleVonageWebhook(hook: VonageHook, request: Request): P
       return ncco(voicemailNcco(config, query.call));
     }
     if (NCCO_HOOKS.has(hook)) return ncco([]);
+    // The live receptionist's socket never opened: the turn-based one rather than an error
+    // (which would end the call). Closed mid-call: the call ends.
+    if (hook === 'event' && query.kind === 'live' && query.call && body.status !== 'disconnected') {
+      return ncco(deps.receptionist ? receptionistStartNcco(config, query.call) : assistantStartNcco(config, query.call));
+    }
     // Vonage sends a recording or a transcript once, and tries again only after 503
     // (or 429/502/504), never after 500: without this a database hiccup loses it.
     // Saving either twice is harmless (the alert goes once). A taken call's recording

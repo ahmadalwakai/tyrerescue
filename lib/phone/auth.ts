@@ -85,6 +85,30 @@ function sameHex(a: string, b: string): boolean {
 }
 
 /**
+ * Checks the token Vonage sends when it opens a WebSocket to us (the connect
+ * endpoint's authorization "vonage"): the same HS256 signature as a webhook,
+ * issued in the last 15 minutes, for our application. An upgrade has no body.
+ */
+export async function verifyVonageSocket(
+  config: Pick<PhoneConfig, 'signatureSecret' | 'applicationId'>,
+  authorization: string | null,
+): Promise<WebhookCheck> {
+  const match = /^Bearer\s+(\S+)$/i.exec(authorization ?? '');
+  if (!match) return 'missing';
+  try {
+    const { payload } = await jwtVerify(match[1], new TextEncoder().encode(config.signatureSecret), {
+      algorithms: ['HS256'],
+      maxTokenAge: '15m',
+      clockTolerance: 60,
+    });
+    if (payload.application_id !== undefined && payload.application_id !== config.applicationId) return 'invalid';
+    return 'ok';
+  } catch {
+    return 'invalid';
+  }
+}
+
+/**
  * Checks Vonage's signature on a webhook: HS256 with the signature secret,
  * issued in the last 15 minutes, for our application, over this exact body.
  */

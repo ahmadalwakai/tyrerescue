@@ -4,12 +4,13 @@ import { resolve } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { SignJWT } from 'jose';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({
   execute: null as null | ((query: unknown) => Promise<unknown>),
   pushes: [] as unknown[],
   deferred: [] as Promise<unknown>[],
+  upgraded: [] as unknown[],
 }));
 vi.mock('@/lib/db', () => ({ db: { execute: (query: unknown) => state.execute!(query) } }));
 vi.mock('@/lib/notifications/admin-ops-push', () => ({ sendAdminOpsPush: async (input: unknown) => { state.pushes.push(input); } }));
@@ -18,6 +19,14 @@ vi.mock('next/server', async (importOriginal) => ({
   after: (task: () => Promise<unknown>) => { state.deferred.push(task()); },
 }));
 
+vi.mock('@vercel/functions', () => ({
+  upgradeWebSocket: async (handler: unknown) => {
+    state.upgraded.push(handler);
+    return new Response(null, { status: 200, headers: { 'x-upgraded': 'yes' } });
+  },
+}));
+
+import { GET as LIVE } from '@/app/api/webhooks/vonage/live/route';
 import { POST } from '@/app/api/webhooks/vonage/voice/[hook]/route';
 
 const APP_ID = '11111111-2222-3333-4444-555555555555';
@@ -334,5 +343,99 @@ describe('Vonage voice webhooks', () => {
   it('takes events with no reply body', async () => {
     const response = await call(await signed('event', { uuid: 'unknown-leg', status: 'ringing' }), 'event');
     expect(response.status).toBe(204);
+  });
+});
+
+describe('the live receptionist socket', () => {
+  const answer = { uuid: 'caller-1', conversation_uuid: 'CON-1', from: '447911123456', to: '441312877618' };
+
+  beforeEach(() => {
+    state.upgraded.length = 0;
+    vi.stubEnv('ANTHROPIC_API_KEY', 'test-anthropic');
+    vi.stubEnv('DEEPGRAM_API_KEY', 'test-deepgram');
+    vi.stubEnv('ELEVENLABS_API_KEY', 'test-elevenlabs');
+  });
+
+  afterEach(() => {
+    for (const key of ['ANTHROPIC_API_KEY', 'DEEPGRAM_API_KEY', 'ELEVENLABS_API_KEY', 'PHONE_AI_LIVE']) vi.stubEnv(key, '');
+  });
+
+  /** The hidden test key: Vonage is told to open the live socket. */
+  async function liveStart() {
+    const menu = await (await call(await signed('answer', answer), 'answer')).json() as Record<string, unknown>[];
+    const input = new URL((menu.find((step) => step.action === 'input') as { eventUrl: string[] }).eventUrl[0]);
+    const response = await call(await signed('input', { uuid: 'caller-1', dtmf: { digits: '9', timed_out: false } }, SECRET, input.search), 'input');
+    const [connect] = await response.json() as { action: string; eventUrl: string[]; endpoint: { uri: string }[] }[];
+    return connect;
+  }
+
+  async function token(secret = SECRET, claims: Record<string, unknown> = { application_id: APP_ID }) {
+    return new SignJWT(claims).setProtectedHeader({ alg: 'HS256', typ: 'JWT' }).setIssuedAt().sign(new TextEncoder().encode(secret));
+  }
+
+  async function open(uri: string, headers: Record<string, string> = {}) {
+    const url = uri.replace(/^wss:/, 'https:');
+    return LIVE(new Request(url, { headers: { Upgrade: 'websocket', Authorization: `Bearer ${await token()}`, ...headers } }));
+  }
+
+  it('opens only on the URL we signed, with a token Vonage signed, for a caller waiting for it', async () => {
+    const connect = await liveStart();
+    expect(connect.action).toBe('connect');
+    const uri = connect.endpoint[0].uri;
+    expect((await open(uri, { Upgrade: '' })).status).toBe(426);
+    expect((await open(uri.replace(/sig=[^&]+/, 'sig=forged'))).status).toBe(401);
+    expect((await open(uri.replace(/&sig=[^&]+/, ''))).status).toBe(401);
+    expect((await open(uri, { Authorization: '' })).status).toBe(401);
+    expect((await open(uri, { Authorization: `Bearer ${await token('another-secret-0123456789')}` })).status).toBe(401);
+    expect((await open(uri, { Authorization: `Bearer ${await token(SECRET, { application_id: 'someone-else' })}` })).status).toBe(401);
+    expect(state.upgraded).toHaveLength(0);
+    const ok = await open(uri);
+    expect(ok.headers.get('x-upgraded')).toBe('yes');
+    expect(state.upgraded).toHaveLength(1);
+    // Once the conversation is under way, a second socket for the same call is refused.
+    await pg.query(`UPDATE phone_calls SET voicemail_transcript = 'AI receptionist call.', voicemail_transcript_status = 'assistant'`);
+    expect((await open(uri)).status).toBe(409);
+    await pg.query('UPDATE phone_calls SET ended_at = now()');
+    expect((await open(uri)).status).toBe(409);
+  });
+
+  it('is off without its keys, or when switched off', async () => {
+    const connect = await liveStart();
+    vi.stubEnv('PHONE_AI_LIVE', 'off');
+    expect((await open(connect.endpoint[0].uri)).status).toBe(503);
+    vi.stubEnv('PHONE_AI_LIVE', '');
+    vi.stubEnv('ELEVENLABS_API_KEY', '');
+    expect((await open(connect.endpoint[0].uri)).status).toBe(503);
+  });
+
+  it("answers the socket's failure with the turn-based receptionist", async () => {
+    const connect = await liveStart();
+    const event = new URL(connect.eventUrl[0]);
+    expect(event.searchParams.get('kind')).toBe('live');
+    const response = await call(await signed('event', { uuid: 'socket-1', status: 'failed' }, SECRET, event.search), 'event');
+    expect(response.status).toBe(200);
+    const next = await response.json() as { action: string; text?: string }[];
+    expect(next[0]).toMatchObject({ action: 'talk', text: expect.stringContaining('AI receptionist') });
+    expect(next[1]).toMatchObject({ action: 'input' });
+    // Other news about the socket: nothing to do, and no stray missed call.
+    const started = await call(await signed('event', { uuid: 'socket-1', status: 'started', from: '441312877618' }, SECRET, event.search), 'event');
+    expect(started.status).toBe(204);
+    expect((await pg.query('SELECT count(*)::int AS n FROM phone_calls')).rows[0]).toEqual({ n: 1 });
+  });
+
+  it('when our side fails: a socket that never opened still gets the turn-based receptionist, a closed one ends', async () => {
+    const connect = await liveStart();
+    const event = new URL(connect.eventUrl[0]);
+    await pg.exec('ALTER TABLE phone_calls RENAME TO phone_calls_away');
+    try {
+      const response = await call(await signed('event', { uuid: 'socket-1', status: 'failed' }, SECRET, event.search), 'event');
+      expect(response.status).toBe(200);
+      const next = await response.json() as { action: string }[];
+      expect(next.some((step) => step.action === 'input')).toBe(true);
+      const closed = await call(await signed('event', { uuid: 'socket-1', status: 'disconnected' }, SECRET, event.search), 'event');
+      expect(closed.status).toBe(500);
+    } finally {
+      await pg.exec('ALTER TABLE phone_calls_away RENAME TO phone_calls');
+    }
   });
 });

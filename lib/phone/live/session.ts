@@ -1,0 +1,596 @@
+import {
+  LIVE_GREETING, MAX_CALLER_WORDS, NO_PRICE_OR_TIME, PLAIN_GOODBYE, RECEPTIONIST_FALLBACK_GOODBYE, RECEPTIONIST_LINK_SENTENCE,
+  callerTurnCount, cleanName, oneLine, receptionistSummary, renderTranscript, soFarNotes, soundsLikePriceOrTime,
+  type ReceptionistTurn,
+} from '../receptionist';
+import { FrameBuffer, sentenceEnd } from './frames';
+
+/**
+ * The live AI receptionist, one call at a time. Vonage streams the caller's
+ * audio to us over a WebSocket and plays back whatever audio we send. Here:
+ * the caller is heard (Deepgram), Claude replies, and each sentence is spoken
+ * (ElevenLabs) as soon as Claude has written it. The caller can talk over it:
+ * the voice stops at once and listens.
+ *
+ * The conversation is kept on the call exactly as the turn-based receptionist
+ * keeps it (receptionist.ts), so a hang-up, the sweep and the app all work the
+ * same. If anything here fails, the socket is closed and the event webhook
+ * (flow.ts, handleLiveEvent) carries on from what was kept: the turn-based
+ * receptionist if this never got going, voicemail if the caller said nothing,
+ * else a goodbye with the link.
+ */
+
+/** What Claude knows so far, from its call_notes tool. */
+export interface LiveNotes {
+  /** The caller needs a fitter or tyres: the link is texted when the call ends. */
+  sendLink: boolean;
+  /** What was just said is the goodbye. */
+  endCall: boolean;
+  callBack: boolean;
+  name: string | null;
+  problem: string | null;
+  tyreSize: string | null;
+  location: string | null;
+}
+
+export type TurnKind = 'start' | 'update' | 'end';
+
+/** Hearing the caller (Deepgram). */
+export interface Ears {
+  send(audio: Buffer): void;
+  close(): void;
+}
+export interface EarsEvents {
+  /** The caller started a turn, said more, or finished it. */
+  turn(kind: TurnKind, transcript: string): void;
+  /** Hearing stopped (null: closed by us). */
+  closed(error: Error | null): void;
+}
+export type OpenEars = (events: EarsEvents) => Promise<Ears>;
+
+/** The voice (ElevenLabs): 16 kHz PCM for one piece of text, as it is made. */
+export type Speak = (text: string, previous: string | null, signal: AbortSignal) => AsyncIterable<Uint8Array>;
+
+/** Claude: its words as it writes them (onText), then its notes (null: it gave none). */
+export type LiveBrain = (turns: ReceptionistTurn[], onText: (delta: string) => void, signal: AbortSignal) => Promise<LiveNotes | null>;
+
+/** Our end of Vonage's WebSocket. */
+export interface CallLine {
+  audio(frames: Buffer): void;
+  command(message: Record<string, unknown>): void;
+  close(code: number, reason: string): void;
+}
+
+/** How the call ends: the last words, the summary, and whether the link goes. */
+export interface LiveClosing {
+  words: string;
+  summary: string;
+  sendLink: boolean;
+  name: string | null;
+}
+
+/** The conversation as kept on the call (phone_calls), written only if it is unchanged since we last wrote it. */
+export interface LiveRecord {
+  write(expected: string | null, next: string): Promise<{ ended: boolean; transcript: string } | null>;
+  /** Puts back "nothing kept yet", so the event webhook gives the caller the turn-based receptionist. */
+  clear(expected: string): Promise<boolean>;
+  /** Keeps the summary and texts the link (or tells the iPhones). False: wrapped up already. */
+  finish(expected: string, turns: ReceptionistTurn[], closing: LiveClosing): Promise<boolean>;
+  /** The caller hung up: wraps up from what was kept (the hang-up event may already have). */
+  hungUp(): Promise<void>;
+}
+
+export interface Timers {
+  set(task: () => void, ms: number): unknown;
+  clear(handle: unknown): void;
+}
+
+export interface LiveDeps {
+  ears: OpenEars;
+  speak: Speak;
+  brain: LiveBrain;
+  record: LiveRecord;
+  line: CallLine;
+  timers?: Timers;
+  /** Timings and reasons only: nothing the caller said. */
+  log?: (what: string, details?: Record<string, unknown>) => void;
+}
+
+/** No word from the caller after we finish speaking: asked once if they're there. */
+export const LIVE_SILENCE_MS = 9_000;
+/** After asking if they're still there. */
+export const LIVE_SILENCE_AGAIN_MS = 7_000;
+/** The conversation is wrapped up after this, before Vonage's own limit on the socket. */
+export const LIVE_TALK_LIMIT_MS = 4 * 60_000;
+/** Waiting for Vonage to say the goodbye has played, before hanging up anyway. */
+export const LIVE_GOODBYE_WAIT_MS = 25_000;
+/** Waiting for Vonage's first message on the socket. */
+export const LIVE_CONNECT_WAIT_MS = 10_000;
+/** Caller turns before the call is wrapped up whatever Claude says. */
+export const LIVE_MAX_CALLER_TURNS = 14;
+
+export const LIVE_STILL_THERE = 'Are you still there?';
+
+/** Short sounds a caller makes while listening; they don't stop the voice. */
+const BACKCHANNEL = new Set([
+  'yeah', 'yes', 'yep', 'yup', 'ok', 'okay', 'mm', 'mhm', 'mmhm', 'mm-hm', 'mm-hmm', 'uh', 'huh', 'uh-huh', 'right', 'sure', 'aha', 'ah', 'oh', 'hmm', 'cool', 'fine', 'alright',
+]);
+
+function words(text: string): string[] {
+  return text.toLowerCase().replace(/[^a-z\s'-]/g, ' ').split(/\s+/).filter(Boolean);
+}
+
+/** "Yeah", "okay", "mm-hm": listening sounds, not an answer. */
+export function isBackchannel(text: string): boolean {
+  const said = words(text);
+  return said.length > 0 && said.length <= 2 && said.every((word) => BACKCHANNEL.has(word));
+}
+
+const defaultTimers: Timers = {
+  set: (task, ms) => setTimeout(task, ms),
+  clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+};
+
+/** What is being spoken right now (the greeting, a reply, a prompt), so the caller can stop it. */
+interface Utterance {
+  controller: AbortController;
+  /** Text whose audio has all gone to Vonage. */
+  sent: string[];
+  /** Kept as the receptionist's line if the caller talks over it (the greeting is not). */
+  keep: boolean;
+}
+
+export class LiveCall {
+  private readonly timers: Timers;
+  private ears: Ears | null = null;
+  private turns: ReceptionistTurn[] = [];
+  /** The conversation as we last wrote it; null until the greeting. */
+  private transcript: string | null = null;
+  private notes: LiveNotes | null = null;
+  private utterance: Utterance | null = null;
+  /** The notify mark we wait for while our audio plays. */
+  private playing: string | null = null;
+  private marks = 0;
+  private lastSpoken: string | null = null;
+  private started = false;
+  private closed = false;
+  private ending = false;
+  private timeUp = false;
+  private askedStillThere = false;
+  /** Counts the caller's turns as heard, so only the latest gets a reply. */
+  private heardTurns = 0;
+  private silenceTimer: unknown = null;
+  private talkTimer: unknown = null;
+  private connectTimer: unknown = null;
+  private goodbyeTimer: unknown = null;
+  private saving: Promise<unknown> = Promise.resolve();
+
+  constructor(private readonly deps: LiveDeps) {
+    this.timers = deps.timers ?? defaultTimers;
+    this.connectTimer = this.timers.set(() => this.hangUp('no-connected-message'), LIVE_CONNECT_WAIT_MS);
+  }
+
+  // -------------------------------------------------------------------------
+  // From Vonage
+
+  /** A text message on the socket. */
+  message(text: string): void {
+    let event: { event?: unknown; payload?: { mark?: unknown } };
+    try {
+      event = JSON.parse(text) as typeof event;
+    } catch {
+      return;
+    }
+    if (event.event === 'websocket:connected') void this.start();
+    else if (event.event === 'websocket:notify') this.played(typeof event.payload?.mark === 'string' ? event.payload.mark : null);
+  }
+
+  /** The caller's audio. */
+  audio(frame: Buffer): void {
+    if (!this.closed) this.ears?.send(frame);
+  }
+
+  /** Vonage closed the socket: the caller hung up, or the call moved on. */
+  lineClosed(): void {
+    if (this.closed) return;
+    this.shutDown();
+  }
+
+  // -------------------------------------------------------------------------
+  // The start
+
+  private async start(): Promise<void> {
+    if (this.started || this.closed) return;
+    this.started = true;
+    this.timers.clear(this.connectTimer);
+    // Hearing opens while the call is marked as the AI's (kept before the
+    // greeting, so a caller who goes now is wrapped up as an AI call).
+    const opening = this.deps.ears({
+      turn: (kind, transcript) => this.heard(kind, transcript),
+      closed: (error) => this.earsClosed(error),
+    });
+    const kept = this.keep();
+    let ears: Ears;
+    try {
+      ears = await opening;
+    } catch (error) {
+      this.log('hearing did not start', error);
+      await kept.catch(() => false);
+      await this.giveBack('start-failed');
+      return;
+    }
+    if (!(await kept) || this.closed) {
+      ears.close();
+      return;
+    }
+    this.ears = ears;
+    this.talkTimer = this.timers.set(() => this.onTimeUp(), LIVE_TALK_LIMIT_MS);
+    const spoke = await this.say(LIVE_GREETING, false);
+    // No voice at all: the turn-based receptionist instead (it has its own).
+    if (spoke === 'failed') await this.giveBack('voice-failed');
+    else if (spoke === 'said') this.waitForPlayback();
+  }
+
+  /** Never got going: "nothing kept" again, so the event webhook starts the turn-based receptionist. */
+  private async giveBack(reason: string): Promise<void> {
+    const transcript = this.transcript;
+    if (transcript !== null && callerTurnCount(this.turns) === 0) {
+      await this.whenSaved(() => this.deps.record.clear(transcript)).catch(() => false);
+    }
+    this.hangUp(reason);
+  }
+
+  // -------------------------------------------------------------------------
+  // Hearing the caller
+
+  private heard(kind: TurnKind, transcript: string): void {
+    if (this.closed || !this.started) return;
+    const text = transcript.trim();
+    if (kind !== 'end') {
+      if (kind === 'start' || text) this.stopSilenceTimer();
+      // Talking over the voice: it stops, unless that's just "yeah" or a cough.
+      if (this.speaking() && !this.ending && words(text).length >= 2 && !isBackchannel(text)) this.interrupt();
+      return;
+    }
+    if (this.ending) return;
+    if (!text) {
+      // A turn with no words (a noise): back to waiting for them.
+      if (!this.speaking()) this.startSilenceTimer();
+      return;
+    }
+    this.stopSilenceTimer();
+    if (this.speaking() && isBackchannel(text)) return;
+    if (this.speaking()) this.interrupt();
+    void this.callerSaid(text);
+  }
+
+  private async callerSaid(text: string): Promise<void> {
+    this.askedStillThere = false;
+    this.heardTurns += 1;
+    const turn = this.heardTurns;
+    this.turns.push({ role: 'caller', text: oneLine(text, MAX_CALLER_WORDS) });
+    if (!(await this.keep())) return;
+    // They said more while this was being kept: one reply, to all of it.
+    if (turn !== this.heardTurns || this.closed || this.ending) return;
+    await this.reply();
+  }
+
+  private earsClosed(error: Error | null): void {
+    if (this.closed || this.ending) return;
+    this.log('hearing stopped', error);
+    // Can't hear them any more: goodbye with what we know, or voicemail if nothing yet.
+    if (callerTurnCount(this.turns) === 0) this.hangUp('hearing-lost');
+    else void this.endWith(this.fallbackClosing(), 'hearing-lost');
+  }
+
+  // -------------------------------------------------------------------------
+  // Replying
+
+  private async reply(): Promise<void> {
+    const utterance = this.begin(true);
+    const { signal } = utterance.controller;
+    let pending = '';
+    let blocked = false;
+    let failure: unknown = null;
+    let queue: Promise<void> = Promise.resolve();
+    const speakNext = (sentence: string) => {
+      queue = queue.then(async () => {
+        if (signal.aborted || blocked || this.closed) return;
+        // Never a price or an arrival time, whatever Claude wrote.
+        let text = sentence;
+        if (soundsLikePriceOrTime(text)) {
+          text = NO_PRICE_OR_TIME;
+          blocked = true;
+        }
+        await this.speakText(text, utterance);
+      }).catch((error: unknown) => {
+        failure ??= error;
+      });
+    };
+    const onText = (delta: string) => {
+      if (signal.aborted) return;
+      pending += delta;
+      for (let cut = sentenceEnd(pending); cut >= 0; cut = sentenceEnd(pending)) {
+        const sentence = pending.slice(0, cut).trim();
+        pending = pending.slice(cut);
+        if (sentence) speakNext(sentence);
+      }
+    };
+
+    let notes: LiveNotes | null = null;
+    try {
+      notes = await this.deps.brain([...this.turns], onText, signal);
+    } catch (error) {
+      if (signal.aborted) return;
+      failure = error;
+    }
+    if (signal.aborted || this.closed) return;
+    if (pending.trim()) speakNext(pending.trim());
+    await queue;
+    if (signal.aborted || this.closed) return;
+    this.utterance = null;
+
+    if (notes) this.notes = notes;
+    const said = utterance.sent.join(' ');
+    if (failure !== null && !said) {
+      // Claude or the voice failed before a word: the caller still gets the link, not dead air.
+      this.log('reply failed', failure);
+      await this.endWith(this.fallbackClosing(), 'reply-failed');
+      return;
+    }
+
+    const known = this.notes;
+    const mustEnd = this.timeUp || callerTurnCount(this.turns) >= LIVE_MAX_CALLER_TURNS;
+    if (notes?.endCall || mustEnd) {
+      const sendLink = known?.sendLink ?? true;
+      const goodbye = sendLink ? RECEPTIONIST_FALLBACK_GOODBYE : PLAIN_GOODBYE;
+      // The goodbye must say the link is coming, and a call out of time can't run on.
+      let words = said;
+      if (!said) words = goodbye;
+      else if (!notes?.endCall) words = `${said} ${goodbye}`;
+      else if (sendLink && !/\b(text|link)\b/i.test(said)) words = `${said} ${RECEPTIONIST_LINK_SENTENCE}`;
+      const extra = words.slice(said.length).trim();
+      await this.endWith({
+        words,
+        summary: known ? receptionistSummary(known) : this.fallbackClosing().summary,
+        sendLink,
+        name: cleanName(known?.name),
+      }, 'goodbye', { already: said, extra });
+      return;
+    }
+
+    if (!said) {
+      // Claude gave notes but no words: ask again rather than leave silence.
+      const again = await this.say("Sorry, could you say that again?", true);
+      if (again === 'said') this.waitForPlayback();
+      return;
+    }
+    this.turns.push({ role: 'receptionist', text: said });
+    if (!(await this.keep())) return;
+    this.waitForPlayback();
+  }
+
+  /** Says fixed words; the caller can talk over them. */
+  private async say(text: string, keep: boolean): Promise<'said' | 'stopped' | 'failed'> {
+    const utterance = this.begin(keep);
+    try {
+      await this.speakText(text, utterance);
+    } catch (error) {
+      if (utterance.controller.signal.aborted) return 'stopped';
+      this.log('voice failed', error);
+      if (this.utterance === utterance) this.utterance = null;
+      return utterance.sent.length > 0 ? 'said' : 'failed';
+    }
+    if (utterance.controller.signal.aborted || this.closed) return 'stopped';
+    if (this.utterance === utterance) this.utterance = null;
+    if (keep) {
+      this.turns.push({ role: 'receptionist', text });
+      if (!(await this.keep())) return 'stopped';
+    }
+    return 'said';
+  }
+
+  private begin(keep: boolean): Utterance {
+    this.utterance?.controller.abort();
+    const utterance: Utterance = { controller: new AbortController(), sent: [], keep };
+    this.utterance = utterance;
+    return utterance;
+  }
+
+  /** One piece of text through the voice, its audio sent to the caller as it comes. */
+  private async speakText(text: string, utterance: Utterance): Promise<void> {
+    const { signal } = utterance.controller;
+    const frames = new FrameBuffer();
+    for await (const chunk of this.deps.speak(text, this.lastSpoken, signal)) {
+      if (signal.aborted || this.closed) return;
+      for (const message of frames.push(chunk)) this.deps.line.audio(message);
+    }
+    if (signal.aborted || this.closed) return;
+    const tail = frames.flush();
+    if (tail) this.deps.line.audio(tail);
+    utterance.sent.push(text);
+    this.lastSpoken = text;
+  }
+
+  private speaking(): boolean {
+    return this.utterance !== null || this.playing !== null;
+  }
+
+  /** The caller talked over us: our audio stops, and what they heard is kept. */
+  private interrupt(): void {
+    const utterance = this.utterance;
+    this.utterance = null;
+    utterance?.controller.abort();
+    if (this.playing !== null) this.playing = null;
+    this.deps.line.command({ action: 'clear' });
+    if (utterance?.keep && utterance.sent.length > 0) {
+      this.turns.push({ role: 'receptionist', text: `${utterance.sent.join(' ')} …` });
+      void this.keep();
+    }
+  }
+
+  /** Vonage tells us when our audio up to here has played. */
+  private waitForPlayback(): void {
+    if (this.closed) return;
+    this.marks += 1;
+    const mark = `m${this.marks}`;
+    this.playing = mark;
+    this.deps.line.command({ action: 'notify', payload: { mark } });
+  }
+
+  private played(mark: string | null): void {
+    if (mark === null || mark !== this.playing) return;
+    this.playing = null;
+    if (this.ending) {
+      this.hangUp('done');
+      return;
+    }
+    this.startSilenceTimer();
+  }
+
+  // -------------------------------------------------------------------------
+  // Silence, time, and the end
+
+  private startSilenceTimer(): void {
+    this.stopSilenceTimer();
+    this.silenceTimer = this.timers.set(() => void this.silent(), this.askedStillThere ? LIVE_SILENCE_AGAIN_MS : LIVE_SILENCE_MS);
+  }
+
+  private stopSilenceTimer(): void {
+    if (this.silenceTimer !== null) this.timers.clear(this.silenceTimer);
+    this.silenceTimer = null;
+  }
+
+  private async silent(): Promise<void> {
+    this.silenceTimer = null;
+    if (this.closed || this.ending || this.speaking()) return;
+    if (!this.askedStillThere) {
+      this.askedStillThere = true;
+      const asked = await this.say(LIVE_STILL_THERE, callerTurnCount(this.turns) > 0);
+      if (asked === 'said') this.waitForPlayback();
+      else if (asked === 'failed') this.hangUp('voice-failed');
+      return;
+    }
+    // Still nothing: a message after the tone if they never spoke, else goodbye and the link.
+    if (callerTurnCount(this.turns) === 0) this.hangUp('silent');
+    else await this.endWith(this.fallbackClosing(), 'silent');
+  }
+
+  private onTimeUp(): void {
+    this.timeUp = true;
+    if (this.closed || this.ending || this.utterance !== null) return;
+    if (callerTurnCount(this.turns) === 0) this.hangUp('time-up');
+    else void this.endWith(this.fallbackClosing(), 'time-up');
+  }
+
+  private fallbackClosing(): LiveClosing {
+    const known = this.notes;
+    const first = this.turns.find((turn) => turn.role === 'caller');
+    const sendLink = known?.sendLink ?? true;
+    return {
+      words: sendLink ? RECEPTIONIST_FALLBACK_GOODBYE : PLAIN_GOODBYE,
+      summary: known
+        ? receptionistSummary(known)
+        : first ? receptionistSummary({ name: null, problem: first.text, tyreSize: null, location: null, callBack: false }) : 'No details given.',
+      sendLink,
+      name: cleanName(known?.name),
+    };
+  }
+
+  /**
+   * Says the last words (unless Claude's goodbye was already spoken), keeps the
+   * summary and texts the link, then hangs up once they have played. If the
+   * voice fails here, the socket closes and the event webhook says goodbye.
+   */
+  private async endWith(closing: LiveClosing, reason: string, spoken?: { already: string; extra: string }): Promise<void> {
+    if (this.closed || this.ending) return;
+    this.ending = true;
+    this.stopSilenceTimer();
+    const toSay = spoken ? spoken.extra : closing.words;
+    if (toSay) {
+      const utterance = this.begin(false);
+      try {
+        await this.speakText(toSay, utterance);
+      } catch (error) {
+        this.log('voice failed at the goodbye', error);
+        if (!spoken?.already) {
+          this.hangUp('voice-failed');
+          return;
+        }
+      }
+      if (this.closed) return;
+      this.utterance = null;
+    }
+    const finished = await this.whenSaved(() => this.transcript !== null
+      ? this.deps.record.finish(this.transcript, [...this.turns], closing)
+      : Promise.resolve(false));
+    this.log('wrapped up', { reason, finished, callerTurns: callerTurnCount(this.turns), sendLink: closing.sendLink });
+    if (this.closed) return;
+    this.waitForPlayback();
+    this.goodbyeTimer = this.timers.set(() => this.hangUp('done'), LIVE_GOODBYE_WAIT_MS);
+  }
+
+  /** Keeps the conversation as it now stands (after any write already on its way). False: the call has gone. */
+  private keep(): Promise<boolean> {
+    return this.whenSaved(async () => {
+      if (this.closed) return false;
+      const next = renderTranscript(this.turns, this.notes ? { soFar: soFarNotes(this.notes) } : null);
+      if (next === this.transcript) return true;
+      const saved = await this.deps.record.write(this.transcript, next);
+      if (!saved) {
+        // Wrapped up elsewhere (the caller hung up), or no longer ours.
+        this.hangUp('record-changed');
+        return false;
+      }
+      this.transcript = saved.transcript;
+      if (saved.ended) {
+        await this.deps.record.hungUp().catch((error: unknown) => this.log('wrapping up after the hang-up failed', error));
+        this.hangUp('caller-gone');
+        return false;
+      }
+      return true;
+    });
+  }
+
+  /** Runs a write after the ones before it, one at a time. */
+  private whenSaved<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.saving.then(task);
+    this.saving = run.catch((error: unknown) => {
+      this.log('keeping the conversation failed', error);
+    });
+    return run;
+  }
+
+  /** We end the call: the socket closes, and the event webhook does what is left (if anything). */
+  private hangUp(reason: string): void {
+    if (this.closed) return;
+    this.log('closing', { reason });
+    this.shutDown();
+    try {
+      this.deps.line.close(1000, reason);
+    } catch {
+      // Already closed.
+    }
+  }
+
+  private shutDown(): void {
+    this.closed = true;
+    for (const timer of [this.silenceTimer, this.talkTimer, this.connectTimer, this.goodbyeTimer]) {
+      if (timer !== null) this.timers.clear(timer);
+    }
+    this.silenceTimer = null;
+    this.utterance?.controller.abort();
+    this.utterance = null;
+    this.playing = null;
+    const ears = this.ears;
+    this.ears = null;
+    ears?.close();
+  }
+
+  private log(what: string, details?: unknown): void {
+    if (!this.deps.log) return;
+    if (details instanceof Error) this.deps.log(what, { error: details.message });
+    else if (details && typeof details === 'object') this.deps.log(what, details as Record<string, unknown>);
+    else this.deps.log(what);
+  }
+}

@@ -46,6 +46,7 @@
     "@upstash/ratelimit": "^2.0.8",
     "@upstash/redis": "^1.38.4",
     "@vercel/blob": "^2.3.1",
+    "@vercel/functions": "^4.0.4",
     "@vonage/client-sdk": "^2.11.4",
     "barcode-detector": "^3.1.1",
     "bcryptjs": "^3.0.3",

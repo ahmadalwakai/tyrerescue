@@ -9,6 +9,7 @@ import {
   type AssistantStep,
   RECEPTIONIST_STEPS, receptionistAgainNcco, receptionistGoodbyeNcco, receptionistReplyNcco, receptionistStartNcco,
   type ReceptionistStep,
+  liveStartNcco,
   DEPARTMENT_LABELS, MENU_WAIT_SECONDS, agentJoinNcco, alreadyTakenNcco, callIdFromConversationName, callOverNcco, callerWaitNcco, dialOutNcco,
   menuDepartment, menuNcco, mobileWhisperNcco, rejectedDialNcco, voicemailNcco, type Department, type Ncco,
 } from './ncco';
@@ -18,6 +19,7 @@ import {
   parseTranscript, receptionistSummary, renderTranscript, replyToCallerTurn, soFarNotes, soundsLikePriceOrTime,
   type KnownSoFar, type ReceptionistBrain, type ReceptionistReply, type ReceptionistTurn,
 } from './receptionist';
+import type { LiveRecord } from './live/session';
 import * as store from './store';
 import { isGoneLeg, isRejected, type VoiceApi } from './vonage-api';
 import type { VoipPusher } from './voip-push';
@@ -42,6 +44,11 @@ export interface FlowDeps {
   assistantLink?: AssistantLinkSender;
   /** The AI receptionist's replies (Claude); missing: the scripted virtual assistant answers instead. */
   receptionist?: ReceptionistBrain;
+  /**
+   * The live receptionist is set up (hearing, voice and Claude, live/session.ts):
+   * the caller talks with it over a WebSocket instead of turn by turn.
+   */
+  live?: boolean;
 }
 
 function wait(deps: FlowDeps, ms: number): Promise<void> {
@@ -541,9 +548,10 @@ async function moveToVoicemail(
 ): Promise<'voicemail' | 'assistant' | null> {
   const attempts = 3;
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
-    // The last try is plain voicemail: Vonage may be refusing the assistant's steps.
+    // The last try is plain voicemail: Vonage may be refusing the assistant's
+    // steps. The live receptionist is tried first only.
     const toAssistant = assistant && attempt < attempts;
-    const steps = toAssistant ? assistantOpeningNcco(deps, callId) : voicemailNcco(deps.config, callId);
+    const steps = toAssistant ? assistantOpeningNcco(deps, callId, attempt === 1) : voicemailNcco(deps.config, callId);
     try {
       await deps.api.transfer(callerLegUuid, steps);
       return toAssistant ? 'assistant' : 'voicemail';
@@ -616,10 +624,12 @@ async function wrapUpAfterHangUp(deps: FlowDeps, callId: string): Promise<(() =>
   for (let attempt = 0; attempt < 3 && state && state.status === 'assistant'; attempt += 1) {
     const transcript = state.transcript!;
     const known = knownSoFar(transcript);
+    // The live receptionist keeps the call from its greeting: gone before a word, no link.
+    const said = callerTurnCount(parseTranscript(transcript)) > 0;
     const closing: Closing = {
       words: '',
-      summary: known ? `Hung up mid-call. ${known.summary}` : hungUpSummary(transcript),
-      sendLink: known?.sendLink ?? true,
+      summary: !said ? 'Hung up before saying anything.' : known ? `Hung up mid-call. ${known.summary}` : hungUpSummary(transcript),
+      sendLink: said && (known?.sendLink ?? true),
       name: known?.name ?? null,
     };
     const final = renderTranscript(parseTranscript(transcript), { summary: closing.summary });
@@ -662,9 +672,72 @@ async function sendAssistantLink(
 // The AI receptionist (receptionist.ts): Claude talks with the caller nobody
 // could answer, then the location link is texted as with the virtual assistant.
 
-/** The first words when the assistant takes a call: the AI receptionist when Claude is set up. */
-function assistantOpeningNcco(deps: FlowDeps, callId: string): Ncco {
+/**
+ * The first words when the assistant takes a call: the live receptionist when
+ * it is set up (and `live` allows it), else the turn-based AI receptionist when
+ * Claude is, else the scripted assistant.
+ */
+function assistantOpeningNcco(deps: FlowDeps, callId: string, live = true): Ncco {
+  if (live && deps.live && deps.receptionist) return liveStartNcco(deps.config, callId);
   return deps.receptionist ? receptionistStartNcco(deps.config, callId) : assistantStartNcco(deps.config, callId);
+}
+
+// ---------------------------------------------------------------------------
+// The live receptionist (live/session.ts) talks over a WebSocket and keeps the
+// conversation on the call as the turn-based one does. When its socket fails
+// or closes, Vonage asks the connect's event URL (kind=live) what next.
+
+/** Socket statuses that mean it never opened. */
+const LIVE_NEVER_OPENED = new Set(['failed', 'unanswered', 'rejected', 'timeout', 'busy', 'cancelled']);
+
+/**
+ * The live receptionist's socket failed to open, or closed with the caller
+ * still on the line: carries on from what was kept. Null: nothing more (the
+ * call ends, or has moved on).
+ */
+export async function handleLiveEvent(deps: FlowDeps, query: Query, body: Body): Promise<Ncco | null> {
+  const status = str(body.status);
+  const callId = query.call;
+  if (!status || !callId) return null;
+  if (!LIVE_NEVER_OPENED.has(status) && status !== 'disconnected') return null;
+  const call = await store.findCall(callId);
+  if (!call || call.ended || call.direction !== 'inbound' || call.status !== 'voicemail') return null;
+  const state = await store.receptionistState(callId);
+  if (!state || state.ended) return null;
+  console.info('[phone] live receptionist socket', JSON.stringify({ status, kept: state.status ?? 'nothing' }));
+
+  // Never got going: the turn-based receptionist (or the scripted assistant) instead.
+  if (state.transcript === null && state.status === null) return assistantOpeningNcco(deps, callId, false);
+  // Wrapped up (the goodbye was said), or someone else's notes: the call ends.
+  if (state.status !== 'assistant' || !isReceptionistTranscript(state.transcript)) return null;
+  const transcript = state.transcript!;
+  const turns = parseTranscript(transcript);
+  if (callerTurnCount(turns) === 0) {
+    // Greeted, but never heard a word: a message after the tone.
+    const cleared = await store.clearReceptionistTranscript(callId, transcript);
+    return cleared ? voicemailNcco(deps.config, callId) : null;
+  }
+  // Cut off mid-conversation: goodbye with what is known, and the link.
+  return finishReceptionist(deps, callId, transcript, turns, fallbackClosing(turns, knownSoFar(transcript)));
+}
+
+/** Where the live receptionist keeps its conversation, and how its call is wrapped up. */
+export function liveRecord(deps: FlowDeps, callId: string): LiveRecord {
+  return {
+    write: (expected, next) => store.writeReceptionistTranscript(callId, expected, next),
+    clear: (expected) => store.clearReceptionistTranscript(callId, expected),
+    finish: async (expected, turns, closing) => {
+      const final = renderTranscript([...turns, { role: 'receptionist', text: closing.words }], { summary: closing.summary });
+      const finished = await store.finishReceptionistTranscript(callId, expected, final);
+      if (!finished) return false;
+      await receptionistOutcome(deps, callId, finished, closing)();
+      return true;
+    },
+    hungUp: async () => {
+      const task = await wrapUpAfterHangUp(deps, callId);
+      if (task) await task();
+    },
+  };
 }
 
 /** How long a repeat of a turn waits for the first copy's reply. */

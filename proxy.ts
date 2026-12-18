@@ -196,5 +196,6 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|.*\\.(?:png|jpg|jpeg|svg|webp|avif)$).*)'],
+  // The live phone receptionist's WebSocket is checked by its own route and must reach it untouched.
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|api/webhooks/vonage/live|.*\\.(?:png|jpg|jpeg|svg|webp|avif)$).*)'],
 };

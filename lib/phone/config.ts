@@ -185,6 +185,18 @@ export function webhookUrl(config: Pick<PhoneConfig, 'baseUrl' | 'signatureSecre
   return url.toString();
 }
 
+/** The path the live AI receptionist's audio WebSocket is served at. */
+export const LIVE_SOCKET_PATH = '/api/webhooks/vonage/live';
+
+/** Where Vonage opens the live AI receptionist's audio WebSocket for a call (signed like a webhook URL). */
+export function liveSocketUrl(config: Pick<PhoneConfig, 'baseUrl' | 'signatureSecret'>, callId: string): string {
+  const url = new URL(LIVE_SOCKET_PATH, config.baseUrl);
+  url.protocol = url.protocol === 'http:' ? 'ws:' : 'wss:';
+  url.searchParams.set('call', callId);
+  url.searchParams.set('sig', querySignature(config.signatureSecret, 'live', { call: callId }));
+  return url.toString();
+}
+
 /** True when the query carries none of our keys, or carries them exactly as we signed them. */
 export function isOurWebhookQuery(
   config: Pick<PhoneConfig, 'signatureSecret'>,
