@@ -184,8 +184,8 @@ function setup(options: {
   /** Wrapping up waits until released. */
   holdFinish?: boolean;
   lookups?: LiveLookups;
-  /** Abdullah, as set up by default: the slot ringing him gives (null: not placed), or throws. Undefined: nobody. */
-  team?: { slot?: string | null; ringThrows?: boolean };
+  /** Abdullah, as set up by default: the slot ringing him gives (null: not placed), or throws, or waits until let go. Undefined: nobody. */
+  team?: { slot?: string | null; ringThrows?: boolean; ringWaits?: boolean };
   /** The voice sends a little of these words, then waits until stopped. */
   voiceHangs?: (text: string) => boolean;
 } = {}) {
@@ -225,6 +225,8 @@ function setup(options: {
       checks: 0,
       state: 'ringing' as 'accepted' | 'ringing' | 'ended',
       stops: [] as string[],
+      /** Lets a ring that waits go on. */
+      ringDone: () => undefined as void,
     },
   };
   const speak: Speak = async function* (text, _previous, signal) {
@@ -286,6 +288,7 @@ function setup(options: {
       name: 'Abdullah',
       ring: async () => {
         t.team.rings += 1;
+        if (teamSetUp.ringWaits) await new Promise<void>((resolve) => { t.team.ringDone = resolve; });
         if (teamSetUp.ringThrows) throw new Error('Vonage down');
         return teamSetUp.slot === undefined ? 'team:1' : teamSetUp.slot;
       },
@@ -2104,6 +2107,27 @@ describe('a caller who wants a person: Abdullah is rung', () => {
     await s.hear('end', 'can I talk to a manager');
     expect(s.t.known.at(-1)).toMatchObject({ teamCall: 'off' });
     expect(notesSoFar(s.t.known.at(-1) ?? null)).toContain('Nobody from the team can be put through on this call');
+    // Even before Claude has written any notes.
+    expect(s.t.known[0]).toMatchObject({ unwritten: true, teamCall: 'off' });
+    expect(notesSoFar(s.t.known[0] ?? null)).toBe(`You have not called call_notes yet on this call.\nNobody from the team can be put through on this call: if they ask for a person, say you'll get someone from the team to ring them back, set call_back true, and leave put_through false.`);
+  });
+
+  it('with someone to ring, nothing about it before Claude has written notes', async () => {
+    const s = setup();
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'hello');
+    expect(s.t.known[0]).toBeNull();
+  });
+
+  it('gone on without him while the call to him was being placed: that call is ended', async () => {
+    const s = await asked({ team: { ringWaits: true } }, [says('No problem, bye now.', notes({ putThrough: true, endCall: true }))]);
+    await s.played();
+    await s.hear('end', 'actually forget it, bye');
+    expect(s.t.team.stops).toEqual([]);
+    s.t.team.ringDone();
+    await settle();
+    expect(s.t.team.stops).toEqual(['team:1']);
   });
 
   it('the hand-over stops whatever is being said', async () => {

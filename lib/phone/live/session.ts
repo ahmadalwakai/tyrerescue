@@ -35,6 +35,8 @@ export interface LiveNotes {
   hold?: boolean;
   /** The caller asked for a person, and was told the team is being rung for them. */
   putThrough?: boolean;
+  /** None written yet by Claude: carried only to tell it nobody can be rung. */
+  unwritten?: boolean;
   /** Where ringing the team has got to (off: nobody can be rung): the receptionist's own news for Claude, never from Claude. */
   teamCall?: 'ringing' | 'missed' | 'off';
 }
@@ -117,6 +119,11 @@ export interface LiveRecord {
   /** The caller hung up: wraps up from what was kept (the hang-up event may already have). */
   hungUp(): Promise<void>;
 }
+
+/** Before Claude has written any notes: shown only to tell it nobody can be put through. */
+const NO_NOTES: LiveNotes = {
+  sendLink: false, endCall: false, callBack: false, name: null, problem: null, tyreSize: null, location: null, unwritten: true,
+};
 
 /** Ringing the team (Abdullah) for a caller who wants a person (flow.ts). */
 export interface LiveTeam {
@@ -908,7 +915,7 @@ export class LiveCall {
    * (missed only once the caller has heard so), or that nobody can be rung.
    */
   private knownForClaude(): LiveNotes | null {
-    if (!this.notes) return null;
+    if (!this.notes) return this.deps.team ? null : { ...NO_NOTES, teamCall: 'off' };
     if (!this.deps.team) return { ...this.notes, teamCall: 'off' };
     if (!this.team) return this.notes;
     return { ...this.notes, teamCall: this.team.phase === 'missed' && this.team.told ? 'missed' : 'ringing' };
@@ -934,7 +941,11 @@ export class LiveCall {
       }
     }
     this.log('ringing the team', { placed: slot !== null });
-    if (this.closed || this.ending || this.team !== call) return;
+    if (this.closed || this.ending || this.team !== call) {
+      // Gone on without them while it was being placed: that call ends.
+      if (slot && team) team.stop(slot).catch((error: unknown) => this.log('ending the team call failed', error));
+      return;
+    }
     if (!slot) {
       this.teamMissed();
       return;

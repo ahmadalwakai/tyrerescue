@@ -302,6 +302,32 @@ export async function claimTeamCall(callId: string, slot: string, answeredBy: st
   return claimed.length === 1;
 }
 
+/**
+ * The team member a caller was just handed to hung up within this many seconds
+ * of it (or as it happened): the call is the receptionist's again, so it can
+ * tell the caller they'll be rung back. Only while its conversation is still
+ * being kept. The caller's leg, or null.
+ */
+export async function reopenAfterTeamDrop(callId: string, slot: string, withinSeconds: number): Promise<string | null> {
+  const [row] = await rows<{ caller_leg_uuid: string }>(sql`
+    UPDATE phone_calls SET status = 'voicemail', answered_by = NULL, answered_at = NULL, updated_at = clock_timestamp()
+    WHERE id = ${callId}::uuid AND direction = 'inbound' AND status = 'answered' AND ended_at IS NULL
+      AND answered_slot = ${slot} AND voicemail_transcript_status = 'assistant'
+      AND answered_at > clock_timestamp() - make_interval(secs => ${withinSeconds})
+    RETURNING caller_leg_uuid
+  `);
+  return row?.caller_leg_uuid ?? null;
+}
+
+/** How long the caller had been handed over when the call ended (or so far), in seconds; null if never. */
+export async function handedOverSeconds(callId: string): Promise<{ seconds: number; ended: boolean } | null> {
+  const [row] = await rows<{ seconds: number | string | null; ended: boolean }>(sql`
+    SELECT EXTRACT(EPOCH FROM (COALESCE(ended_at, clock_timestamp()) - answered_at)) AS seconds, ended_at IS NOT NULL AS ended
+    FROM phone_calls WHERE id = ${callId}::uuid AND answered_at IS NOT NULL
+  `);
+  return row && row.seconds !== null ? { seconds: Number(row.seconds), ended: row.ended } : null;
+}
+
 /** A call placed from the panel: the number picked up. */
 export async function markOutboundAnswered(callId: string): Promise<void> {
   await db.execute(sql`

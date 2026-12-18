@@ -328,13 +328,16 @@ the same moments go to a live conversation instead:
     second the receptionist tells the caller, keeps the conversation and closes
     its socket once the words have played. The event webhook then hands the
     call to him (`claimTeamCall`: answered, "Abdullah (put through by the AI
-    receptionist)", the summary without "Wants a call back" plus "Put through
-    to Abdullah", no link) and puts the caller in; the call starts, and is
-    recorded, as they join. If the receptionist failed first, the same happens.
-  - He has gone again before the caller reaches him: the caller hears he has
-    just dropped off and will ring them back (and the link if it's needed). If
-    the hand-over was saved just as he went, the caller is hung up a few seconds
-    later rather than left alone in the call.
+    receptionist)") and puts the caller in; the call starts, and is recorded,
+    as they join. If the receptionist failed first, the same happens. 12 s
+    later the conversation is kept: the summary without "Wants a call back"
+    plus "Put through to Abdullah", no link; or, if the caller hung up within
+    3 s of the hand-over, as a call back with the link if it's needed.
+  - He has gone again before the caller reaches him, or hangs up within 10 s
+    of it (also when the hand-over was saved just as he went): the caller hears
+    he has just dropped off and will ring them back (and gets the link if it's
+    needed), and the call is the receptionist's again, marked for a call back.
+    After that, his hanging up ends the caller's leg as for any answered call.
   - Not picked up (or a minute gone): the caller is told Abdullah will ring them
     back, and Claude is told not to try again once they've heard it (told
     over, before a word was out, it's said after their answer). A late pick-up

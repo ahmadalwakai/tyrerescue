@@ -967,6 +967,14 @@ describe('the live receptionist ringing Abdullah for a caller who wants a person
   const legUuid = (body: CreateCallBody) => `leg-${(body.to[0] as { number: string }).number}`;
   const teamInputQuery = (body: CreateCallBody) => inputQuery(body.ncco as Ncco)!;
   const socketClosed = (h: Harness, id: string) => handleLiveEvent(h.deps, { call: id, kind: 'live' }, { status: 'disconnected', uuid: 'socket-1' });
+  const PUT_THROUGH = "Good news, Abdullah has picked up. I'm putting you through now.";
+  /** The receptionist told the caller he picked up, and kept it (as it does before stepping aside). */
+  async function saidPuttingThrough(id: string, kept: string): Promise<string> {
+    const next = renderTranscript([...turns, { role: 'receptionist', text: PUT_THROUGH }], { soFar: KEPT_SO_FAR });
+    expect(await writeReceptionistTranscript(id, kept, next)).toBeTruthy();
+    return next;
+  }
+  const DROPPED = `I'm sorry, Abdullah has just dropped off the line, but Abdullah will ring you back as soon as possible. ${RECEPTIONIST_LINK_SENTENCE} Thanks for calling Tyre Rescue. Goodbye.`;
 
   it('rings Abdullah from our number with what the receptionist knows; 1, and the caller goes through when the receptionist steps aside', async () => {
     const h = harness([], { live: true, team: true });
@@ -1007,16 +1015,18 @@ describe('the live receptionist ringing Abdullah for a caller who wants a person
     // Still the receptionist's until it steps aside.
     expect((await callRow()).status).toBe('voicemail');
 
-    // The receptionist tells the caller and closes its socket: the call is his, the conversation kept, no link.
+    // The receptionist tells the caller and closes its socket: the call is his.
+    await saidPuttingThrough(id, kept);
     const through = await socketClosed(h, id);
     expect(through).toEqual([expect.objectContaining({ action: 'conversation', name: `tr-${id}`, startOnEnter: true, record: true })]);
+    expect(await callRow()).toMatchObject({ status: 'answered', answered_by: 'Abdullah (put through by the AI receptionist)', answered_slot: slot });
+    // Once it has settled, the conversation is kept as put through: no call back, no link.
+    await h.flush();
     const row = await callRow();
-    expect(row).toMatchObject({ status: 'answered', answered_by: 'Abdullah (put through by the AI receptionist)', answered_slot: slot });
     expect(row.voicemail_transcript_status).toBe('assistant-sent');
+    expect(String(row.voicemail_transcript)).toContain(PUT_THROUGH);
     expect(String(row.voicemail_transcript)).toContain('Summary: Name: Sam. Problem: Wants to talk about a refund. Location: Glasgow. Put through to Abdullah.');
     expect(String(row.voicemail_transcript)).not.toContain('Summary: Name: Sam. Problem: Wants to talk about a refund. Location: Glasgow. Wants a call back');
-    expect(kept).toBeTruthy();
-    await h.flush();
     expect(h.pushes.at(-1)).toMatchObject({ kind: 'phone_voicemail', body: 'Name: Sam. Problem: Wants to talk about a refund. Location: Glasgow. Put through to Abdullah.' });
     expect(h.links).toEqual([]);
     // Vonage repeating that event: through again, while he's there.
@@ -1096,24 +1106,25 @@ describe('the live receptionist ringing Abdullah for a caller who wants a person
     await handleInput(h.deps, teamInputQuery(leg(h)), pressed('1'));
     const through = await socketClosed(h, id);
     expect(through?.[0]).toMatchObject({ action: 'conversation', name: `tr-${id}`, startOnEnter: true });
+    await h.flush();
     const row = await callRow();
     expect(row).toMatchObject({ status: 'answered', answered_slot: slot, voicemail_transcript_status: 'assistant-sent' });
     expect(String(row.voicemail_transcript)).toContain('Put through to Abdullah.');
-    await h.flush();
     expect(h.links).toEqual([]);
   });
 
   it('pressed 1, then gone before the caller reached him: told he will ring back, and the call is marked for it', async () => {
     const h = harness([], { live: true, team: true });
-    const { id } = await liveCaller(h);
+    const { id, kept } = await liveCaller(h);
     const slot = (await ringTeam(h.deps, id))!;
     await handleInput(h.deps, teamInputQuery(leg(h)), pressed('1'));
+    await saidPuttingThrough(id, kept);
     await handleEvent(h.deps, query(leg(h).event_url[0]), { uuid: legUuid(leg(h)), status: 'completed' });
     // The receptionist looking: over, not taken.
     expect(await teamCallState(id, slot)).toBe('ended');
     // The socket closes: not a call with nobody in it.
     const next = await socketClosed(h, id);
-    expect(spoken(next!)).toBe(`I'm sorry, Abdullah has just dropped off the line, but Abdullah will ring you back as soon as possible. ${RECEPTIONIST_LINK_SENTENCE} Thanks for calling Tyre Rescue. Goodbye.`);
+    expect(spoken(next!)).toBe(DROPPED);
     const row = await callRow();
     expect(row.status).toBe('voicemail');
     expect(row.voicemail_transcript_status).toBe('assistant-sent');
@@ -1124,18 +1135,82 @@ describe('the live receptionist ringing Abdullah for a caller who wants a person
     expect(h.links).toHaveLength(1);
   });
 
-  it('handed over just as he went: the caller is not left alone in the call', async () => {
+  it('pressed 1 and gone before the receptionist saw it: a later goodbye is the usual one, not "dropped off"', async () => {
     const h = harness([], { live: true, team: true });
-    const { id } = await liveCaller(h);
+    const { id, kept } = await liveCaller(h);
+    await ringTeam(h.deps, id);
+    await handleInput(h.deps, teamInputQuery(leg(h)), pressed('1'));
+    await handleEvent(h.deps, query(leg(h).event_url[0]), { uuid: legUuid(leg(h)), status: 'completed' });
+    // The receptionist told them he couldn't come to the phone, and carried on.
+    const next = renderTranscript([...turns, { role: 'receptionist', text: "I'm sorry, Abdullah can't get to the phone just now. Is there anything else I can help with meanwhile?" }], { soFar: KEPT_SO_FAR });
+    expect(await writeReceptionistTranscript(id, kept, next)).toBeTruthy();
+    expect(spoken((await socketClosed(h, id))!)).toBe(RECEPTIONIST_FALLBACK_GOODBYE);
+  });
+
+  it('handed over just as he went: the caller is not left alone in the call, but told he will ring back', async () => {
+    const h = harness([], { live: true, team: true });
+    const { id, kept } = await liveCaller(h);
     const slot = (await ringTeam(h.deps, id))!;
     await handleInput(h.deps, teamInputQuery(leg(h)), pressed('1'));
+    await saidPuttingThrough(id, kept);
     // His leg ends while the call still looks like the receptionist's...
     await handleEvent(h.deps, query(leg(h).event_url[0]), { uuid: legUuid(leg(h)), status: 'completed' });
     // ...but the hand-over was saved at the same moment.
-    await pg.query("UPDATE phone_calls SET status = 'answered'");
+    await pg.query("UPDATE phone_calls SET status = 'answered', answered_at = now()");
     expect(await teamCallState(id, slot)).toBe('ended');
     await h.flush();
+    expect(h.hangups).toEqual([]);
+    expect(h.transfers.at(-1)).toEqual({ uuid: 'caller-1', ncco: [expect.objectContaining({ action: 'talk', text: DROPPED })] });
+    const row = await callRow();
+    expect(row.status).toBe('voicemail');
+    expect(String(row.voicemail_transcript)).toContain('Wants a call back.');
+    expect(h.links).toHaveLength(1);
+  });
+
+  it('he hangs up as the caller reaches him: they are told he will ring back, not cut off', async () => {
+    const h = harness([], { live: true, team: true });
+    const { id, kept } = await liveCaller(h);
+    await ringTeam(h.deps, id);
+    await handleInput(h.deps, teamInputQuery(leg(h)), pressed('1'));
+    await saidPuttingThrough(id, kept);
+    await socketClosed(h, id);
+    await handleEvent(h.deps, query(leg(h).event_url[0]), { uuid: legUuid(leg(h)), status: 'completed' });
+    expect(h.hangups).toEqual([]);
+    expect(h.transfers.at(-1)).toEqual({ uuid: 'caller-1', ncco: [expect.objectContaining({ action: 'talk', text: DROPPED })] });
+    expect(await callRow()).toMatchObject({ status: 'voicemail', answered_by: null, voicemail_transcript_status: 'assistant-sent' });
+    await h.flush();
+    // Kept as a call back (with the link), never as put through.
+    expect(String((await callRow()).voicemail_transcript)).toContain('Summary: Name: Sam. Problem: Wants to talk about a refund. Location: Glasgow. Wants a call back.');
+    expect(String((await callRow()).voicemail_transcript)).not.toContain('Put through to Abdullah');
+    expect(h.links).toHaveLength(1);
+  });
+
+  it('he hangs up after they have talked: the caller too, as usual', async () => {
+    const h = harness([], { live: true, team: true });
+    const { id, kept } = await liveCaller(h);
+    await ringTeam(h.deps, id);
+    await handleInput(h.deps, teamInputQuery(leg(h)), pressed('1'));
+    await saidPuttingThrough(id, kept);
+    await socketClosed(h, id);
+    await pg.query("UPDATE phone_calls SET answered_at = now() - interval '30 seconds'");
+    await handleEvent(h.deps, query(leg(h).event_url[0]), { uuid: legUuid(leg(h)), status: 'completed' });
     expect(h.hangups).toContain('caller-1');
+    expect(h.transfers).toEqual([]);
+    expect((await callRow()).status).toBe('answered');
+  });
+
+  it('the caller hangs up as they are put through: kept for a call back, with the link', async () => {
+    const h = harness([], { live: true, team: true });
+    const { id, kept } = await liveCaller(h);
+    await ringTeam(h.deps, id);
+    await handleInput(h.deps, teamInputQuery(leg(h)), pressed('1'));
+    await saidPuttingThrough(id, kept);
+    await socketClosed(h, id);
+    await handleEvent(h.deps, {}, { uuid: 'caller-1', status: 'completed', from: MOBILE });
+    await h.flush();
+    const row = await callRow();
+    expect(String(row.voicemail_transcript)).toContain('Wants a call back. Hung up as they were put through to Abdullah.');
+    expect(h.links).toHaveLength(1);
   });
 
   it('the receptionist going on without him ends the call to him', async () => {

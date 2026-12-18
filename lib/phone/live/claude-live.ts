@@ -164,7 +164,7 @@ export async function runLookup(lookups: BrainLookups | undefined, name: LookupN
 
 /** The notes Claude gave last, as it gives them, so it can tell whether anything has changed. */
 export function notesSoFar(known: LiveNotes | null): string {
-  if (!known) return 'You have not called call_notes yet on this call.';
+  if (!known || known.unwritten) return `You have not called call_notes yet on this call.${teamCallNews(known?.teamCall)}`;
   const notes = `Your call notes so far: ${JSON.stringify({
     // Never true while the call goes on: so a goodbye is always a change, and comes with the notes.
     end_call: false,

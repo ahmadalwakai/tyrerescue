@@ -273,6 +273,12 @@ const QUICK_DROP_SECONDS = 8;
  * at again this much later, in case it was handed over just as they went.
  */
 const TEAM_DROP_RECHECK_MS = 4_000;
+/** The team member hangs up this soon after the caller reached them: the caller hears they'll be rung back. */
+const TEAM_QUICK_DROP_SECONDS = 10;
+/** The conversation is kept as put through once the hand-over has had this long to settle. */
+const TEAM_SETTLE_MS = 12_000;
+/** A caller who hangs up within this of being handed over never really got to talk: they're rung back. */
+const TEAM_MIN_TALK_SECONDS = 3;
 
 /** An admin pressed Answer: holds voicemail off while their iPhone joins. False once the call is not ringing. */
 export async function appAnswering(callId: string, userId: string): Promise<boolean> {
@@ -517,14 +523,16 @@ async function legEvent(
         ? await store.reopenForVoicemail(leg.callId, QUICK_DROP_SECONDS)
         : null;
       if (voicemail) await startVoicemail(deps, leg.callId, voicemail);
+      // The team member the receptionist put them through to, gone at once: they'll ring back.
+      else if (isTeamSlot(leg.slot, result.answeredSlot) && (await teamDroppedAtJoin(deps, leg.callId, leg.slot))) return;
       // The last of ours has hung up: end the customer's leg as well.
       else await hangUpCaller(deps, leg.callId);
-    } else if (result.callStatus === 'voicemail' && result.answeredSlot === leg.slot && leg.slot.startsWith(store.TEAM_SLOT_PREFIX)) {
+    } else if (result.callStatus === 'voicemail' && isTeamSlot(leg.slot, result.answeredSlot)) {
       // The team member who pressed 1 has gone before the call was handed to them, or
       // just as it was: if it was handed over all the same, the caller isn't left alone in it.
       deps.defer(async () => {
         await wait(deps, TEAM_DROP_RECHECK_MS);
-        await endIfAlone(deps, leg.callId);
+        if (!(await teamDroppedAtJoin(deps, leg.callId, leg.slot))) await endIfAlone(deps, leg.callId);
       });
     }
     return;
@@ -739,8 +747,8 @@ export async function handleLiveEvent(deps: FlowDeps, query: Query, body: Body):
     return cleared ? voicemailNcco(deps.config, callId) : null;
   }
   const known = knownSoFar(transcript);
-  // The team member they were going through to has gone again: they'll ring back.
-  if (call.answeredSlot?.startsWith(store.TEAM_SLOT_PREFIX)) {
+  // The team member they were being put through to has gone again: they'll ring back.
+  if (call.answeredSlot?.startsWith(store.TEAM_SLOT_PREFIX) && /putting you through/i.test(lastReceptionistWords(turns) ?? '')) {
     return finishReceptionist(deps, callId, transcript, turns, teamDroppedClosing(deps, turns, known));
   }
   // Cut off mid-conversation: goodbye with what is known, and the link.
@@ -838,24 +846,70 @@ async function joinTeam(deps: FlowDeps, call: store.CallRef): Promise<Ncco | nul
   const state = await store.receptionistState(call.id);
   if (state?.status !== 'assistant' || !isReceptionistTranscript(state.transcript)) return null;
   if (!(await store.claimTeamCall(call.id, slot, teamAnswerer(deps)))) return null;
-  const name = deps.config.team?.name ?? 'the team';
-  const summary = `${withoutCallBack(knownSoFar(state.transcript)?.summary ?? 'No details given.')} Put through to ${name}.`;
-  const finished = await store.finishReceptionistTranscript(call.id, state.transcript!, renderTranscript(parseTranscript(state.transcript), { summary }))
-    .catch((error: unknown) => {
-      logFailure('keeping the receptionist conversation', error);
-      return null;
-    });
-  if (finished) {
-    deps.defer(async () => {
-      await deps.push({
-        kind: 'phone_voicemail',
-        title: `AI receptionist: ${callerLabel(finished.from)}`,
-        body: summary,
-        data: { callId: call.id },
-      });
-    });
-  }
+  deps.defer(async () => {
+    await wait(deps, TEAM_SETTLE_MS);
+    await keepHandOver(deps, call.id);
+  });
   return teamCallerJoinNcco(deps.config, call.id);
+}
+
+const isTeamSlot = (slot: string, answeredSlot: string | null): boolean => slot.startsWith(store.TEAM_SLOT_PREFIX) && answeredSlot === slot;
+
+/**
+ * Once the hand-over has settled, the conversation is kept: put through (no
+ * link), or, if the caller hung up as it happened, marked for a call back with
+ * the link if it's needed. Not if the caller was already told the team member
+ * dropped off (kept then).
+ */
+async function keepHandOver(deps: FlowDeps, callId: string): Promise<void> {
+  const state = await store.receptionistState(callId);
+  if (state?.status !== 'assistant' || !isReceptionistTranscript(state.transcript)) return;
+  const call = await store.findCall(callId);
+  if (!call || (call.status !== 'answered' && call.status !== 'completed')) return;
+  const talked = await store.handedOverSeconds(callId);
+  const transcript = state.transcript!;
+  const turns = parseTranscript(transcript);
+  const known = knownSoFar(transcript);
+  const name = deps.config.team?.name ?? 'the team';
+  if (talked?.ended && talked.seconds < TEAM_MIN_TALK_SECONDS) {
+    const base = teamDroppedClosing(deps, turns, known);
+    const closing = { ...base, summary: `${base.summary} Hung up as they were put through to ${name}.` };
+    const finished = await store.finishReceptionistTranscript(callId, transcript, renderTranscript(turns, { summary: closing.summary }));
+    if (finished) await receptionistOutcome(deps, callId, finished, closing)();
+    return;
+  }
+  const summary = `${withoutCallBack(known?.summary ?? 'No details given.')} Put through to ${name}.`;
+  const finished = await store.finishReceptionistTranscript(callId, transcript, renderTranscript(turns, { summary }));
+  if (!finished) return;
+  await deps.push({
+    kind: 'phone_voicemail',
+    title: `AI receptionist: ${callerLabel(finished.from)}`,
+    body: summary,
+    data: { callId },
+  });
+}
+
+/**
+ * The team member hung up as (or just after) the caller reached them: the call
+ * is the receptionist's again, and the caller hears they'll be rung back (and
+ * gets the link if it's needed). False if it's not that.
+ */
+async function teamDroppedAtJoin(deps: FlowDeps, callId: string, slot: string): Promise<boolean> {
+  if (await store.hasOpenAgentLegs(callId)) return false;
+  const state = await store.receptionistState(callId);
+  if (state?.status !== 'assistant' || !isReceptionistTranscript(state.transcript)) return false;
+  const callerLeg = await store.reopenAfterTeamDrop(callId, slot, TEAM_QUICK_DROP_SECONDS);
+  if (!callerLeg) return false;
+  const transcript = state.transcript!;
+  const turns = parseTranscript(transcript);
+  const goodbye = await finishReceptionist(deps, callId, transcript, turns, teamDroppedClosing(deps, turns, knownSoFar(transcript)));
+  try {
+    await deps.api.transfer(callerLeg, goodbye);
+  } catch (error) {
+    logFailure('telling the caller the team member dropped off', error);
+    await hangUpCaller(deps, callId);
+  }
+  return true;
 }
 
 /** A summary without "Wants a call back.": they're being put through instead. */
