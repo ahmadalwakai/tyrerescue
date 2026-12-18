@@ -313,7 +313,9 @@ the same moments go to a live conversation instead:
   voicemail; cut off mid-conversation gives a goodbye in Vonage's voice and the
   link. A goodbye the live voice said ends the call. If Vonage will not take
   the socket step at all, the next try is the turn-based receptionist.
-- A caller who asks for a person: Claude says it is trying Abdullah and sets
+- A caller who asks for a person: Claude first asks their name and what it's
+  about, once, in one question (not if it has them already, they'd rather not
+  say, or it's urgent), then says it is trying Abdullah and sets
   `put_through` in its notes. The receptionist rings Abdullah from our number
   (`PHONE_TEAM_NUMBER`, default 07423 262955; a caller on that number is never
   rung back to itself). He hears who it is, from the receptionist's notes (name,

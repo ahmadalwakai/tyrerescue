@@ -2149,6 +2149,12 @@ describe('a caller who wants a person: Abdullah is rung', () => {
     expect(s.hasTimer(LIVE_TEAM_POLL_MS)).toBe(false);
   });
 
+  it('is told to ask their name and what it is about first, once, before trying Abdullah', () => {
+    expect(LIVE_SYSTEM_PROMPT).toContain("Can I take your name and what it's about, so Abdullah knows?");
+    expect(LIVE_SYSTEM_PROMPT).toContain("Ask once: leave put_through false until they've answered.");
+    expect(LIVE_SYSTEM_PROMPT).toContain("or they'd rather not say, or it's urgent, or you already had them");
+  });
+
   it('never rings without being asked, nor for a goodbye', async () => {
     const s = setup({ team: {}, brains: [says('Bye now.', notes({ putThrough: true, endCall: true }))] });
     await s.connect();
