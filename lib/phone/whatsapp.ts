@@ -18,6 +18,10 @@ export type WhatsAppStatus = 'received' | 'submitted' | 'delivered' | 'read' | '
 /** WhatsApp's customer care window: free replies until this long after the customer last wrote. */
 export const REPLY_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const MAX_TEXT_LENGTH = 4096;
+/** What we keep of a customer's text: WhatsApp allows long ones; this is far past any real message. */
+const MAX_INBOUND_TEXT = 20_000;
+/** The biggest photo, voice note or file we copy from Vonage (it deletes them after 48 hours). */
+export const MAX_MEDIA_BYTES = 8 * 1024 * 1024;
 const THREAD_LIMIT = 100;
 const CONVERSATION_LIMIT = 50;
 
@@ -49,10 +53,12 @@ function obj(value: unknown): Json | null {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Json) : null;
 }
 
+/** Trimmed, and cut to at most max whole characters (never half an emoji). */
 function str(value: unknown, max = 4096): string | null {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();
-  return trimmed ? trimmed.slice(0, max) : null;
+  if (!trimmed) return null;
+  return trimmed.length <= max ? trimmed : [...trimmed].slice(0, max).join('');
 }
 
 function num(value: unknown): number | null {
@@ -96,7 +102,7 @@ export function parseInbound(body: Json): InboundWhatsApp | null {
   };
   switch (type) {
     case 'text':
-      return { ...base, kind: 'text', body: str(body.text) };
+      return { ...base, kind: 'text', body: str(body.text, MAX_INBOUND_TEXT) };
     case 'image':
     case 'sticker': {
       const part = media(body, type);
@@ -161,8 +167,8 @@ async function rows<T = Row>(query: ReturnType<typeof sql>): Promise<T[]> {
   return result.rows as T[];
 }
 
-/** Keeps a customer's message. False when we already had it (Vonage sent it again). */
-export async function saveInbound(message: InboundWhatsApp): Promise<boolean> {
+/** Keeps a customer's message. Its id, or null when we already had it (Vonage sent it again). */
+export async function saveInbound(message: InboundWhatsApp): Promise<string | null> {
   const inserted = await rows<{ id: string }>(sql`
     INSERT INTO whatsapp_messages (
       message_uuid, direction, contact_number, contact_name, kind, vonage_type, body, media_url,
@@ -175,7 +181,81 @@ export async function saveInbound(message: InboundWhatsApp): Promise<boolean> {
     ON CONFLICT (message_uuid) DO NOTHING
     RETURNING id
   `);
-  return inserted.length > 0;
+  return inserted[0] ? String(inserted[0].id) : null;
+}
+
+/** Reads a download whole, or null once it passes max bytes (the rest is not fetched). */
+async function readCapped(file: Response, max: number): Promise<Uint8Array | null> {
+  const length = Number(file.headers.get('content-length'));
+  if (Number.isFinite(length) && length > max) {
+    await file.body?.cancel().catch(() => undefined);
+    return null;
+  }
+  if (!file.body) return new Uint8Array(await file.arrayBuffer());
+  const reader = file.body.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > max) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    parts.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const part of parts) {
+    bytes.set(part, at);
+    at += part.length;
+  }
+  return bytes;
+}
+
+function contentTypeOf(file: Response): string {
+  const type = (file.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
+  return /^[a-z]+\/[a-z0-9.+-]+$/.test(type) ? type.slice(0, 120) : 'application/octet-stream';
+}
+
+/**
+ * Copies a customer's photo, voice note or file from Vonage, which deletes it
+ * after 48 hours. Best effort: if it fails, it is fetched from Vonage when
+ * someone opens it (and copied then) until Vonage has deleted it.
+ */
+export async function copyMedia(fetchFile: (url: string) => Promise<Response>, messageId: string, url: string): Promise<{ contentType: string; bytes: Uint8Array } | null> {
+  const file = await fetchFile(url);
+  const bytes = await readCapped(file, MAX_MEDIA_BYTES);
+  if (!bytes) return null;
+  const contentType = contentTypeOf(file);
+  await db.execute(sql`
+    INSERT INTO whatsapp_media (message_id, content_type, size_bytes, bytes)
+    VALUES (${messageId}::uuid, ${contentType}, ${bytes.length}, decode(${Buffer.from(bytes).toString('base64')}, 'base64'))
+    ON CONFLICT (message_id) DO NOTHING
+  `);
+  return { contentType, bytes };
+}
+
+/** A copied file, if we have it. */
+export async function savedMedia(messageId: string): Promise<{ contentType: string; bytes: Uint8Array } | null> {
+  if (!isMessageId(messageId)) return null;
+  const [row] = await rows<{ content_type: string; data: string }>(sql`
+    SELECT content_type, encode(bytes, 'base64') AS data FROM whatsapp_media WHERE message_id = ${messageId}::uuid
+  `);
+  return row ? { contentType: row.content_type, bytes: new Uint8Array(Buffer.from(row.data.replace(/\s+/g, ''), 'base64')) } : null;
+}
+
+/**
+ * What the app may be shown as what. A customer chooses a file's type, and an
+ * admin's browser could open it on our site, so only photos (not SVG, which can
+ * carry script), audio, video and PDF keep theirs; anything else is a download.
+ */
+export function servedType(contentType: string): { type: string; download: boolean } {
+  const type = contentType.toLowerCase();
+  if (/^image\/(jpeg|png|gif|webp|heic|heif)$/.test(type)) return { type, download: false };
+  if (/^(audio|video)\/[a-z0-9.+-]+$/.test(type) || type === 'application/pdf') return { type, download: false };
+  return { type: 'application/octet-stream', download: true };
 }
 
 /**
@@ -321,15 +401,17 @@ async function lastInbound(contact: string): Promise<{ at: string | null; name: 
 
 /** One customer's messages, oldest first, and marks what they sent as read. */
 export async function openThread(contact: string, now = Date.now()) {
+  // Marked first, then read: a message that comes in between is shown, and stays
+  // unread until the next look, rather than marked read without being shown.
+  await db.execute(sql`
+    UPDATE whatsapp_messages SET read_at = clock_timestamp()
+    WHERE contact_number = ${contact} AND direction = 'inbound' AND read_at IS NULL
+  `);
   const found = await rows(sql`
     SELECT ${MESSAGE_COLUMNS} FROM whatsapp_messages
     WHERE contact_number = ${contact}
     ORDER BY sent_at DESC, created_at DESC
     LIMIT ${THREAD_LIMIT}
-  `);
-  await db.execute(sql`
-    UPDATE whatsapp_messages SET read_at = clock_timestamp()
-    WHERE contact_number = ${contact} AND direction = 'inbound' AND read_at IS NULL
   `);
   const last = await lastInbound(contact);
   return { contact, name: last.name, ...replyWindow(last.at, now), messages: found.reverse().map(view) };
@@ -406,24 +488,36 @@ export async function sendReply(
     RETURNING ${MESSAGE_COLUMNS}
   `);
   const id = String(saved.id);
+  let uuid: string;
   try {
-    const uuid = await api.sendText({ to: contact, from: config.number, text, clientRef: id });
-    // An update from Vonage may have saved the id already, through client_ref.
-    await db.execute(sql`UPDATE whatsapp_messages SET message_uuid = COALESCE(message_uuid, ${uuid}) WHERE id = ${id}::uuid`);
-    return { ok: true, message: view(saved) };
+    uuid = await api.sendText({ to: contact, from: config.number, text, clientRef: id });
   } catch (error) {
-    const refused = error instanceof MessagesApiError && error.status >= 400 && error.status < 500;
-    const reason = refused
-      ? `WhatsApp did not take it${error.detail ? `: ${error.detail}` : '.'}`
-      : 'Vonage did not confirm it was sent. It may not have gone.';
+    const status = error instanceof MessagesApiError ? error.status : 0;
+    // Turned down for sure (nothing went), or no clear answer (it may have gone).
+    const refused = status >= 400 && status < 500 && status !== 429;
+    const reason = status === 401 || status === 403
+      ? 'Vonage turned down our settings, so it did not go. Tell Ahmad.'
+      : status === 429
+        ? 'Too many messages at once. It may not have gone: wait a minute and look again.'
+        : refused
+          ? `WhatsApp did not take it${error instanceof MessagesApiError && error.detail ? `: ${error.detail}` : '.'}`
+          : 'Vonage did not confirm it was sent. It may not have gone.';
     // Only while Vonage has said nothing about it: an update that did come wins.
     await db.execute(sql`
       UPDATE whatsapp_messages SET status = ${refused ? 'rejected' : 'undeliverable'}, error = ${reason}, status_at = clock_timestamp()
       WHERE id = ${id}::uuid AND message_uuid IS NULL
     `);
-    console.error('[whatsapp] send failed', error instanceof MessagesApiError ? error.status : 'no answer');
+    console.error('[whatsapp] send failed', status || 'no answer');
     return { ok: false, status: 502, error: reason };
   }
+  // It went. Saving Vonage's id can fail without harm: its first update finds the
+  // message by our row id (client_ref) and saves it then.
+  try {
+    await db.execute(sql`UPDATE whatsapp_messages SET message_uuid = COALESCE(message_uuid, ${uuid}) WHERE id = ${id}::uuid`);
+  } catch (error) {
+    console.error('[whatsapp] could not save the sent message id', error instanceof Error ? error.message : 'unknown error');
+  }
+  return { ok: true, message: view(saved) };
 }
 
 /** Who wrote, for a push: their WhatsApp name, else their number. */

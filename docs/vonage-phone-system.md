@@ -410,8 +410,12 @@ passes each one to our website, and staff read and answer them in Assisted Chat.
   again after any error, so a second copy is ignored) and push "WhatsApp from <name>" to
   the staff iPhones (`whatsapp_message`, with the customer's number).
 - Text, photos (and stickers), voice notes, videos, files, locations, button replies and
-  reactions are kept. Photos and files come from Vonage through
-  `/api/mobile/admin/phone/whatsapp/media/<id>` (only Vonage hosts, with our application JWT).
+  reactions are kept. Vonage deletes a customer's photo or file after 48 hours, so it is
+  copied into `whatsapp_media` as it comes in (up to 8 MB; failing that, on first look).
+  The app gets it through `/api/mobile/admin/phone/whatsapp/media/<id>`, in byte ranges,
+  only as a photo (not SVG), audio, video or PDF; anything else is a download with a
+  sandbox CSP, so a customer's file cannot run on our site. Only Vonage hosts are fetched.
+- A message to another number on the same application is ignored.
 - Staff reply from the app (`POST /api/mobile/admin/phone/whatsapp/<number>`): saved
   first, then sent from our number with our row id as `client_ref`. WhatsApp only takes a
   free message within 24 hours of the customer's last one; outside that we refuse (409)
@@ -433,7 +437,7 @@ is linked to the application (Messaging → External accounts → Link to an app
 | `scripts/vonage-phone-app.sql` | Table `phone_app_devices`, leg kind `app` (additive, repeatable) |
 | `scripts/vonage-phone-menu.sql` | Columns `phone_calls.department` and `rang_at` for the menu (additive, repeatable) |
 | `scripts/vonage-phone-recording.sql` | Columns `phone_calls.call_recording_url`, `_seconds`, `_at` for call recordings (additive, repeatable) |
-| `scripts/vonage-whatsapp.sql` | Table `whatsapp_messages` (additive, repeatable) |
+| `scripts/vonage-whatsapp.sql` | Tables `whatsapp_messages`, `whatsapp_media` (additive, repeatable) |
 | `lib/phone/whatsapp.ts`, `lib/phone/whatsapp-webhook.ts`, `app/api/webhooks/vonage/messages/[hook]` | WhatsApp: reading Vonage's webhooks, keeping messages, sending replies |
 | `app/api/mobile/admin/phone/whatsapp/*` | The app's WhatsApp API: inbox, a customer's messages and replies, photos and files |
 | `public/phone/recording-notice.json` | What a customer we call hears when they answer (the connect's `onAnswer`) |

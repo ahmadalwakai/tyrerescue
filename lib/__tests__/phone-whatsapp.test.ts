@@ -52,7 +52,9 @@ const { privateKey } = generateKeyPairSync('rsa', {
 let pg: PGlite;
 /** What the fake Vonage was sent, and how it answers the next send. */
 const sent: Array<{ url: string; body: Record<string, unknown>; auth: string | null }> = [];
-const vonage = { answer: 'ok' as 'ok' | 'refuse' | 'down' | 'down-after-update', fileStatus: 200 };
+const vonage = { answer: 'ok' as 'ok' | 'refuse' | 'down' | 'down-after-update' | 'busy', fileStatus: 200 };
+/** Makes the next database query that matches fail, once. */
+const dbFault = { match: null as null | RegExp };
 
 async function signed(hook: string, body: unknown, secret = SECRET) {
   const raw = JSON.stringify(body);
@@ -96,7 +98,13 @@ async function messages() {
 beforeAll(async () => {
   pg = new PGlite();
   const database = drizzle(pg);
-  state.execute = (q) => database.execute(q as Parameters<typeof database.execute>[0]);
+  state.execute = (q) => {
+    if (dbFault.match && dbFault.match.test(JSON.stringify(q))) {
+      dbFault.match = null;
+      return Promise.reject(new Error('connection lost'));
+    }
+    return database.execute(q as Parameters<typeof database.execute>[0]);
+  };
   const migration = readFileSync(resolve('scripts/vonage-whatsapp.sql'), 'utf8');
   // Must be safely repeatable.
   await pg.exec(migration);
@@ -109,9 +117,10 @@ beforeAll(async () => {
     const url = String(input);
     const headers = new Headers(init?.headers);
     if (url.includes('/v3/media/')) {
-      return vonage.fileStatus === 200
-        ? new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'Content-Type': 'image/jpeg', 'Content-Length': '3' } })
-        : new Response(null, { status: vonage.fileStatus });
+      if (vonage.fileStatus !== 200) return new Response(null, { status: vonage.fileStatus });
+      if (url.endsWith('/page')) return new Response('<script>alert(1)</script>', { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+      if (url.endsWith('/huge')) return new Response(new Uint8Array(4), { status: 200, headers: { 'Content-Type': 'video/mp4', 'Content-Length': String(9 * 1024 * 1024) } });
+      return new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'Content-Type': 'image/jpeg', 'Content-Length': '3' } });
     }
     sent.push({ url, body: JSON.parse(String(init?.body)), auth: headers.get('authorization') });
     if (vonage.answer === 'down') throw new TypeError('fetch failed');
@@ -121,6 +130,7 @@ beforeAll(async () => {
       await pg.query(`UPDATE whatsapp_messages SET message_uuid = 'early-1', status = 'delivered' WHERE id = $1`, [ref]);
       throw new TypeError('fetch failed');
     }
+    if (vonage.answer === 'busy') return new Response(JSON.stringify({ title: 'Too Many Requests' }), { status: 429 });
     if (vonage.answer === 'refuse') {
       return new Response(JSON.stringify({ title: 'Invalid params', detail: 'The value of the to parameter is invalid.' }), { status: 422 });
     }
@@ -135,7 +145,8 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await pg.exec('DELETE FROM whatsapp_messages;');
+  await pg.exec('DELETE FROM whatsapp_media; DELETE FROM whatsapp_messages;');
+  dbFault.match = null;
   state.pushes.length = 0;
   state.signedIn = true;
   sent.length = 0;
@@ -159,6 +170,12 @@ describe('reading what Vonage sends', () => {
     expect(parseInbound(inbound({ message_type: 'reaction', reaction: { action: 'react', emoji: '👍' } }))).toMatchObject({ kind: 'other', body: 'Reacted 👍' });
     expect(parseInbound(inbound({ message_type: 'reply', reply: { id: 'b1', title: 'Yes please' } }))).toMatchObject({ kind: 'text', body: 'Yes please' });
     expect(parseInbound(inbound({ message_type: 'order' }))).toMatchObject({ kind: 'other', body: null });
+  });
+
+  it('keeps a long text whole to the last character, never half an emoji', () => {
+    const long = parseInbound(inbound({ text: '😀'.repeat(20_005) }));
+    expect([...long!.body!]).toHaveLength(20_000);
+    expect(long!.body!.endsWith('😀')).toBe(true);
   });
 
   it('ignores what is not a WhatsApp message from a real number', () => {
@@ -215,9 +232,17 @@ describe('the webhook', () => {
     expect(state.pushes).toHaveLength(0);
   });
 
-  it('takes, and ignores, messages on other channels', async () => {
+  it('takes, and ignores, messages on other channels or to another number', async () => {
     expect((await hook('inbound', inbound({ channel: 'sms' }))).status).toBe(200);
+    expect((await hook('inbound', inbound({ to: '447700900999' }))).status).toBe(200);
     expect(await messages()).toHaveLength(0);
+    expect(state.pushes).toHaveLength(0);
+  });
+
+  it('copies a photo as it comes in, as Vonage deletes it after 48 hours', async () => {
+    await hook('inbound', inbound({ message_type: 'image', image: { url: 'https://api-eu.nexmo.com/v3/media/abc' } }));
+    const copied = await pg.query<{ content_type: string; size_bytes: number }>('SELECT content_type, size_bytes FROM whatsapp_media');
+    expect(copied.rows).toEqual([{ content_type: 'image/jpeg', size_bytes: 3 }]);
   });
 
   it('asks Vonage to send it again when the database is down', async () => {
@@ -272,6 +297,24 @@ describe('replying from the app', () => {
     expect(response.status).toBe(502);
     expect((await response.json()).error).toBe('WhatsApp did not take it: The value of the to parameter is invalid.');
     expect((await messages()).find((row) => row.direction === 'outbound')).toMatchObject({ body: 'Hi', status: 'rejected' });
+  });
+
+  it('says it went when it went, even if saving Vonage\'s id fails', async () => {
+    await hook('inbound', inbound());
+    dbFault.match = /COALESCE\(message_uuid, /;
+    const response = await reply('Hi');
+    expect(response.status).toBe(200);
+    expect((await response.json()).message).toMatchObject({ status: 'submitted' });
+    expect((await messages()).find((row) => row.direction === 'outbound')).toMatchObject({ status: 'submitted', message_uuid: null });
+  });
+
+  it('does not blame WhatsApp when Vonage is busy', async () => {
+    await hook('inbound', inbound());
+    vonage.answer = 'busy';
+    const response = await reply('Hi');
+    expect(response.status).toBe(502);
+    expect((await response.json()).error).toMatch(/Too many messages at once/);
+    expect((await messages()).find((row) => row.direction === 'outbound')).toMatchObject({ status: 'undeliverable' });
   });
 
   it('says it may not have gone when Vonage does not answer, and lets Vonage correct that', async () => {
@@ -342,17 +385,53 @@ describe('the inbox', () => {
     expect(place.messages[0]).toMatchObject({ kind: 'location', location: { lat: 55.8, lng: -4.3, name: null, address: null }, mediaPath: null });
   });
 
-  it('passes on a photo a customer sent, and only from Vonage', async () => {
+  it('shows a photo from our copy after Vonage has deleted it, and only fetches from Vonage', async () => {
     await hook('inbound', inbound({ message_type: 'image', image: { url: 'https://api-eu.nexmo.com/v3/media/abc' } }));
     await hook('inbound', inbound({ message_type: 'image', image: { url: 'https://evil.example.com/steal' } }));
     const [good, bad] = await messages();
+    vonage.fileStatus = 404;
     const photo = await MEDIA(app(`/api/mobile/admin/phone/whatsapp/media/${good.id}`), params({ id: String(good.id) }));
     expect(photo.status).toBe(200);
     expect(photo.headers.get('content-type')).toBe('image/jpeg');
+    expect(photo.headers.get('content-security-policy')).toBe("sandbox; default-src 'none'");
     expect(new Uint8Array(await photo.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
     expect((await MEDIA(app('/x'), params({ id: String(bad.id) }))).status).toBe(502);
     expect((await MEDIA(app('/x'), params({ id: 'not-an-id' }))).status).toBe(404);
-    vonage.fileStatus = 404;
-    expect((await MEDIA(app('/x'), params({ id: String(good.id) }))).status).toBe(502);
+  });
+
+  it('copies on first look a file that could not be copied when it came in', async () => {
+    vonage.fileStatus = 500;
+    await hook('inbound', inbound({ message_type: 'audio', audio: { url: 'https://api-eu.nexmo.com/v3/media/v' } }));
+    expect((await pg.query('SELECT 1 FROM whatsapp_media')).rows).toHaveLength(0);
+    vonage.fileStatus = 200;
+    const [note] = await messages();
+    expect((await MEDIA(app('/x'), params({ id: String(note.id) }))).status).toBe(200);
+    expect((await pg.query('SELECT 1 FROM whatsapp_media')).rows).toHaveLength(1);
+  });
+
+  it('serves the byte ranges a player asks for', async () => {
+    await hook('inbound', inbound({ message_type: 'image', image: { url: 'https://api-eu.nexmo.com/v3/media/abc' } }));
+    const [photo] = await messages();
+    const part = await MEDIA(app('/x', { headers: { Range: 'bytes=0-1' } }), params({ id: String(photo.id) }));
+    expect(part.status).toBe(206);
+    expect(part.headers.get('content-range')).toBe('bytes 0-1/3');
+    expect(new Uint8Array(await part.arrayBuffer())).toEqual(new Uint8Array([1, 2]));
+  });
+
+  it('never serves a customer\'s file as a page that could run on our site', async () => {
+    await hook('inbound', inbound({ message_type: 'file', file: { url: 'https://api-eu.nexmo.com/v3/media/page', name: 'invoice.html' } }));
+    const [file] = await messages();
+    const response = await MEDIA(app('/x'), params({ id: String(file.id) }));
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('application/octet-stream');
+    expect(response.headers.get('content-disposition')).toBe('attachment');
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+  });
+
+  it('does not copy or serve a file over 8 MB', async () => {
+    await hook('inbound', inbound({ message_type: 'video', video: { url: 'https://api-eu.nexmo.com/v3/media/huge' } }));
+    const [video] = await messages();
+    expect((await pg.query('SELECT 1 FROM whatsapp_media')).rows).toHaveLength(0);
+    expect((await MEDIA(app('/x'), params({ id: String(video.id) }))).status).toBe(413);
   });
 });

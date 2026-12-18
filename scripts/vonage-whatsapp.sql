@@ -42,4 +42,14 @@ CREATE TABLE IF NOT EXISTS whatsapp_messages (
 CREATE INDEX IF NOT EXISTS whatsapp_messages_contact_idx ON whatsapp_messages (contact_number, sent_at DESC);
 CREATE INDEX IF NOT EXISTS whatsapp_messages_unread_idx ON whatsapp_messages (contact_number) WHERE direction = 'inbound' AND read_at IS NULL;
 
+-- A photo, voice note or file a customer sent, copied as it comes in: Vonage keeps
+-- it only 48 hours. Files over 8 MB are not copied (they play from Vonage while it has them).
+CREATE TABLE IF NOT EXISTS whatsapp_media (
+  message_id uuid PRIMARY KEY REFERENCES whatsapp_messages (id) ON DELETE CASCADE,
+  content_type varchar(120) NOT NULL,
+  size_bytes integer NOT NULL,
+  bytes bytea NOT NULL,
+  saved_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+
 COMMIT;
