@@ -251,27 +251,6 @@ export const VOICEMAIL_TONE_PATH = '/audio/voicemail-tone.wav';
  * The tone is ours and ends before the recording starts: Vonage's own
  * (beepStart) would be at the start of every message staff play back.
  */
-/** WhatsApp's verification call: recorded and transcribed from its first word (no greeting, no menu). */
-export function codeCallNcco(config: PhoneConfig, callId: string): Ncco {
-  return [
-    {
-      action: 'record',
-      format: 'mp3',
-      beepStart: false,
-      endOnSilence: 5,
-      timeOut: 60,
-      eventUrl: [webhookUrl(config, 'recording', { call: callId })],
-      eventMethod: 'POST',
-      transcription: {
-        language: 'en-GB',
-        eventUrl: [webhookUrl(config, 'transcription', { call: callId })],
-        eventMethod: 'POST',
-      },
-    },
-    { action: 'talk', text: 'Thank you. Goodbye.', ...VOICE },
-  ];
-}
-
 export function voicemailNcco(config: PhoneConfig, callId: string): Ncco {
   return [
     {

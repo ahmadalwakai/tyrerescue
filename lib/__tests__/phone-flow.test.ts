@@ -4,7 +4,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AdminOpsPushInput } from '@/lib/notifications/admin-ops-push';
-import { isCodeCall, webhookUrl, type PhoneConfig } from '@/lib/phone/config';
+import { webhookUrl, type PhoneConfig } from '@/lib/phone/config';
 
 const state = vi.hoisted(() => ({ execute: null as null | ((query: unknown) => Promise<unknown>) }));
 vi.mock('@/lib/db', () => ({ db: { execute: (query: unknown) => state.execute!(query) } }));
@@ -399,30 +399,6 @@ describe('an inbound call', () => {
     expect(h.hungUp).not.toContain('caller-1');
     await legEvent(h, transfer, 'leg-447700900789-4', 'completed');
     expect(h.hungUp).toContain('caller-1');
-  });
-});
-
-describe("WhatsApp's verification call", () => {
-  const NOW = Date.parse('2026-12-18T22:00:00Z');
-  it('is recorded and transcribed from its first word, with no menu, so its code reaches us', async () => {
-    const h = harness();
-    const ncco = await handleAnswer(h.deps, { ...inbound('meta-1'), from: '441202057103' });
-    const callId = String((await callRow()).id);
-    expect(ncco[0]).toMatchObject({ action: 'record', beepStart: false, transcription: { language: 'en-GB' } });
-    expect(query((ncco[0].eventUrl as string[])[0])).toMatchObject({ call: callId });
-    expect(menuQuery(ncco)).toBeNull();
-    await h.flush();
-    expect(h.created).toHaveLength(0);
-  });
-
-  it('in its window: any caller but a UK mobile; outside it, or a mobile: the menu as ever', () => {
-    const config = { ...harness().deps.config, codeCallsUntil: NOW + 60_000 };
-    expect(isCodeCall(config, '441312000000', NOW)).toBe(true);
-    expect(isCodeCall(config, null, NOW)).toBe(true);
-    expect(isCodeCall(config, '447911123456', NOW)).toBe(false);
-    expect(isCodeCall(config, '441312000000', NOW + 120_000)).toBe(false);
-    expect(isCodeCall({ ...config, codeCallsUntil: undefined }, '441312000000', NOW)).toBe(false);
-    expect(isCodeCall({ ...config, codeCallsUntil: undefined }, '441202057103', NOW)).toBe(true);
   });
 });
 
