@@ -313,6 +313,31 @@ the same moments go to a live conversation instead:
   voicemail; cut off mid-conversation gives a goodbye in Vonage's voice and the
   link. A goodbye the live voice said ends the call. If Vonage will not take
   the socket step at all, the next try is the turn-based receptionist.
+- A caller who asks for a person: Claude says it is trying Abdullah and sets
+  `put_through` in its notes. The receptionist rings Abdullah from our number
+  (`PHONE_TEAM_NUMBER`, default 07423 262955; a caller on that number is never
+  rung back to itself). He hears who it is, from the receptionist's notes (name,
+  problem, tyre size, where they are) and their number, and presses 1 to take
+  the call or 2 to hear it again (he can press while it is still reading).
+  - While it rings (30 s, then about 20 s of details) the caller hears "it's
+    still ringing" every 12 s, never "are you still there?", and Claude is shown
+    it is ringing if they talk meanwhile.
+  - He presses 1: `answered_slot` becomes his slot while the call is still the
+    receptionist's (`acceptTeamCall`). Within a second the receptionist claims
+    the call for him (answered, "Abdullah (put through by the AI receptionist)"),
+    tells the caller, keeps the conversation with "Put through to Abdullah" and
+    no link, and closes the socket once the words have played; the event
+    webhook then puts the caller into the call with him (recorded from when he
+    joined). If the receptionist failed first, the event webhook does the
+    hand-over itself. If he has gone again by then, it is as if he never picked up.
+  - Not picked up (or a minute gone): the caller is told Abdullah will ring them
+    back, the call is marked for it, and Claude is told not to try again; a late
+    pick-up still puts them through for up to 150 s while his call lasts. No key
+    from him: he hears the caller will be told he'll ring back.
+  - His leg is a `transfer` leg in a `team:<time>` slot (no database change).
+    When the caller hangs up, his leg is ended; when he hangs up after taking
+    the call, so is theirs. The sweep never texts the link for a call that was
+    put through.
 - `PHONE_AI_LIVE=off` goes back to the turn-based receptionist while the keys
   stay. `PHONE_VOICE_ID` and `PHONE_VOICE_MODEL` pick another ElevenLabs voice
   or model.
@@ -406,6 +431,7 @@ URL are signed by us (`sig`), and a URL changed in any way gets 401.
 | `PHONE_AI_LIVE` | `off` keeps the turn-based receptionist while the keys stay |
 | `PHONE_AI_SPEED` | `standard` turns off Claude's fast mode on live calls (fast costs twice as much per token) |
 | `PHONE_VOICE_ID`, `PHONE_VOICE_MODEL` | Another ElevenLabs voice or model (default George, `eleven_flash_v2_5`) |
+| `PHONE_TEAM_NUMBER` | Who the live receptionist rings for a caller who wants a person (default Abdullah, 07423 262955; `off`: nobody, the team rings back) |
 
 Without the first four the system is off: webhooks answer 503 and the panel page says
 "not set up yet". `VONAGE_API_KEY`/`VONAGE_API_SECRET` are only used by the set-up script.
