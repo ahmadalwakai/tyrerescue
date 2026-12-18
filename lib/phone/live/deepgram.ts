@@ -12,10 +12,14 @@ import type { Ears, EarsEvents, OpenEars, TurnKind } from './session';
 const LISTEN_URL = 'wss://api.deepgram.com/v2/listen';
 const OPEN_TIMEOUT_MS = 5_000;
 
-/** Words a caller is likely to say that a general model may mishear. */
+/**
+ * Words a caller is likely to say that a general model may mishear. Not "M8": in
+ * Glasgow "mate" sounds just like it, and boosting it turned "Hi, mate" into "Hi, M8"
+ * on a test call. Claude checks a motorway with the caller anyway.
+ */
 const KEY_TERMS = [
   'Tyre Rescue', 'tyre', 'tyres', 'puncture', 'flat tyre', 'alloy', 'run flat', 'locking wheel nut', 'spare wheel',
-  'hard shoulder', 'M8', 'M74', 'M77', 'M80', 'M9', 'M90', 'Glasgow', 'Edinburgh', 'postcode',
+  'hard shoulder', 'M74', 'M77', 'M80', 'M9', 'M90', 'Glasgow', 'Edinburgh', 'postcode',
 ];
 
 const EVENTS: Record<string, TurnKind | undefined> = {
@@ -31,8 +35,9 @@ export function deepgramUrl(): string {
   url.searchParams.set('encoding', 'linear16');
   url.searchParams.set('sample_rate', '16000');
   // How sure it must be that they've finished, and the longest it waits once they stop.
-  url.searchParams.set('eot_threshold', '0.7');
-  url.searchParams.set('eot_timeout_ms', '3000');
+  // 0.7 and 3 s cut callers off when they paused mid-sentence ("My name is…").
+  url.searchParams.set('eot_threshold', '0.8');
+  url.searchParams.set('eot_timeout_ms', '4000');
   for (const term of KEY_TERMS) url.searchParams.append('keyterm', term);
   return url.toString();
 }

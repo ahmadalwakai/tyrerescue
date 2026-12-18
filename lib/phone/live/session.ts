@@ -138,6 +138,24 @@ export function isBackchannel(text: string): boolean {
   return said.length > 0 && said.length <= 2 && said.every((word) => BACKCHANNEL.has(word));
 }
 
+/** A turn that ends like this was cut short: "My name is", "Can I", "I'm on the". */
+const UNFINISHED_ENDINGS = new Set([
+  'is', 'am', 'are', 'was', "i'm", 'im', 'my', 'your', 'our', 'the', 'a', 'an', 'to', 'and', 'but', 'or', 'so',
+  'of', 'in', 'at', 'on', 'for', 'with', 'from', 'near', 'by', 'um', 'uh', 'er', 'erm', 'i', 'can', 'could', 'called',
+]);
+
+/** Once a turn sounds cut short: how long we wait for the rest before answering what we have. */
+export const LIVE_UNFINISHED_WAIT_MS = 2_000;
+
+/** The caller stopped mid-sentence ("My name is…"), so more is probably coming. */
+export function soundsUnfinished(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.endsWith('?')) return false;
+  if (trimmed.endsWith(',') || trimmed.endsWith('…') || trimmed.endsWith('...')) return true;
+  const said = words(trimmed);
+  return said.length > 0 && UNFINISHED_ENDINGS.has(said[said.length - 1]);
+}
+
 const defaultTimers: Timers = {
   set: (task, ms) => setTimeout(task, ms),
   clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
@@ -178,6 +196,8 @@ export class LiveCall {
   private graceTimer: unknown = null;
   /** A short "yes" heard while a question was still playing: when, and the question's marker. */
   private heldAnswer: { text: string; at: number; mark: string } | null = null;
+  /** A turn that stopped mid-sentence, waiting for the rest (timer null: they are talking again). */
+  private unfinished: { text: string; timer: unknown } | null = null;
   private saving: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly deps: LiveDeps) {
@@ -259,14 +279,26 @@ export class LiveCall {
 
   private heard(kind: TurnKind, transcript: string): void {
     if (this.closed || !this.started) return;
-    const text = transcript.trim();
+    const said = transcript.trim();
     if (kind !== 'end') {
-      if (kind === 'start' || text) this.stopSilenceTimer();
+      if (kind === 'start' || said) {
+        this.stopSilenceTimer();
+        // The rest of a sentence they stopped in the middle of: no answer to the half.
+        if (this.unfinished && this.unfinished.timer !== null) {
+          this.timers.clear(this.unfinished.timer);
+          this.unfinished.timer = null;
+        }
+      }
       // Talking over the voice: it stops, unless that's just "yeah" or a cough.
-      if (this.speaking() && !this.ending && words(text).length >= 2 && !isBackchannel(text)) this.interrupt();
+      if (this.speaking() && !this.ending && words(said).length >= 2 && !isBackchannel(said)) this.interrupt();
       return;
     }
     if (this.ending) return;
+    // Put back together with the half we were waiting on, if any.
+    const held = this.unfinished;
+    this.unfinished = null;
+    if (held?.timer != null) this.timers.clear(held.timer);
+    const text = held ? `${held.text} ${said}`.trim() : said;
     if (!text) {
       // A turn with no words (a noise): back to waiting for them.
       if (!this.speaking()) this.startSilenceTimer();
@@ -283,7 +315,26 @@ export class LiveCall {
       return;
     }
     if (this.speaking()) this.interrupt();
+    // Only new words can leave it unfinished: a wordless turn after a half sentence gets the answer.
+    if (said && soundsUnfinished(text)) {
+      // "My name is…": a pause to think, not the end. Wait a little for the rest.
+      this.unfinished = { text, timer: this.timers.set(() => this.unfinishedTimeUp(), LIVE_UNFINISHED_WAIT_MS) };
+      return;
+    }
     this.run(this.callerSaid(text), 'reply');
+  }
+
+  /** Nothing more came after a half sentence: answer what we have. */
+  private unfinishedTimeUp(): void {
+    const held = this.unfinished;
+    this.unfinished = null;
+    if (!held || this.closed || this.ending) return;
+    this.run(this.callerSaid(held.text), 'reply');
+  }
+
+  private dropUnfinished(): void {
+    if (this.unfinished?.timer != null) this.timers.clear(this.unfinished.timer);
+    this.unfinished = null;
   }
 
   private async callerSaid(text: string): Promise<void> {
@@ -560,6 +611,7 @@ export class LiveCall {
     if (this.closed || this.ending) return;
     this.ending = true;
     this.heldAnswer = null;
+    this.dropUnfinished();
     this.stopSilenceTimer();
     // Only the goodbye's own marker ends the call, not one still out for earlier words.
     this.playing = null;
@@ -671,6 +723,7 @@ export class LiveCall {
   private shutDown(): void {
     this.closed = true;
     this.heldAnswer = null;
+    this.dropUnfinished();
     for (const timer of [this.silenceTimer, this.talkTimer, this.connectTimer, this.goodbyeTimer, this.graceTimer]) {
       if (timer !== null) this.timers.clear(timer);
     }

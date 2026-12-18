@@ -174,7 +174,12 @@ the same moments go to a live conversation instead:
   the upgrade (`authorization: vonage`); the route also refuses a call that is
   not waiting for the receptionist, or already has a conversation kept.
 - Deepgram Flux hears the caller and says when they have finished their turn
-  (not just paused). Claude (`claude-opus-5-5`, low effort, streamed) replies,
+  (not just paused): `eot_threshold` 0.8 and at most 4 s of silence, since
+  0.7 and 3 s cut callers off mid-sentence on the first test calls. It is told
+  to listen for tyre words and motorway numbers, but not "M8": in Glasgow
+  "mate" sounds just like it. A turn that stops mid-sentence ("My name is",
+  "Can I", a trailing comma) waits up to 2 s for the rest and is answered as
+  one turn; if nothing more comes, the half is answered. Claude (`claude-opus-5-5`, low effort, streamed) replies,
   and each sentence goes to ElevenLabs (`eleven_flash_v2_5`, voice George by
   default) as soon as Claude has written it, so the voice starts after about a
   second. What Claude knows comes from its `call_notes` tool after the words.

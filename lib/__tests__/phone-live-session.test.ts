@@ -5,7 +5,7 @@ import { deepgramUrl, turnFromMessage } from '@/lib/phone/live/deepgram';
 import { FRAME_BYTES, FrameBuffer, sentenceEnd } from '@/lib/phone/live/frames';
 import {
   LIVE_ANSWER_WINDOW_MS, LIVE_CONNECT_WAIT_MS, LIVE_GOODBYE_LIMIT_MS, LIVE_GOODBYE_WAIT_MS, LIVE_WRITE_LIMIT_MS, LIVE_MAX_CALLER_TURNS, LIVE_SILENCE_AGAIN_MS, LIVE_SILENCE_MS,
-  LIVE_STILL_THERE, LIVE_TALK_LIMIT_MS, LIVE_TIME_UP_GRACE_MS, LiveCall, isBackchannel,
+  LIVE_STILL_THERE, LIVE_TALK_LIMIT_MS, LIVE_TIME_UP_GRACE_MS, LIVE_UNFINISHED_WAIT_MS, LiveCall, isBackchannel, soundsUnfinished,
   type EarsEvents, type LiveBrain, type LiveClosing, type LiveNotes, type Speak,
 } from '@/lib/phone/live/session';
 import {
@@ -62,6 +62,15 @@ describe('listening sounds', () => {
     for (const text of ['Yeah.', 'okay', 'Mm-hm', 'Yes yes', 'right, okay']) expect(isBackchannel(text)).toBe(true);
     for (const text of ['Yeah but', 'No', 'Hang on a second', 'my tyre is flat', '']) expect(isBackchannel(text)).toBe(false);
   });
+
+  it('knows a sentence the caller stopped in the middle of', () => {
+    for (const text of ['My name is.', 'My name is', 'Can I', "I'm on the", "I'm in Glasgow,", 'It is, um', 'My name is...']) {
+      expect(soundsUnfinished(text)).toBe(true);
+    }
+    for (const text of ['My name is Tony.', 'Tony', 'flat tyre', 'Can I?', 'Where is it?', '', 'Yeah.', 'on the M8']) {
+      expect(soundsUnfinished(text)).toBe(false);
+    }
+  });
 });
 
 describe('hearing (Deepgram)', () => {
@@ -71,7 +80,17 @@ describe('hearing (Deepgram)', () => {
     expect(url.searchParams.get('model')).toBe('flux-general-en');
     expect(url.searchParams.get('encoding')).toBe('linear16');
     expect(url.searchParams.get('sample_rate')).toBe('16000');
-    expect(url.searchParams.getAll('keyterm')).toEqual(expect.arrayContaining(['Tyre Rescue', 'puncture', 'M8']));
+    expect(url.searchParams.getAll('keyterm')).toEqual(expect.arrayContaining(['Tyre Rescue', 'puncture', 'hard shoulder']));
+  });
+
+  it('does not boost "M8", which turned "mate" into "M8" on a Glasgow call', () => {
+    expect(new URL(deepgramUrl()).searchParams.getAll('keyterm')).not.toContain('M8');
+  });
+
+  it('waits to be surer the caller has finished than the defaults, so a pause is not the end', () => {
+    const url = new URL(deepgramUrl());
+    expect(url.searchParams.get('eot_threshold')).toBe('0.8');
+    expect(url.searchParams.get('eot_timeout_ms')).toBe('4000');
   });
 
   it('reads turns, ignores the rest', () => {
@@ -370,6 +389,83 @@ describe('the live receptionist on a call', () => {
     s.call.message(JSON.stringify({ event: 'websocket:notify', payload: { mark: 'm1' } }));
     await settle();
     expect(s.hasTimer(LIVE_SILENCE_MS)).toBe(false);
+  });
+
+  it('waits for the rest of a sentence the caller stopped in the middle of, then answers all of it', async () => {
+    const s = setup();
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'My name is.');
+    expect(s.t.asked).toHaveLength(0);
+    expect(s.hasTimer(LIVE_UNFINISHED_WAIT_MS)).toBe(true);
+    expect(s.hasTimer(LIVE_SILENCE_MS)).toBe(false);
+    await s.hear('start', '');
+    expect(s.hasTimer(LIVE_UNFINISHED_WAIT_MS)).toBe(false);
+    await s.hear('update', 'Tony');
+    await s.hear('end', 'Tony.');
+    expect(s.t.asked).toEqual([[{ role: 'caller', text: 'My name is. Tony.' }]]);
+    // Nothing left waiting to answer the half again.
+    await s.fire(LIVE_UNFINISHED_WAIT_MS);
+    expect(s.t.asked).toHaveLength(1);
+  });
+
+  it('answers the half sentence if nothing more comes', async () => {
+    const s = setup();
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'Can I');
+    expect(s.t.asked).toHaveLength(0);
+    await s.fire(LIVE_UNFINISHED_WAIT_MS);
+    expect(s.t.asked).toEqual([[{ role: 'caller', text: 'Can I' }]]);
+  });
+
+  it('answers the half sentence straight away after a turn with no words', async () => {
+    const s = setup();
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'My name is');
+    await s.hear('start', '');
+    await s.hear('end', '');
+    expect(s.t.asked).toEqual([[{ role: 'caller', text: 'My name is' }]]);
+    expect(s.hasTimer(LIVE_UNFINISHED_WAIT_MS)).toBe(false);
+  });
+
+  it('waits again if the rest is cut short too, but only after new words', async () => {
+    const s = setup();
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'My name is');
+    await s.hear('start', '');
+    await s.hear('end', 'um');
+    expect(s.t.asked).toHaveLength(0);
+    await s.fire(LIVE_UNFINISHED_WAIT_MS);
+    expect(s.t.asked).toEqual([[{ role: 'caller', text: 'My name is um' }]]);
+  });
+
+  it('stops talking for a half sentence said over it, and waits for the rest', async () => {
+    const s = setup({ brains: [saysThenWaits('Right, sorry to hear that.')] });
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'flat tyre');
+    await s.hear('end', 'sorry my name is');
+    expect(s.t.commands.filter((command) => command.action === 'clear')).toHaveLength(1);
+    expect(s.t.asked).toHaveLength(1);
+    await s.hear('end', 'Tony');
+    expect(s.t.asked).toHaveLength(2);
+    expect(s.t.asked.at(-1)!.at(-1)).toEqual({ role: 'caller', text: 'sorry my name is Tony' });
+  });
+
+  it('forgets a half sentence once the call is being wrapped up', async () => {
+    const s = setup();
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'flat tyre');
+    await s.played();
+    await s.hear('end', 'my name is');
+    await s.hearingLost();
+    expect(s.hasTimer(LIVE_UNFINISHED_WAIT_MS)).toBe(false);
+    await s.fire(LIVE_UNFINISHED_WAIT_MS);
+    expect(s.t.asked).toHaveLength(1);
   });
 
   it('answers two quick turns with one reply', async () => {
