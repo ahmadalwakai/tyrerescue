@@ -28,7 +28,7 @@ const BUSY = new Set([429, 500, 502, 503, 504, 529]);
  */
 export const MAX_LOOKUP_ROUNDS = 2;
 /** Sent with the lookup results: the next round is the answer. */
-export const ANSWER_NOW = 'Now tell the caller what you found, in spoken words. No more tools in this reply.';
+export const ANSWER_NOW = 'Now tell the caller what you found, in spoken words, and carry on: ask the next thing you need or say what happens next. No more tools in this reply.';
 /** One lookup that takes longer is given up on. */
 export const LOOKUP_LIMIT_MS = 4_000;
 

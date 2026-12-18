@@ -1280,6 +1280,9 @@ describe('Claude on the live call: lookups, caching and fast mode', () => {
   // gave the answer back as a hidden progress note: the caller heard "Let me have a look" and then nothing.
   it('one go at lookups, then an answer round with no tools, so the answer is spoken words', async () => {
     expect(MAX_LOOKUP_ROUNDS).toBe(2);
+    // And it carries the call on, not "Are you still there?" from us.
+    expect(ANSWER_NOW).toContain('ask the next thing you need');
+    expect(LIVE_SYSTEM_PROMPT).toContain('carry on with the next step, never leaving them waiting');
     const bodies: Record<string, unknown>[] = [];
     const replies = [
       [start, ...text(0, 'Let me just check.'), ...tool(1, 'tu_1', 'check_tyre_stock', { size: '225/45 R17' }), ...tool(2, 'tu_2', 'call_notes', callNotes), ...end('tool_use')],
