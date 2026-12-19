@@ -167,7 +167,7 @@ describe('tokens', () => {
     const panel = await jwtVerify(await createPanelUserJwt(config()), key);
     expect(panel.payload.sub).toBe('office');
     expect(Object.keys((panel.payload.acl as { paths: object }).paths)).toContain('/*/legs/**');
-    expect(Number(panel.payload.exp) - Number(panel.payload.iat)).toBe(8 * 60 * 60);
+    expect(Number(panel.payload.exp) - Number(panel.payload.iat)).toBe(15 * 60);
   });
 
   it('accepts only webhooks Vonage signed for this body', async () => {

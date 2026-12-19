@@ -841,6 +841,26 @@ describe('the Assisted Chat iPhones', () => {
     expect((await callRow(callId)).status).toBe('ringing');
   });
 
+  it('refuses a call from the iPhone of an admin who is suspended or no longer an admin', async () => {
+    const h = harness();
+    await iphones();
+    const { callId } = await ringInbound(h);
+    await pg.query('UPDATE users SET staff_suspended_at = now() WHERE id = $1', [ADMIN_A]);
+    const dial = await handleAnswer(h.deps, { uuid: 'app-out-x', conversation_uuid: 'CON-x', from_user: `staff-${ADMIN_A}`, to: '07700 900999' });
+    expect(JSON.stringify(dial)).toContain('cannot be called from here');
+    expect(JSON.stringify(dial)).not.toContain('"connect"');
+    const join = await handleAnswer(h.deps, appJoin(ADMIN_A, callId, 'app-leg-x'));
+    expect(JSON.stringify(join)).not.toContain('"conversation"');
+    expect((await callRow(callId)).status).toBe('ringing');
+    await pg.query(`UPDATE users SET role = 'customer' WHERE id = $1`, [ADMIN_B]);
+    const other = await handleAnswer(h.deps, { uuid: 'app-out-y', conversation_uuid: 'CON-y', from_user: `staff-${ADMIN_B}`, to: '07700 900999' });
+    expect(JSON.stringify(other)).not.toContain('"connect"');
+    // Reactivated: the line works again.
+    await pg.query('UPDATE users SET staff_suspended_at = NULL WHERE id = $1', [ADMIN_A]);
+    const again = await handleAnswer(h.deps, { uuid: 'app-out-z', conversation_uuid: 'CON-z', from_user: `staff-${ADMIN_A}`, to: '07700 900999' });
+    expect(again[1]).toMatchObject({ action: 'connect' });
+  });
+
   it('keep the customer ringing until the ring time is up, then voicemail', async () => {
     const h = harness();
     await iphones();

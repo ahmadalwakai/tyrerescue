@@ -9,8 +9,12 @@ import { colorTokens as c, inputProps } from '@/lib/design-tokens';
 type Connection = 'off' | 'connecting' | 'ready' | 'error';
 type Filter = 'all' | 'missed' | 'voicemail' | 'answered' | 'outbound';
 
+/** Renew the line token this long before it runs out. */
+const RENEW_EARLY_SECONDS = 3 * 60;
+
 interface SessionInfo {
   token: string;
+  expiresInSeconds: number;
   region: 'EU';
   number: string;
   ringSeconds: number;
@@ -163,7 +167,7 @@ export function PhoneClient() {
   const ringerRef = useRef<Ringer | null>(null);
   const wantOnline = useRef(false);
   const [connection, setConnection] = useState<Connection>('off');
-  const [info, setInfo] = useState<Omit<SessionInfo, 'token'> | null>(null);
+  const [info, setInfo] = useState<Omit<SessionInfo, 'token' | 'expiresInSeconds'> | null>(null);
   const [setupError, setSetupError] = useState<string | null>(null);
   const [invite, setInvite] = useState<Invite | null>(null);
   const [active, setActive] = useState<Active | null>(null);
@@ -197,6 +201,8 @@ export function PhoneClient() {
   // The Vonage listeners are set up once; they reach the latest versions through refs.
   const loadCallsRef = useRef(loadCalls);
   const connectRef = useRef<() => Promise<void>>(async () => undefined);
+  const renewRef = useRef<() => Promise<void>>(async () => undefined);
+  const renewTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => { loadCallsRef.current = loadCalls; }, [loadCalls]);
 
   useEffect(() => {
@@ -218,11 +224,48 @@ export function PhoneClient() {
     setTimeout(() => { if (wantOnline.current) void connectRef.current(); }, delayMs);
   }, []);
 
+  /** Renews the line's short token a few minutes before it runs out. */
+  const renewIn = useCallback((seconds: number) => {
+    if (renewTimer.current) clearTimeout(renewTimer.current);
+    renewTimer.current = setTimeout(() => { void renewRef.current(); }, Math.max(30, seconds - RENEW_EARLY_SECONDS) * 1000);
+  }, []);
+
+  /** Signed out, or no longer allowed the line (suspended): this browser leaves it. */
+  const leaveLine = useCallback(async (message: string) => {
+    wantOnline.current = false;
+    if (renewTimer.current) clearTimeout(renewTimer.current);
+    ringerRef.current?.stop();
+    try { await clientRef.current?.deleteSession(); } catch { /* already signed out */ }
+    setConnection('error');
+    setSetupError(message);
+  }, []);
+
+  const renew = useCallback(async () => {
+    const client = clientRef.current;
+    if (!wantOnline.current || !client) return;
+    try {
+      const res = await fetch('/api/admin/phone/session', { cache: 'no-store' });
+      if (res.status === 401 || res.status === 403) {
+        await leaveLine('This browser is no longer signed in to the phone line. Sign in again to use it.');
+        return;
+      }
+      if (!res.ok) throw new Error(`session ${res.status}`);
+      const session = await res.json() as SessionInfo;
+      await client.refreshSession(session.token);
+      renewIn(session.expiresInSeconds);
+    } catch {
+      // Try again in a minute; if the token runs out first, the session error reconnects.
+      renewIn(RENEW_EARLY_SECONDS + 60);
+    }
+  }, [leaveLine, renewIn]);
+  useEffect(() => { renewRef.current = renew; }, [renew]);
+
   const connect = useCallback(async () => {
     setConnection('connecting');
     try {
       const res = await fetch('/api/admin/phone/session', { cache: 'no-store' });
       if (!res.ok) {
+        wantOnline.current = false;
         setConnection('error');
         setSetupError(res.status === 503 ? 'The phone system is not set up yet on this site.' : 'Could not sign this browser in to the phone line.');
         return;
@@ -255,13 +298,14 @@ export function PhoneClient() {
         });
       }
       await client.createSession(session.token);
+      renewIn(session.expiresInSeconds);
       setSetupError(null);
       setConnection('ready');
     } catch {
       setConnection('error');
       reconnectSoon(5000);
     }
-  }, [reconnectSoon]);
+  }, [reconnectSoon, renewIn]);
   useEffect(() => { connectRef.current = connect; }, [connect]);
 
   const goOnline = () => {
@@ -273,6 +317,7 @@ export function PhoneClient() {
 
   const goOffline = async () => {
     wantOnline.current = false;
+    if (renewTimer.current) clearTimeout(renewTimer.current);
     ringerRef.current?.stop();
     try { await clientRef.current?.deleteSession(); } catch { /* already signed out */ }
     setConnection('off');
@@ -280,6 +325,7 @@ export function PhoneClient() {
 
   useEffect(() => () => {
     wantOnline.current = false;
+    if (renewTimer.current) clearTimeout(renewTimer.current);
     ringerRef.current?.stop();
     void clientRef.current?.deleteSession().catch(() => undefined);
   }, []);

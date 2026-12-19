@@ -969,6 +969,21 @@ export async function markAppDevicesRang(deviceIds: string[]): Promise<void> {
   }
 }
 
+/**
+ * Whether an admin may still use the line from Assisted Chat. A Vonage token
+ * outlives a suspension or a change of role by up to an hour, so every call
+ * from an admin's iPhone is checked here.
+ */
+export async function isActivePhoneAdmin(userId: string): Promise<boolean> {
+  const [row] = await rows<{ ok: unknown }>(sql`
+    SELECT EXISTS (
+      SELECT 1 FROM users
+      WHERE id = ${userId}::uuid AND role = 'admin' AND email_verified = TRUE AND staff_suspended_at IS NULL
+    ) AS ok
+  `);
+  return row?.ok === true;
+}
+
 export async function staffName(userId: string): Promise<string | null> {
   const [row] = await rows<{ name: string | null }>(sql`SELECT name FROM users WHERE id = ${userId}::uuid`);
   return row?.name?.trim() || null;

@@ -49,7 +49,13 @@ const PANEL_ACL = {
   },
 };
 
-export const PANEL_TOKEN_TTL_SECONDS = 8 * 60 * 60;
+/**
+ * The panel is one shared Vonage user, so Vonage cannot tell which admin is
+ * behind it. Its token is short and the browser renews it through the session
+ * route, which checks the admin: a signed-out or suspended admin's browser
+ * leaves the line within this time.
+ */
+export const PANEL_TOKEN_TTL_SECONDS = 15 * 60;
 
 /** Each admin in Assisted Chat is their own Vonage user, so we know who answered. */
 const STAFF_USER_PREFIX = 'staff-';
@@ -71,7 +77,7 @@ export function createStaffUserJwt(config: PhoneConfig, userId: string, ttlSecon
   return sign(config, ttlSeconds, { acl: PANEL_ACL }, staffUserName(userId));
 }
 
-/** Signs an admin browser in to Vonage as the panel user, for one working day. */
+/** Signs an admin browser in to Vonage as the panel user, for a quarter of an hour (it renews before then). */
 export function createPanelUserJwt(config: PhoneConfig, ttlSeconds = PANEL_TOKEN_TTL_SECONDS): Promise<string> {
   return sign(config, ttlSeconds, { acl: PANEL_ACL }, PANEL_USER);
 }

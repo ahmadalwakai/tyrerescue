@@ -134,6 +134,11 @@ export async function handleAnswer(deps: FlowDeps, body: Body): Promise<Ncco> {
   const fromUser = str(body.from_user);
   const appUserId = staffUserId(fromUser);
   if (appUserId) {
+    // Vonage vouches for the name, but its token can outlive the account.
+    if (!(await store.isActivePhoneAdmin(appUserId))) {
+      console.warn('[phone] refused a call from an admin who can no longer use the line');
+      return rejectedDialNcco();
+    }
     const join = str(customData.join) ?? (str(body.to) ? null : await answeringCall(legUuid, appUserId, body));
     return join ? joinFromApp(deps, legUuid, appUserId, join) : dialFromPanel(deps, body, legUuid);
   }
