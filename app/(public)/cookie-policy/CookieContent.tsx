@@ -27,11 +27,15 @@ interface CookieRow {
 }
 
 const cookieTable: CookieRow[] = [
-  { name: 'authjs.session-token', purpose: 'Keeps you signed in (cookie)', provider: 'Tyre Rescue', duration: '7 days', category: 'Essential' },
-  { name: 'authjs.csrf-token', purpose: 'Protects forms from misuse (cookie)', provider: 'Tyre Rescue', duration: 'Session', category: 'Essential' },
+  { name: '__Secure-authjs.session-token', purpose: 'Keeps you signed in (cookie)', provider: 'Tyre Rescue', duration: '7 days', category: 'Essential' },
+  { name: '__Host-authjs.csrf-token', purpose: 'Protects forms from misuse (cookie)', provider: 'Tyre Rescue', duration: 'Session', category: 'Essential' },
+  { name: '__Secure-authjs.callback-url', purpose: 'Returns you to the right page after signing in (cookie)', provider: 'Tyre Rescue', duration: 'Session', category: 'Essential' },
+  { name: 'tr_booking_…', purpose: 'Lets this device open your booking and invoice pages (cookie, one per booking)', provider: 'Tyre Rescue', duration: '30 days', category: 'Essential' },
+  { name: 'tyrerescue_booking_draft', purpose: 'Saves a booking you have started (browser storage)', provider: 'Tyre Rescue', duration: 'Until the booking is finished or cleared', category: 'Essential' },
+  { name: 'tyrerescue_reminder_snooze / _dismissed', purpose: 'Remembers if you hid the unfinished-booking reminder (browser storage)', provider: 'Tyre Rescue', duration: '30 minutes / until cleared', category: 'Essential' },
   { name: 'tyrerescue_consent_v2', purpose: 'Remembers your cookie choice (browser storage)', provider: 'Tyre Rescue', duration: 'Until you change it', category: 'Essential' },
   { name: 'Stripe cookies', purpose: 'Secure card payment and fraud checks, on the payment step only', provider: 'Stripe', duration: 'Set by Stripe', category: 'Essential' },
-  { name: 'tr_utm', purpose: 'Which advert or link brought you here (browser storage)', provider: 'Tyre Rescue', duration: 'This tab; 90 days with marketing consent', category: 'Marketing' },
+  { name: 'tr_utm', purpose: 'Which advert or link brought you here, so a booking can be linked to it (browser storage)', provider: 'Tyre Rescue', duration: 'This tab, whatever you choose; 90 days with marketing consent', category: 'Marketing' },
   { name: 'tr_visitor_sid', purpose: 'Links the pages of one visit (browser storage)', provider: 'Tyre Rescue', duration: 'This tab', category: 'Analytics' },
   { name: 'tr_visit_count', purpose: 'Counts your visits (browser storage)', provider: 'Tyre Rescue', duration: 'Until you clear it', category: 'Analytics' },
   { name: '_ga', purpose: 'Visitor identification', provider: 'Google Analytics', duration: '2 years', category: 'Analytics' },
@@ -107,7 +111,8 @@ export function CookieContent() {
             </Heading>
             <Text fontSize="14px" color={colors.textSecondary} lineHeight="1.8" mb={6}>
               Only if you agree, Google Ads and, when we have it switched on, the Meta Pixel measure how well our adverts
-              work, and the advert that brought you here is remembered for 90 days. Google&apos;s tag loads on every page
+              work, and the advert or link that brought you here is remembered for 90 days. Without that consent it is kept only
+              for the browser tab you are using. Google&apos;s tag loads on every page
               in Google&apos;s consent mode: until you agree it sets no cookies and sends Google only limited signals, such
               as a page view or the value and reference of a paid booking. We never sell your personal data.
             </Text>
