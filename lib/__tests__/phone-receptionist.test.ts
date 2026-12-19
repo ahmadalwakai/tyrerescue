@@ -813,6 +813,7 @@ describe('a call with the AI receptionist', () => {
     expect(bookingFromSummary(null)).toEqual({ tyreSize: null, tyreCount: null });
     // Only our own field: a problem that mentions a size is not one.
     expect(bookingFromSummary('Problem: says Tyre size: 1/2/3 on the wall.')).toEqual({ tyreSize: null, tyreCount: null });
+    expect(bookingFromSummary('Problem: van, wants Tyres: 4. sorted.')).toEqual({ tyreSize: null, tyreCount: null });
   });
 
   it('puts the size and how many on the booking, so the link only asks the caller to check them', async () => {
@@ -1674,6 +1675,28 @@ describe('the brief rung to Abdullah after the call', () => {
       + 'so they need you to ring them back. Hung up mid-call. Problem: Flat tyre near Fort William. '
       + 'Their number is plus 1 2 0, 2 5 5, 5 0 1, 2 3. Ask me anything about the call, or press 1 to hear this again.',
     );
+  });
+
+  it('never rings him for a caller from abroad who wants no call back (a wrong number)', async () => {
+    const h = harness([], { assistant: 'on', live: true, team: true });
+    const menu = await handleAnswer(h.deps, inbound('12025550123'));
+    await handleInput(h.deps, inputQuery(menu)!, pressed('1'));
+    await h.flush();
+    for (const body of h.created) {
+      const uuid = `leg-${body.to[0].type === 'app' ? 'app' : (body.to[0] as { number: string }).number}`;
+      await handleEvent(h.deps, query(body.event_url[0]), { uuid, status: 'unanswered' });
+    }
+    h.created.splice(0);
+    const id = String((await callRow()).id);
+    const record = liveRecord(h.deps, id);
+    await record.write(null, RECEPTIONIST_HEADER);
+    const turns: ReceptionistTurn[] = [{ role: 'caller', text: 'sorry, wrong number' }];
+    const kept = renderTranscript(turns, { soFar: 'Problem: Wrong number.' });
+    await record.write(RECEPTIONIST_HEADER, kept);
+    expect(await record.finish(kept, turns, { words: 'No problem. Goodbye.', summary: 'Problem: Wrong number.', sendLink: false, name: null })).toBe(true);
+    await h.flush();
+    expect(h.pushes.at(-1)!.body).toBe('Problem: Wrong number. Number from abroad, no text: call them back.');
+    expect(briefLegs(h)).toEqual([]);
   });
 
   it('says any number digit by digit', () => {
