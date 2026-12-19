@@ -1,16 +1,13 @@
-"use client";
+'use client';
 
-import type { ReactNode } from "react";
-import { Box, Container, Heading, Link, Text } from "@chakra-ui/react";
-import { Nav } from "@/components/ui/Nav";
-import { Footer } from "@/components/ui/Footer";
-import { colorTokens } from "@/lib/design-tokens";
-import { anim } from "@/lib/animations";
-import { Animated } from "@/components/ui/Animated";
-import {
-  BUSINESS_PHONE_DISPLAY,
-  WORKSHOP_ADDRESS_LABEL,
-} from "@/lib/config/business-contact";
+import type { ReactNode } from 'react';
+import { Box, Container, Heading, Link, Text } from '@chakra-ui/react';
+import { Nav } from '@/components/ui/Nav';
+import { Footer } from '@/components/ui/Footer';
+import { colorTokens } from '@/lib/design-tokens';
+import { anim } from '@/lib/animations';
+import { Animated } from '@/components/ui/Animated';
+import { BUSINESS_PHONE_DISPLAY, WORKSHOP_ADDRESS_LABEL } from '@/lib/config/business-contact';
 
 const colors = {
   bg: colorTokens.bg,
@@ -21,10 +18,10 @@ const colors = {
 };
 
 /** Change whenever the policy text changes. */
-export const PRIVACY_POLICY_UPDATED = "19 December 2026";
+export const PRIVACY_POLICY_UPDATED = '19 December 2026';
 
-const SUPPORT_EMAIL = "support@tyrerescue.uk";
-const PHONE_LINE_DISPLAY = "0131 287 7618";
+const SUPPORT_EMAIL = 'support@tyrerescue.uk';
+const PHONE_LINE_DISPLAY = '0131 287 7618';
 
 function P({ children }: { children: ReactNode }) {
   return (
@@ -36,15 +33,7 @@ function P({ children }: { children: ReactNode }) {
 
 function List({ items }: { items: ReactNode[] }) {
   return (
-    <Box
-      as="ul"
-      pl={5}
-      mb={4}
-      color={colors.textSecondary}
-      fontSize="14px"
-      lineHeight="1.8"
-      listStyleType="disc"
-    >
+    <Box as="ul" pl={5} mb={4} color={colors.textSecondary} fontSize="14px" lineHeight="1.8" listStyleType="disc">
       {items.map((item, index) => (
         <Box as="li" key={index} mb={1}>
           {item}
@@ -70,26 +59,11 @@ function A({ href, children }: { href: string; children: ReactNode }) {
   );
 }
 
-function Section({
-  id,
-  title,
-  children,
-}: {
-  id: string;
-  title: string;
-  children: ReactNode;
-}) {
+function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
-    <Animated animation={anim.fadeUp("0.5s")}>
+    <Animated animation={anim.fadeUp('0.5s')}>
       <Box as="section" id={id}>
-        <Heading
-          as="h2"
-          fontSize="20px"
-          fontWeight="600"
-          color={colors.textPrimary}
-          mb={4}
-          mt={10}
-        >
+        <Heading as="h2" fontSize="20px" fontWeight="600" color={colors.textPrimary} mb={4} mt={10}>
           {title}
         </Heading>
         {children}
@@ -106,21 +80,16 @@ export function PrivacyContent() {
         <Container maxW="4xl">
           <Heading
             as="h1"
-            fontSize={{ base: "32px", md: "48px" }}
+            fontSize={{ base: '32px', md: '48px' }}
             fontWeight="900"
             color={colors.textPrimary}
             letterSpacing="-0.03em"
             mb={3}
-            style={anim.fadeUp("0.5s")}
+            style={anim.fadeUp('0.5s')}
           >
             Privacy Policy
           </Heading>
-          <Text
-            fontSize="13px"
-            color={colors.textSecondary}
-            mb={8}
-            style={anim.fadeUp("0.5s", "0.05s")}
-          >
+          <Text fontSize="13px" color={colors.textSecondary} mb={8} style={anim.fadeUp('0.5s', '0.05s')}>
             Last updated {PRIVACY_POLICY_UPDATED}
           </Text>
           <Text
@@ -128,23 +97,18 @@ export function PrivacyContent() {
             color={colors.textSecondary}
             lineHeight="1.8"
             mb={4}
-            style={anim.fadeUp("0.5s", "0.1s")}
+            style={anim.fadeUp('0.5s', '0.1s')}
           >
-            This policy explains what personal information Tyre Rescue
-            (&quot;we&quot;, &quot;us&quot;) collects when you use our website
-            and apps, call us, message us on WhatsApp or book a fitting; what we
-            do with it; who we share it with; how long we keep it; and the
-            rights you have.
+            This policy explains what personal information Tyre Rescue (&quot;we&quot;, &quot;us&quot;) collects when
+            you use our website and apps, call us, message us on WhatsApp or book a fitting; what we do with it; who we
+            share it with; how long we keep it; and the rights you have.
           </Text>
 
           <Section id="who-we-are" title="Who we are">
             <P>
-              Tyre Rescue is a mobile tyre fitting and puncture repair service
-              based at {WORKSHOP_ADDRESS_LABEL}. We decide how your information
-              is used, so we are the controller under UK data protection law.
-              You can reach us at{" "}
-              <A href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</A> or on{" "}
-              {BUSINESS_PHONE_DISPLAY}.
+              Tyre Rescue is a mobile tyre fitting and puncture repair service based at {WORKSHOP_ADDRESS_LABEL}. We
+              decide how your information is used, so we are the controller under UK data protection law. You can reach
+              us at <A href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</A> or on {BUSINESS_PHONE_DISPLAY}.
             </P>
           </Section>
 
@@ -152,40 +116,38 @@ export function PrivacyContent() {
             <List
               items={[
                 <>
-                  <Strong>Booking and account details:</Strong> your name, email
-                  address, phone number, where your vehicle is (an address or
-                  map position), your vehicle registration, make and model, tyre
-                  size, photos of your tyres, notes you add, and your login if
-                  you create an account or sign in with Google.
+                  <Strong>Booking and account details:</Strong> your name, email address, phone number, where your
+                  vehicle is (an address or map position), your vehicle registration, make and model, tyre size, photos
+                  of your tyres, notes you add, and your login if you create an account or sign in with Google.
                 </>,
                 <>
-                  <Strong>Payments:</Strong> card payments are taken by Stripe.
-                  We see the amount and whether it was paid, never your card
-                  number.
+                  <Strong>Payments:</Strong> card payments are taken by Stripe. We see the amount, how you paid and the
+                  last four digits of your card, never the full card number.
                 </>,
                 <>
-                  <Strong>Location:</Strong> if we text you a link to share your
-                  location, we receive the position you share or the address you
-                  type, and the tyre size you give. While a fitter is on the way
-                  to you, the tracking page shows you the fitter&apos;s live
-                  position.
+                  <Strong>Location:</Strong> if we text you a link to share your location, we receive the position you
+                  share or the address you type, and the tyre size you give. While a fitter is on the way to you, the
+                  tracking page shows you the fitter&apos;s live position.
                 </>,
                 <>
-                  <Strong>Calls and messages:</Strong> what is described under
-                  phone calls, the AI receptionist and WhatsApp below, and
-                  anything you send through our contact form or chat.
+                  <Strong>Calls and messages:</Strong> what is described under phone calls, the AI receptionist and
+                  WhatsApp below, and anything you send through our contact form or chat.
                 </>,
                 <>
-                  <Strong>Our apps:</Strong> if you use our app, the details
-                  needed to send you notifications about your booking.
+                  <Strong>Our apps:</Strong> if you use our app, the details needed to send you notifications about your
+                  booking.
                 </>,
                 <>
-                  <Strong>Visits to our website:</Strong> the pages you visit,
-                  the page or advert that brought you to us, your device type
-                  and browser, your approximate town and country, and a
-                  scrambled (hashed) form of your internet address. Analytics
-                  and advertising cookies are only used if you agree to them
-                  (see Cookies below).
+                  <Strong>Visits to our website:</Strong> the pages you visit, the buttons you press and how long you
+                  stay, the page or advert that brought you to us, your device type and browser, your approximate town
+                  and country, a scrambled (hashed) form of your internet address, and a visit code kept in your
+                  browser&apos;s storage. If you arrive from a Google advert, we keep that advert&apos;s click code with
+                  your booking. Analytics and advertising cookies are only used if you agree to them (see Cookies
+                  below).
+                </>,
+                <>
+                  <Strong>Other requests:</Strong> if you ask us to call you back, the number and time you give; and if
+                  a fitter needs your permission to remove locking wheel nuts, your signature on that permission.
                 </>,
               ]}
             />
@@ -193,35 +155,33 @@ export function PrivacyContent() {
 
           <Section id="phone-calls" title="Phone calls and recordings">
             <P>
-              Calls to and from our phone line ({PHONE_LINE_DISPLAY}) run
-              through Vonage. When you call, you hear &quot;Calls may be
-              recorded for training and monitoring purposes&quot; before
-              anything else, and when we call you, you hear the same notice when
-              you answer.
+              Calls to and from our phone line, {PHONE_LINE_DISPLAY}, run through Vonage. At the start of every call you
+              hear &quot;Calls may be recorded for training and monitoring purposes&quot;, and when we call you from it,
+              you hear a similar notice when you answer. Calls to our main number, {BUSINESS_PHONE_DISPLAY}, are handled
+              by bOnline, which tells our system the caller&apos;s number and the time of the call.
             </P>
             <List
               items={[
                 <>
-                  <Strong>What we record:</Strong> calls answered by our team
-                  (including calls the AI receptionist puts through to them),
-                  calls we make to you, and voicemails. Vonage also writes out
-                  voicemails as text for us.
+                  <Strong>What we record:</Strong> calls answered by our team (including calls the AI receptionist puts
+                  through to them), calls we make to you, and voicemails. Vonage also writes out voicemails as text for
+                  us.
                 </>,
                 <>
-                  <Strong>What else we keep:</Strong> your number, the time and
-                  length of the call, the option you chose in the menu and who
-                  on our team answered.
+                  <Strong>What else we keep:</Strong> your number, the time and length of the call, the option you chose
+                  in the menu and who on our team answered.
                 </>,
                 <>
-                  <Strong>Why:</Strong> to train our team, check the quality of
-                  our service, see what was agreed if there is a disagreement,
-                  and call you back.
+                  <Strong>Why:</Strong> to train our team, check the quality of our service, see what was agreed if
+                  there is a disagreement, and call you back.
                 </>,
                 <>
-                  <Strong>How long:</Strong> recordings stay with Vonage, which
-                  deletes them automatically 30 days after the call. Call
-                  details and voicemail transcripts are kept as set out under
-                  How long we keep it.
+                  <Strong>Automated calls:</Strong> we may call you with a short automated message about your booking,
+                  for example when your fitter is on the way.
+                </>,
+                <>
+                  <Strong>How long:</Strong> recordings stay with Vonage, which deletes them automatically 30 days after
+                  the call. Call details and voicemail transcripts are kept as set out under How long we keep it.
                 </>,
               ]}
             />
@@ -229,42 +189,35 @@ export function PrivacyContent() {
 
           <Section id="ai-receptionist" title="Our AI receptionist">
             <P>
-              When nobody on our team can answer, our AI receptionist may take
-              your call or reply to your WhatsApp message. On a call it
-              introduces itself as the AI receptionist straight away; on
-              WhatsApp it tells you early in the chat that it is an AI
-              assistant. You can ask for a person at any time.
+              When nobody on our team answers a call, our AI receptionist may take it. On WhatsApp it replies to your
+              messages until someone from our team joins the chat. On a call it says straight away that it is the AI
+              receptionist, and on WhatsApp it tells you early in the chat that it is an AI assistant. You can ask for a
+              person at any time.
             </P>
             <List
               items={[
                 <>
-                  <Strong>What it does:</Strong> answers questions about our
-                  services and opening times, checks whether we cover your area
-                  and have your tyre size, finds your booking from the number
-                  you call or message from, sends you a link to share your
-                  location and book, and passes you to our team or asks them to
-                  call you back. It may also call you with an update on your
-                  booking, for example when your fitter is on the way.
+                  <Strong>What it does:</Strong> answers questions about our services and opening times, checks whether
+                  we cover your area and have your tyre size, finds your booking from the number you call or message
+                  from, sends you a link to share your location and book, and passes you to our team or asks them to
+                  call you back.
                 </>,
                 <>
-                  <Strong>What it never does:</Strong> it does not give prices
-                  or promise arrival times, and it does not take payments. When
-                  it sends you a booking link, a person on our team confirms the
-                  price there.
+                  <Strong>What it never does:</Strong> it does not give prices or promise arrival times, and it does not
+                  take payments. When it sends you a booking link, the price is normally confirmed there by someone on
+                  our team.
                 </>,
                 <>
-                  <Strong>How it works:</Strong> what you say on a call is
-                  turned into text by Deepgram; the reply is written by Claude,
-                  an AI model made by Anthropic; and the reply is spoken by a
-                  voice engine that runs on our own computer, with ElevenLabs as
-                  a backup. On WhatsApp, voice notes are turned into text by
-                  Deepgram and Claude can read photos you send, for example the
-                  size printed on a tyre.
+                  <Strong>How it works:</Strong> what you say on a call is turned into text by Deepgram (or by Vonage if
+                  that connection fails); the reply is written by Claude, an AI model made by Anthropic; and it is
+                  spoken by a voice engine that runs on our own computer, with ElevenLabs or Vonage as backups. On
+                  WhatsApp, voice notes are turned into text by Deepgram and Claude can read photos you send, for
+                  example the size printed on a tyre. Deepgram may keep the audio it receives to improve its speech
+                  recognition.
                 </>,
                 <>
-                  <Strong>What we keep:</Strong> a written record of the
-                  conversation and the notes it makes for our team. Calls
-                  answered by the AI receptionist are not recorded as audio.
+                  <Strong>What we keep:</Strong> a written record of the conversation and the notes it makes for our
+                  team. Calls answered by the AI receptionist are not recorded as audio.
                 </>,
               ]}
             />
@@ -272,45 +225,36 @@ export function PrivacyContent() {
 
           <Section id="whatsapp" title="WhatsApp">
             <P>
-              Our WhatsApp Business number, {PHONE_LINE_DISPLAY}, runs through
-              Vonage. When you message it we receive your WhatsApp profile name,
-              your number and everything you send: text, photos, voice notes,
-              documents and locations. We keep the messages and a copy of the
-              files you send, because Vonage deletes its copy after two days. If
-              you message 07423 262955 instead, you are chatting with our team
-              directly in WhatsApp. WhatsApp itself is run by Meta under its own
-              privacy policy.
+              Our WhatsApp Business number, {PHONE_LINE_DISPLAY}, runs through Vonage. When you message it we receive
+              your WhatsApp profile name, your number and everything you send: text, photos, videos, voice notes,
+              documents, contact cards and locations. We keep the messages and a copy of the files you send, because
+              Vonage deletes its copy after two days. If you message 07423 262955 instead, you are chatting with our
+              team directly in WhatsApp. WhatsApp itself is run by Meta under its own privacy policy.
             </P>
           </Section>
 
-          <Section
-            id="how-we-use-it"
-            title="How we use your information, and why we are allowed to"
-          >
+          <Section id="how-we-use-it" title="How we use your information, and why we are allowed to">
             <List
               items={[
                 <>
-                  <Strong>To give you the service you ask for</Strong> (our
-                  contract with you): quotes, bookings, payments, sending a
-                  fitter, keeping you updated by text, email, app notification,
-                  WhatsApp or phone, and invoices.
+                  <Strong>To give you the service you ask for</Strong> (our contract with you): quotes, bookings,
+                  payments, sending a fitter, keeping you updated by text, email, app notification, WhatsApp or phone,
+                  and invoices.
                 </>,
                 <>
-                  <Strong>To run the business well</Strong> (our legitimate
-                  interests): answering calls and messages, including with our
-                  AI receptionist; recording calls to train our team, check
-                  quality and settle disagreements; preventing fraud and misuse;
-                  and understanding which parts of our website and advertising
-                  work.
+                  <Strong>To run the business well</Strong> (our legitimate interests): answering calls and messages,
+                  including with our AI receptionist; recording calls to train our team, check quality and settle
+                  disagreements; preventing fraud and misuse; and understanding which parts of our website and
+                  advertising work.
                 </>,
                 <>
-                  <Strong>Because the law requires it</Strong> (legal
-                  obligation): keeping accounting and tax records.
+                  <Strong>Because the law requires it</Strong> (legal obligation): keeping accounting and tax records.
                 </>,
                 <>
-                  <Strong>Because you agreed</Strong> (consent): analytics and
-                  advertising cookies, and sending advertising platforms
-                  information about your booking so we can measure our adverts.
+                  <Strong>Because you agreed</Strong> (consent): analytics and advertising cookies; giving Google your
+                  email address and phone number in scrambled form, and details of a paid booking that came from a
+                  Google advert, so we can measure our adverts; and showing a Google call-tracking number on our
+                  website.
                 </>,
               ]}
             />
@@ -319,54 +263,54 @@ export function PrivacyContent() {
 
           <Section id="who-we-share-it-with" title="Who we share it with">
             <P>
-              We share your information only with the people and services that
-              help us run Tyre Rescue, and only what each one needs:
+              We share your information only with the people and services that help us run Tyre Rescue, and only what
+              each one needs:
             </P>
             <List
               items={[
-                "our team and our fitters, to carry out your booking;",
-                "Vonage: our phone line, call recordings, voicemail transcripts and WhatsApp;",
-                "Voodoo SMS: the text messages we send you;",
-                "ZeptoMail, with Resend as a backup: our emails;",
-                "Stripe: card payments;",
-                "Deepgram: turning speech and voice notes into text for the AI receptionist;",
-                "Anthropic (Claude): the AI that writes the AI receptionist’s replies;",
-                "ElevenLabs: the backup voice of the AI receptionist;",
-                "Groq: an AI service that sorts messages sent through our contact form and helps our team with admin tasks;",
-                "Mapbox and OpenStreetMap: maps, addresses and driving routes;",
-                "OpenWeatherMap: the weather where your vehicle is, which we take into account for emergency call-outs;",
-                "the DVLA: looking up your vehicle from its registration;",
-                "Vercel: hosting our website and storing photos you upload;",
-                "Neon: our database;",
-                "Upstash: protecting our website from too many requests;",
-                "Apple, Google (Firebase) and Expo: delivering app notifications;",
-                "Google: sign-in with Google, and, if you agree, Google Analytics and Google Ads measurement;",
-                "Microsoft Clarity and Meta: only if you agree to analytics or marketing cookies;",
-                "Trustpilot: showing our reviews on the website;",
-                "the police, courts or regulators, if the law requires it.",
+                'our team and our fitters, to carry out your booking;',
+                'Vonage: our phone line, call recordings, voicemail transcripts and WhatsApp;',
+                'bOnline: our main number, ' + BUSINESS_PHONE_DISPLAY + ';',
+                'Voodoo SMS: the text messages we send you;',
+                'ZeptoMail, with Resend as a backup: our emails;',
+                'Stripe: card payments;',
+                'Deepgram: turning speech and voice notes into text for the AI receptionist (it may keep the audio to improve its service);',
+                'Anthropic (Claude): the AI that writes the AI receptionist’s replies;',
+                'ElevenLabs: a backup voice for the AI receptionist;',
+                'Groq: an AI service that sorts messages sent through our contact form and helps our team with admin tasks;',
+                'Mapbox: maps, addresses and driving routes;',
+                'postcodes.io: checking whether we cover your postcode;',
+                'OpenWeatherMap: the weather where your vehicle is, which can affect the price and timing of a job;',
+                'the DVLA: looking up your vehicle from its registration;',
+                'Vercel: hosting our website and storing photos you upload;',
+                'Neon: our database;',
+                'Upstash: protecting our website from too many requests;',
+                'Apple, Google (Firebase) and Expo: delivering app notifications;',
+                'Google: sign-in with Google, the Google tag described under Cookies, and Google Analytics and Google Ads measurement;',
+                'Microsoft Clarity and Meta: only if you agree to analytics or marketing cookies;',
+                'Trustpilot: showing our reviews on the website;',
+                'the police, courts or regulators, if the law requires it.',
               ]}
             />
           </Section>
 
           <Section id="outside-the-uk" title="Information sent outside the UK">
             <P>
-              Some of these providers, including Vercel, Neon, Anthropic,
-              Deepgram, Groq, Stripe, Google and Mapbox, handle information in
-              the United States or elsewhere outside the UK. When that happens,
-              the information is protected by safeguards that UK law recognises,
-              such as the UK–US data bridge or the standard contract terms
-              approved for UK transfers.
+              Some of these providers, such as Vercel, Neon, Anthropic, Deepgram, Groq, Stripe, Google and Mapbox,
+              handle information in the United States or elsewhere outside the UK. When that happens, the information is
+              protected by safeguards that UK law recognises, such as the UK–US data bridge or the standard contract
+              terms approved for UK transfers.
             </P>
           </Section>
 
           <Section id="how-long-we-keep-it" title="How long we keep it">
             <List
               items={[
-                "Call recordings: 30 days, then Vonage deletes them.",
-                "Bookings, payments and invoices: for as long as UK law requires us to keep accounting records, normally six years.",
-                "Call details, voicemail transcripts, AI receptionist notes, WhatsApp messages and files, and location you share: for as long as we need them to deal with your bookings and questions, or until you ask us to delete them.",
-                "Your account: until you delete it in our app or ask us to. We then remove your personal details from it but keep the booking and payment records we need for our accounts.",
-                "Fitters’ location history: 7 days.",
+                'Call recordings: 30 days, then Vonage deletes them.',
+                'Bookings, payments and invoices: at least as long as UK law requires us to keep accounting records, normally six years.',
+                'Call details, voicemail transcripts, AI receptionist notes, WhatsApp messages and files, location you share, call-back requests and website visit records: we do not yet delete these automatically. We keep them to deal with your bookings and questions, and you can ask us to delete them at any time.',
+                'Your account: until you delete it in our app or ask us to. Deleting it removes your details from the account itself. Your past bookings, which also hold your name, contact details, address and vehicle, are kept for our accounts; you can ask us to remove anything in them we do not need.',
+                'Fitters’ location history: 7 days.',
               ]}
             />
           </Section>
@@ -375,48 +319,43 @@ export function PrivacyContent() {
             <P>Under UK data protection law you can ask us to:</P>
             <List
               items={[
-                "give you a copy of the information we hold about you;",
-                "correct information that is wrong or incomplete;",
-                "delete your information, unless we have to keep it, for example for our accounts;",
-                "limit how we use it, or stop using it where we rely on our legitimate interests, including call recording;",
-                "send you the information you gave us in a format you can take elsewhere;",
-                "stop using it for anything you agreed to, such as analytics or marketing cookies. This does not affect what we did before you changed your mind.",
+                'give you a copy of the information we hold about you;',
+                'correct information that is wrong or incomplete;',
+                'delete your information, unless we have to keep it, for example for our accounts;',
+                'limit how we use it, or stop using it where we rely on our legitimate interests, including call recording;',
+                'send you the information you gave us in a format you can take elsewhere;',
+                'stop using it for anything you agreed to, such as analytics or marketing cookies. This does not affect what we did before you changed your mind.',
               ]}
             />
             <P>
-              To use any of these rights, email{" "}
-              <A href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</A>. We reply
-              within one month. If you are unhappy with how we handle your
-              information, you can complain to the Information
-              Commissioner&apos;s Office at{" "}
-              <A href="https://ico.org.uk/make-a-complaint/">ico.org.uk</A> or
-              on 0303 123 1113, but we would like the chance to put it right
-              first.
+              To use any of these rights, email <A href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</A>. We reply within
+              one month. If you are unhappy with how we handle your information, you can complain to the Information
+              Commissioner&apos;s Office at <A href="https://ico.org.uk/make-a-complaint/">ico.org.uk</A> or on 0303 123
+              1113, but we would like the chance to put it right first.
             </P>
           </Section>
 
           <Section id="cookies" title="Cookies">
             <P>
-              Our website uses cookies that it needs to work, and, only if you
-              agree, analytics and marketing cookies. You can change your choice
-              at any time with Cookie Settings at the bottom of every page. The{" "}
+              Our website uses cookies that it needs to work, and, only if you agree, analytics and marketing cookies.
+              Google&apos;s tag runs on every page: until you agree, it sets no cookies and sends Google only limited
+              signals, such as that a page was viewed or that a booking was paid, with its value and reference. You can
+              change your choice at any time with Cookie Settings at the bottom of every page. The{' '}
               <A href="/cookie-policy">Cookie Policy</A> lists them.
             </P>
           </Section>
 
           <Section id="changes" title="Changes to this policy">
             <P>
-              We update this policy when we change how we use your information.
-              The date at the top shows when it last changed.
+              We update this policy when we change how we use your information. The date at the top shows when it last
+              changed.
             </P>
           </Section>
 
           <Section id="contact" title="Contact">
             <P>
-              For anything about your information, email{" "}
-              <A href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</A>, call{" "}
-              {BUSINESS_PHONE_DISPLAY} or write to Tyre Rescue,{" "}
-              {WORKSHOP_ADDRESS_LABEL}.
+              For anything about your information, email <A href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</A>, call{' '}
+              {BUSINESS_PHONE_DISPLAY} or write to Tyre Rescue, {WORKSHOP_ADDRESS_LABEL}.
             </P>
           </Section>
         </Container>
