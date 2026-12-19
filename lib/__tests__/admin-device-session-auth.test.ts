@@ -82,6 +82,7 @@ vi.mock('bcryptjs', () => ({ default: { compare: async (password: string) => pas
 import { createAdminDeviceSession, verifyAdminDeviceSession, revokeAdminDeviceSession, normaliseAdminDeviceDetails,
   adminDeviceSessionMetadataFromRequest, listAdminDeviceSessions, recordAdminDeviceHeartbeat } from '@/lib/auth/admin-device-sessions';
 import { signMobileToken, verifyMobileToken, requireDriverMobile } from '@/lib/auth';
+import bcrypt from 'bcryptjs';
 import { POST as login } from '@/app/api/mobile/admin/auth/login/route';
 import { POST as upgrade } from '@/app/api/mobile/admin/auth/session/route';
 import { POST as logout } from '@/app/api/mobile/admin/auth/logout/route';
@@ -99,6 +100,26 @@ beforeEach(() => {
   fixture.sessions = []; fixture.unavailable = false; fixture.telemetryUnavailable = false; fixture.seenWrites = 0;
   fixture.users = [{ id: adminId, email: 'admin@isolated.invalid', name: 'Test admin', role: 'admin', emailVerified: true, passwordHash: 'mock-hash',
     staffSuspendedAt: null, staffSessionVersion: 0 }];
+});
+
+describe('admin sign-in answers', () => {
+  it('answers a wrong password, an unknown email and a non-admin account alike, and always checks a hash', async () => {
+    const compare = vi.spyOn(bcrypt, 'compare');
+    fixture.users.push({ id: '10000000-0000-4000-8000-000000000002', email: 'driver@isolated.invalid', name: 'Driver', role: 'driver',
+      emailVerified: true, passwordHash: 'mock-hash', staffSuspendedAt: null, staffSessionVersion: 0 });
+    const answers = [];
+    for (const body of [
+      { email: 'admin@isolated.invalid', password: 'wrong-password' },
+      { email: 'nobody@isolated.invalid', password: 'test-password' },
+      { email: 'driver@isolated.invalid', password: 'test-password' },
+    ]) {
+      const response = await login(request(body));
+      answers.push({ status: response.status, body: await response.json() });
+    }
+    expect(answers).toEqual(Array(3).fill({ status: 401, body: { error: 'Invalid credentials' } }));
+    expect(compare).toHaveBeenCalledTimes(3);
+    compare.mockRestore();
+  });
 });
 
 describe('account-scoped signed-in device management', () => {
