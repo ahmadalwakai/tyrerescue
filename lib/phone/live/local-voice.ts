@@ -29,6 +29,12 @@ export const LOCAL_VOICE_REST_MS = 60_000;
 const KEEP_OPEN_EVERY_MS = 3_000;
 /** For this long after the call starts or the last sentence: then the checks stop. */
 const KEEP_OPEN_FOR_MS = 45_000;
+/**
+ * Connections kept open, not one: a reply's next sentence is asked for while
+ * the one before is still coming, which needs a connection of its own (a new
+ * one took ~0.75 s in the test call of 19 Dec 2026, 12:00, against ~0.1 s).
+ */
+const KEEP_OPEN_CONNECTIONS = 3;
 
 /** A voice that can open its connection ahead of the first sentence. */
 export type WarmSpeak = Speak & { warm: () => void };
@@ -52,7 +58,7 @@ async function readWithin(reader: ReadableStreamDefaultReader<Uint8Array>, ms: n
 
 export function localVoice(
   env: Record<string, string | undefined> = process.env,
-  options: { fetch?: typeof fetch; firstMs?: number; stallMs?: number; keepOpenEveryMs?: number; keepOpenForMs?: number } = {},
+  options: { fetch?: typeof fetch; firstMs?: number; stallMs?: number; keepOpenEveryMs?: number; keepOpenForMs?: number; keepOpenConnections?: number } = {},
 ): WarmSpeak | undefined {
   const base = env.PHONE_VOICE_LOCAL_URL?.trim().replace(/\/+$/, '') ?? '';
   const key = env.PHONE_VOICE_LOCAL_KEY?.trim() ?? '';
@@ -64,14 +70,18 @@ export function localVoice(
   const stallMs = options.stallMs ?? NEXT_AUDIO_TIMEOUT_MS;
   const keepOpenEveryMs = options.keepOpenEveryMs ?? KEEP_OPEN_EVERY_MS;
   const keepOpenForMs = options.keepOpenForMs ?? KEEP_OPEN_FOR_MS;
+  const keepOpenConnections = options.keepOpenConnections ?? KEEP_OPEN_CONNECTIONS;
 
   let lastUsed = 0;
   let checks: ReturnType<typeof setInterval> | null = null;
   const check = () => {
-    send(`${base}/health`, { signal: AbortSignal.timeout(2_000) })
-      // Read to the end, so the connection goes back to the pool open (a cancel can close it).
-      .then((response) => response.arrayBuffer())
-      .catch(() => undefined);
+    // At the same time, so each takes (and keeps) a connection of its own.
+    for (let i = 0; i < keepOpenConnections; i += 1) {
+      send(`${base}/health`, { signal: AbortSignal.timeout(2_000) })
+        // Read to the end, so the connection goes back to the pool open (a cancel can close it).
+        .then((response) => response.arrayBuffer())
+        .catch(() => undefined);
+    }
   };
   const warm = () => {
     lastUsed = Date.now();

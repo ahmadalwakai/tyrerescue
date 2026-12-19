@@ -90,11 +90,25 @@ describe('keeping the connection to the office open', () => {
     return { urls, fetcher, health: () => urls.filter((url) => url.endsWith('/health')).length };
   };
 
-  it('opens it as the call starts, keeps it open between replies, then stops', async () => {
+  it('keeps three connections open at once, as sentences overlap', async () => {
     vi.useFakeTimers();
     try {
       const { fetcher, health } = healthChecks();
       const speak = localVoice(ENV, { fetch: fetcher, keepOpenEveryMs: 3_000, keepOpenForMs: 10_000 })!;
+      warmVoice(speak);
+      expect(health()).toBe(3);
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(health()).toBe(6);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('opens it as the call starts, keeps it open between replies, then stops', async () => {
+    vi.useFakeTimers();
+    try {
+      const { fetcher, health } = healthChecks();
+      const speak = localVoice(ENV, { fetch: fetcher, keepOpenEveryMs: 3_000, keepOpenForMs: 10_000, keepOpenConnections: 1 })!;
       warmVoice(speak);
       expect(health()).toBe(1);
       await vi.advanceTimersByTimeAsync(9_000);
@@ -114,7 +128,7 @@ describe('keeping the connection to the office open', () => {
     vi.useFakeTimers();
     try {
       const { fetcher, health, urls } = healthChecks();
-      const speak = localVoice(ENV, { fetch: fetcher, keepOpenEveryMs: 3_000, keepOpenForMs: 10_000 })!;
+      const speak = localVoice(ENV, { fetch: fetcher, keepOpenEveryMs: 3_000, keepOpenForMs: 10_000, keepOpenConnections: 1 })!;
       await collect(speak);
       await collect(speak);
       expect(health()).toBe(1);
@@ -131,7 +145,7 @@ describe('keeping the connection to the office open', () => {
     vi.useFakeTimers();
     try {
       const failing = (async () => { throw new Error('offline'); }) as unknown as typeof fetch;
-      const speak = localVoice(ENV, { fetch: failing, keepOpenEveryMs: 3_000, keepOpenForMs: 10_000 })!;
+      const speak = localVoice(ENV, { fetch: failing, keepOpenEveryMs: 3_000, keepOpenForMs: 10_000, keepOpenConnections: 1 })!;
       expect(() => warmVoice(speak)).not.toThrow();
       await vi.advanceTimersByTimeAsync(6_000);
     } finally {
@@ -144,7 +158,7 @@ describe('keeping the connection to the office open', () => {
     const ours = localVoice(ENV, { fetch: fetcher })!;
     const backup: Speak = async function* () { yield new Uint8Array([9]); };
     warmVoice(withBackupVoice(ours, backup)!);
-    expect(health()).toBe(1);
+    expect(health()).toBe(3);
     expect(() => warmVoice(backup)).not.toThrow();
   });
 });
