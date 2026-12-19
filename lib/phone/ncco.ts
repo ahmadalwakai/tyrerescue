@@ -425,7 +425,7 @@ function assistantQuestion(config: PhoneConfig, callId: string, step: AssistantS
 export function assistantStartNcco(config: PhoneConfig, callId: string): Ncco {
   return assistantQuestion(
     config, callId, 'assistant-problem',
-    "Sorry, our team can't get to the phone right now. I'm Tyre Rescue's virtual assistant, and I can get things moving for you. In a few words, what's happened?",
+    "Hello, you're through to Tyre Rescue. I'm Tyre Rescue's virtual assistant, and I can get things moving for you. In a few words, what's happened?",
     30, PROBLEM_HINTS,
   );
 }

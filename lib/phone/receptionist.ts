@@ -19,8 +19,7 @@ export const RECEPTIONIST_MAX_CALLER_TURNS = 8;
 
 /** What is said first, without asking Claude: nothing to wait for. */
 export const RECEPTIONIST_GREETING =
-  "Hello, you're through to Tyre Rescue. I'm the AI receptionist. The team can't get to the phone just now, "
-  + "but I can help get you sorted. What's happened?";
+  "Hello, you're through to Tyre Rescue. I'm the AI receptionist, and I can help get you sorted. What's happened?";
 
 export const RECEPTIONIST_AGAIN = "Sorry, I didn't catch that. Could you say it again?";
 

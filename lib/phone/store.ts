@@ -663,6 +663,14 @@ export async function findCallByCallerLeg(legUuid: string): Promise<CallRef | nu
   return row ? toRef(row) : null;
 }
 
+/** Whether the caller left a voicemail on this call. */
+export async function voicemailLeft(callId: string): Promise<boolean> {
+  const [row] = await rows<{ has_voicemail: boolean }>(sql`
+    SELECT voicemail_recording_url IS NOT NULL AS has_voicemail FROM phone_calls WHERE id = ${callId}::uuid
+  `);
+  return row?.has_voicemail === true;
+}
+
 export async function findCall(callId: string): Promise<CallRef | null> {
   if (!/^[0-9a-f-]{36}$/i.test(callId)) return null;
   const [row] = await rows(sql`SELECT * FROM phone_calls WHERE id = ${callId}::uuid`);
@@ -795,7 +803,9 @@ const iso = (value: unknown): string | null => (value ? new Date(value as string
 export async function listCalls(filter: CallFilter, limit = 50): Promise<CallListItem[]> {
   const where = {
     all: sql`TRUE`,
-    missed: sql`c.direction = 'inbound' AND c.status IN ('missed', 'voicemail')`,
+    // A call the AI receptionist or the virtual assistant took (with the switch on, every call) is not missed.
+    missed: sql`c.direction = 'inbound' AND c.status IN ('missed', 'voicemail')
+      AND NOT (c.voicemail_recording_url IS NULL AND COALESCE(c.voicemail_transcript_status, '') IN ('assistant', 'assistant-sent'))`,
     voicemail: sql`c.voicemail_recording_url IS NOT NULL`,
     answered: sql`c.status IN ('answered', 'completed')`,
     outbound: sql`c.direction = 'outbound'`,

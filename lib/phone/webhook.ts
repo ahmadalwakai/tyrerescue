@@ -7,7 +7,7 @@ import {
   type FlowDeps,
 } from './flow';
 import {
-  ASSISTANT_STEPS, RECEPTIONIST_STEPS, assistantStartNcco, receptionistStartNcco, unavailableNcco, voicemailNcco,
+  ASSISTANT_STEPS, RECEPTIONIST_STEPS, unavailableNcco, voicemailNcco,
   type AssistantStep, type Ncco, type ReceptionistStep,
 } from './ncco';
 import { textLocationLink } from './assistant-link';
@@ -108,13 +108,10 @@ export async function handleVonageWebhook(hook: VonageHook, request: Request): P
       return ncco(voicemailNcco(config, query.call));
     }
     if (NCCO_HOOKS.has(hook)) return ncco([]);
-    // The live receptionist's socket never opened: the turn-based one rather than an error
-    // (which would end the call). Closed mid-call and we can't tell how far it got: a
-    // message after the tone rather than cutting the caller off.
-    if (hook === 'event' && query.kind === 'live' && query.call) {
-      if (body.status === 'disconnected') return ncco(voicemailNcco(config, query.call));
-      return ncco(deps.receptionist ? receptionistStartNcco(config, query.call) : assistantStartNcco(config, query.call));
-    }
+    // The live receptionist's socket failed and so did we (we can't read who is calling, so
+    // can't tell whether a text would reach them): a message after the tone rather than an
+    // error, which would end the call.
+    if (hook === 'event' && query.kind === 'live' && query.call) return ncco(voicemailNcco(config, query.call));
     // Vonage sends a recording or a transcript once, and tries again only after 503
     // (or 429/502/504), never after 500: without this a database hiccup loses it.
     // Saving either twice is harmless (the alert goes once). A taken call's recording

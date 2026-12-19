@@ -1,6 +1,6 @@
 import type { AdminOpsPushInput } from '@/lib/notifications/admin-ops-push';
 import {
-  assistantMode, assistantTakesUnanswered, heardSpeech, receptionistAnswersFirst, isFromAbroad, isUkMobile, spokenName, type AssistantLinkSender,
+  assistantMode, assistantTakesUnanswered, callerReach, heardSpeech, receptionistAnswersFirst, type CallerReach, isFromAbroad, isUkMobile, spokenName, type AssistantLinkSender,
 } from './assistant';
 import { staffUserId } from './auth';
 import { PANEL_USER, formatUkNumber, isDiallableUkNumber, isVonageApiUrl, normaliseUkNumber, webhookUrl, type PhoneConfig } from './config';
@@ -63,6 +63,9 @@ export interface FlowDeps {
    */
   currentConfig?: () => Promise<PhoneConfig>;
 }
+
+/** How long after a hang-up to look whether the receptionist took anything down: a last answer or a voicemail lands first. */
+const HUNG_UP_CHECK_MS = 15_000;
 
 function wait(deps: FlowDeps, ms: number): Promise<void> {
   return deps.sleep ? deps.sleep(ms) : new Promise((resolve) => setTimeout(resolve, ms));
@@ -187,6 +190,8 @@ async function menuChoice(deps: FlowDeps, callId: string, again: boolean, body: 
   if (receptionistAnswersFirst(deps.config)) {
     const call = await store.findCall(callId);
     if (!call || call.ended || call.direction !== 'inbound') return [];
+    // Already ringing our phones (it was switched on since): the caller keeps waiting as before.
+    if (call.rang) return putThrough(deps, callId, call.department);
     // 1, 2 or 3 tell the receptionist what they want; 4, nothing or another key: no department.
     const department = menuDepartment(digits);
     // Only while nothing has rung (a key arriving after they were put through does nothing).
@@ -521,7 +526,26 @@ export async function handleEvent(deps: FlowDeps, query: Query, body: Body): Pro
     });
   }
   // Hung up on the virtual assistant after saying what happened: the link still goes.
-  if (call.direction === 'inbound' && finished.previousStatus === 'voicemail') await finishAndText(deps, call.id);
+  if (call.direction === 'inbound' && finished.previousStatus === 'voicemail') {
+    const wrapped = await finishAndText(deps, call.id);
+    // Straight from the menu to the receptionist, and gone before it took anything down
+    // (or before its socket opened): nothing else would tell anyone about the call.
+    if (!wrapped && !finished.rang) {
+      const { id, from, department } = call;
+      deps.defer(async () => {
+        // What they said last, or a voicemail, can land just after the hang-up: those say it themselves.
+        await wait(deps, HUNG_UP_CHECK_MS);
+        const state = await store.receptionistState(id);
+        if (!state || state.transcript !== null || state.status !== null || await store.voicemailLeft(id)) return;
+        await deps.push({
+          kind: 'phone_missed',
+          title: 'Missed call',
+          body: `${callerWithDepartment(from, department)} hung up before the AI receptionist could take any details.`,
+          data: { callId: id },
+        });
+      });
+    }
+  }
 }
 
 async function legEvent(
@@ -711,7 +735,8 @@ async function sendAssistantLink(
 ): Promise<void> {
   const ai = isReceptionistTranscript(finished.notes);
   const notes = ai ? `AI receptionist: ${summary ?? hungUpSummary(finished.notes)}` : finished.notes;
-  const phone = normaliseUkNumber(finished.from);
+  // A text reaches only a UK mobile: a landline (say, after a server error) is called back instead.
+  const phone = isUkMobile(finished.from) ? normaliseUkNumber(finished.from) : null;
   // The size and how many the receptionist heard go on the booking.
   const booking = ai ? bookingFromSummary(summary ?? knownSoFar(finished.notes)?.summary) : { tyreSize: null, tyreCount: null };
   let texted = false;
@@ -1179,15 +1204,24 @@ async function finishReceptionist(
   return receptionistGoodbyeNcco(closing.words);
 }
 
+/** The end of the receptionist's note to the iPhones when no link went: how to reach the caller. */
+const NO_TEXT_NOTE: Readonly<Record<CallerReach, string>> = {
+  mobile: 'No link sent.',
+  abroad: 'Number from abroad, no text: call them back.',
+  landline: 'Landline, no text: call them back.',
+  withheld: 'Withheld number, no text: call back on the number in the notes.',
+};
+
 /** Texts the link when it should go; otherwise tells the iPhones what the call was. */
 function receptionistOutcome(deps: FlowDeps, callId: string, finished: store.AssistantFinish, closing: Closing): () => Promise<void> {
   if (closing.sendLink) return () => sendAssistantLink(deps, callId, finished, closing.name, closing.summary);
   return async () => {
-    const abroad = isFromAbroad(finished.from);
+    const reach = callerReach(finished.from);
+    const abroad = reach === 'abroad';
     await deps.push({
       kind: 'phone_voicemail',
       title: `AI receptionist: ${callerLabel(finished.from)}`,
-      body: `${closing.summary} ${abroad ? 'Number from abroad, no text: call them back.' : 'No link sent.'}`,
+      body: `${closing.summary} ${NO_TEXT_NOTE[reach]}`,
       data: { callId },
     });
     // A caller from abroad no text reaches, waiting to be rung back.

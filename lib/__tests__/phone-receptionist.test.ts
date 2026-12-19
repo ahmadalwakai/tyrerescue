@@ -993,6 +993,27 @@ describe('the live receptionist (its call, and its socket closing)', () => {
     });
   });
 
+  it('a landline or a withheld number, hung up mid-call: no text, and the iPhones are told how to call back', async () => {
+    for (const [from, title, note] of [
+      ['441312000000', 'AI receptionist: 0131 200 0000', 'Landline, no text: call them back.'],
+      ['Unknown', 'AI receptionist: A withheld number', 'Withheld number, no text: call back on the number in the notes.'],
+    ] as const) {
+      await pg.exec('DELETE FROM phone_call_legs; DELETE FROM phone_calls');
+      const h = harness([], { assistant: 'on', live: true });
+      await unansweredFrom(h, '3', from);
+      const id = await callId();
+      await writeReceptionistTranscript(id, null, renderTranscript([
+        { role: 'caller', text: 'do you do tyres for a caravan' },
+        { role: 'receptionist', text: 'We do. What size are they?' },
+      ], { soFar: 'Problem: Caravan tyres.' }));
+      await handleEvent(h.deps, {}, { uuid: 'caller-1', status: 'completed', duration: '40' });
+      await h.flush();
+      expect(h.links).toHaveLength(0);
+      expect(h.pushes.at(-1)!.body).toMatch(new RegExp(`${note.replace(/[.:]/g, '\\$&')}$`));
+      expect(h.pushes.at(-1)!.title).toBe(title);
+    }
+  });
+
   it('from abroad: a socket that never opened is voicemail, not the turn-based receptionist', async () => {
     const h = harness([], { assistant: 'on', live: true });
     await unansweredFrom(h, '1', ABROAD);

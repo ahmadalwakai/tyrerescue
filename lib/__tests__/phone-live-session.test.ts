@@ -1599,7 +1599,9 @@ describe('Claude on the live call: lookups, caching and fast mode', () => {
     expect(landline).toContain('keep send_link false');
     const withheld = aboutTheCall({ department: null, textable: false, reach: 'withheld' });
     expect(withheld).toContain('Their number is withheld');
-    expect(withheld).toContain('ask for a number the team can ring them back on and put it in problem');
+    expect(withheld).toContain('ask for a number the team can ring them back on. Read it back to them digit by digit to check it');
+    expect(withheld).toContain('If they will not give a number, tell them the team cannot ring them back');
+    expect(withheld).not.toMatch(/\d{4}/);
     expect(withheld).not.toContain('on this number');
     expect(aboutTheCall({ department: 'emergency', textable: false, reach: 'abroad' })).toBe(abroad);
     // Not told: as before.

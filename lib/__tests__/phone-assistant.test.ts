@@ -310,9 +310,11 @@ describe('key 4, with the switch on', () => {
 
     // The caller hangs up: the apps show it with what the assistant kept.
     await handleEvent(h.deps, {}, { uuid: 'caller-1', status: 'completed', duration: '48' });
-    const [item] = await listCalls('missed');
+    const [item] = await listCalls('all');
     expect(item).toMatchObject({ status: 'voicemail', hasVoicemail: false, department: null, durationSeconds: 48 });
     expect(item.transcript).toContain('Location link texted.');
+    // Taken by the assistant: not a missed call.
+    expect(await listCalls('missed')).toEqual([]);
   });
 
   it('asks once more after silence, then takes a message instead', async () => {
@@ -376,9 +378,9 @@ describe('key 4, with the switch on', () => {
     expect((await callRow()).voicemail_transcript).toBe('Virtual assistant: "flat tyre at Asda". Location link texted.');
   });
 
-  it('texts the link when the hang-up reaches us before what the caller said', async () => {
+  it('texts the link when the hang-up reaches us before what the caller said, with no missed-call alert', async () => {
     const h = harness('on');
-    const start = await pressAtMenu(h, '9');
+    const start = await pressAtMenu(h, '4');
     await handleEvent(h.deps, {}, { uuid: 'caller-1', status: 'completed', duration: '15' });
     expect(await handleInput(h.deps, inputQuery(start)!, said('blowout on the A82'))).toEqual([]);
     await h.flush();
@@ -402,13 +404,33 @@ describe('key 4, with the switch on', () => {
     expect(h.pushes).toHaveLength(1);
   });
 
-  it('texts nothing when the caller hangs up before saying anything, or leaves a voicemail', async () => {
+  it('texts nothing when the caller hangs up before saying anything, and says so as a missed call; nor after a voicemail', async () => {
     const h = harness('on');
-    await pressAtMenu(h, '9');
+    const slept: number[] = [];
+    h.deps.sleep = async (ms) => { slept.push(ms); };
+    await pressAtMenu(h, '2');
     await handleEvent(h.deps, {}, { uuid: 'caller-1', status: 'completed', duration: '5' });
     await h.flush();
+    // It waits first for a last answer or a voicemail, which say it themselves.
+    expect(slept).toEqual([15_000]);
     expect(h.links).toHaveLength(0);
-    expect(h.pushes).toHaveLength(0);
+    expect(h.pushes).toEqual([expect.objectContaining({
+      kind: 'phone_missed', body: '07911 123456 (Garage appointment) hung up before the AI receptionist could take any details.',
+    })]);
+    // Still a missed call in the list: nothing was taken down.
+    expect(await listCalls('missed')).toHaveLength(1);
+
+    // A voicemail left (the receptionist could not start): the voicemail alert says it, not this.
+    await pg.exec('DELETE FROM phone_call_legs; DELETE FROM phone_calls');
+    const v = harness('on');
+    await pressAtMenu(v, '1');
+    const callId = String((await callRow()).id);
+    await handleEvent(v.deps, {}, { uuid: 'caller-1', status: 'completed', duration: '30' });
+    await handleRecording(v.deps, { call: callId }, {
+      recording_url: 'https://api-eu-3.vonage.com/v1/files/rec-9', start_time: '2026-12-19T18:00:00Z', end_time: '2026-12-19T18:00:12Z',
+    });
+    await v.flush();
+    expect(v.pushes.map((push) => push.body).join(' ')).not.toContain('hung up before the AI receptionist');
   });
 
   it('says when the text did not go, so staff call back', async () => {
@@ -454,12 +476,19 @@ describe('key 4, with the switch on', () => {
   });
 
   it('does nothing for a caller already put through', async () => {
-    // Off: 1 rang everyone; then switched on, a stale 4 arrives.
+    // Off: 1 rang everyone; then switched on, a stale 4 arrives: the caller keeps waiting, nothing new rings.
     const h = harness();
     const menu = await handleAnswer(h.deps, inbound());
     await handleInput(h.deps, inputQuery(menu)!, pressed('1'));
+    await h.flush();
+    const rung = h.created.length;
+    expect(rung).toBeGreaterThan(0);
     h.deps.config = { ...h.deps.config, assistant: 'on' };
-    expect(await handleInput(h.deps, inputQuery(menu)!, pressed('4'))).toEqual([]);
+    const stale = await handleInput(h.deps, inputQuery(menu)!, pressed('4'));
+    expect(JSON.stringify(stale)).not.toMatch(/virtual assistant|receptionist/i);
+    expect(stale.map((step) => step.action)).toContain('conversation');
+    await h.flush();
+    expect(h.created).toHaveLength(rung);
     expect(await callRow()).toMatchObject({ status: 'ringing', department: 'emergency' });
     // Nor does an answer to the assistant for a call that is not with it.
     const callId = String((await callRow()).id);

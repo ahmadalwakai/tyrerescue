@@ -102,8 +102,9 @@ for any link. It never gives a price or a time, takes no payment and books
 nothing. What it heard shows under the call in the apps, and a push says whether
 the text went ("Text not sent: call them back" otherwise).
 
-- `PHONE_ASSISTANT=test` (the default): only a caller who presses the unannounced
-  key 9 at the menu, from a UK mobile, reaches it. Nothing rings.
+- `PHONE_ASSISTANT=test` (the default) or `off`: never. The team's phones ring
+  and an unanswered call goes to voicemail. (The unannounced key 9 for trying
+  it out was removed on 19 December 2026.)
 - `PHONE_ASSISTANT=on`: also any call from a UK mobile that nobody answered,
   whatever the caller pressed (emergency, garage or enquiries; the owner,
   2026-12-19), instead of voicemail. The live receptionist is told what they
@@ -123,8 +124,7 @@ the text went ("Text not sent: call them back" otherwise).
 ## The AI receptionist (phase 2)
 
 With `ANTHROPIC_API_KEY` set, Claude takes the assistant's place: the same
-moments (the hidden key 9 in `test`, unanswered emergencies from mobiles in
-`on`), but a real conversation instead of two fixed questions. It greets the
+moments (every call while the app's switch is on, below), but a real conversation instead of two fixed questions. It greets the
 caller as Tyre Rescue's AI receptionist, listens, and decides each reply itself:
 what happened, which tyre, the size if they know it, roughly where, their name.
 It answers simple questions about the service from facts in its prompt
@@ -517,7 +517,7 @@ URL are signed by us (`sig`), and a URL changed in any way gets 401.
 | `PHONE_RING_STAFF` | Which staff SIMs also ring on every call: names, `all` or `none` (default) |
 | `PHONE_APNS_KEY_ID`, `PHONE_APNS_TEAM_ID`, `PHONE_APNS_PRIVATE_KEY` | Only if the customer app's APNs key cannot be used (see above) |
 | `PHONE_RING_SECONDS` | Seconds before voicemail, 10–40 (default 25) |
-| `PHONE_ASSISTANT` | The virtual assistant: `off`, `test` (default: only the hidden menu key 9) or `on` |
+| `PHONE_ASSISTANT` | The ceiling for the AI receptionist: `off`, `test` (default; both: never) or `on` (the app's switch decides) |
 | `ANTHROPIC_API_KEY` | Claude API key (Claude Console): switches the AI receptionist on in the assistant's place |
 | `PHONE_AI` | `off` brings back the scripted assistant while the key stays |
 | `PHONE_AI_MODEL` | Another Claude model for the receptionist (default `claude-opus-5-5`) |
@@ -596,11 +596,22 @@ in `phone_settings` (`scripts/vonage-phone-switch.sql`), with who changed it and
 when.
 
 - `PHONE_ASSISTANT` on Vercel stays the ceiling. Only while it is `on` does the
-  switch decide: on, calls nobody picks up go to the receptionist and customers
-  are rung when their fitter sets off; off, the line behaves as in `test`
-  (voicemail, and the hidden key 9 still reaches the receptionist for a test).
-  `test` or `off` on Vercel: the app shows it and cannot change it.
+  switch decide (owner, 19 December 2026: "عند تشغيله يرد على اي مكالمة و ليس
+  فريق الدعم"):
+  - **On:** the receptionist answers every call straight after the menu,
+    whatever the caller pressed (1, 2, 3, 4 or nothing), and nothing rings. The
+    menu adds "To talk to our virtual assistant, press 4." 1, 2 and 3 are kept
+    as the section; 4 or no key is none. Landlines, withheld numbers and numbers
+    abroad reach the live receptionist too: no text reaches them, so it takes
+    details for a call back (a withheld caller is asked for a number, read back
+    digit by digit). Customers are rung when their fitter sets off. A caller who
+    hangs up before it took anything down is a "Missed call" alert, 15 s later.
+    Calls it took are not in the app's Missed filter.
+  - **Off, or never set:** the team's phones ring and an unanswered call goes to
+    voicemail; the receptionist never answers, and 4 and 9 are keys not on the
+    menu. No fitter-on-the-way calls. Switched on while a call rings: the
+    receptionist takes it when the ringing stops, as before.
+  - `test` or `off` on Vercel: the app shows it and cannot change it.
 - Read once per signed Vonage webhook, by the live socket, the sweep and the
   fitter-on-the-way call (`lib/phone/receptionist-switch.ts`). If the database
-  cannot be read, `PHONE_ASSISTANT` alone decides, as before the switch.
-- Never changed in the app: `PHONE_ASSISTANT` alone.
+  cannot be read: the switch as this server last read it, or else off.
