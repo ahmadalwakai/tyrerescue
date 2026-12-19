@@ -1,6 +1,6 @@
 import type { Department } from '../ncco';
 import {
-  LIVE_GREETING, MAX_CALLER_WORDS, NO_PRICE_OR_TIME, NO_TEXT_GOODBYE, PLAIN_GOODBYE, RECEPTIONIST_FALLBACK_GOODBYE, RECEPTIONIST_LINK_SENTENCE,
+  LIVE_GREETING, MAX_CALLER_WORDS, NO_PRICE_OR_TIME, NO_PRICE_OR_TIME_NO_TEXT, NO_TEXT_GOODBYE, PLAIN_GOODBYE, RECEPTIONIST_FALLBACK_GOODBYE, RECEPTIONIST_LINK_SENTENCE,
   callerTurnCount, cleanName, oneLine, receptionistSummary, renderTranscript, soFarNotes, soundsLikePriceOrTime,
   type ReceptionistTurn,
 } from '../receptionist';
@@ -88,7 +88,7 @@ export function notesOfFailure(error: unknown): LiveNotes | null {
 
 /** Who is calling, as Claude is told before the conversation. */
 export interface LiveCaller {
-  /** What they pressed at the menu (null: the hidden test key). */
+  /** What they pressed at the menu (null: the hidden test key, or no key that counts). */
   department: Department | null;
   /** A UK mobile: the link can go by text. False for a number from abroad. */
   textable: boolean;
@@ -640,7 +640,8 @@ export class LiveCall {
         // Never a price or an arrival time, whatever Claude wrote.
         let text = sentence;
         if (soundsLikePriceOrTime(whole, { onTheWay: this.enRoute })) {
-          text = NO_PRICE_OR_TIME;
+          // No text reaches a caller from abroad: the team confirms when they ring back.
+          text = this.textable() ? NO_PRICE_OR_TIME : NO_PRICE_OR_TIME_NO_TEXT;
           blocked = true;
         }
         await this.speakText(text, utterance);
@@ -715,8 +716,9 @@ export class LiveCall {
       else if (!goodbyeStands) words = `${said} ${goodbye}`;
       else if (sendLink && !/\b(text|link)\b/i.test(said)) words = `${said} ${RECEPTIONIST_LINK_SENTENCE}`;
       const extra = words.slice(said.length).trim();
-      // Our goodbye to a caller from abroad promises the team rings them back.
-      const promised = !said && !this.textable();
+      // A caller from abroad gets no text: our goodbye promises the team rings them
+      // back, and so does one who needs a fitter (the link they would have had).
+      const promised = !this.textable() && (!said || (known?.sendLink ?? true));
       const summary = goodbyeStands
         ? (known ? receptionistSummary(promised ? { ...known, callBack: true } : known) : this.fallbackClosing().summary)
         : this.fallbackClosing(true).summary;

@@ -245,6 +245,10 @@ const ALLOWED_TIMES = new RegExp([
 export const NO_PRICE_OR_TIME =
   "I can't give a price or a time on the phone, but the team will confirm both on the link I text you. Is there anything else I can help with?";
 
+/** The same for a caller no text can reach (from abroad): the team rings them back. */
+export const NO_PRICE_OR_TIME_NO_TEXT =
+  "I can't give a price or a time on the phone, but the team will confirm both when they ring you back. Is there anything else I can help with?";
+
 /**
  * True when the words look like a price, a discount or an arrival time. The
  * usual times by area are allowed, and "on the way" too once the caller's own

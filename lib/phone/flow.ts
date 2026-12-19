@@ -653,16 +653,20 @@ async function wrapUpAfterHangUp(deps: FlowDeps, callId: string): Promise<(() =>
     const done = await store.finishAssistant(callId, null);
     return done ? () => sendAssistantLink(deps, callId, done, null) : null;
   }
+  // No text reaches a caller from abroad: rung back instead if they needed us.
+  const textable = isUkMobile((await store.findCall(callId))?.from);
   // A turn may be written in the same moment: read again and retry.
   for (let attempt = 0; attempt < 3 && state && state.status === 'assistant'; attempt += 1) {
     const transcript = state.transcript!;
     const known = knownSoFar(transcript);
     // The live receptionist keeps the call from its greeting: gone before a word, no link.
     const said = callerTurnCount(parseTranscript(transcript)) > 0;
+    const needed = said && (known?.sendLink ?? true);
+    const summary = !said ? 'Hung up before saying anything.' : known ? `Hung up mid-call. ${known.summary}` : hungUpSummary(transcript);
     const closing: Closing = {
       words: '',
-      summary: !said ? 'Hung up before saying anything.' : known ? `Hung up mid-call. ${known.summary}` : hungUpSummary(transcript),
-      sendLink: said && (known?.sendLink ?? true),
+      summary: textable || !needed || /Wants a call back\./.test(summary) ? summary : `${summary} Wants a call back.`,
+      sendLink: needed && textable,
       name: known?.name ?? null,
     };
     const final = renderTranscript(parseTranscript(transcript), { summary: closing.summary });
@@ -890,7 +894,7 @@ async function keepHandOver(deps: FlowDeps, callId: string): Promise<void> {
   const known = knownSoFar(transcript);
   const name = deps.config.team?.name ?? 'the team';
   if (talked?.ended && talked.seconds < TEAM_MIN_TALK_SECONDS) {
-    const base = teamDroppedClosing(deps, turns, known);
+    const base = teamDroppedClosing(deps, turns, known, isUkMobile(call.from));
     const closing = { ...base, summary: `${base.summary} Hung up as they were put through to ${name}.` };
     const finished = await store.finishReceptionistTranscript(callId, transcript, renderTranscript(turns, { summary: closing.summary }));
     if (finished) await receptionistOutcome(deps, callId, finished, closing)();
@@ -920,7 +924,9 @@ async function teamDroppedAtJoin(deps: FlowDeps, callId: string, slot: string): 
   if (!callerLeg) return false;
   const transcript = state.transcript!;
   const turns = parseTranscript(transcript);
-  const goodbye = await finishReceptionist(deps, callId, transcript, turns, teamDroppedClosing(deps, turns, knownSoFar(transcript)));
+  // No text reaches a caller from abroad: the goodbye must not promise one.
+  const textable = isUkMobile((await store.findCall(callId))?.from);
+  const goodbye = await finishReceptionist(deps, callId, transcript, turns, teamDroppedClosing(deps, turns, knownSoFar(transcript), textable));
   try {
     await deps.api.transfer(callerLeg, goodbye);
   } catch (error) {

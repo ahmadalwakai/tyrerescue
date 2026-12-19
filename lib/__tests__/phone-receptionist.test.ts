@@ -869,6 +869,24 @@ describe('the live receptionist (its call, and its socket closing)', () => {
     }
   });
 
+  it('from abroad, hung up mid-call: no text, kept for a call back', async () => {
+    const h = harness([], { assistant: 'on', live: true });
+    await unansweredFrom(h, '1', ABROAD);
+    const id = await callId();
+    const kept = renderTranscript([
+      { role: 'caller', text: 'flat tyre near Fort William' },
+      { role: 'receptionist', text: 'Oh no. What is your name?' },
+    ], { soFar: 'Problem: Flat tyre near Fort William.' });
+    await writeReceptionistTranscript(id, null, kept);
+    await handleEvent(h.deps, {}, { uuid: 'caller-1', status: 'completed', duration: '40' });
+    await h.flush();
+    expect(h.links).toHaveLength(0);
+    expect(h.pushes.at(-1)).toMatchObject({
+      title: 'AI receptionist: +12025550123',
+      body: 'Hung up mid-call. Problem: Flat tyre near Fort William. Wants a call back. Number from abroad, no text: call them back.',
+    });
+  });
+
   it('from abroad: a socket that never opened is voicemail, not the turn-based receptionist', async () => {
     const h = harness([], { assistant: 'on', live: true });
     await unansweredFrom(h, '1', ABROAD);
@@ -1298,6 +1316,53 @@ describe('the live receptionist ringing Abdullah for a caller who wants a person
     expect(h.hangups).toContain('caller-1');
     expect(h.transfers).toEqual([]);
     expect((await callRow()).status).toBe('answered');
+  });
+
+  /** The same caller, from abroad: an unanswered emergency taken by the live receptionist. */
+  async function liveCallerFromAbroad(h: Harness) {
+    const menu = await handleAnswer(h.deps, inbound('12025550123'));
+    await handleInput(h.deps, inputQuery(menu)!, pressed('1'));
+    await h.flush();
+    for (const body of h.created) {
+      const uuid = `leg-${body.to[0].type === 'app' ? 'app' : (body.to[0] as { number: string }).number}`;
+      await handleEvent(h.deps, query(body.event_url[0]), { uuid, status: 'unanswered' });
+    }
+    // Only the call to him from here on.
+    h.created.splice(0);
+    const id = await callId();
+    const kept = renderTranscript(turns, { soFar: KEPT_SO_FAR });
+    expect(await writeReceptionistTranscript(id, null, kept)).toBeTruthy();
+    return { id, kept };
+  }
+
+  it('from abroad, he hangs up as the caller reaches them: told he will ring back, never a text', async () => {
+    const h = harness([], { assistant: 'on', live: true, team: true });
+    const { id, kept } = await liveCallerFromAbroad(h);
+    await ringTeam(h.deps, id);
+    await handleInput(h.deps, teamInputQuery(leg(h)), pressed('1'));
+    await saidPuttingThrough(id, kept);
+    await socketClosed(h, id);
+    await handleEvent(h.deps, query(leg(h).event_url[0]), { uuid: legUuid(leg(h)), status: 'completed' });
+    expect(spoken(h.transfers.at(-1)!.ncco)).toBe(
+      "I'm sorry, Abdullah has just dropped off the line, but Abdullah will ring you back as soon as possible. Thanks for calling Tyre Rescue. Goodbye.",
+    );
+    await h.flush();
+    expect(h.links).toHaveLength(0);
+    expect(h.pushes.at(-1)!.body).toContain('Number from abroad, no text: call them back.');
+  });
+
+  it('from abroad, the caller hangs up as they are put through: kept for a call back, no text', async () => {
+    const h = harness([], { assistant: 'on', live: true, team: true });
+    const { id, kept } = await liveCallerFromAbroad(h);
+    await ringTeam(h.deps, id);
+    await handleInput(h.deps, teamInputQuery(leg(h)), pressed('1'));
+    await saidPuttingThrough(id, kept);
+    await socketClosed(h, id);
+    await handleEvent(h.deps, {}, { uuid: 'caller-1', status: 'completed', from: '12025550123' });
+    await h.flush();
+    expect(String((await callRow()).voicemail_transcript)).toContain('Wants a call back. Hung up as they were put through to Abdullah.');
+    expect(h.links).toHaveLength(0);
+    expect(h.pushes.at(-1)!.body).toContain('Number from abroad, no text: call them back.');
   });
 
   it('the caller hangs up as they are put through: kept for a call back, with the link', async () => {

@@ -47,7 +47,7 @@ const faqs = [
   {
     question: 'Do you cover rural Scotland and the Highlands at night?',
     answer:
-      `Round-the-clock cover is in ${ROUND_THE_CLOCK_AREA}. In the Highlands, NC500, Argyll and Galloway we aim to reach you the same day, with night callouts by arrangement, and the ferry islands are pre-booked, and a fitter reaches you ${RESPONSE_TIMES.islands.label}. Call us to confirm your exact ETA.`,
+      `Round-the-clock cover is in ${ROUND_THE_CLOCK_AREA}. In the Highlands, NC500, Argyll and Galloway we aim to reach you the same day, with night callouts by arrangement. The ferry islands are pre-booked, and a fitter reaches you ${RESPONSE_TIMES.islands.label}. Call us to confirm your exact ETA.`,
   },
   {
     question: 'What should I do while waiting for a 24-hour tyre fitter?',

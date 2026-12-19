@@ -14,7 +14,7 @@ import {
   type BrainLookups, notesOfFailure,
 } from '@/lib/phone/live/session';
 import {
-  LIVE_GREETING, LIVE_SYSTEM_PROMPT, NO_PRICE_OR_TIME, NO_TEXT_GOODBYE, RECEPTIONIST_FALLBACK_GOODBYE, RECEPTIONIST_HEADER,
+  LIVE_GREETING, LIVE_SYSTEM_PROMPT, NO_PRICE_OR_TIME, NO_PRICE_OR_TIME_NO_TEXT, NO_TEXT_GOODBYE, RECEPTIONIST_FALLBACK_GOODBYE, RECEPTIONIST_HEADER,
   RECEPTIONIST_LINK_SENTENCE, RECEPTIONIST_SYSTEM_PROMPT, parseTranscript,
   type ReceptionistTurn,
 } from '@/lib/phone/receptionist';
@@ -599,6 +599,35 @@ describe('the live receptionist on a call', () => {
     await s.hear('end', 'how much is it');
     expect(s.t.spoken.slice(1)).toEqual(['Right.', NO_PRICE_OR_TIME]);
     expect(s.turns().at(-1)).toEqual({ role: 'receptionist', text: `Right. ${NO_PRICE_OR_TIME}` });
+  });
+
+  it('never speaks a price or a time to a caller from abroad either, and never promises them a text', async () => {
+    const s = setup({ caller: { department: 'emergency', textable: false }, brains: [says('Right. A fitter can usually get to you in about an hour.')] });
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'how long will it be');
+    expect(s.t.spoken.slice(1)).toEqual(['Right.', NO_PRICE_OR_TIME_NO_TEXT]);
+    expect(NO_PRICE_OR_TIME_NO_TEXT).not.toMatch(/\b(text|link)\b/i);
+  });
+
+  it("from abroad, Claude's own goodbye: a call back when they needed a fitter, not for a wrong number", async () => {
+    const needed = setup({
+      caller: { department: 'emergency', textable: false },
+      brains: [says('Thanks Sam, the team will be in touch. Goodbye.', notes({ endCall: true, sendLink: true, name: 'Sam', problem: 'Flat tyre' }))],
+    });
+    await needed.connect();
+    await needed.played();
+    await needed.hear('end', "it's Sam");
+    expect(needed.t.record.finished[0].closing).toMatchObject({ summary: 'Name: Sam. Problem: Flat tyre. Wants a call back.', sendLink: false });
+
+    const wrong = setup({
+      caller: { department: 'emergency', textable: false },
+      brains: [says('No problem, goodbye.', notes({ endCall: true, sendLink: false, problem: 'Wrong number' }))],
+    });
+    await wrong.connect();
+    await wrong.played();
+    await wrong.hear('end', 'sorry wrong number');
+    expect(wrong.t.record.finished[0].closing).toMatchObject({ words: 'No problem, goodbye.', summary: 'Problem: Wrong number.', sendLink: false });
   });
 
   it("ends with Claude's goodbye: the summary kept, the link sent, then hangs up once it has played", async () => {

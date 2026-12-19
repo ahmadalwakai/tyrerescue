@@ -113,7 +113,7 @@ const coverageFaqs = [
   },
   {
     question: 'How quickly can you reach areas outside Glasgow and Edinburgh?',
-    answer: `Around Glasgow and Hamilton a fitter usually reaches you within ${RESPONSE_TIMES.glasgow.label}; Falkirk, Stirling and Kirkcaldy are usually ${RESPONSE_TIMES.central.label}; Dundee, Perth and Aberdeen ${RESPONSE_TIMES.northeast.label}; Inverness and the Highlands the same day. Very remote Highland locations are best booked ahead, and the Western Isles, Shetland, Orkney and ferry-served Argyll islands are pre-booked, and a fitter reaches you ${RESPONSE_TIMES.islands.label}. Call 0333 015 2519 to confirm availability and your exact ETA.`,
+    answer: `Around Glasgow and Hamilton a fitter usually reaches you within ${RESPONSE_TIMES.glasgow.label}; Falkirk, Stirling and Kirkcaldy are usually ${RESPONSE_TIMES.central.label}; Dundee, Perth and Aberdeen ${RESPONSE_TIMES.northeast.label}; Inverness and the Highlands the same day. Very remote Highland locations are best booked ahead. The Western Isles, Shetland, Orkney and ferry-served Argyll islands are pre-booked, and a fitter reaches you ${RESPONSE_TIMES.islands.label}. Call 0333 015 2519 to confirm availability and your exact ETA.`,
   },
   {
     question: 'Do you cover the NC500 tourist route?',
