@@ -7,7 +7,7 @@ import { Footer } from '@/components/ui/Footer';
 import { colorTokens } from '@/lib/design-tokens';
 import { anim } from '@/lib/animations';
 import { Animated } from '@/components/ui/Animated';
-import { BUSINESS_PHONE_DISPLAY, WORKSHOP_ADDRESS_LABEL } from '@/lib/config/business-contact';
+import { BUSINESS_PHONE_DISPLAY, LEGAL_ENTITY, WORKSHOP_ADDRESS_LABEL } from '@/lib/config/business-contact';
 
 const colors = {
   bg: colorTokens.bg,
@@ -106,9 +106,11 @@ export function PrivacyContent() {
 
           <Section id="who-we-are" title="Who we are">
             <P>
-              Tyre Rescue is a mobile tyre fitting and puncture repair service based at {WORKSHOP_ADDRESS_LABEL}. We
-              decide how your information is used, so we are the controller under UK data protection law. You can reach
-              us at <A href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</A> or on {BUSINESS_PHONE_DISPLAY}.
+              Tyre Rescue is a mobile tyre fitting and puncture repair service run by {LEGAL_ENTITY.name}, a company
+              registered in Scotland (company number {LEGAL_ENTITY.companyNumber}) with its registered office at{' '}
+              {LEGAL_ENTITY.registeredOffice}. Our workshop is at {WORKSHOP_ADDRESS_LABEL}. {LEGAL_ENTITY.name} decides
+              how your information is used, so it is the controller under UK data protection law. You can reach us at{' '}
+              <A href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</A> or on {BUSINESS_PHONE_DISPLAY}.
             </P>
           </Section>
 
@@ -212,8 +214,8 @@ export function PrivacyContent() {
                   that connection fails); the reply is written by Claude, an AI model made by Anthropic; and it is
                   spoken by a voice engine that runs on our own computer, with ElevenLabs or Vonage as backups. On
                   WhatsApp, voice notes are turned into text by Deepgram and Claude can read photos you send, for
-                  example the size printed on a tyre. Deepgram may keep the audio it receives to improve its speech
-                  recognition.
+                  example the size printed on a tyre. We have set Deepgram not to keep the audio or use it to train its
+                  models.
                 </>,
                 <>
                   <Strong>What we keep:</Strong> a written record of the conversation and the notes it makes for our
@@ -274,7 +276,7 @@ export function PrivacyContent() {
                 'Voodoo SMS: the text messages we send you;',
                 'ZeptoMail, with Resend as a backup: our emails;',
                 'Stripe: card payments;',
-                'Deepgram: turning speech and voice notes into text for the AI receptionist (it may keep the audio to improve its service);',
+                'Deepgram: turning speech and voice notes into text for the AI receptionist (it does not keep them);',
                 'Anthropic (Claude): the AI that writes the AI receptionist’s replies;',
                 'ElevenLabs: a backup voice for the AI receptionist;',
                 'Groq: an AI service that sorts messages sent through our contact form and helps our team with admin tasks;',
@@ -355,7 +357,7 @@ export function PrivacyContent() {
           <Section id="contact" title="Contact">
             <P>
               For anything about your information, email <A href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</A>, call{' '}
-              {BUSINESS_PHONE_DISPLAY} or write to Tyre Rescue, {WORKSHOP_ADDRESS_LABEL}.
+              {BUSINESS_PHONE_DISPLAY} or write to {LEGAL_ENTITY.name}, {LEGAL_ENTITY.registeredOffice}.
             </P>
           </Section>
         </Container>
