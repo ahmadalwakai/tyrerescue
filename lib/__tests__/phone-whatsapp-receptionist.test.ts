@@ -260,7 +260,7 @@ describe('voice notes', () => {
     }) as unknown as typeof fetch;
     const transcribe = deepgramTranscriber({ DEEPGRAM_API_KEY: 'dg' }, fetcher)!;
     expect(await transcribe({ contentType: 'audio/ogg', bytes: new Uint8Array([1, 2]) })).toBe('Flat tyre on the M8');
-    expect(calls[0].url).toBe('https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&language=multi');
+    expect(calls[0].url).toBe('https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&language=multi&mip_opt_out=true');
     expect(new Headers(calls[0].init.headers).get('authorization')).toBe('Token dg');
     expect(new Headers(calls[0].init.headers).get('content-type')).toBe('audio/ogg');
     expect(deepgramTranscriber({})).toBeUndefined();

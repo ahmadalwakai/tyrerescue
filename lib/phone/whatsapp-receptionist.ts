@@ -362,7 +362,8 @@ export function deepgramTranscriber(
   const key = env.DEEPGRAM_API_KEY?.trim();
   if (!key) return undefined;
   return async ({ contentType, bytes }) => {
-    const url = 'https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&language=multi';
+    // mip_opt_out: Deepgram keeps nothing to train on (the privacy policy says so).
+    const url = 'https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&language=multi&mip_opt_out=true';
     const response = await send(url, {
       method: 'POST',
       headers: { Authorization: `Token ${key}`, 'Content-Type': contentType.startsWith('audio/') ? contentType : 'audio/ogg' },

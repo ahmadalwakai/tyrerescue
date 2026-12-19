@@ -30,7 +30,12 @@ const EVENTS: Record<string, TurnKind | undefined> = {
   EndOfTurn: 'end',
 };
 
-export function deepgramUrl(): string {
+/**
+ * By default Deepgram keeps what it hears to train its models; mip_opt_out stops that, and
+ * the privacy policy says so. Its docs list it for streaming speech-to-text, but not on the
+ * Flux reference page, so a refusal of it is retried without (see deepgramEars).
+ */
+export function deepgramUrl({ optOut = true }: { optOut?: boolean } = {}): string {
   const url = new URL(LISTEN_URL);
   url.searchParams.set('model', 'flux-general-en');
   url.searchParams.set('encoding', 'linear16');
@@ -43,7 +48,13 @@ export function deepgramUrl(): string {
   // (the transcript then is exactly the same); TurnResumed if they carry on after all.
   url.searchParams.set('eager_eot_threshold', '0.6');
   for (const term of KEY_TERMS) url.searchParams.append('keyterm', term);
+  if (optOut) url.searchParams.set('mip_opt_out', 'true');
   return url.toString();
+}
+
+/** Deepgram turned the connection down as a bad request: a setting it does not accept. */
+export function isRefusedSetting(error: unknown): boolean {
+  return error instanceof Error && /Unexpected server response: 400\b/.test(error.message);
 }
 
 /** One Deepgram message, as a turn event (null: not one we act on). */
@@ -61,12 +72,31 @@ export function turnFromMessage(raw: string): { kind: TurnKind; transcript: stri
   return { kind, transcript: typeof message.transcript === 'string' ? message.transcript : '' };
 }
 
-export function deepgramEars(env: Record<string, string | undefined> = process.env): OpenEars | undefined {
+export type DeepgramSocketFactory = (url: string, key: string) => WebSocket;
+
+const realSocket: DeepgramSocketFactory = (url, key) => new WebSocket(url, { headers: { Authorization: `Token ${key}` } });
+
+export function deepgramEars(
+  env: Record<string, string | undefined> = process.env,
+  newSocket: DeepgramSocketFactory = realSocket,
+): OpenEars | undefined {
   const key = env.DEEPGRAM_API_KEY?.trim();
   if (!key) return undefined;
 
-  return (events: EarsEvents) => new Promise<Ears>((resolve, reject) => {
-    const socket = new WebSocket(deepgramUrl(), { headers: { Authorization: `Token ${key}` } });
+  return async (events: EarsEvents) => {
+    try {
+      return await openEars(newSocket(deepgramUrl({ optOut: true }), key), events);
+    } catch (error) {
+      if (!isRefusedSetting(error)) throw error;
+      // Better a call that hears than one that falls back: log it, so the opt-out gets fixed.
+      console.error('[phone] Deepgram refused mip_opt_out; listening without it');
+      return openEars(newSocket(deepgramUrl({ optOut: false }), key), events);
+    }
+  };
+}
+
+function openEars(socket: WebSocket, events: EarsEvents): Promise<Ears> {
+  return new Promise<Ears>((resolve, reject) => {
     let open = false;
     let closedByUs = false;
     const timer = setTimeout(() => {
