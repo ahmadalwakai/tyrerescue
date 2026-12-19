@@ -141,8 +141,18 @@ export async function trackEvent(
   } catch { /* silent fail */ }
 }
 
-/** Call once on initial page load to increment visit count */
+/**
+ * Call once on initial page load to increment visit count. Without analytics consent, values an
+ * older version stored (or kept after consent was withdrawn) are removed.
+ */
 export function initTracker(): void {
   if (typeof window === 'undefined') return;
+  if (!hasAnalyticsConsent()) {
+    try {
+      localStorage.removeItem(VISIT_KEY);
+      sessionStorage.removeItem(SESSION_KEY);
+    } catch { /* storage blocked */ }
+    return;
+  }
   incrementVisitCount();
 }

@@ -29,9 +29,8 @@ const events = { turn: () => {}, closed: () => {} };
 afterEach(() => vi.restoreAllMocks());
 
 describe('Deepgram model-improvement opt-out', () => {
-  it('asks Deepgram not to keep the call audio, unless told not to ask', () => {
+  it('always asks Deepgram not to keep the call audio', () => {
     expect(new URL(deepgramUrl()).searchParams.get('mip_opt_out')).toBe('true');
-    expect(new URL(deepgramUrl({ optOut: false })).searchParams.has('mip_opt_out')).toBe(false);
   });
 
   it('knows a refused setting (HTTP 400) from other failures', () => {
@@ -52,18 +51,16 @@ describe('Deepgram model-improvement opt-out', () => {
     expect(new URL(urls[0]).searchParams.get('mip_opt_out')).toBe('true');
   });
 
-  it('still hears the caller if Deepgram refuses the opt-out, and says so in the log', async () => {
+  it('never listens without the opt-out: a refusal fails the open (the call goes to the backup receptionist) and is logged', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     const urls: string[] = [];
     const open = deepgramEars({ DEEPGRAM_API_KEY: 'dg' }, (url) => {
       urls.push(url);
       return new FakeSocket(urls.length === 1 ? { status: 400 } : 'open') as unknown as WebSocket;
     })!;
-    await expect(open(events)).resolves.toBeTruthy();
-    expect(urls).toHaveLength(2);
-    expect(new URL(urls[0]).searchParams.get('mip_opt_out')).toBe('true');
-    expect(new URL(urls[1]).searchParams.has('mip_opt_out')).toBe(false);
-    expect(logged).toHaveBeenCalledWith('[phone] Deepgram refused mip_opt_out; listening without it');
+    await expect(open(events)).rejects.toThrow('Unexpected server response: 400');
+    expect(urls).toHaveLength(1);
+    expect(logged).toHaveBeenCalledWith('[phone] Deepgram refused a setting (400); live hearing not opened');
   });
 
   it('does not retry other failures, such as a bad key', async () => {

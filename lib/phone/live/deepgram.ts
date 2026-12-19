@@ -32,10 +32,10 @@ const EVENTS: Record<string, TurnKind | undefined> = {
 
 /**
  * By default Deepgram keeps what it hears to train its models; mip_opt_out stops that, and
- * the privacy policy says so. Its docs list it for streaming speech-to-text, but not on the
- * Flux reference page, so a refusal of it is retried without (see deepgramEars).
+ * the privacy policy says so. It is never dropped: if Deepgram refused it, the call would go
+ * to the turn-based receptionist (Vonage hearing) rather than send audio without it.
  */
-export function deepgramUrl({ optOut = true }: { optOut?: boolean } = {}): string {
+export function deepgramUrl(): string {
   const url = new URL(LISTEN_URL);
   url.searchParams.set('model', 'flux-general-en');
   url.searchParams.set('encoding', 'linear16');
@@ -48,7 +48,7 @@ export function deepgramUrl({ optOut = true }: { optOut?: boolean } = {}): strin
   // (the transcript then is exactly the same); TurnResumed if they carry on after all.
   url.searchParams.set('eager_eot_threshold', '0.6');
   for (const term of KEY_TERMS) url.searchParams.append('keyterm', term);
-  if (optOut) url.searchParams.set('mip_opt_out', 'true');
+  url.searchParams.set('mip_opt_out', 'true');
   return url.toString();
 }
 
@@ -85,12 +85,12 @@ export function deepgramEars(
 
   return async (events: EarsEvents) => {
     try {
-      return await openEars(newSocket(deepgramUrl({ optOut: true }), key), events);
+      return await openEars(newSocket(deepgramUrl(), key), events);
     } catch (error) {
-      if (!isRefusedSetting(error)) throw error;
-      // Better a call that hears than one that falls back: log it, so the opt-out gets fixed.
-      console.error('[phone] Deepgram refused mip_opt_out; listening without it');
-      return openEars(newSocket(deepgramUrl({ optOut: false }), key), events);
+      // A 400 is a setting Deepgram turned down, most likely the opt-out: the call falls back
+      // to the turn-based receptionist (the caller is not lost), and the log says why.
+      if (isRefusedSetting(error)) console.error('[phone] Deepgram refused a setting (400); live hearing not opened');
+      throw error;
     }
   };
 }
