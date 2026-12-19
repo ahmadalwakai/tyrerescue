@@ -135,6 +135,21 @@ describe('scheduled quick booking route lifecycle', () => {
     expect(state.pricing).toHaveBeenCalled();
     expect((await repriced.json()).booking.priceBreakdown).toMatchObject({ customerTyreReport });
   });
+  it("keeps the location link's own state when the admin reprices, and never the old price", async () => {
+    const link = {
+      customerPageSeenAt: '2026-06-01T07:59:50.000Z',
+      customerPriceConfirmed: { at: '2026-06-01T07:50:00.000Z', by: adminId, workedOutPence: 12000, totalPence: 12000 },
+      customerPriceDeclined: { at: '2026-06-01T07:55:00.000Z', by: adminId },
+    };
+    const oldQuote = { totalPence: 12000, quotedAt: '2026-06-01T07:50:00.000Z', expiresAt: '2026-06-01T08:50:00.000Z', etaMinutes: null };
+    await seedQuick({ ...schedule, ...link, customerQuote: oldQuote, customerPriceProposal: { totalPence: 12000, proposedAt: '2026-06-01T07:58:00.000Z', etaMinutes: null, remindedAt: null, discount: null } });
+    const repriced = await PATCH(request('PATCH', { adminAdjustmentAmount: 5 }), context);
+    expect(repriced.status).toBe(200);
+    const saved = (await repriced.json()).booking.priceBreakdown;
+    expect(saved).toMatchObject(link);
+    expect(saved.customerQuote).toBeUndefined();
+    expect(saved.customerPriceProposal).toBeUndefined();
+  });
   it('keeps the customer\'s tyre size answer through finalize, so a cancelled finalize does not ask again', async () => {
     const customerTyreReport = { answer: 'confirm', sizes: ['205/55/R16'], at: '2026-06-01T07:59:00.000Z' };
     await seedQuick({ ...schedule, customerTyreReport });

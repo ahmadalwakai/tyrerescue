@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { QuickBookWorkspaceError, resolveQuickBookWorkspace, withQuickBookWorkspace } from '@/lib/quick-book-workspace';
 import { withCustomerTyreReport } from '@/lib/location-share/customer-tyre-size';
+import { customerAwaitsPrice, keepCustomerLinkState, showStaffPriceToCustomer } from '@/lib/location-share/staff-reprice';
 import { QuickBookScheduleError, readQuickBookSchedule, resolveQuickBookSchedule, resolveQuickBookPricingContext, validateQuickBookSchedule, withQuickBookSchedule } from '@/lib/quick-book-schedule';
 import { requireAdminMobile } from '@/lib/auth';
 import { db } from '@/lib/db';
@@ -163,8 +164,9 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
+  let staffId: string;
   try {
-    await requireAdminMobile(request);
+    staffId = (await requireAdminMobile(request)).user.id;
   } catch {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
@@ -547,10 +549,12 @@ export async function PATCH(
     );
   }
 
-  // The customer's answer from the location link is kept through a reprice.
-  updateData.priceBreakdown = withCustomerTyreReport(withQuickBookWorkspace(withQuickBookSchedule(
+  // The customer's answers and the location link's own state are kept through a reprice.
+  updateData.priceBreakdown = keepCustomerLinkState(withCustomerTyreReport(withQuickBookWorkspace(withQuickBookSchedule(
     (updateData.priceBreakdown ?? existingBreakdown ?? {}) as Record<string, unknown>, schedule,
-  ), workspace), existingBreakdown);
+  ), workspace), existingBreakdown), existingBreakdown);
+  // Worked out again while the customer had a price in front of them or on its way.
+  const customerWasPriced = shouldRecalculate && customerAwaitsPrice(existingBreakdown, new Date());
   if (timingChanged) {
     await drizzle(lockClient).transaction(async (tx) => {
       await tx.update(quickBookings).set(updateData).where(eq(quickBookings.id, id));
@@ -562,11 +566,22 @@ export async function PATCH(
     await db.update(quickBookings).set(updateData).where(eq(quickBookings.id, id));
   }
 
-  const [updated] = await db
+  let [updated] = await db
     .select()
     .from(quickBookings)
     .where(eq(quickBookings.id, id))
     .limit(1);
+
+  // The new price goes to the customer's page as one staff confirmed, instead
+  // of the page asking for a price staff would have to confirm again.
+  if (customerWasPriced && updated) {
+    const shown = await showStaffPriceToCustomer({ booking: updated, lockClient, requestUrl: request.url, staffId })
+      .catch((error: unknown) => {
+        console.error('[quick-book] could not show the new price on the location link', error);
+        return null;
+      });
+    if (shown) updated = shown;
+  }
 
   return NextResponse.json({ booking: { ...updated, ...schedule } });
   });
