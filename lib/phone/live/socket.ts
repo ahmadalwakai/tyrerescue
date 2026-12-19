@@ -8,6 +8,7 @@ import * as store from '../store';
 import { claudeLiveBrain } from './claude-live';
 import { deepgramEars } from './deepgram';
 import { elevenLabsVoice } from './elevenlabs';
+import { localEars, localEarsWanted, withBackupEars } from './local-ears';
 import { localVoice, withBackupVoice } from './local-voice';
 import { liveLookups } from './lookups';
 import { LiveCall, type LiveBrain, type LiveCaller, type OpenEars, type Speak } from './session';
@@ -25,7 +26,9 @@ export interface LiveParts {
  */
 export function liveParts(env: Record<string, string | undefined> = process.env): LiveParts | null {
   if (/^(off|false|0|no|disabled)$/i.test(env.PHONE_AI_LIVE?.trim() ?? '')) return null;
-  const ears = deepgramEars(env);
+  // Our own hearing on the office computer only when PHONE_EARS=local, Deepgram behind it.
+  const deepgram = deepgramEars(env);
+  const ears = localEarsWanted(env) ? withBackupEars(localEars(env), deepgram) : deepgram;
   // Our own voice on the office computer first, ElevenLabs behind it.
   const speak = withBackupVoice(localVoice(env), elevenLabsVoice(env));
   const brain = claudeLiveBrain(env);
