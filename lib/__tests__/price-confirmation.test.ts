@@ -188,6 +188,13 @@ describe('the price store, on PostgreSQL', () => {
     expect(await adminPriceConfirmationReady(NOW)).toBe(true);
   });
 
+  it('does not count the iPhone of a suspended admin', async () => {
+    await phone('1.0.28');
+    expect(await adminPriceConfirmationReady(NOW)).toBe(true);
+    await pg.query('UPDATE users SET staff_suspended_at = now() WHERE id = $1', [admin]);
+    expect(await adminPriceConfirmationReady(NOW)).toBe(false);
+  });
+
   it('counts a later minor version as newer, and a lower one as older', async () => {
     await phone('1.0.100');
     expect(await adminPriceConfirmationReady(NOW)).toBe(true);

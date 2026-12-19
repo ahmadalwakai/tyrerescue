@@ -187,7 +187,7 @@ beforeAll(async () => {
   const database = drizzle(pg);
   state.execute = (q) => database.execute(q as Parameters<typeof database.execute>[0]);
   await pg.exec(`
-    CREATE TABLE users (id uuid PRIMARY KEY, name text NOT NULL, role text NOT NULL, email_verified boolean NOT NULL DEFAULT TRUE);
+    CREATE TABLE users (id uuid PRIMARY KEY, name text NOT NULL, role text NOT NULL, email_verified boolean NOT NULL DEFAULT TRUE, staff_suspended_at timestamptz);
     CREATE TABLE admin_device_sessions (id uuid PRIMARY KEY, user_id uuid NOT NULL, revoked_at timestamptz);
   `);
   const migration = readFileSync(resolve('scripts/vonage-phone-calls.sql'), 'utf8');
@@ -896,6 +896,17 @@ describe('the Assisted Chat iPhones', () => {
     expect(await sendTestRing(h.deps, ADMIN_B)).toEqual({ devices: 1, delivered: 1, reasons: [] });
     expect(h.rings[0]).toMatchObject({ tokens: [token('b')], payload: { kind: 'test', caller: 'Tyre Rescue test call' } });
     expect(await callRow()).toBeUndefined();
+  });
+
+  it('never rings a suspended admin, and rings them again once reactivated', async () => {
+    const h = harness();
+    await iphones();
+    await pg.query('UPDATE users SET staff_suspended_at = now() WHERE id = $1', [ADMIN_A]);
+    await ringInbound(h, 'caller-x');
+    expect(h.rings[0].tokens).toEqual([token('b')]);
+    await pg.query('UPDATE users SET staff_suspended_at = NULL WHERE id = $1', [ADMIN_A]);
+    await ringInbound(h, 'caller-y');
+    expect([...h.rings[1].tokens].sort()).toEqual([token('a'), token('b')]);
   });
 
   it('stop ringing once that sign-in is revoked, or the admin is no longer an admin', async () => {

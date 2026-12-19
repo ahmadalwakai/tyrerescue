@@ -943,7 +943,7 @@ export async function disableAppDevice(voipToken: string, reason: string): Promi
 
 /** The iPhones that may ring: an admin's, signed in with a device session nobody revoked. */
 const RINGABLE = sql`
-  d.disabled_at IS NULL AND u.role = 'admin' AND u.email_verified = TRUE
+  d.disabled_at IS NULL AND u.role = 'admin' AND u.email_verified = TRUE AND u.staff_suspended_at IS NULL
   AND (d.device_session_id IS NULL OR EXISTS (
     SELECT 1 FROM admin_device_sessions s
     WHERE s.id = d.device_session_id AND s.user_id = d.user_id AND s.revoked_at IS NULL

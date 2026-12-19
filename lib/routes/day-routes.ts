@@ -190,6 +190,7 @@ interface DriverRow {
   currentLat: string | null;
   currentLng: string | null;
   locationAt: Date | null;
+  suspended: boolean;
 }
 
 async function loadDrivers(): Promise<DriverRow[]> {
@@ -202,6 +203,7 @@ async function loadDrivers(): Promise<DriverRow[]> {
       currentLat: drivers.currentLat,
       currentLng: drivers.currentLng,
       locationAt: drivers.locationAt,
+      suspended: sql<boolean>`${users.staffSuspendedAt} IS NOT NULL`,
     })
     .from(drivers)
     .innerJoin(users, eq(drivers.userId, users.id))
@@ -346,7 +348,8 @@ export async function loadDayRoutes(date: string, now: Date = new Date()): Promi
     garage: { ...GARAGE_LOCATION },
     bookings: board,
     routes,
-    drivers: driverRows.map((driver) => ({
+    // Every driver still names their bookings above; a suspended one is not offered a route.
+    drivers: driverRows.filter((driver) => !driver.suspended).map((driver) => ({
       id: driver.id,
       name: driver.name,
       isOnline: driver.isOnline === true,
@@ -380,8 +383,14 @@ async function assertBookingsOnDay(date: string, bookingIds: string[]): Promise<
 }
 
 async function assertDriverFree(date: string, driverId: string, exceptRouteId: string | null): Promise<void> {
-  const [driver] = await db.select({ id: drivers.id }).from(drivers).where(eq(drivers.id, driverId)).limit(1);
+  const [driver] = await db
+    .select({ id: drivers.id, suspendedAt: users.staffSuspendedAt })
+    .from(drivers)
+    .leftJoin(users, eq(drivers.userId, users.id))
+    .where(eq(drivers.id, driverId))
+    .limit(1);
   if (!driver) throw new RouteError('Driver not found', 404);
+  if (driver.suspendedAt) throw new RouteError('This driver is suspended. Reactivate them before giving them a route.', 409);
   const conditions = [eq(driverRoutes.routeDate, date), eq(driverRoutes.driverId, driverId)];
   if (exceptRouteId) conditions.push(ne(driverRoutes.id, exceptRouteId));
   const [taken] = await db.select({ id: driverRoutes.id }).from(driverRoutes).where(and(...conditions)).limit(1);

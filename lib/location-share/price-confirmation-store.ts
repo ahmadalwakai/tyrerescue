@@ -59,6 +59,7 @@ export async function adminPriceConfirmationReady(now: Date = new Date()): Promi
       SELECT EXISTS (
         SELECT 1 FROM admin_device_sessions s
         JOIN users u ON u.id = s.user_id AND u.role = 'admin' AND u.email_verified = TRUE
+          AND u.staff_suspended_at IS NULL
         JOIN admin_push_tokens t ON t.device_session_id = s.id AND t.user_id = s.user_id
         WHERE s.revoked_at IS NULL AND s.platform = 'ios'
           AND s.last_seen_at > ${new Date(now.getTime() - READY_DEVICE_SEEN_MS).toISOString()}::timestamptz

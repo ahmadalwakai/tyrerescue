@@ -55,7 +55,7 @@ async function filingAdmin(): Promise<string | null> {
         SELECT 1 FROM admin_device_sessions s
         WHERE s.id = d.device_session_id AND s.user_id = d.user_id AND s.revoked_at IS NULL
       ))
-    WHERE u.role = 'admin' AND u.email_verified = TRUE
+    WHERE u.role = 'admin' AND u.email_verified = TRUE AND u.staff_suspended_at IS NULL
     ORDER BY (d.user_id IS NOT NULL) DESC, d.updated_at DESC NULLS LAST, u.id
     LIMIT 1
   `);

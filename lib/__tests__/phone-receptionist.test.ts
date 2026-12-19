@@ -180,7 +180,7 @@ beforeAll(async () => {
   const database = drizzle(pg);
   state.execute = (q) => database.execute(q as Parameters<typeof database.execute>[0]);
   await pg.exec(`
-    CREATE TABLE users (id uuid PRIMARY KEY, name text NOT NULL, role text NOT NULL, email_verified boolean NOT NULL DEFAULT TRUE);
+    CREATE TABLE users (id uuid PRIMARY KEY, name text NOT NULL, role text NOT NULL, email_verified boolean NOT NULL DEFAULT TRUE, staff_suspended_at timestamptz);
     CREATE TABLE bookings (id uuid PRIMARY KEY, ref_number varchar(20) NOT NULL, customer_name varchar(255) NOT NULL, customer_phone varchar(20) NOT NULL);
     CREATE TABLE admin_device_sessions (id uuid PRIMARY KEY, user_id uuid NOT NULL, revoked_at timestamptz);
     CREATE TABLE quick_bookings (

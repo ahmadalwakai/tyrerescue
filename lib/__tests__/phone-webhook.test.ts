@@ -62,7 +62,7 @@ beforeAll(async () => {
   state.execute = (q) => database.execute(q as Parameters<typeof database.execute>[0]);
   await pg.exec(readFileSync(resolve('scripts/vonage-phone-calls.sql'), 'utf8'));
   await pg.exec(`
-    CREATE TABLE users (id uuid PRIMARY KEY, name text NOT NULL, role text NOT NULL DEFAULT 'admin', email_verified boolean NOT NULL DEFAULT TRUE);
+    CREATE TABLE users (id uuid PRIMARY KEY, name text NOT NULL, role text NOT NULL DEFAULT 'admin', email_verified boolean NOT NULL DEFAULT TRUE, staff_suspended_at timestamptz);
     CREATE TABLE admin_device_sessions (id uuid PRIMARY KEY, user_id uuid NOT NULL, revoked_at timestamptz);
     CREATE TABLE quick_bookings (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(), admin_id uuid NOT NULL REFERENCES users (id),

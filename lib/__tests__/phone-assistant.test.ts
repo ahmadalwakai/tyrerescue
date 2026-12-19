@@ -146,7 +146,7 @@ beforeAll(async () => {
   const database = drizzle(pg);
   state.execute = (q) => database.execute(q as Parameters<typeof database.execute>[0]);
   await pg.exec(`
-    CREATE TABLE users (id uuid PRIMARY KEY, name text NOT NULL, role text NOT NULL, email_verified boolean NOT NULL DEFAULT TRUE);
+    CREATE TABLE users (id uuid PRIMARY KEY, name text NOT NULL, role text NOT NULL, email_verified boolean NOT NULL DEFAULT TRUE, staff_suspended_at timestamptz);
     CREATE TABLE admin_device_sessions (id uuid PRIMARY KEY, user_id uuid NOT NULL, revoked_at timestamptz);
     CREATE TABLE quick_bookings (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -660,6 +660,10 @@ describe('the location link', () => {
       ('dddddddd-0000-4000-8000-000000000004', $1, 'production', now() + interval '2 hours')`, ['d'.repeat(64)]);
     await pg.query(`INSERT INTO phone_app_devices (user_id, device_session_id, voip_token, environment, updated_at) VALUES
       ('eeeeeeee-0000-4000-8000-000000000005', 'ffffffff-0000-4000-8000-000000000006', $1, 'production', now() + interval '3 hours')`, ['9'.repeat(64)]);
+    // A suspended admin with the iPhone used most recently: never filed under.
+    await pg.query(`INSERT INTO users (id, name, role, staff_suspended_at) VALUES ('abababab-0000-4000-8000-000000000007', 'S', 'admin', now())`);
+    await pg.query(`INSERT INTO phone_app_devices (user_id, voip_token, environment, updated_at)
+      VALUES ('abababab-0000-4000-8000-000000000007', $1, 'production', now() + interval '4 hours')`, ['a'.repeat(64)]);
     // A customer with the app on their phone, used last of all: never filed under.
     await pg.query(`INSERT INTO phone_app_devices (user_id, voip_token, environment, updated_at)
       VALUES ('cccccccc-0000-4000-8000-000000000003', $1, 'production', now() + interval '1 hour')`, ['e'.repeat(64)]);

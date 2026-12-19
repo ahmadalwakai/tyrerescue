@@ -299,6 +299,19 @@ describe('assigning a route', () => {
     expect(state.driverPush).not.toHaveBeenCalled();
   });
 
+  it('offers no route to a suspended driver, and still names them on their bookings', async () => {
+    const a = await insertBooking(1, { driver_id: sam, status: 'driver_assigned' });
+    const b = await insertBooking(2);
+    const draft = await createRoute({ date: DAY, bookingIds: [b], adminId: admin });
+    await pg.query('UPDATE users SET staff_suspended_at = now() WHERE id = $1', [samUser]);
+    const day = await loadDayRoutes(DAY, now);
+    expect(day.drivers.map((driver) => driver.id)).toEqual([alex]);
+    expect(day.bookings.find((booking) => booking.id === a)?.driverName).toBe('Sam Driver');
+    await expect(createRoute({ date: DAY, driverId: sam, bookingIds: [], adminId: admin })).rejects.toMatchObject({ status: 409 });
+    await expect(updateRoute(draft, { driverId: sam })).rejects.toMatchObject({ status: 409 });
+    await expect(assignRouteToDriver({ routeId: draft, driverId: sam, admin: { id: admin } })).rejects.toMatchObject({ status: 409 });
+  });
+
   it('can assign a draft to a driver chosen at that moment, but not to one who already has a route', async () => {
     const a = await insertBooking(1);
     const b = await insertBooking(2);
