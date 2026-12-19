@@ -12,7 +12,7 @@ export function useTaxNotifications(companyId: string) {
       setLoading(true);
       try {
         const res = await api.get<{ notifications: TaxNotificationDto[] }>(
-          `/api/admin/tax/companies/${companyId}/notifications${unreadOnly ? '?unreadOnly=true' : ''}`,
+          `/api/admin/tax/companies/${encodeURIComponent(companyId)}/notifications${unreadOnly ? '?unreadOnly=true' : ''}`,
         );
         setNotifications(res.notifications);
         setUnreadCount(res.notifications.filter((n) => !n.readAt).length);
@@ -28,7 +28,7 @@ export function useTaxNotifications(companyId: string) {
   const markRead = useCallback(
     async (notificationId: string) => {
       try {
-        await api.patch(`/api/admin/tax/companies/${companyId}/notifications`, { notificationId });
+        await api.patch(`/api/admin/tax/companies/${encodeURIComponent(companyId)}/notifications`, { notificationId });
         setNotifications((prev) =>
           prev.map((n) =>
             n.id === notificationId ? { ...n, readAt: new Date().toISOString() } : n,

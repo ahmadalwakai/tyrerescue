@@ -20,7 +20,7 @@ export function useCompanyTaxSettings(companyId: string) {
   const load = useCallback(async () => {
     setState({ data: null, loading: true, error: null });
     try {
-      const data = await api.get<CompanyProfileDto>(`/api/admin/tax/companies/${companyId}`);
+      const data = await api.get<CompanyProfileDto>(`/api/admin/tax/companies/${encodeURIComponent(companyId)}`);
       setState({ data, loading: false, error: null });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to load company';
@@ -38,7 +38,7 @@ export function useCompanyTaxSettings(companyId: string) {
 
       try {
         const updated = await api.patch<CompanyProfileDto>(
-          `/api/admin/tax/companies/${companyId}`,
+          `/api/admin/tax/companies/${encodeURIComponent(companyId)}`,
           body,
         );
         setState((prev) => ({ ...prev, data: updated }));

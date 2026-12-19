@@ -1318,7 +1318,7 @@ export function ActiveJobMapModal({ visible, job, onClose }: MapModalProps) {
               domStorageEnabled
               scrollEnabled={false}
               androidLayerType="hardware"
-              mixedContentMode="always"
+              mixedContentMode="never"
               setSupportMultipleWindows={false}
               onMessage={(e) => handleWebMessage(e.nativeEvent.data)}
             />

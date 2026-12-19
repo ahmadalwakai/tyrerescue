@@ -44,7 +44,9 @@ beforeAll(async () => {
     CREATE TABLE bookings (id uuid DEFAULT gen_random_uuid() PRIMARY KEY, user_id uuid REFERENCES users(id));
     CREATE TABLE accounts (user_id uuid REFERENCES users(id));
     CREATE TABLE customer_push_tokens (id uuid DEFAULT gen_random_uuid() PRIMARY KEY, user_id uuid REFERENCES users(id));
-    CREATE TABLE customer_live_activities (booking_id uuid REFERENCES bookings(id), owner_user_id uuid REFERENCES users(id));`);
+    CREATE TABLE customer_live_activities (booking_id uuid REFERENCES bookings(id), owner_user_id uuid REFERENCES users(id));
+    CREATE TABLE admin_device_sessions (id uuid DEFAULT gen_random_uuid() PRIMARY KEY, user_id uuid REFERENCES users(id), revoked_at timestamptz, revoked_by uuid);
+    CREATE TABLE admin_push_tokens (id uuid DEFAULT gen_random_uuid() PRIMARY KEY, user_id uuid REFERENCES users(id), device_session_id uuid);`);
   for (const table of ['password_reset_tokens', 'email_verification_tokens']) await pg.exec(`CREATE TABLE ${table} (
     id uuid DEFAULT gen_random_uuid() PRIMARY KEY, user_id uuid REFERENCES users(id), token_hash text, email text,
     session_version integer, expires_at timestamptz, used boolean DEFAULT false)`);
@@ -161,6 +163,17 @@ describe('customer identity and recovery', () => {
     expect(await issueAccountRecoveryToken(kind, customer, 'wrong@example.invalid', tokenHash)).toBeNull();
     await pg.query('UPDATE users SET customer_suspended_at=NOW() WHERE id=$1', [customer]);
     expect(await issueAccountRecoveryToken(kind, customer, 'old@example.invalid', tokenHash)).toBeNull();
+  });
+
+  it('an admin password reset revokes every live admin device session and its push tokens', async () => {
+    await pg.query('INSERT INTO admin_device_sessions(id,user_id) VALUES(gen_random_uuid(),$1),(gen_random_uuid(),$1)', [admin]);
+    await pg.query('INSERT INTO admin_push_tokens(user_id,device_session_id) SELECT user_id,id FROM admin_device_sessions WHERE user_id=$1', [admin]);
+    const tokenHash = hashAccountToken('admin-reset-token');
+    expect(await issueAccountRecoveryToken('password', admin, 'admin@example.invalid', tokenHash)).toBeTruthy();
+    expect(await consumePasswordReset(tokenHash, 'new-admin-hash')).toBe(true);
+    const live = await pg.query('SELECT id FROM admin_device_sessions WHERE user_id=$1 AND revoked_at IS NULL', [admin]);
+    expect(live.rows).toHaveLength(0);
+    expect((await pg.query('SELECT id FROM admin_push_tokens')).rows).toHaveLength(0);
   });
 
   it('accepts legacy verification only at generation zero and never verifies a changed address', async () => {

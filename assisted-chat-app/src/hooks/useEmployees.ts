@@ -10,7 +10,7 @@ export function useEmployees(companyId:string){
   const [write,setWrite]=useState<{scope:object;creating:boolean;error:TaxApiError|null}>({scope,creating:false,error:null});
   const pending=useRef<object|null>(null),reads=useRef(0),retry=useRef<{scope:object;payload:string;key:string}|null>(null);
   useEffect(()=>{pending.current=null;reads.current+=1;retry.current=null;},[scope]);
-  const path=`/api/admin/tax/companies/${companyId}/employees`;
+  const path=`/api/admin/tax/companies/${encodeURIComponent(companyId)}/employees`;
   const load=useCallback(async()=>{
     if(!isCurrent()||pending.current)return;
     const sequence=++reads.current;setState({scope,employees:null,loading:true,error:null});

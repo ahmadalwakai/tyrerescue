@@ -78,6 +78,11 @@ export async function consumePasswordReset(tokenHash: string, passwordHash: stri
       DELETE FROM customer_email_changes WHERE user_id IN (SELECT id FROM changed)
     ), push_removed AS (
       DELETE FROM customer_push_tokens WHERE user_id IN (SELECT id FROM changed WHERE role = 'customer')
+    ), admin_sessions_revoked AS (
+      UPDATE admin_device_sessions SET revoked_at = NOW()
+      WHERE user_id IN (SELECT id FROM changed WHERE role = 'admin') AND revoked_at IS NULL RETURNING id
+    ), admin_push_removed AS (
+      DELETE FROM admin_push_tokens WHERE device_session_id IN (SELECT id FROM admin_sessions_revoked)
     ), live_removed AS (
       DELETE FROM customer_live_activities WHERE owner_user_id IN (SELECT id FROM changed WHERE role = 'customer')
         OR booking_id IN (SELECT id FROM bookings WHERE user_id IN (SELECT id FROM changed WHERE role = 'customer'))

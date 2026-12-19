@@ -23,7 +23,7 @@ export function useTaxActivity(companyId: string) {
     setState({ events: [], nextCursor: null, loading: true, loadingMore: false, error: null });
     try {
       const page = await api.get<TaxAuditPageDto>(
-        `/api/admin/tax/companies/${companyId}/audit`,
+        `/api/admin/tax/companies/${encodeURIComponent(companyId)}/audit`,
       );
       setState({
         events: page.events,
@@ -43,7 +43,7 @@ export function useTaxActivity(companyId: string) {
     setState((prev) => ({ ...prev, loadingMore: true }));
     try {
       const page = await api.get<TaxAuditPageDto>(
-        `/api/admin/tax/companies/${companyId}/audit?cursor=${encodeURIComponent(state.nextCursor!)}`,
+        `/api/admin/tax/companies/${encodeURIComponent(companyId)}/audit?cursor=${encodeURIComponent(state.nextCursor!)}`,
       );
       setState((prev) => ({
         ...prev,

@@ -10,7 +10,7 @@ export function usePayrollDrafts(companyId:string){
   const [write,setWrite]=useState<{scope:object;creating:boolean;error:TaxApiError|null}>({scope,creating:false,error:null});
   const pending=useRef<object|null>(null),reads=useRef(0),retry=useRef<{scope:object;payload:string;key:string}|null>(null);
   useEffect(()=>{pending.current=null;reads.current+=1;retry.current=null;},[scope]);
-  const path=`/api/admin/tax/companies/${companyId}/payroll/runs`;
+  const path=`/api/admin/tax/companies/${encodeURIComponent(companyId)}/payroll/runs`;
   const load=useCallback(async()=>{
     if(!isCurrent()||pending.current)return;
     const sequence=++reads.current;setState({scope,runs:null,loading:true,error:null});

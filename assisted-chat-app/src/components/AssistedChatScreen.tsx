@@ -1545,8 +1545,14 @@ export function AssistedChatScreen({ onLogout, activeProjectId, workspaceSourceA
 
   const flashNotice = useCallback((notice: ActionNotice) => {
     setActionNotice(notice);
-    setTimeout(() => setActionNotice(null), 2200);
   }, []);
+  // Each notice gets its own 2.2 s timer, cancelled when a newer notice replaces it,
+  // so an older timeout can no longer clear a newer notice early.
+  useEffect(() => {
+    if (!actionNotice) return undefined;
+    const timer = setTimeout(() => setActionNotice(null), 2200);
+    return () => clearTimeout(timer);
+  }, [actionNotice]);
 
   const handleBookingTimingChange = useCallback((bookingType: 'emergency' | 'scheduled', scheduledAt: string | null): string | null => {
     if (!hydrated || !api.hasAdminToken || callAssistApiRevision !== getApiContextRevision()

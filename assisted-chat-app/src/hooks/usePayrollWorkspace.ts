@@ -27,7 +27,7 @@ export function usePayrollWorkspace(companyId: string, runId: string) {
   const [write, setWrite] = useState<{ scope: object; busy: boolean; error: string | null; notice: string | null }>({ scope, busy: false, error: null, notice: null });
   const pending = useRef<object | null>(null); const reads = useRef(0);
   useEffect(() => { pending.current = null; reads.current += 1; }, [scope]);
-  const path = `/api/admin/tax/companies/${companyId}/payroll/runs/${runId}`;
+  const path = `/api/admin/tax/companies/${encodeURIComponent(companyId)}/payroll/runs/${encodeURIComponent(runId)}`;
   const load = useCallback(async () => {
     if (!isCurrent()) return;
     const request = ++reads.current;
