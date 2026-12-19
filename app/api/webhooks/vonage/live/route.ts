@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { getPhoneConfig } from '@/lib/phone/config';
 import { warmVoice } from '@/lib/phone/live/local-voice';
 import { checkLiveSocket, liveParts, runLiveCall } from '@/lib/phone/live/socket';
+import { withReceptionistSwitch } from '@/lib/phone/receptionist-switch';
 import { productionDeps } from '@/lib/phone/webhook';
 
 export const runtime = 'nodejs';
@@ -22,7 +23,7 @@ export async function GET(request: Request) {
   warmVoice(parts.speak);
   // The socket outlives the request: work after a write runs in the background, not in after().
   const deps = {
-    ...productionDeps(config),
+    ...productionDeps(await withReceptionistSwitch(config)),
     defer: (task: () => Promise<void>) => {
       task().catch((error: unknown) => {
         console.error('[phone] live background step failed', error instanceof Error ? error.message : 'unknown error');

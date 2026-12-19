@@ -13,6 +13,7 @@ import {
 import { textLocationLink } from './assistant-link';
 import { liveParts } from './live/socket';
 import { claudeBriefAnswerer, claudeReceptionist } from './receptionist-claude';
+import { withReceptionistSwitch } from './receptionist-switch';
 import { vonageVoiceApi } from './vonage-api';
 import { apnsVoipPusher } from './voip-push';
 
@@ -40,7 +41,7 @@ export function productionDeps(config: PhoneConfig): FlowDeps {
 
 /** The sweep, run after a response: from the cron, and while the panel is open. */
 export function sweepLater(config: PhoneConfig): void {
-  after(() => sweepStuckCalls(productionDeps(config)).then(() => undefined, (error: unknown) => {
+  after(() => withReceptionistSwitch(config).then((live) => sweepStuckCalls(productionDeps(live))).then(() => undefined, (error: unknown) => {
     console.error('[phone] sweep failed', error instanceof Error ? error.message : 'unknown error');
   }));
 }
@@ -71,7 +72,8 @@ export async function handleVonageWebhook(hook: VonageHook, request: Request): P
   const query = Object.fromEntries(new URL(request.url).searchParams.entries());
   // Which call, leg and staff member a webhook is about comes from a URL we signed.
   if (!isOurWebhookQuery(config, hook, query)) return new NextResponse(null, { status: 401 });
-  const deps = productionDeps(config);
+  // The AI receptionist's switch in the app, read once the webhook is known to be Vonage's.
+  const deps = productionDeps(await withReceptionistSwitch(config));
 
   try {
     switch (hook) {

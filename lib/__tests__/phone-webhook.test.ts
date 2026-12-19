@@ -75,6 +75,7 @@ beforeAll(async () => {
   await pg.exec(readFileSync(resolve('scripts/vonage-phone-app.sql'), 'utf8'));
   await pg.exec(readFileSync(resolve('scripts/vonage-phone-menu.sql'), 'utf8'));
   await pg.exec(readFileSync(resolve('scripts/vonage-phone-recording.sql'), 'utf8'));
+  await pg.exec(readFileSync(resolve('scripts/vonage-phone-switch.sql'), 'utf8'));
   vi.stubEnv('VONAGE_APPLICATION_ID', APP_ID);
   vi.stubEnv('VONAGE_PRIVATE_KEY', privateKey);
   vi.stubEnv('VONAGE_SIGNATURE_SECRET', SECRET);
@@ -338,6 +339,37 @@ describe('Vonage voice webhooks', () => {
     const file = { recording_url: 'https://api-eu.nexmo.com/v1/files/x', conversation_uuid: 'CON-unknown', start_time: '2026-12-18T01:00:00Z', end_time: '2026-12-18T01:00:10Z' };
     expect((await call(await signed('event', file), 'event')).status).toBe(204);
     expect((await pg.query('SELECT count(*)::int AS n FROM phone_calls')).rows[0]).toEqual({ n: 0 });
+  });
+
+  it("follows the app's switch for a call nobody answers: off, voicemail; on, the assistant", async () => {
+    vi.stubEnv('PHONE_ASSISTANT', 'on');
+    try {
+      for (const value of ['off', 'on']) {
+        await pg.exec('DELETE FROM phone_call_legs; DELETE FROM phone_calls; DELETE FROM phone_settings;');
+        await pg.query(`INSERT INTO phone_settings (key, value, updated_by_name) VALUES ('receptionist', $1, 'Ahmad')`, [value]);
+        fetchCalls.length = 0;
+        await callAndPress('1');
+        const legs = fetchCalls.filter((item) => item.url.endsWith('/v1/calls') && (item.body as { event_url?: string[] }).event_url);
+        expect(legs).toHaveLength(2);
+        for (const leg of legs) {
+          const body = leg.body as { event_url: string[]; to: { type: string; number?: string }[] };
+          const uuid = `leg-${fetchCalls.indexOf(leg) + 1}`;
+          await call(await signed('event', { uuid, status: 'unanswered' }, SECRET, new URL(body.event_url[0]).search), 'event');
+        }
+        await Promise.all(state.deferred);
+        const moved = fetchCalls.filter((item) => item.url.includes('/v1/calls/caller-1'));
+        const said = JSON.stringify(moved.map((item) => item.body));
+        if (value === 'off') {
+          expect(said).toContain('record');
+          expect(said).not.toMatch(/virtual assistant|receptionist/i);
+        } else {
+          expect(said).toMatch(/virtual assistant|receptionist/i);
+        }
+      }
+    } finally {
+      vi.stubEnv('PHONE_ASSISTANT', '');
+      await pg.exec('DELETE FROM phone_settings;');
+    }
   });
 
   it('takes events with no reply body', async () => {

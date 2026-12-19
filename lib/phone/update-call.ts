@@ -2,9 +2,13 @@ import { sendAdminOpsPush } from '@/lib/notifications/admin-ops-push';
 import { assistantMode } from './assistant';
 import { getPhoneConfig } from './config';
 import { ringOnTheWay, type UpdateBooking } from './flow';
+import { withReceptionistSwitch } from './receptionist-switch';
 import { vonageVoiceApi } from './vonage-api';
 
-/** Customers are rung with updates: the phone line is set up and its receptionist is on for customers. */
+/**
+ * Customers may be rung with updates: the phone line is set up and PHONE_ASSISTANT
+ * is on. The app's switch is read later, before the call (callCustomerOnTheWay).
+ */
 export function onTheWayCallsOn(): boolean {
   try {
     const config = getPhoneConfig();
@@ -21,8 +25,10 @@ export function onTheWayCallsOn(): boolean {
  */
 export async function callCustomerOnTheWay(booking: UpdateBooking): Promise<void> {
   try {
-    const config = getPhoneConfig();
-    if (!config) return;
+    const found = getPhoneConfig();
+    if (!found) return;
+    // Switched off in the app: no update calls either.
+    const config = await withReceptionistSwitch(found);
     await ringOnTheWay({
       config,
       api: vonageVoiceApi(config),
