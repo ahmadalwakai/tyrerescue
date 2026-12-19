@@ -586,3 +586,21 @@ The number shows "International calling price applied". Domestic pricing is much
 Number $1.22/month. Receiving a call $0.0048/min; the panel leg $0.00492/min; ringing a
 UK mobile $0.02676/min (domestic) only while it rings and talks; voicemail transcription
 $0.0451/min. About 255 calls a month at ~3 minutes: roughly £7–25 a month in total.
+
+## The receptionist's switch in the app
+
+Owner, 19 December 2026: the AI receptionist is switched on and off from the
+top of Phone line in Assisted Chat (`PUT /api/mobile/admin/phone/line/receptionist`
+with `{ "on": true | false }`; the status route carries its state). It is a row
+in `phone_settings` (`scripts/vonage-phone-switch.sql`), with who changed it and
+when.
+
+- `PHONE_ASSISTANT` on Vercel stays the ceiling. Only while it is `on` does the
+  switch decide: on, calls nobody picks up go to the receptionist and customers
+  are rung when their fitter sets off; off, the line behaves as in `test`
+  (voicemail, and the hidden key 9 still reaches the receptionist for a test).
+  `test` or `off` on Vercel: the app shows it and cannot change it.
+- Read once per signed Vonage webhook, by the live socket, the sweep and the
+  fitter-on-the-way call (`lib/phone/receptionist-switch.ts`). If the database
+  cannot be read, `PHONE_ASSISTANT` alone decides, as before the switch.
+- Never changed in the app: `PHONE_ASSISTANT` alone.
