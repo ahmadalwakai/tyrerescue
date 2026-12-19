@@ -191,8 +191,8 @@ export function PrivacyContent() {
 
           <Section id="ai-receptionist" title="Our AI receptionist">
             <P>
-              When nobody on our team answers a call, our AI receptionist may take it. On WhatsApp it replies to your
-              messages until someone from our team joins the chat. On a call it says straight away that it is the AI
+              When our team switches it on, our AI receptionist answers calls to {PHONE_LINE_DISPLAY} in place of a
+              person. On WhatsApp it replies to your messages until someone from our team joins the chat. On a call it says straight away that it is the AI
               receptionist, and on WhatsApp it tells you early in the chat that it is an AI assistant. You can ask for a
               person at any time.
             </P>
@@ -212,7 +212,8 @@ export function PrivacyContent() {
                 <>
                   <Strong>How it works:</Strong> what you say on a call is turned into text by Deepgram (or by Vonage if
                   that connection fails); the reply is written by Claude, an AI model made by Anthropic; and it is
-                  spoken by a voice engine that runs on our own computer, with ElevenLabs or Vonage as backups. On
+                  spoken by Google&apos;s text-to-speech service, with ElevenLabs or Vonage as backups. The voice
+                  services receive the text of the receptionist&apos;s replies, not your voice. On
                   WhatsApp, voice notes are turned into text by Deepgram and Claude can read photos you send, for
                   example the size printed on a tyre. We have set Deepgram not to keep the audio or use it to train its
                   models.
@@ -278,6 +279,7 @@ export function PrivacyContent() {
                 'Stripe: card payments;',
                 'Deepgram: turning speech and voice notes into text for the AI receptionist (it does not keep them);',
                 'Anthropic (Claude): the AI that writes the AI receptionist’s replies;',
+                'Google Cloud: the voice of the AI receptionist (it receives the text of the replies, not your voice);',
                 'ElevenLabs: a backup voice for the AI receptionist;',
                 'Groq: an AI service that sorts messages sent through our contact form and helps our team with admin tasks;',
                 'Mapbox: maps, addresses and driving routes;',
