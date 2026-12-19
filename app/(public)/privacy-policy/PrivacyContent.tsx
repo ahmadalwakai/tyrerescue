@@ -142,10 +142,10 @@ export function PrivacyContent() {
                 <>
                   <Strong>Visits to our website:</Strong> the pages you visit, the buttons you press and how long you
                   stay, the page or advert that brought you to us, your device type and browser, your approximate town
-                  and country, a scrambled (hashed) form of your internet address, and a visit code kept in your
-                  browser&apos;s storage. If you arrive from a Google advert, we keep that advert&apos;s click code with
-                  your booking. Analytics and advertising cookies are only used if you agree to them (see Cookies
-                  below).
+                  and country, and a scrambled (hashed) form of your internet address. A code linking the pages of one
+                  visit, and a count of your visits, are kept in your browser only if you agree to analytics. If you arrive from a Google advert, we
+                  keep that advert&apos;s click code with your booking. Analytics and advertising cookies are only used if
+                  you agree to them (see Cookies below).
                 </>,
                 <>
                   <Strong>Other requests:</Strong> if you ask us to call you back, the number and time you give; and if

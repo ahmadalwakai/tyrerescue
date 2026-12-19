@@ -27,13 +27,18 @@ interface CookieRow {
 }
 
 const cookieTable: CookieRow[] = [
-  { name: 'authjs.session-token', purpose: 'User login session', provider: 'Tyre Rescue', duration: 'Session', category: 'Essential' },
-  { name: 'authjs.csrf-token', purpose: 'Security protection', provider: 'Tyre Rescue', duration: 'Session', category: 'Essential' },
-  { name: 'tyrerescue_consent_v2', purpose: 'Your cookie preferences', provider: 'Tyre Rescue', duration: '1 year', category: 'Essential' },
+  { name: 'authjs.session-token', purpose: 'Keeps you signed in (cookie)', provider: 'Tyre Rescue', duration: '7 days', category: 'Essential' },
+  { name: 'authjs.csrf-token', purpose: 'Protects forms from misuse (cookie)', provider: 'Tyre Rescue', duration: 'Session', category: 'Essential' },
+  { name: 'tyrerescue_consent_v2', purpose: 'Remembers your cookie choice (browser storage)', provider: 'Tyre Rescue', duration: 'Until you change it', category: 'Essential' },
+  { name: 'Stripe cookies', purpose: 'Secure card payment and fraud checks, on the payment step only', provider: 'Stripe', duration: 'Set by Stripe', category: 'Essential' },
+  { name: 'tr_utm', purpose: 'Which advert or link brought you here (browser storage)', provider: 'Tyre Rescue', duration: 'This tab; 90 days with marketing consent', category: 'Marketing' },
+  { name: 'tr_visitor_sid', purpose: 'Links the pages of one visit (browser storage)', provider: 'Tyre Rescue', duration: 'This tab', category: 'Analytics' },
+  { name: 'tr_visit_count', purpose: 'Counts your visits (browser storage)', provider: 'Tyre Rescue', duration: 'Until you clear it', category: 'Analytics' },
   { name: '_ga', purpose: 'Visitor identification', provider: 'Google Analytics', duration: '2 years', category: 'Analytics' },
   { name: '_ga_XXXXXXXX', purpose: 'Session tracking', provider: 'Google Analytics', duration: '2 years', category: 'Analytics' },
   { name: '_clck', purpose: 'Clarity visitor ID', provider: 'Microsoft Clarity', duration: '1 year', category: 'Analytics' },
   { name: '_clsk', purpose: 'Clarity session', provider: 'Microsoft Clarity', duration: '1 day', category: 'Analytics' },
+  { name: 'Google Ads cookies', purpose: 'Link an ad click to a booking', provider: 'Google', duration: 'Set by Google', category: 'Marketing' },
   { name: '_fbp', purpose: 'Facebook Pixel tracking', provider: 'Meta', duration: '3 months', category: 'Marketing' },
 ];
 
@@ -61,14 +66,18 @@ export function CookieContent() {
             Cookie Policy
           </Heading>
           <Text fontSize="14px" color={colors.textSecondary} lineHeight="1.8" mb={6} style={anim.fadeUp('0.5s', '0.1s')}>
-            This policy explains how Tyre Rescue uses cookies and similar technologies on our website.
+            This policy explains how Tyre Rescue uses cookies and similar technologies, such as your browser&apos;s
+            storage, on our website. You can change your choice at any time with Cookie Settings at the bottom of every
+            page or the button below.
           </Text>
           <Animated animation={anim.fadeUp('0.5s')}>
             <Heading as="h2" fontSize="20px" fontWeight="600" color={colors.textPrimary} mb={4} mt={8}>
               What Are Cookies
             </Heading>
             <Text fontSize="14px" color={colors.textSecondary} lineHeight="1.8" mb={6}>
-              Cookies are small text files stored on your device when you visit our website. They help us provide a better experience and understand how the site is used.
+              Cookies are small text files stored on your device when you visit our website. Some of the items below are
+              kept in your browser&apos;s storage instead of cookies; they work the same way and you can clear them in your
+              browser settings.
             </Text>
           </Animated>
           <Animated animation={anim.fadeUp('0.5s')}>
@@ -76,7 +85,9 @@ export function CookieContent() {
               Essential Cookies
             </Heading>
             <Text fontSize="14px" color={colors.textSecondary} lineHeight="1.8" mb={6}>
-              We use essential cookies for authentication, session management, and payment processing. These are necessary for the service to function and cannot be disabled.
+              We use essential cookies and storage to keep you signed in, protect our forms, remember your cookie choice
+              and take card payments securely. On the payment step, Stripe sets its own essential cookies for security
+              and fraud checks. These are needed for the service to work and cannot be switched off.
             </Text>
           </Animated>
           <Animated animation={anim.fadeUp('0.5s')}>
@@ -84,7 +95,10 @@ export function CookieContent() {
               Analytics Cookies
             </Heading>
             <Text fontSize="14px" color={colors.textSecondary} lineHeight="1.8" mb={6}>
-              With your consent, we use analytics cookies (Google Analytics and Microsoft Clarity) to understand how visitors use our site. This data is anonymised and helps us improve the service.
+              Only if you agree, we use Google Analytics and, when we have it switched on, Microsoft Clarity to understand
+              how visitors use our site, and we keep a visit code and a count of your visits in your browser. We also
+              count visits ourselves: the pages you see, the buttons you press, your device type and a scrambled form of
+              your internet address. The visit code and count are only stored in your browser once you agree.
             </Text>
           </Animated>
           <Animated animation={anim.fadeUp('0.5s')}>
@@ -92,7 +106,10 @@ export function CookieContent() {
               Marketing Cookies
             </Heading>
             <Text fontSize="14px" color={colors.textSecondary} lineHeight="1.8" mb={6}>
-              With your consent, we use the Meta Pixel to measure the effectiveness of our advertising. We never sell your personal data.
+              Only if you agree, Google Ads and, when we have it switched on, the Meta Pixel measure how well our adverts
+              work, and the advert that brought you here is remembered for 90 days. Google&apos;s tag loads on every page
+              in Google&apos;s consent mode: until you agree it sets no cookies and sends Google only limited signals, such
+              as a page view or the value and reference of a paid booking. We never sell your personal data.
             </Text>
           </Animated>
 
@@ -113,7 +130,7 @@ export function CookieContent() {
               <Box as="table" w="100%" style={{ borderCollapse: 'collapse' }}>
                 <Box as="thead">
                   <Box as="tr" bg={colors.surface}>
-                    {['Cookie Name', 'Purpose', 'Provider', 'Duration', 'Category'].map((h) => (
+                    {['Name', 'Purpose', 'Provider', 'Duration', 'Category'].map((h) => (
                       <Box
                         key={h}
                         as="th"
