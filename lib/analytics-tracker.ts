@@ -59,10 +59,13 @@ export function visitorSessionId(): string {
 
 const getOrCreateSessionId = visitorSessionId;
 
-// The visit count is read by the booking quote (x-visit-count, returning-visitor pricing), so
-// it is left exactly as it was: changing it would change prices.
+// The visit count is analytics too, so it is read and kept only with analytics consent. The
+// booking quote sends it as x-visit-count, but no server code reads that header and the
+// returning-visitor surcharge is never applied (calculateDynamicSurchargeBreakdown has no
+// caller), so prices do not depend on it.
 function getVisitCount(): number {
   if (typeof window === 'undefined') return 1;
+  if (!hasAnalyticsConsent()) return 1;
   try {
     const raw = localStorage.getItem(VISIT_KEY);
     return raw ? parseInt(raw, 10) : 1;
@@ -73,6 +76,7 @@ function getVisitCount(): number {
 
 function incrementVisitCount(): void {
   if (typeof window === 'undefined') return;
+  if (!hasAnalyticsConsent()) return;
   try {
     const count = getVisitCount() + 1;
     localStorage.setItem(VISIT_KEY, String(count));

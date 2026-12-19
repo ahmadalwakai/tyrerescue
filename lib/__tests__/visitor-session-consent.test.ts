@@ -72,9 +72,15 @@ describe('visit id and analytics consent (PECR)', () => {
     expect(visitorSessionId()).toBe('stored-id');
   });
 
-  it('leaves the visit count alone, because quotes read it for pricing', async () => {
-    const { initTracker } = await tracker();
-    initTracker();
+  it('counts visits in the browser only after analytics consent', async () => {
+    let t = await tracker();
+    t.initTracker();
+    expect(local.writes).not.toContain(VISIT_KEY);
+    expect(t.getVisitorInfo().visitCount).toBe(1);
+
+    local.setItem(CONSENT_KEY, JSON.stringify({ analytics: true }));
+    t = await tracker();
+    t.initTracker();
     expect(local.writes).toContain(VISIT_KEY);
   });
 });
