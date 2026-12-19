@@ -1056,3 +1056,17 @@ export async function voicemailRecordingUrl(callId: string): Promise<string | nu
   `);
   return row?.voicemail_recording_url ?? null;
 }
+
+// ---------------------------------------------------------------------------
+// A customer rung with an update on their booking.
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The booking an update call was about: who, and its reference. */
+export async function bookingForUpdate(bookingId: string): Promise<{ ref: string; name: string | null; phone: string | null } | null> {
+  if (!UUID.test(bookingId)) return null;
+  const [row] = await rows<{ ref_number: string; customer_name: string | null; customer_phone: string | null }>(sql`
+    SELECT ref_number, customer_name, customer_phone FROM bookings WHERE id = ${bookingId}::uuid
+  `);
+  return row ? { ref: row.ref_number, name: row.customer_name, phone: row.customer_phone } : null;
+}

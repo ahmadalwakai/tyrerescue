@@ -369,6 +369,40 @@ the same moments go to a live conversation instead:
   `handleLiveEvent` / `liveRecord` in `flow.ts`. The site's proxy leaves the
   socket path alone.
 
+## After the call: the booking, and Abdullah told
+
+- The live receptionist notes how many tyres (1 to 6) and when they want it,
+  as well as the size. The summary carries "Tyres: N." and "When: ...". The
+  quick booking behind the texted link gets the size in the catalogue's form
+  (`205/55/R16`, when it can be read) and the count, so on the link the caller
+  only checks them. The price still goes to the admin to confirm, as before.
+- Once the link is texted for the AI receptionist, or a caller from abroad is
+  left waiting for a call back, the team member (`PHONE_TEAM_NUMBER`,
+  Abdullah) is rung from our number. What he hears is made when he picks up:
+  who called, which key, the summary, and what was done (the link texted, and
+  the price coming to him in Assisted Chat; or the number from abroad to ring
+  back, said digit by digit). He presses 1 to hear it again, or asks about the
+  call; Claude (`claude-opus-5-5`, low effort) answers in a sentence or three
+  from the call as kept, and he can ask again (up to 7 times). Silence or
+  another key ends it.
+- Not when he took the call himself (pressed 1 when rung for the caller), when
+  the call came from his phone, when no text went, or with
+  `PHONE_TEAM_NUMBER=off`. Its events (`kind=brief`) keep nothing.
+
+## Customers rung with updates
+
+- With `PHONE_ASSISTANT=on`, when the driver app sets a Tyre Rescue booking
+  en route and the customer gave a UK mobile, the customer is rung from our
+  number: "Your fitter is on the way to you now. Please stay with the vehicle,
+  somewhere safe. If anything has changed, press 1 now and the team will ring
+  you straight back." No price and no time is said. Pressing 1 sends the
+  iPhones "Ring back: fitter on the way" with the name, number and booking
+  reference; anything else says goodbye.
+- Only the driver app's en route step rings (not an office change), after the
+  driver's answer has gone. The call is not kept with the phone calls, and its
+  events (`kind=update`) keep nothing. Code: `ringOnTheWay` in `flow.ts`,
+  `lib/phone/update-call.ts`, and the driver's status route.
+
 ## The iPhones (Assisted Chat)
 
 - Signing in to Assisted Chat registers the iPhone's VoIP token

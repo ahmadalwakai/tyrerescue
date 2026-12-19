@@ -20,7 +20,9 @@ vi.mock('@/lib/voodoo-sms', () => ({
 
 import type { AssistantLinkInput } from '@/lib/phone/assistant';
 import { textLocationLink } from '@/lib/phone/assistant-link';
-import { handleAnswer, handleEvent, handleInput, handleLegAnswer, handleLiveEvent, liveRecord, liveTeam, ringTeam, sweepStuckCalls, type FlowDeps } from '@/lib/phone/flow';
+import {
+  handleAnswer, handleEvent, handleInput, handleLegAnswer, handleLiveEvent, liveRecord, liveTeam, ringOnTheWay, ringTeam, sweepStuckCalls, type FlowDeps,
+} from '@/lib/phone/flow';
 import { BRIEF_MAX_TURNS, LIVE_CALL_LIMIT_SECONDS, TEAM_RING_SECONDS, spokenAnyNumber, teamBriefText, type Ncco } from '@/lib/phone/ncco';
 import {
   MAX_CALLER_WORDS, NO_PRICE_OR_TIME, NO_TEXT_GOODBYE, PLAIN_GOODBYE, RECEPTIONIST_FALLBACK_GOODBYE, RECEPTIONIST_HEADER,
@@ -175,6 +177,7 @@ beforeAll(async () => {
   state.execute = (q) => database.execute(q as Parameters<typeof database.execute>[0]);
   await pg.exec(`
     CREATE TABLE users (id uuid PRIMARY KEY, name text NOT NULL, role text NOT NULL, email_verified boolean NOT NULL DEFAULT TRUE);
+    CREATE TABLE bookings (id uuid PRIMARY KEY, ref_number varchar(20) NOT NULL, customer_name varchar(255) NOT NULL, customer_phone varchar(20) NOT NULL);
     CREATE TABLE admin_device_sessions (id uuid PRIMARY KEY, user_id uuid NOT NULL, revoked_at timestamptz);
     CREATE TABLE quick_bookings (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -204,7 +207,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   state.sms = [];
-  await pg.exec('DELETE FROM quick_bookings; DELETE FROM phone_call_legs; DELETE FROM phone_calls; DELETE FROM phone_app_devices; DELETE FROM admin_device_sessions; DELETE FROM users;');
+  await pg.exec('DELETE FROM quick_bookings; DELETE FROM phone_call_legs; DELETE FROM phone_calls; DELETE FROM phone_app_devices; DELETE FROM admin_device_sessions; DELETE FROM users; DELETE FROM bookings;');
 });
 
 afterAll(async () => {
@@ -1678,5 +1681,99 @@ describe('the brief rung to Abdullah after the call', () => {
     expect(spokenAnyNumber('+33612345678')).toBe('plus 3 3 6, 1 2 3, 4 5 6, 7 8');
     expect(spokenAnyNumber('123')).toBe('an unknown number');
     expect(spokenAnyNumber(null)).toBe('an unknown number');
+  });
+});
+
+describe('a customer rung when their fitter sets off', () => {
+  const BOOKING = '0b0b0b0b-0000-4000-8000-000000000001';
+  const booking = (over: Partial<{ customerName: string | null; customerPhone: string | null; sourceApp: string | null }> = {}) => ({
+    id: BOOKING, customerName: 'Sam Smith', customerPhone: '07911123456', sourceApp: 'tyre_rescue', ...over,
+  });
+
+  it('rings a Tyre Rescue customer on a UK mobile once the receptionist is on for customers', async () => {
+    const h = harness([], { assistant: 'on' });
+    expect(await ringOnTheWay(h.deps, booking())).toBe(true);
+    expect(h.created).toHaveLength(1);
+    const [call] = h.created;
+    expect(call.to).toEqual([{ type: 'phone', number: MOBILE }]);
+    expect(call.from).toEqual({ type: 'phone', number: '441312877618' });
+    expect(call).toMatchObject({ ringing_timer: 40, length_timer: 120 });
+    expect(call.answer_url).toBeUndefined();
+    expect(spoken(call.ncco!)).toBe(
+      'Hi Sam, this is Tyre Rescue with an update on your booking. Your fitter is on the way to you now. '
+      + 'Please stay with the vehicle, somewhere safe. If anything has changed, press 1 now and the team will ring you straight back.',
+    );
+    expect(spoken(call.ncco!)).not.toMatch(/£|pound|minute|price/i);
+    const keyQuery = inputQuery(call.ncco!)!;
+    expect(keyQuery).toMatchObject({ call: BOOKING, mode: 'update' });
+    expect(isOurWebhookQuery(h.deps.config, 'input', keyQuery)).toBe(true);
+    expect(query(call.event_url[0])).toMatchObject({ call: BOOKING, kind: 'update' });
+
+    // No name given ("Customer" is the placeholder): no name said.
+    await ringOnTheWay(h.deps, booking({ customerName: 'Customer' }));
+    expect(spoken(h.created[1].ncco!)).toMatch(/^Hi, this is Tyre Rescue/);
+    await ringOnTheWay(h.deps, booking({ sourceApp: null }));
+    expect(h.created).toHaveLength(3);
+  });
+
+  it('rings nobody in test mode, for another brand, or a number that is not a UK mobile', async () => {
+    for (const mode of [undefined, 'test', 'off'] as const) {
+      const h = harness([], mode ? { assistant: mode } : {});
+      expect(await ringOnTheWay(h.deps, booking())).toBe(false);
+      expect(h.created).toEqual([]);
+    }
+    const h = harness([], { assistant: 'on' });
+    for (const over of [
+      { sourceApp: 'kerbside' }, { customerPhone: '01312877618' }, { customerPhone: '+12025550123' }, { customerPhone: null }, { customerPhone: 'n/a' },
+    ]) {
+      expect(await ringOnTheWay(h.deps, booking(over))).toBe(false);
+    }
+    expect(h.created).toEqual([]);
+  });
+
+  it('a call Vonage refuses is only logged', async () => {
+    const h = harness([], { assistant: 'on', createFails: 'reject' });
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      expect(await ringOnTheWay(h.deps, booking())).toBe(false);
+    } finally {
+      quiet.mockRestore();
+    }
+  });
+
+  it('1 tells the team to ring them back; anything else just says goodbye', async () => {
+    await pg.query(`INSERT INTO bookings (id, ref_number, customer_name, customer_phone) VALUES ($1, 'TR-1234', 'Sam Smith', '07911123456')`, [BOOKING]);
+    const h = harness([], { assistant: 'on' });
+    await ringOnTheWay(h.deps, booking());
+    const keyQuery = inputQuery(h.created[0].ncco!)!;
+
+    const bye = await handleInput(h.deps, keyQuery, { dtmf: { digits: '', timed_out: true } });
+    expect(spoken(bye)).toBe('Thank you, see you soon. Goodbye.');
+    expect(spoken(await handleInput(h.deps, keyQuery, pressed('7')))).toBe('Thank you, see you soon. Goodbye.');
+    expect(h.pushes).toEqual([]);
+
+    const back = await handleInput(h.deps, keyQuery, pressed('1'));
+    expect(spoken(back)).toBe("Thanks. I've let the team know, and they'll ring you back in a few minutes. Goodbye.");
+    expect(inputQuery(back)).toBeNull();
+    expect(h.pushes).toEqual([{
+      kind: 'phone_voicemail',
+      title: 'Ring back: fitter on the way',
+      body: 'Sam Smith (07911 123456), booking TR-1234, pressed 1 on the call saying their fitter is on the way: something has changed. Ring them back.',
+    }]);
+
+    // A booking that is not there (or not an id): still passed on.
+    await handleInput(h.deps, { ...keyQuery, call: 'not-an-id' }, pressed('1'));
+    expect(h.pushes.at(-1)!.body).toMatch(/^A customer pressed 1/);
+  });
+
+  it('keeps nothing of its own events', async () => {
+    const h = harness([], { assistant: 'on' });
+    await ringOnTheWay(h.deps, booking());
+    for (const status of ['started', 'ringing', 'answered', 'completed', 'unanswered', 'busy']) {
+      await handleEvent(h.deps, query(h.created[0].event_url[0]), { uuid: 'update-leg-1', status, from: '441312877618', to: MOBILE });
+    }
+    await h.flush();
+    expect((await pg.query('SELECT id FROM phone_calls')).rows).toEqual([]);
+    expect(h.pushes).toEqual([]);
   });
 });

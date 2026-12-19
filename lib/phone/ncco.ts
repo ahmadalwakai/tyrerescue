@@ -269,6 +269,42 @@ export function teamBookingBriefGoodbyeNcco(): Ncco {
   return [{ action: 'talk', text: 'Okay. Everything from the call is in Assisted Chat. Bye for now.', ...RECEPTIONIST_VOICE }];
 }
 
+// ---------------------------------------------------------------------------
+// A customer is rung when their fitter sets off.
+
+/** What the customer hears when their fitter sets off. */
+export function onTheWayText(name: string | null): string {
+  return `Hi${name ? ` ${name}` : ''}, this is Tyre Rescue with an update on your booking. Your fitter is on the way to you now. `
+    + 'Please stay with the vehicle, somewhere safe. If anything has changed, press 1 now and the team will ring you straight back.';
+}
+
+/** How long the customer's phone rings for the update, and the longest the call lasts. */
+export const UPDATE_RING_SECONDS = 40;
+export const UPDATE_LENGTH_SECONDS = 120;
+
+export function onTheWayNcco(config: PhoneConfig, bookingId: string, name: string | null): Ncco {
+  return [
+    { action: 'talk', text: onTheWayText(name), bargeIn: true, ...RECEPTIONIST_VOICE },
+    {
+      action: 'input',
+      type: ['dtmf'],
+      dtmf: { maxDigits: 1, timeOut: 6 },
+      eventUrl: [webhookUrl(config, 'input', { call: bookingId, mode: 'update' })],
+      eventMethod: 'POST',
+    },
+  ];
+}
+
+/** No key pressed (or another one): the update ends. */
+export function onTheWayByeNcco(): Ncco {
+  return [{ action: 'talk', text: 'Thank you, see you soon. Goodbye.', ...RECEPTIONIST_VOICE }];
+}
+
+/** They pressed 1: the team is told to ring them back. */
+export function onTheWayCallBackNcco(): Ncco {
+  return [{ action: 'talk', text: "Thanks. I've let the team know, and they'll ring you back in a few minutes. Goodbye.", ...RECEPTIONIST_VOICE }];
+}
+
 /** He pressed 1: told it's coming, then a ringing tone until the receptionist has told the caller and they join. */
 export function teamJoinNcco(config: PhoneConfig, callId: string): Ncco {
   return [

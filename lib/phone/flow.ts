@@ -1,6 +1,6 @@
 import type { AdminOpsPushInput } from '@/lib/notifications/admin-ops-push';
 import {
-  assistantTakesUnanswered, assistantTestAllowed, heardSpeech, isFromAbroad, isUkMobile, spokenName, type AssistantLinkSender,
+  assistantMode, assistantTakesUnanswered, assistantTestAllowed, heardSpeech, isFromAbroad, isUkMobile, spokenName, type AssistantLinkSender,
 } from './assistant';
 import { staffUserId } from './auth';
 import { PANEL_USER, formatUkNumber, isDiallableUkNumber, isVonageApiUrl, normaliseUkNumber, webhookUrl, type PhoneConfig } from './config';
@@ -15,6 +15,7 @@ import {
   TEAM_RING_SECONDS, teamBriefNcco, teamBriefText, teamCallerJoinNcco, teamJoinNcco, teamLaterNcco, teamTooLateNcco,
   BRIEF_MAX_TURNS, BRIEF_RING_SECONDS, spokenAnyNumber, teamBookingBriefGoodbyeNcco, teamBookingBriefNcco, teamBookingBriefText,
   type BriefOutcome,
+  UPDATE_LENGTH_SECONDS, UPDATE_RING_SECONDS, onTheWayByeNcco, onTheWayCallBackNcco, onTheWayNcco,
 } from './ncco';
 import {
   MAX_CALLER_WORDS, NO_PRICE_OR_TIME, NO_TEXT_GOODBYE, PLAIN_GOODBYE, RECEPTIONIST_AGAIN, RECEPTIONIST_FALLBACK_GOODBYE, RECEPTIONIST_LINK_SENTENCE, RECEPTIONIST_MAX_CALLER_TURNS,
@@ -430,6 +431,8 @@ export async function handleInput(deps: FlowDeps, query: Query, body: Body): Pro
   if (query.mode === 'team') return teamInput(deps, callId, query.slot ?? '', body);
   // The team member on the brief after a call: 1 hears it again, or a question about the call.
   if (query.mode === 'brief') return briefInput(deps, callId, query.slot ?? '', Number(query.turn), body);
+  // A customer rung with an update on their booking: 1 asks the team to ring them back.
+  if (query.mode === 'update') return updateInput(deps, callId, body);
   const staffId = query.staff ?? '';
   const member = deps.config.staff.find((item) => item.id === staffId);
   const dtmf = (body.dtmf && typeof body.dtmf === 'object' ? body.dtmf : {}) as Body;
@@ -455,8 +458,8 @@ export async function handleEvent(deps: FlowDeps, query: Query, body: Body): Pro
     await recordingFromEvent(deps, body, recordingUrl);
     return;
   }
-  // The brief rung to the team after a call: it is no call of a customer's, and nothing is kept of it.
-  if (query.kind === 'brief') return;
+  // The brief rung to the team after a call, or an update rung to a customer: no call kept here.
+  if (query.kind === 'brief' || query.kind === 'update') return;
   const status = str(body.status);
   if (!status) return;
   const uuid = str(body.uuid);
@@ -1194,6 +1197,63 @@ async function ringBrief(deps: FlowDeps, callId: string, from: string | null, ou
   } catch (error) {
     logFailure('ringing the team with the brief', error);
   }
+}
+
+// ---------------------------------------------------------------------------
+// A customer is rung when their fitter sets off (the driver app's "en route"),
+// once the AI receptionist is on for customers: a Tyre Rescue booking, a UK mobile.
+
+export interface UpdateBooking {
+  id: string;
+  customerName: string | null;
+  customerPhone: string | null;
+  sourceApp: string | null;
+}
+
+/** The first name to greet them by, or none ("Customer" is the placeholder when no name was given). */
+function greetingName(name: string | null): string | null {
+  const first = cleanName(name)?.split(' ')[0] ?? null;
+  return first && first.toLowerCase() !== 'customer' ? first : null;
+}
+
+/** Rings the customer to say their fitter is on the way. True when the call was placed. */
+export async function ringOnTheWay(deps: FlowDeps, booking: UpdateBooking): Promise<boolean> {
+  if (assistantMode(deps.config) !== 'on') return false;
+  if ((booking.sourceApp ?? 'tyre_rescue') !== 'tyre_rescue') return false;
+  const number = normaliseUkNumber(booking.customerPhone);
+  if (!number || !isUkMobile(number)) return false;
+  try {
+    await deps.api.createCall({
+      to: [{ type: 'phone', number }],
+      from: { type: 'phone', number: deps.config.number },
+      ncco: onTheWayNcco(deps.config, booking.id, greetingName(booking.customerName)),
+      event_url: [webhookUrl(deps.config, 'event', { call: booking.id, kind: 'update' })],
+      ringing_timer: UPDATE_RING_SECONDS,
+      length_timer: UPDATE_LENGTH_SECONDS,
+    });
+    console.info('[phone] update call placed', JSON.stringify({ kind: 'on_the_way' }));
+    return true;
+  } catch (error) {
+    logFailure('ringing the customer with an update', error);
+    return false;
+  }
+}
+
+/** The customer pressed 1 on the update (else it ends): the team is told to ring them back. */
+async function updateInput(deps: FlowDeps, bookingId: string, body: Body): Promise<Ncco> {
+  const dtmf = (body.dtmf && typeof body.dtmf === 'object' ? body.dtmf : {}) as Body;
+  if (str(dtmf.digits) !== '1') return onTheWayByeNcco();
+  const booking = await store.bookingForUpdate(bookingId);
+  const phone = normaliseUkNumber(booking?.phone);
+  const who = booking
+    ? `${cleanName(booking.name) ?? 'The customer'}${phone ? ` (${formatUkNumber(phone)})` : ''}, booking ${booking.ref},`
+    : 'A customer';
+  await deps.push({
+    kind: 'phone_voicemail',
+    title: 'Ring back: fitter on the way',
+    body: `${who} pressed 1 on the call saying their fitter is on the way: something has changed. Ring them back.`,
+  });
+  return onTheWayCallBackNcco();
 }
 
 /** The longest a brief can last: a few questions. */

@@ -11,6 +11,7 @@ import { sendDriverPushNotification } from '@/lib/notifications/driver-push';
 import { notifyCustomerBookingStatus } from '@/lib/notifications/customer-push';
 import { sendAdminStatusUpdatePush } from '@/lib/notifications/admin-status-push';
 import { settleBookingStockOnStatus } from '@/lib/inventory/booking-stock-settlement';
+import { callCustomerOnTheWay, onTheWayCallsOn } from '@/lib/phone/update-call';
 import {
   bookingRequiresWheelNutConsent,
   isValidWheelNutConsent,
@@ -218,6 +219,23 @@ export async function PATCH(request: Request, { params }: Props) {
       bookingId: booking.id,
       status: newStatus,
     });
+
+    // The customer is rung to say their fitter is on the way (once the phone
+    // line's AI receptionist is on for customers, and they gave a UK mobile).
+    // Best effort, never throws, and the driver's answer does not wait for it.
+    if (newStatus === 'en_route' && onTheWayCallsOn()) {
+      const ringing = callCustomerOnTheWay({
+        id: booking.id,
+        customerName: booking.customerName,
+        customerPhone: booking.customerPhone,
+        sourceApp: booking.sourceApp ?? null,
+      });
+      try {
+        after(() => ringing);
+      } catch {
+        await ringing;
+      }
+    }
 
     // If marking complete, update driver status to available
     if (newStatus === 'completed') {
