@@ -1,11 +1,11 @@
 import type { AdminOpsPushInput } from '@/lib/notifications/admin-ops-push';
 import {
-  assistantMode, assistantTakesUnanswered, assistantTestAllowed, heardSpeech, isFromAbroad, isUkMobile, spokenName, type AssistantLinkSender,
+  assistantMode, assistantTakesUnanswered, heardSpeech, receptionistAnswersFirst, isFromAbroad, isUkMobile, spokenName, type AssistantLinkSender,
 } from './assistant';
 import { staffUserId } from './auth';
 import { PANEL_USER, formatUkNumber, isDiallableUkNumber, isVonageApiUrl, normaliseUkNumber, webhookUrl, type PhoneConfig } from './config';
 import {
-  ASSISTANT_STEPS, ASSISTANT_TEST_KEY, assistantGoodbyeNcco, assistantNameNcco, assistantProblemAgainNcco, assistantStartNcco,
+  ASSISTANT_STEPS, assistantGoodbyeNcco, assistantNameNcco, assistantProblemAgainNcco, assistantStartNcco,
   type AssistantStep,
   RECEPTIONIST_STEPS, receptionistAgainNcco, receptionistGoodbyeNcco, receptionistReplyNcco, receptionistStartNcco,
   type ReceptionistStep,
@@ -176,23 +176,25 @@ async function answerInbound(deps: FlowDeps, body: Body, legUuid: string): Promi
 }
 
 /**
- * The caller pressed a key at the menu, or none. No key (or one not on the
- * menu) hears it once more, then is put through anyway with no department.
+ * The caller pressed a key at the menu, or none. With the app's switch on, the
+ * receptionist answers whatever they pressed (1, 2, 3, 4 or nothing) and
+ * nothing rings. Off: no key (or one not on the menu, 4 and 9 included) hears
+ * it once more, then is put through anyway with no department.
  */
 async function menuChoice(deps: FlowDeps, callId: string, again: boolean, body: Body): Promise<Ncco> {
   const dtmf = (body.dtmf && typeof body.dtmf === 'object' ? body.dtmf : {}) as Body;
   const digits = str(dtmf.digits);
-  // The hidden key for trying the virtual assistant: nothing rings.
-  if (digits === ASSISTANT_TEST_KEY) {
+  if (receptionistAnswersFirst(deps.config)) {
     const call = await store.findCall(callId);
-    if (call && !call.ended && call.direction === 'inbound' && assistantTestAllowed(deps.config, call.from)) {
-      // Only while nothing has rung (a late 9 after a key that put them through does nothing).
-      if (await store.startAssistantFromMenu(callId)) return assistantOpeningNcco(deps, callId);
-      // Vonage repeating the key press: the same first question, unless it has moved on.
-      const now = await store.findCall(callId);
-      return now && now.status === 'voicemail' && !now.rang && !now.ended && now.assistant === null
-        ? assistantOpeningNcco(deps, callId) : [];
-    }
+    if (!call || call.ended || call.direction !== 'inbound') return [];
+    // 1, 2 or 3 tell the receptionist what they want; 4, nothing or another key: no department.
+    const department = menuDepartment(digits);
+    // Only while nothing has rung (a key arriving after they were put through does nothing).
+    if (await store.startAssistantFromMenu(callId, department)) return receptionistFirstNcco(deps, callId, call.from);
+    // Vonage repeating the key press: the same opening, unless it has moved on.
+    const now = await store.findCall(callId);
+    return now && now.status === 'voicemail' && !now.rang && !now.ended && now.assistant === null
+      ? receptionistFirstNcco(deps, callId, now.from) : [];
   }
   const department = menuDepartment(digits);
   if (!department && !again) {
@@ -751,6 +753,17 @@ function hasBookingDetails(summary: string): boolean {
 function assistantOpeningNcco(deps: FlowDeps, callId: string, live = true): Ncco {
   if (live && deps.live && deps.receptionist) return liveStartNcco(deps.config, callId);
   return deps.receptionist ? receptionistStartNcco(deps.config, callId) : assistantStartNcco(deps.config, callId);
+}
+
+/**
+ * The switch is on and the caller is through the menu: the receptionist
+ * answers first. The live one talks to anyone (no text reaches a landline, a
+ * withheld number or a number abroad: it takes their details for a call back);
+ * the others offer a text, so a caller none can text leaves a message.
+ */
+function receptionistFirstNcco(deps: FlowDeps, callId: string, from: string | null): Ncco {
+  if (deps.live && deps.receptionist) return liveStartNcco(deps.config, callId);
+  return isUkMobile(from) ? assistantOpeningNcco(deps, callId, false) : voicemailNcco(deps.config, callId);
 }
 
 // ---------------------------------------------------------------------------

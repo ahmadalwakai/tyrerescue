@@ -48,6 +48,15 @@ const MENU_OPTIONS = 'For emergency mobile tyre fitting, press 1. '
   + 'To book an appointment at our garage, press 2. '
   + 'For general enquiries, press 3.';
 
+/** The key for the virtual assistant, in the menu only while the app's switch is on (it replaced the hidden 9). */
+export const RECEPTIONIST_KEY = '4';
+export const RECEPTIONIST_OPTION = 'To talk to our virtual assistant, press 4.';
+
+/** The menu as it is said: with key 4 while the receptionist answers calls. */
+export function menuOptions(config: Pick<PhoneConfig, 'assistant'>): string {
+  return (config.assistant ?? 'test') === 'on' ? `${MENU_OPTIONS} ${RECEPTIONIST_OPTION}` : MENU_OPTIONS;
+}
+
 export function conversationName(callId: string): string {
   return `tr-${callId}`;
 }
@@ -92,7 +101,7 @@ export function menuNcco(config: PhoneConfig, callId: string, again: boolean): N
     ...greeting,
     {
       action: 'talk',
-      text: again ? `Sorry, we did not catch that. ${MENU_OPTIONS}` : MENU_OPTIONS,
+      text: again ? `Sorry, we did not catch that. ${menuOptions(config)}` : menuOptions(config),
       bargeIn: true,
       ...VOICE,
     },
@@ -382,9 +391,6 @@ export function voicemailNcco(config: PhoneConfig, callId: string): Ncco {
 // happened and the caller's name, then texts them the location link (where
 // they share where they are and their tyre size, and staff confirm the price).
 // It never gives a price, a time, or takes a payment.
-
-/** The hidden menu key that goes straight to the assistant, for trying it out. */
-export const ASSISTANT_TEST_KEY = '9';
 
 /** The webhook modes of the assistant's questions. */
 export type AssistantStep = 'assistant-problem' | 'assistant-problem-again' | 'assistant-name';

@@ -1,6 +1,6 @@
 import 'server-only';
 import type { WebSocket, WebSocketData } from '@vercel/functions';
-import { isUkMobile } from '../assistant';
+import { callerReach, isUkMobile } from '../assistant';
 import { verifyVonageSocket } from '../auth';
 import { isOurWebhookQuery, type PhoneConfig } from '../config';
 import { liveRecord, liveTeam, type FlowDeps } from '../flow';
@@ -52,7 +52,7 @@ export async function checkLiveSocket(
   if (!call || call.ended || call.direction !== 'inbound' || call.status !== 'voicemail') return { status: 409 };
   const state = await store.receptionistState(call.id);
   if (!state || state.transcript !== null || state.status !== null) return { status: 409 };
-  return { callId: call.id, caller: { department: call.department, textable: isUkMobile(call.from) } };
+  return { callId: call.id, caller: { department: call.department, textable: isUkMobile(call.from), reach: callerReach(call.from) } };
 }
 
 function asBuffer(data: WebSocketData): Buffer {

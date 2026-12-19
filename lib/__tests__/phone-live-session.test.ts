@@ -1590,6 +1590,18 @@ describe('Claude on the live call: lookups, caching and fast mode', () => {
     expect(abroad).toContain('set call_back true');
     expect(aboutTheCall({ department: null, textable: true })).toBe('About this call: They are calling from a UK mobile, so the link can be texted to them.');
     expect(aboutTheCall({ department: 'enquiry', textable: true })).toContain('pressed 3 at the menu, for general enquiries');
+    // The receptionist answers first now: never told nobody could answer.
+    expect(aboutTheCall({ department: 'emergency', textable: true })).not.toMatch(/nobody/i);
+    // A landline is rung back on its number; a withheld number is asked for one.
+    const landline = aboutTheCall({ department: 'garage', textable: false, reach: 'landline' });
+    expect(landline).toContain('a UK landline, so no text can reach them');
+    expect(landline).toContain('ring them back on this number');
+    expect(landline).toContain('keep send_link false');
+    const withheld = aboutTheCall({ department: null, textable: false, reach: 'withheld' });
+    expect(withheld).toContain('Their number is withheld');
+    expect(withheld).toContain('ask for a number the team can ring them back on and put it in problem');
+    expect(withheld).not.toContain('on this number');
+    expect(aboutTheCall({ department: 'emergency', textable: false, reach: 'abroad' })).toBe(abroad);
     // Not told: as before.
     expect(conversationBlocks(turns, null)[0].text).toBe('The call so far, after your greeting:');
   });

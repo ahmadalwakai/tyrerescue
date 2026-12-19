@@ -7,10 +7,13 @@ import type { AssistantMode, PhoneConfig } from './config';
  * app (owner, 19 Dec 2026): scripts/vonage-phone-switch.sql.
  *
  * PHONE_ASSISTANT on Vercel stays the ceiling. Only while it is 'on' does the
- * switch decide, between 'on' (calls nobody picks up go to the receptionist,
- * and customers are rung when their fitter sets off) and 'test' (calls nobody
- * picks up go to voicemail as before; the hidden key 9 still reaches the
- * receptionist, for a test). Never changed in the app: PHONE_ASSISTANT alone.
+ * switch decide (owner: "عند تشغيله يرد على اي مكالمة و ليس فريق الدعم"):
+ *  - on: the receptionist answers every call straight after the menu, whatever
+ *    was pressed (1, 2, 3, the new 4 "our virtual assistant", or nothing), and
+ *    nothing rings; customers are rung when their fitter sets off.
+ *  - off, or never set: the team's phones ring as before and an unanswered
+ *    call goes to voicemail. The receptionist never answers (the hidden key 9
+ *    is gone: "حتى لو تم الإيقاف يبقى يرد").
  */
 export type SwitchValue = 'on' | 'off';
 
@@ -54,7 +57,8 @@ function envMode(config: PhoneConfig): AssistantMode {
 /** PHONE_ASSISTANT, with the app's switch applied where it may decide. */
 export function switchedMode(fromEnv: AssistantMode, value: SwitchValue | null): AssistantMode {
   if (fromEnv !== 'on') return fromEnv;
-  return value === 'off' ? 'test' : 'on';
+  // Only an explicit 'on' sends every call to the receptionist; never set is off.
+  return value === 'on' ? 'on' : 'test';
 }
 
 function iso(value: unknown): string | null {
@@ -102,8 +106,8 @@ export async function setReceptionistSwitch(on: boolean, by: { userId: string; n
 /**
  * The config a call is handled with: the app's switch applied. Read once per
  * webhook, only when PHONE_ASSISTANT lets it decide. If it cannot be read: the
- * switch as this instance last knew it, or else PHONE_ASSISTANT alone, as
- * before the switch existed.
+ * switch as this instance last knew it, or else off (the team answers), so a
+ * database error never sends every caller to the receptionist.
  */
 export async function withReceptionistSwitch(config: PhoneConfig): Promise<PhoneConfig> {
   if (envMode(config) !== 'on') return config;
@@ -112,7 +116,7 @@ export async function withReceptionistSwitch(config: PhoneConfig): Promise<Phone
     return { ...config, assistant: switchedMode('on', current.value) };
   } catch (error) {
     console.error('[phone] receptionist switch unreadable', error instanceof Error ? error.message : 'unknown error');
-    return lastKnown === undefined ? config : { ...config, assistant: switchedMode('on', lastKnown) };
+    return { ...config, assistant: switchedMode('on', lastKnown ?? null) };
   }
 }
 

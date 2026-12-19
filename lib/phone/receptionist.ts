@@ -169,8 +169,8 @@ export function lastReceptionistWords(turns: ReceptionistTurn[]): string | null 
 
 export const PLAIN_GOODBYE = 'Thank you for calling Tyre Rescue. Goodbye.';
 
-/** The goodbye for a caller no text can reach (from abroad): the team rings them back. */
-export const NO_TEXT_GOODBYE = 'Thank you. The team will ring you back on this number as soon as they can. Thanks for calling Tyre Rescue. Goodbye.';
+/** The goodbye for a caller no text can reach (a landline, a withheld number, abroad): the team rings them back. */
+export const NO_TEXT_GOODBYE = 'Thank you. The team will ring you back as soon as they can. Thanks for calling Tyre Rescue. Goodbye.';
 
 /** The goodbye: Claude's own words, with the link sentence added if they did not mention it. */
 export function closingWords(reply: Pick<ReceptionistReply, 'say' | 'sendLink'>): string {

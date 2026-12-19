@@ -21,7 +21,7 @@ vi.mock('@/lib/voodoo-sms', () => ({
 }));
 
 import {
-  assistantTakesUnanswered, heardSpeech, isFromAbroad, isUkMobile, spokenName, type AssistantLinkInput, type AssistantLinkResult,
+  assistantTakesUnanswered, heardSpeech, callerReach, isFromAbroad, isUkMobile, spokenName, type AssistantLinkInput, type AssistantLinkResult,
 } from '@/lib/phone/assistant';
 import { prepareWhatsAppLink, textLocationLink } from '@/lib/phone/assistant-link';
 import { handleAnswer, handleEvent, handleInput, handleRecording, handleTranscription, sweepStuckCalls, type FlowDeps } from '@/lib/phone/flow';
@@ -132,9 +132,9 @@ async function pressAtMenu(h: Harness, key: string | null, from = MOBILE): Promi
   return handleInput(h.deps, inputQuery(menu)!, pressed(key));
 }
 
-/** Through the assistant: the test key, what happened, then the name. Returns each step's reply. */
+/** Through the assistant (the app's switch on): key 4, what happened, then the name. Returns each step's reply. */
 async function throughAssistant(h: Harness, problem: string | null, name: string | null) {
-  const start = await pressAtMenu(h, '9');
+  const start = await pressAtMenu(h, '4');
   const afterProblem = await handleInput(h.deps, inputQuery(start)!, said(problem));
   const goodbye = await handleInput(h.deps, inputQuery(afterProblem)!, said(name));
   await h.flush();
@@ -227,6 +227,16 @@ describe('what the assistant makes of what it heard', () => {
     for (const off of ['false', '0', 'no', 'Disabled']) expect(parseAssistantMode(off)).toBe('off');
   });
 
+  it('sorts a caller by how the team can reach them afterwards', () => {
+    expect(callerReach('447911123456')).toBe('mobile');
+    expect(callerReach('07911123456')).toBe('mobile');
+    expect(callerReach('12025550123')).toBe('abroad');
+    expect(callerReach('441312000000')).toBe('landline');
+    expect(callerReach('Unknown')).toBe('withheld');
+    expect(callerReach(null)).toBe('withheld');
+    expect(callerReach('')).toBe('withheld');
+  });
+
   it('tells a number from abroad from a UK, withheld or local one', () => {
     expect(isFromAbroad('12025550123')).toBe(true);
     expect(isFromAbroad('+33612345678')).toBe(true);
@@ -261,12 +271,12 @@ describe('what the assistant makes of what it heard', () => {
   });
 });
 
-describe('the hidden test key', () => {
+describe('key 4, with the switch on', () => {
   it('goes straight to the assistant, which asks, files the answers and texts the link', async () => {
-    const h = harness();
+    const h = harness('on');
     const { start, afterProblem, goodbye } = await throughAssistant(h, 'flat tyre on the M8 near junction 15', "it's Sam Smith");
 
-    // Nothing rang: the call went straight to the assistant, as an emergency.
+    // Nothing rang: the call went straight to the assistant, with no section (4).
     expect(h.created).toHaveLength(0);
     expect(String(start[0].text)).toContain("I'm Tyre Rescue's virtual assistant");
     expect(start.map((step) => step.action)).toEqual(['talk', 'input']);
@@ -288,7 +298,7 @@ describe('the hidden test key', () => {
     }]);
     const row = await callRow();
     expect(row).toMatchObject({
-      status: 'voicemail', department: 'emergency', voicemail_transcript_status: 'assistant-sent',
+      status: 'voicemail', department: null, voicemail_transcript_status: 'assistant-sent',
       voicemail_transcript: 'Virtual assistant: "flat tyre on the M8 near junction 15". Name: Sam Smith. Location link texted.',
     });
     expect(h.pushes).toEqual([{
@@ -301,12 +311,12 @@ describe('the hidden test key', () => {
     // The caller hangs up: the apps show it with what the assistant kept.
     await handleEvent(h.deps, {}, { uuid: 'caller-1', status: 'completed', duration: '48' });
     const [item] = await listCalls('missed');
-    expect(item).toMatchObject({ status: 'voicemail', hasVoicemail: false, department: 'emergency', durationSeconds: 48 });
+    expect(item).toMatchObject({ status: 'voicemail', hasVoicemail: false, department: null, durationSeconds: 48 });
     expect(item.transcript).toContain('Location link texted.');
   });
 
   it('asks once more after silence, then takes a message instead', async () => {
-    const h = harness();
+    const h = harness('on');
     const start = await pressAtMenu(h, '9');
     const again = await handleInput(h.deps, inputQuery(start)!, said(null));
     expect(again[0]).toMatchObject({ text: "Sorry, I didn't catch that. What's happened with your tyre?" });
@@ -326,14 +336,14 @@ describe('the hidden test key', () => {
   });
 
   it('still texts the link when no name was caught', async () => {
-    const h = harness();
+    const h = harness('on');
     const { goodbye } = await throughAssistant(h, 'I need a new tyre', null);
     expect(String(goodbye[0].text)).toMatch(/^Thank you\. I'm texting you a link now\./);
     expect(h.links).toEqual([expect.objectContaining({ name: null, notes: 'Virtual assistant: "I need a new tyre".' })]);
   });
 
   it('texts once, however often Vonage repeats the last answer', async () => {
-    const h = harness();
+    const h = harness('on');
     const start = await pressAtMenu(h, '9');
     const named = await handleInput(h.deps, inputQuery(start)!, said('puncture'));
     const first = await handleInput(h.deps, inputQuery(named)!, said('Sam'));
@@ -352,7 +362,7 @@ describe('the hidden test key', () => {
   });
 
   it('still texts the link when the caller hangs up after saying what happened, and only once', async () => {
-    const h = harness();
+    const h = harness('on');
     const start = await pressAtMenu(h, '9');
     const named = await handleInput(h.deps, inputQuery(start)!, said('flat tyre at Asda'));
     await handleEvent(h.deps, {}, { uuid: 'caller-1', status: 'completed', duration: '20' });
@@ -367,7 +377,7 @@ describe('the hidden test key', () => {
   });
 
   it('texts the link when the hang-up reaches us before what the caller said', async () => {
-    const h = harness();
+    const h = harness('on');
     const start = await pressAtMenu(h, '9');
     await handleEvent(h.deps, {}, { uuid: 'caller-1', status: 'completed', duration: '15' });
     expect(await handleInput(h.deps, inputQuery(start)!, said('blowout on the A82'))).toEqual([]);
@@ -377,7 +387,7 @@ describe('the hidden test key', () => {
   });
 
   it('gives the same step again when Vonage repeats a webhook, and texts once', async () => {
-    const h = harness();
+    const h = harness('on');
     const menu = await handleAnswer(h.deps, inbound());
     const start = await handleInput(h.deps, inputQuery(menu)!, pressed('9'));
     // The key press again (our first reply was slow): the same first question.
@@ -393,7 +403,7 @@ describe('the hidden test key', () => {
   });
 
   it('texts nothing when the caller hangs up before saying anything, or leaves a voicemail', async () => {
-    const h = harness();
+    const h = harness('on');
     await pressAtMenu(h, '9');
     await handleEvent(h.deps, {}, { uuid: 'caller-1', status: 'completed', duration: '5' });
     await h.flush();
@@ -407,30 +417,49 @@ describe('the hidden test key', () => {
       async () => { throw new Error('database down'); },
     ]) {
       await pg.exec('DELETE FROM phone_calls');
-      const h = harness(undefined, link);
+      const h = harness('on', link);
       await throughAssistant(h, 'blowout', 'Lee');
       expect((await callRow()).voicemail_transcript).toBe('Virtual assistant: "blowout". Name: Lee. Text not sent: call them back.');
       expect(h.pushes[0].body).toBe('"blowout". Name: Lee. Text not sent: call them back.');
     }
   });
 
-  it('is just a key not on the menu from a landline, a withheld number, or when switched off', async () => {
-    for (const [mode, from] of [[undefined, '441312000000'], [undefined, 'Unknown'], ['off', MOBILE]] as const) {
+  it('takes a message from a landline or a withheld number, which no text reaches, when only the scripted assistant is there', async () => {
+    for (const from of ['441312000000', 'Unknown']) {
+      await pg.exec('DELETE FROM phone_calls');
+      const h = harness('on');
+      const steps = await pressAtMenu(h, '4', from);
+      expect(steps.map((step) => step.action)).toContain('record');
+      expect(h.created).toHaveLength(0);
+      expect(await callRow()).toMatchObject({ status: 'voicemail', department: null, rang_at: null });
+    }
+  });
+
+  it('is just a key not on the menu when the switch is off, and the hidden 9 is gone', async () => {
+    for (const [mode, key] of [[undefined, '4'], [undefined, '9'], ['test', '4'], ['off', '4'], ['on', '9']] as const) {
       await pg.exec('DELETE FROM phone_calls');
       const h = harness(mode);
-      const again = await pressAtMenu(h, '9', from);
+      const again = await pressAtMenu(h, key);
+      if (mode === 'on') {
+        // On, 9 is just no section: the receptionist still answers.
+        expect(String(again[0].text)).toContain('virtual assistant');
+        expect(await callRow()).toMatchObject({ status: 'voicemail', department: null });
+        continue;
+      }
       expect(String(again[0].text)).toMatch(/^Sorry, we did not catch that\./);
+      expect(String(again[0].text)).not.toContain('press 4');
       expect(inputQuery(again)).toMatchObject({ mode: 'menu-again' });
       expect(await callRow()).toMatchObject({ status: 'ringing', department: null });
     }
   });
 
   it('does nothing for a caller already put through', async () => {
+    // Off: 1 rang everyone; then switched on, a stale 4 arrives.
     const h = harness();
     const menu = await handleAnswer(h.deps, inbound());
     await handleInput(h.deps, inputQuery(menu)!, pressed('1'));
-    // A stale 9 arriving after 1 rang everyone.
-    expect(await handleInput(h.deps, inputQuery(menu)!, pressed('9'))).toEqual([]);
+    h.deps.config = { ...h.deps.config, assistant: 'on' };
+    expect(await handleInput(h.deps, inputQuery(menu)!, pressed('4'))).toEqual([]);
     expect(await callRow()).toMatchObject({ status: 'ringing', department: 'emergency' });
     // Nor does an answer to the assistant for a call that is not with it.
     const callId = String((await callRow()).id);
@@ -439,6 +468,13 @@ describe('the hidden test key', () => {
     expect((await callRow()).voicemail_transcript).toBeNull();
   });
 });
+
+/** Off when the caller pressed (the team rang), switched on in the app by the time the ringing stopped. */
+function onWhileRinging(transferFailures = 0): Harness {
+  const h = harness('test', undefined, transferFailures);
+  h.deps.currentConfig = async () => ({ ...h.deps.config, assistant: 'on' });
+  return h;
+}
 
 describe('a caller nobody answered', () => {
   async function unanswered(h: Harness, key: string, from = MOBILE) {
@@ -452,17 +488,22 @@ describe('a caller nobody answered', () => {
   }
 
   it("decides with the app's switch as it is when the ringing stops, not as it was when the caller pressed", async () => {
-    const h = harness('on');
-    h.deps.currentConfig = async () => ({ ...h.deps.config, assistant: 'test' });
+    const off = harness('test');
+    await unanswered(off, '1');
+    expect(off.transfers).toHaveLength(1);
+    expect(JSON.stringify(off.transfers[0].ncco)).not.toContain('virtual assistant');
+    expect(off.transfers[0].ncco.some((step) => step.action === 'record')).toBe(true);
+    expect(off.pushes[0]).toMatchObject({ body: expect.stringContaining('sent to voicemail') });
+
+    await pg.exec('DELETE FROM phone_call_legs; DELETE FROM phone_calls');
+    const h = onWhileRinging();
     await unanswered(h, '1');
-    expect(h.transfers).toHaveLength(1);
-    expect(JSON.stringify(h.transfers[0].ncco)).not.toContain('virtual assistant');
-    expect(h.transfers[0].ncco.some((step) => step.action === 'record')).toBe(true);
-    expect(h.pushes[0]).toMatchObject({ body: expect.stringContaining('sent to voicemail') });
+    expect(h.created.length).toBeGreaterThan(0);
+    expect(JSON.stringify(h.transfers[0].ncco)).toContain('virtual assistant');
   });
 
-  it('goes to the assistant when it is on, for an emergency from a mobile', async () => {
-    const h = harness('on');
+  it('goes to the assistant when it was switched on while it rang, for an emergency from a mobile', async () => {
+    const h = onWhileRinging();
     await unanswered(h, '1');
     expect(h.transfers).toHaveLength(1);
     const steps = h.transfers[0].ncco;
@@ -478,10 +519,10 @@ describe('a caller nobody answered', () => {
     expect(h.links).toHaveLength(1);
   });
 
-  it('goes to the assistant for the garage and enquiries too when it is on', async () => {
+  it('goes to the assistant for the garage and enquiries too when it was switched on while it rang', async () => {
     for (const [key, section] of [['2', 'Garage appointment'], ['3', 'General enquiry']] as const) {
       await pg.exec('DELETE FROM phone_call_legs; DELETE FROM phone_calls');
-      const h = harness('on');
+      const h = onWhileRinging();
       await unanswered(h, key);
       expect(h.transfers).toHaveLength(1);
       expect(h.transfers[0].ncco.map((step) => step.action)).not.toContain('record');
@@ -490,10 +531,10 @@ describe('a caller nobody answered', () => {
     }
   });
 
-  it('still goes to voicemail in test mode, and from a landline', async () => {
+  it('still goes to voicemail when off, and from a landline', async () => {
     for (const [mode, key, from] of [['test', '1', MOBILE], ['test', '2', MOBILE], ['on', '1', '441312000000'], ['on', '2', '441312000000']] as const) {
       await pg.exec('DELETE FROM phone_call_legs; DELETE FROM phone_calls');
-      const h = harness(mode);
+      const h = mode === 'on' ? onWhileRinging() : harness(mode);
       await unanswered(h, key, from);
       expect(h.transfers).toHaveLength(1);
       expect(h.transfers[0].ncco.map((step) => step.action)).toContain('record');
@@ -514,7 +555,7 @@ describe('when something fails', () => {
   }
 
   it('tries plain voicemail last when Vonage will not take the assistant', async () => {
-    const h = harness('on', undefined, 2);
+    const h = onWhileRinging(2);
     await unansweredEmergency(h);
     expect(h.transfers).toHaveLength(3);
     expect(inputQuery(h.transfers[0].ncco)).toMatchObject({ mode: 'assistant-problem' });
@@ -524,8 +565,8 @@ describe('when something fails', () => {
   });
 
   it('has the sweep text a caller whose hang-up never finished the assistant', async () => {
-    const h = harness();
-    const start = await pressAtMenu(h, '9');
+    const h = harness('on');
+    const start = await pressAtMenu(h, '4');
     await handleInput(h.deps, inputQuery(start)!, said('puncture at Tesco'));
     // The hang-up was saved but its webhook failed before texting.
     await pg.exec("UPDATE phone_calls SET ended_at = clock_timestamp() - interval '10 seconds'");
@@ -542,8 +583,8 @@ describe('when something fails', () => {
   });
 
   it('keeps a voicemail left after the assistant (a server error) with its transcript, and texts nothing', async () => {
-    const h = harness();
-    const start = await pressAtMenu(h, '9');
+    const h = harness('on');
+    const start = await pressAtMenu(h, '4');
     await handleInput(h.deps, inputQuery(start)!, said('flat tyre'));
     const callId = String((await callRow()).id);
     // The name step failed and the caller was taken to voicemail instead.

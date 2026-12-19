@@ -92,10 +92,12 @@ export function notesOfFailure(error: unknown): LiveNotes | null {
 
 /** Who is calling, as Claude is told before the conversation. */
 export interface LiveCaller {
-  /** What they pressed at the menu (null: the hidden test key, or no key that counts). */
+  /** What they pressed at the menu (null: 4, or no key that counts). */
   department: Department | null;
-  /** A UK mobile: the link can go by text. False for a number from abroad. */
+  /** A UK mobile: the link can go by text. False for a landline, a withheld number or a number abroad. */
   textable: boolean;
+  /** Which kind of number it is, for what the receptionist says about a call back (unset: told by textable alone). */
+  reach?: 'mobile' | 'abroad' | 'landline' | 'withheld';
 }
 
 export type LiveBrain = ((

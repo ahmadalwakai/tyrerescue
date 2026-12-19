@@ -395,12 +395,13 @@ export async function startVoicemailIfUnanswered(callId: string): Promise<Voicem
 }
 
 /**
- * The hidden test key at the menu: straight to the virtual assistant, as an
- * emergency nobody could answer. Only while at the menu (nothing has rung).
+ * The app's switch is on: straight from the menu to the receptionist, with
+ * what they pressed (null for 4, no key or another key). Only while at the
+ * menu (nothing has rung).
  */
-export async function startAssistantFromMenu(callId: string): Promise<VoicemailStart | null> {
+export async function startAssistantFromMenu(callId: string, department: Department | null): Promise<VoicemailStart | null> {
   const [row] = await rows<{ caller_leg_uuid: string; from_number: string | null; department: string | null }>(sql`
-    UPDATE phone_calls SET status = 'voicemail', department = 'emergency', voicemail_at = clock_timestamp(), updated_at = clock_timestamp()
+    UPDATE phone_calls SET status = 'voicemail', department = ${department}, voicemail_at = clock_timestamp(), updated_at = clock_timestamp()
     WHERE id = ${callId}::uuid AND direction = 'inbound' AND status = 'ringing' AND rang_at IS NULL AND ended_at IS NULL
     RETURNING caller_leg_uuid, from_number, department
   `);

@@ -89,8 +89,8 @@ afterAll(async () => {
 });
 
 describe('the AI receptionist switch', () => {
-  it('decides only while PHONE_ASSISTANT is on: off there means test, never on', () => {
-    expect(switchedMode('on', null)).toBe('on');
+  it('decides only while PHONE_ASSISTANT is on: only an explicit on answers every call, never set is off', () => {
+    expect(switchedMode('on', null)).toBe('test');
     expect(switchedMode('on', 'on')).toBe('on');
     expect(switchedMode('on', 'off')).toBe('test');
     expect(switchedMode('test', 'on')).toBe('test');
@@ -110,9 +110,9 @@ describe('the AI receptionist switch', () => {
     await expect(pg.exec(`UPDATE phone_settings SET value = 'maybe' WHERE key = 'receptionist'`)).rejects.toThrow();
   });
 
-  it('applies to a call: on, off, never changed, and PHONE_ASSISTANT below on left alone without a lookup', async () => {
+  it('applies to a call: never changed is off, then off and on, and PHONE_ASSISTANT below on left alone without a lookup', async () => {
     const on = { ...CONFIG, assistant: 'on' as const };
-    expect((await withReceptionistSwitch(on)).assistant).toBe('on');
+    expect((await withReceptionistSwitch(on)).assistant).toBe('test');
     await setReceptionistSwitch(false, { userId: 'user-1', name: 'Ahmad' });
     expect((await withReceptionistSwitch(on)).assistant).toBe('test');
     await setReceptionistSwitch(true, { userId: 'user-1', name: 'Ahmad' });
@@ -126,10 +126,14 @@ describe('the AI receptionist switch', () => {
     expect(state.queries).toBe(0);
   });
 
-  it('through a database error: the switch as last known here, or else PHONE_ASSISTANT alone', async () => {
+  it('through a database error: the switch as last known here, or else off (the team answers)', async () => {
     const on = { ...CONFIG, assistant: 'on' as const };
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     forgetLastKnownSwitch();
+    state.fail = true;
+    expect((await withReceptionistSwitch(on)).assistant).toBe('test');
+    state.fail = false;
+    await setReceptionistSwitch(true, { userId: 'user-1', name: 'Ahmad' });
     state.fail = true;
     expect((await withReceptionistSwitch(on)).assistant).toBe('on');
     state.fail = false;
@@ -147,7 +151,7 @@ describe('the AI receptionist switch', () => {
 
   it('tells the app whether it may decide, what is on, and when it cannot tell', () => {
     const on = { ...CONFIG, assistant: 'on' as const };
-    expect(receptionistState(on, { value: null, changedAt: null, changedBy: null })).toEqual({ available: true, on: true, changedAt: null, changedBy: null });
+    expect(receptionistState(on, { value: null, changedAt: null, changedBy: null })).toEqual({ available: true, on: false, changedAt: null, changedBy: null });
     expect(receptionistState(on, { value: 'off', changedAt: '2026-12-19T02:30:00.000Z', changedBy: 'Ahmad' }))
       .toEqual({ available: true, on: false, changedAt: '2026-12-19T02:30:00.000Z', changedBy: 'Ahmad' });
     expect(receptionistState({ ...CONFIG, assistant: 'test' }, { value: 'on', changedAt: null, changedBy: null })).toMatchObject({ available: false, on: false });
@@ -159,6 +163,7 @@ describe('beyond a call', () => {
   const booking = { id: '00000000-0000-0000-0000-000000000001', ref: 'TR-1', customerName: 'Sam', customerPhone: '07911123456' };
 
   it('rings a customer about their fitter, and sweeps stuck calls, with the switch applied', async () => {
+    await setReceptionistSwitch(true, { userId: 'user-1', name: 'Ahmad' });
     await callCustomerOnTheWay(booking as never);
     await SWEEP(new Request('https://www.tyrerescue.uk/api/cron/phone-sweep'));
     await setReceptionistSwitch(false, { userId: 'user-1', name: 'Ahmad' });

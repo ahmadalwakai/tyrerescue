@@ -195,16 +195,20 @@ const PRESSED: Readonly<Record<Department, string>> = {
 };
 
 /**
- * Who is calling, before the conversation: what they pressed (nobody from the
- * team could answer), and whether a text can reach them. A number from abroad
- * (a visitor, say) gets no text: the team rings them back instead.
+ * Who is calling, before the conversation: what they pressed at the menu, and
+ * whether a text can reach them. Only a UK mobile gets the link; a landline or
+ * a number from abroad (a visitor, say) is rung back on it, and a withheld
+ * number is asked for one.
  */
 export function aboutTheCall(caller: LiveCaller): string {
-  const pressed = caller.department ? `The caller ${PRESSED[caller.department]}, and nobody from the team could answer. ` : '';
-  const reach = caller.textable
+  const pressed = caller.department ? `The caller ${PRESSED[caller.department]}. ` : '';
+  const reach = caller.reach ?? (caller.textable ? 'mobile' : 'abroad');
+  const words = reach === 'mobile'
     ? 'They are calling from a UK mobile, so the link can be texted to them.'
-    : 'They are calling from a number abroad (perhaps a visitor), so no text can reach them: never offer or promise a text or a link, and keep send_link false. Find out what the team needs (what has happened, where they are, the tyre size if they have it, their name), tell them the team will ring them back on this number as soon as they can, and set call_back true.';
-  return `About this call: ${pressed}${reach}`;
+    : reach === 'withheld'
+      ? 'Their number is withheld, so no text can reach them and the team has no number to ring: never offer or promise a text or a link, and keep send_link false. Find out what the team needs (what has happened, where they are, the tyre size if they have it, their name), ask for a number the team can ring them back on and put it in problem (like "Call back on 07700 900123"), tell them the team will ring them back on it as soon as they can, and set call_back true.'
+      : `They are calling from ${reach === 'landline' ? 'a UK landline' : 'a number abroad (perhaps a visitor)'}, so no text can reach them: never offer or promise a text or a link, and keep send_link false. Find out what the team needs (what has happened, where they are, the tyre size if they have it, their name), tell them the team will ring them back on this number as soon as they can, and set call_back true.`;
+  return `About this call: ${pressed}${words}`;
 }
 
 /** Where ringing the team for the caller has got to, as Claude is told it. */

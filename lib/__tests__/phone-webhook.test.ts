@@ -116,6 +116,18 @@ describe('Vonage voice webhooks', () => {
   const answer = { uuid: 'caller-1', conversation_uuid: 'CON-1', from: '447911123456', to: '441312877618' };
 
   /** A caller rings in, hears the menu and presses a key, as Vonage would send it. */
+  /** The app's switch (PHONE_ASSISTANT on, so it decides); null: never set. */
+  async function receptionistSwitch(value: 'on' | 'off' | null) {
+    vi.stubEnv('PHONE_ASSISTANT', 'on');
+    await pg.exec('DELETE FROM phone_settings;');
+    if (value) await pg.query(`INSERT INTO phone_settings (key, value, updated_by_name) VALUES ('receptionist', $1, 'Ahmad')`, [value]);
+  }
+
+  async function switchBack() {
+    vi.stubEnv('PHONE_ASSISTANT', '');
+    await pg.exec('DELETE FROM phone_settings;');
+  }
+
   async function callAndPress(key: string) {
     const menu = await (await call(await signed('answer', answer), 'answer')).json() as Record<string, unknown>[];
     const input = new URL((menu.find((step) => step.action === 'input') as { eventUrl: string[] }).eventUrl[0]);
@@ -203,11 +215,13 @@ describe('Vonage voice webhooks', () => {
     expect(fetchCalls).toHaveLength(0);
   });
 
-  it('takes the hidden key 9 to the virtual assistant, which files a booking for the location link', async () => {
+  it('with the switch on, takes key 4 to the virtual assistant, which files a booking for the location link', async () => {
     await pg.exec("DELETE FROM quick_bookings; DELETE FROM users; INSERT INTO users (id, name) VALUES ('aaaaaaaa-0000-4000-8000-000000000001', 'Ahmad')");
     vi.stubEnv('VOODOO_SMS_ENABLED', 'false');
+    await receptionistSwitch('on');
     try {
-      const { response } = await callAndPress('9');
+      const { menu, response } = await callAndPress('4');
+      expect(JSON.stringify(menu)).toContain('To talk to our virtual assistant, press 4.');
       const start = await response.json() as Record<string, unknown>[];
       expect(start[0]).toMatchObject({ action: 'talk', text: expect.stringContaining('virtual assistant') });
       // Nothing rang.
@@ -228,16 +242,21 @@ describe('Vonage voice webhooks', () => {
       const { rows } = await pg.query<Record<string, unknown>>('SELECT customer_name, customer_phone, status, service_type FROM quick_bookings');
       expect(rows).toEqual([{ customer_name: 'Sam', customer_phone: '07911123456', status: 'pending_location', service_type: 'fit' }]);
       // Texts are switched off here: staff are told to call back.
-      expect((await pg.query('SELECT voicemail_transcript FROM phone_calls')).rows[0]).toEqual({
+      expect((await pg.query('SELECT voicemail_transcript, department, rang_at FROM phone_calls')).rows[0]).toEqual({
         voicemail_transcript: 'Virtual assistant: "flat tyre on the M8". Name: Sam. Text not sent: call them back.',
+        department: null,
+        rang_at: null,
       });
     } finally {
       vi.stubEnv('VOODOO_SMS_ENABLED', '');
+      await switchBack();
     }
   });
 
   it('takes a message instead when the server fails while the virtual assistant is asking', async () => {
-    const { response } = await callAndPress('9');
+    await receptionistSwitch('on');
+    const { response } = await callAndPress('4');
+    await switchBack();
     const problem = new URL(((await response.json() as Record<string, unknown>[])[1] as { eventUrl: string[] }).eventUrl[0]);
     const working = state.execute;
     state.execute = async () => { throw new Error('database unreachable'); };
@@ -343,16 +362,33 @@ describe('Vonage voice webhooks', () => {
     expect((await pg.query('SELECT count(*)::int AS n FROM phone_calls')).rows[0]).toEqual({ n: 0 });
   });
 
-  it("follows the app's switch for a call nobody answers, as it is when the ringing stops", async () => {
-    vi.stubEnv('PHONE_ASSISTANT', 'on');
+  it("with the app's switch on, the receptionist answers whatever was pressed, and nothing rings", async () => {
+    await receptionistSwitch('on');
     try {
-      // 'flip': on when the caller pressed 1, switched off while their call rang.
-      for (const value of ['off', 'on', 'flip']) {
-        await pg.exec('DELETE FROM phone_call_legs; DELETE FROM phone_calls; DELETE FROM phone_settings;');
-        await pg.query(`INSERT INTO phone_settings (key, value, updated_by_name) VALUES ('receptionist', $1, 'Ahmad')`, [value === 'off' ? 'off' : 'on']);
+      for (const [key, department] of [['1', 'emergency'], ['2', 'garage'], ['3', 'enquiry'], ['4', null], ['', null], ['9', null]] as const) {
+        await pg.exec('DELETE FROM phone_call_legs; DELETE FROM phone_calls;');
         fetchCalls.length = 0;
-        await callAndPress('1');
-        if (value === 'flip') await pg.query(`UPDATE phone_settings SET value = 'off'`);
+        const { menu, response } = await callAndPress(key);
+        expect(JSON.stringify(menu)).toContain('press 4');
+        expect(JSON.stringify(await response.json())).toMatch(/virtual assistant|receptionist/i);
+        expect(fetchCalls).toHaveLength(0);
+        expect((await pg.query('SELECT status, department, rang_at FROM phone_calls')).rows[0]).toEqual({ status: 'voicemail', department, rang_at: null });
+      }
+    } finally {
+      await switchBack();
+    }
+  });
+
+  it("with the app's switch off or never set, the team's phones ring, an unanswered call goes to voicemail, and 4 and 9 do nothing", async () => {
+    // 'flip': off when the caller pressed 1, switched on while their call rang: the receptionist takes it then.
+    for (const value of ['off', null, 'flip'] as const) {
+      await receptionistSwitch(value === 'flip' ? 'off' : value);
+      try {
+        await pg.exec('DELETE FROM phone_call_legs; DELETE FROM phone_calls;');
+        fetchCalls.length = 0;
+        const { menu } = await callAndPress('1');
+        expect(JSON.stringify(menu)).not.toContain('press 4');
+        if (value === 'flip') await pg.query(`INSERT INTO phone_settings (key, value) VALUES ('receptionist', 'on') ON CONFLICT (key) DO UPDATE SET value = 'on'`);
         const legs = fetchCalls.filter((item) => item.url.endsWith('/v1/calls') && (item.body as { event_url?: string[] }).event_url);
         expect(legs).toHaveLength(2);
         for (const leg of legs) {
@@ -361,18 +397,27 @@ describe('Vonage voice webhooks', () => {
           await call(await signed('event', { uuid, status: 'unanswered' }, SECRET, new URL(body.event_url[0]).search), 'event');
         }
         await Promise.all(state.deferred);
-        const moved = fetchCalls.filter((item) => item.url.includes('/v1/calls/caller-1'));
-        const said = JSON.stringify(moved.map((item) => item.body));
-        if (value !== 'on') {
+        const said = JSON.stringify(fetchCalls.filter((item) => item.url.includes('/v1/calls/caller-1')).map((item) => item.body));
+        if (value === 'flip') {
+          expect(said).toMatch(/virtual assistant|receptionist/i);
+        } else {
           expect(said).toContain('record');
           expect(said).not.toMatch(/virtual assistant|receptionist/i);
-        } else {
-          expect(said).toMatch(/virtual assistant|receptionist/i);
         }
+
+        // 4 and 9 are not on the menu while it is off: the menu once more, nothing rings.
+        for (const key of ['4', '9']) {
+          await pg.exec('DELETE FROM phone_call_legs; DELETE FROM phone_calls;');
+          if (value === 'flip') await pg.exec(`UPDATE phone_settings SET value = 'off'`);
+          fetchCalls.length = 0;
+          const pressed = JSON.stringify(await (await callAndPress(key)).response.json());
+          expect(pressed).toContain('Sorry, we did not catch that.');
+          expect(pressed).not.toMatch(/virtual assistant|receptionist|press 4/i);
+          expect(fetchCalls).toHaveLength(0);
+        }
+      } finally {
+        await switchBack();
       }
-    } finally {
-      vi.stubEnv('PHONE_ASSISTANT', '');
-      await pg.exec('DELETE FROM phone_settings;');
     }
   });
 
@@ -408,15 +453,18 @@ describe('the live receptionist socket', () => {
     vi.stubEnv('ELEVENLABS_API_KEY', 'test-elevenlabs');
   });
 
-  afterEach(() => {
-    for (const key of ['ANTHROPIC_API_KEY', 'DEEPGRAM_API_KEY', 'ELEVENLABS_API_KEY', 'PHONE_AI_LIVE']) vi.stubEnv(key, '');
+  afterEach(async () => {
+    for (const key of ['ANTHROPIC_API_KEY', 'DEEPGRAM_API_KEY', 'ELEVENLABS_API_KEY', 'PHONE_AI_LIVE', 'PHONE_ASSISTANT']) vi.stubEnv(key, '');
+    await pg.exec('DELETE FROM phone_settings;');
   });
 
-  /** The hidden test key: Vonage is told to open the live socket. */
+  /** The switch on, and key 4: Vonage is told to open the live socket. */
   async function liveStart() {
+    vi.stubEnv('PHONE_ASSISTANT', 'on');
+    await pg.exec(`DELETE FROM phone_settings; INSERT INTO phone_settings (key, value) VALUES ('receptionist', 'on');`);
     const menu = await (await call(await signed('answer', answer), 'answer')).json() as Record<string, unknown>[];
     const input = new URL((menu.find((step) => step.action === 'input') as { eventUrl: string[] }).eventUrl[0]);
-    const response = await call(await signed('input', { uuid: 'caller-1', dtmf: { digits: '9', timed_out: false } }, SECRET, input.search), 'input');
+    const response = await call(await signed('input', { uuid: 'caller-1', dtmf: { digits: '4', timed_out: false } }, SECRET, input.search), 'input');
     const [connect] = await response.json() as { action: string; eventUrl: string[]; endpoint: { uri: string }[] }[];
     return connect;
   }

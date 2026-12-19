@@ -81,6 +81,8 @@ function harness(
   replies: (ReceptionistReply | ((turns: ReceptionistTurn[]) => Promise<ReceptionistReply>))[] = [],
   options: {
     assistant?: AssistantMode; realLink?: boolean; sleep?: () => Promise<void>; noBrain?: boolean; live?: boolean; transferFails?: number;
+    /** Off when the caller pressed (the team rang), switched on in the app by the time the ringing stopped. */
+    onWhileRinging?: boolean;
     /** Abdullah is set up as the one rung for a caller who wants a person. */
     team?: boolean;
     /** Vonage refuses to place a call (reject), or doesn't answer in time (unclear). */
@@ -137,6 +139,7 @@ function harness(
       },
       ...(options.noBrain ? {} : { receptionist: brain }),
       ...(options.live ? { live: true } : {}),
+      ...(options.onWhileRinging ? { currentConfig: async () => ({ ...phoneConfig('on', options.team) }) } : {}),
     },
     created, hangups, transfers, pushes, links, asked,
     flush: async () => { while (pending.length) await pending.shift()!(); },
@@ -165,10 +168,11 @@ async function callRow() {
   return result.rows[0];
 }
 
-/** The hidden test key: straight to the receptionist. */
+/** The app's switch on, and key 4: straight to the receptionist. */
 async function startByKey(h: Harness, from = MOBILE, uuid = 'caller-1'): Promise<Ncco> {
+  h.deps.config = { ...h.deps.config, assistant: 'on' };
   const menu = await handleAnswer(h.deps, inbound(from, uuid));
-  return handleInput(h.deps, inputQuery(menu)!, pressed('9'));
+  return handleInput(h.deps, inputQuery(menu)!, pressed('4'));
 }
 
 beforeAll(async () => {
@@ -420,7 +424,7 @@ describe('a call with the AI receptionist', () => {
     expect(start[0]).toMatchObject({ action: 'talk', bargeIn: true, language: 'en-GB', premium: true });
     expect(inputQuery(start)).toMatchObject({ mode: 'ai-turn', turn: '1' });
     expect(h.created).toHaveLength(0);
-    expect(await callRow()).toMatchObject({ status: 'voicemail', department: 'emergency', voicemail_transcript: null });
+    expect(await callRow()).toMatchObject({ status: 'voicemail', department: null, voicemail_transcript: null });
   });
 
   it('talks it through, then texts the link and tells the iPhones what the team needs', async () => {
@@ -775,8 +779,8 @@ describe('a call with the AI receptionist', () => {
     expect((await callRow()).voicemail_transcript).toBe('Please call me back');
   });
 
-  it('takes an unanswered emergency when switched on, and says so', async () => {
-    const h = harness([], { assistant: 'on' });
+  it('takes an unanswered emergency when switched on while it rang, and says so', async () => {
+    const h = harness([], { onWhileRinging: true });
     const menu = await handleAnswer(h.deps, inbound());
     await handleInput(h.deps, inputQuery(menu)!, pressed('1'));
     await h.flush();
@@ -893,7 +897,7 @@ describe('the live receptionist (its call, and its socket closing)', () => {
   });
 
   it('an unanswered emergency goes live first, then turn-based if Vonage refuses the socket step', async () => {
-    const h = harness([], { assistant: 'on', live: true, transferFails: 1 });
+    const h = harness([], { onWhileRinging: true, live: true, transferFails: 1 });
     const menu = await handleAnswer(h.deps, inbound());
     await handleInput(h.deps, inputQuery(menu)!, pressed('1'));
     await h.flush();
@@ -917,10 +921,10 @@ describe('the live receptionist (its call, and its socket closing)', () => {
     }
   }
 
-  it('the garage and enquiries from a UK mobile go live too when it is on', async () => {
+  it('the garage and enquiries from a UK mobile go live too when it was switched on while they rang', async () => {
     for (const key of ['2', '3']) {
       await pg.exec('DELETE FROM phone_call_legs; DELETE FROM phone_calls');
-      const h = harness([], { assistant: 'on', live: true });
+      const h = harness([], { onWhileRinging: true, live: true });
       await unansweredFrom(h, key, MOBILE);
       expect(h.transfers).toHaveLength(1);
       expect(connect(h.transfers[0].ncco)).toBeDefined();
@@ -928,7 +932,7 @@ describe('the live receptionist (its call, and its socket closing)', () => {
   });
 
   it('an emergency from abroad goes live, and to voicemail (never a text offer) if Vonage refuses the socket step', async () => {
-    const h = harness([], { assistant: 'on', live: true, transferFails: 1 });
+    const h = harness([], { onWhileRinging: true, live: true, transferFails: 1 });
     await unansweredFrom(h, '1', ABROAD);
     expect(h.transfers).toHaveLength(2);
     expect(connect(h.transfers[0].ncco)).toBeDefined();
@@ -939,11 +943,35 @@ describe('the live receptionist (its call, and its socket closing)', () => {
   it('from abroad: voicemail without live, and for the garage', async () => {
     for (const [key, live] of [['1', false], ['2', true], ['3', true]] as const) {
       await pg.exec('DELETE FROM phone_call_legs; DELETE FROM phone_calls');
-      const h = harness([], { assistant: 'on', live });
+      const h = harness([], { onWhileRinging: true, live });
       await unansweredFrom(h, key, ABROAD);
       expect(h.transfers).toHaveLength(1);
       expect(h.transfers[0].ncco.map((step) => step.action)).toContain('record');
       expect(h.pushes[0].body).toMatch(/nobody answered, sent to voicemail\.$/);
+    }
+  });
+
+  it('with the switch on, answers a landline, a withheld number and a number abroad live first, for any section, and never rings anyone', async () => {
+    for (const [from, key] of [['441312000000', '2'], ['Unknown', '4'], [ABROAD, '3'], [MOBILE, '']] as const) {
+      await pg.exec('DELETE FROM phone_call_legs; DELETE FROM phone_calls');
+      const h = harness([], { assistant: 'on', live: true });
+      const menu = await handleAnswer(h.deps, inbound(from));
+      expect(JSON.stringify(menu)).toContain('To talk to our virtual assistant, press 4.');
+      const steps = await handleInput(h.deps, inputQuery(menu)!, key ? pressed(key) : { dtmf: { digits: '', timed_out: true } });
+      expect(connect(steps)).toBeDefined();
+      expect(h.created).toHaveLength(0);
+      expect(await callRow()).toMatchObject({ status: 'voicemail', rang_at: null, department: key === '2' ? 'garage' : key === '3' ? 'enquiry' : null });
+    }
+  });
+
+  it('with the switch on and live not set up, a landline or withheld number leaves a message (no text reaches it)', async () => {
+    for (const from of ['441312000000', 'Unknown']) {
+      await pg.exec('DELETE FROM phone_call_legs; DELETE FROM phone_calls');
+      const h = harness([], { assistant: 'on' });
+      const menu = await handleAnswer(h.deps, inbound(from));
+      const steps = await handleInput(h.deps, inputQuery(menu)!, pressed('1'));
+      expect(steps.map((step) => step.action)).toContain('record');
+      expect(h.created).toHaveLength(0);
     }
   });
 
@@ -1565,7 +1593,7 @@ describe('the brief rung to Abdullah after the call', () => {
 
     const heard = await handleLegAnswer(h.deps, answerQuery);
     expect(spoken(heard)).toBe(
-      "Hi Abdullah, it's the Tyre Rescue AI receptionist with a new booking. 0 7 9 1 1, 1 2 3 4 5 6 called for an emergency callout. "
+      "Hi Abdullah, it's the Tyre Rescue AI receptionist with a new booking. 0 7 9 1 1, 1 2 3 4 5 6 called. "
       + 'Name: Sam. Problem: Flat tyre. Tyre size: 205/55 R16. Location: G31 1PD. '
       + 'I texted them the booking link: they share exactly where they are and check the tyre size on it, '
       + 'and then their price comes to you in Assisted Chat to confirm. Ask me anything about the call, or press 1 to hear this again.',

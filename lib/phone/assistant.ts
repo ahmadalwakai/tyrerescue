@@ -29,9 +29,21 @@ export function isFromAbroad(number: string | null | undefined): boolean {
   return /^[1-9]\d{7,14}$/.test(digits) && !digits.startsWith('44');
 }
 
-/** The hidden test key: anywhere the assistant is not switched off, from a mobile. */
-export function assistantTestAllowed(config: PhoneConfig, from: string | null): boolean {
-  return assistantMode(config) !== 'off' && isUkMobile(from);
+/** How the team can reach a caller afterwards: a text only reaches a UK mobile. */
+export type CallerReach = 'mobile' | 'abroad' | 'landline' | 'withheld';
+
+export function callerReach(number: string | null | undefined): CallerReach {
+  if (isUkMobile(number)) return 'mobile';
+  if (isFromAbroad(number)) return 'abroad';
+  return normaliseUkNumber(number) ? 'landline' : 'withheld';
+}
+
+/**
+ * The switch in the app is on: the receptionist answers every call straight
+ * after the menu, from any number (receptionist-switch.ts).
+ */
+export function receptionistAnswersFirst(config: PhoneConfig): boolean {
+  return assistantMode(config) === 'on';
 }
 
 /**

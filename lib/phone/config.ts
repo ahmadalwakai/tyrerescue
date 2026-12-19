@@ -73,10 +73,9 @@ export interface PhoneConfig {
 }
 
 /**
- * The virtual assistant that answers when nobody can:
- *  - off: never;
- *  - test: only for a caller who presses the hidden key 9 at the menu;
- *  - on: also an emergency caller (key 1, from a UK mobile) nobody answered.
+ * The AI receptionist (receptionist-switch.ts applies the app's switch on top):
+ *  - off, test: never; the team's phones ring and an unanswered call goes to voicemail;
+ *  - on: it answers every call straight after the menu, whatever was pressed.
  */
 export type AssistantMode = 'off' | 'test' | 'on';
 
