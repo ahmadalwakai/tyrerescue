@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { ensureParticipant, getConversationDriver } from '@/lib/chat/permissions';
 import { getMessageById, getMessages, sendMessage } from '@/lib/chat/queries';
 import { ChatSendAccessError } from '@/lib/chat/booking-message';
+import { isAllowedChatAttachmentUrl } from '@/lib/chat/attachment-url';
 import type { MessageType } from '@/lib/chat/types';
 import { createAdminNotification } from '@/lib/notifications';
 import { notifyDriverNewMessage } from '@/lib/notifications/driver-push';
@@ -119,6 +120,10 @@ export async function POST(req: NextRequest, ctx: RouteContext) {
   // Guest messages are text only until media has booking-scoped private storage.
   if (actor.id === null && (attachment || messageType !== 'text')) {
     return NextResponse.json({ error: 'Guest chat currently supports text messages' }, { status: 400 });
+  }
+
+  if (attachment && !isAllowedChatAttachmentUrl(attachment.url, getRequestOrigin(req))) {
+    return NextResponse.json({ error: 'Attachments must be uploaded through chat upload' }, { status: 400 });
   }
 
   if (messageType === 'audio' && !attachment?.mimeType.toLowerCase().startsWith('audio/')) {

@@ -4,6 +4,7 @@ import { db } from '@/lib/db';
 import { users } from '@/lib/db/schema';
 import { eq } from 'drizzle-orm';
 import bcrypt from 'bcryptjs';
+import { revokeAllAdminDeviceSessionsForUser } from '@/lib/auth/admin-device-sessions';
 import { z } from 'zod';
 
 const passwordSchema = z.object({
@@ -48,6 +49,16 @@ export async function POST(request: Request) {
     .update(users)
     .set({ passwordHash: hash, updatedAt: new Date() })
     .where(eq(users.id, session.user.id));
+
+  // A new password must end every signed-in admin phone; otherwise a stolen
+  // admin app token keeps working after the owner changes their password.
+  if (session.user.role === 'admin') {
+    try {
+      await revokeAllAdminDeviceSessionsForUser(session.user.id);
+    } catch (error) {
+      console.error('[profile/password] Failed to revoke admin device sessions after password change', error);
+    }
+  }
 
   return NextResponse.json({ success: true });
 }

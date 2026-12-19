@@ -17,7 +17,7 @@ export function useMonthlyTax(companyId: string, date: string) {
     if (!isCurrent() || !TAX_UUID.test(companyId)) return;
     setState({ scope, data: null, loading: true, error: null });
     try {
-      const data = await call('GET', `/api/admin/tax/companies/${companyId}/payroll/monthly-liability?date=${encodeURIComponent(date)}`, undefined, (value) => parseMonthlyTaxSummary(value, companyId, date));
+      const data = await call('GET', `/api/admin/tax/companies/${encodeURIComponent(companyId)}/payroll/monthly-liability?date=${encodeURIComponent(date)}`, undefined, (value) => parseMonthlyTaxSummary(value, companyId, date));
       if (isCurrent() && request === reads.current) setState({ scope, data, loading: false, error: null });
     } catch (error) { if (isCurrent() && request === reads.current) setState({ scope, data: null, loading: false, error: taxRequestMessage(error) }); }
   }, [scope, call, isCurrent, companyId, date]);
@@ -27,7 +27,7 @@ export function useMonthlyTax(companyId: string, date: string) {
     const operation = {}; activeWrite.current = operation;
     setWrite({ scope, busy: true, error: null, notice: null });
     try {
-      await call('POST', `/api/admin/tax/companies/${companyId}/payroll/monthly-liability/${kind}`, input, (value) => {
+      await call('POST', `/api/admin/tax/companies/${encodeURIComponent(companyId)}/payroll/monthly-liability/${kind}`, input, (value) => {
         const row = taxRecord(value);
         if (!row || typeof row.id !== 'string' || !TAX_UUID.test(row.id) || row.amountPence !== input.amountPence
           || typeof row.recordedAt !== 'string' || !Number.isFinite(Date.parse(row.recordedAt))
@@ -61,7 +61,7 @@ export function useMonthlyTax(companyId: string, date: string) {
     const operation = {}; activeWrite.current = operation;
     setWrite({ scope, busy: true, error: null, notice: null });
     try {
-      await call('POST', `/api/admin/tax/companies/${companyId}/payroll/monthly-liability/${kind}/${id}/void`, { reason: reason.trim(), idempotencyKey }, (value) => {
+      await call('POST', `/api/admin/tax/companies/${encodeURIComponent(companyId)}/payroll/monthly-liability/${kind}/${id}/void`, { reason: reason.trim(), idempotencyKey }, (value) => {
         const row = taxRecord(value);
         if (!row || row.id !== id || row.amountPence !== original.amountPence || row.recordedAt !== original.recordedAt
           || typeof row.voidedAt !== 'string' || !Number.isFinite(Date.parse(row.voidedAt)) || row.voidReason !== reason.trim()

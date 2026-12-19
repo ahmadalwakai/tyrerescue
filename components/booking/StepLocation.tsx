@@ -9,12 +9,18 @@ import { colorTokens as c } from '@/lib/design-tokens';
 import { inputProps } from '@/lib/design-tokens';
 import { trackCallClick } from '@/lib/analytics/gtag';
 import { API } from '@/lib/api-endpoints';
+import {
+  AddressSearchError,
+  MIN_ADDRESS_QUERY_LENGTH,
+  approximatePostcodeAddress,
+  classifyAddressFeature,
+  extractPostcode,
+  searchAddressSuggestions,
+  type AddressFeature,
+} from '@/lib/address-search';
 
-interface MapboxFeature {
-  id: string;
-  place_name: string;
-  center: [number, number];
-}
+type MapboxFeature = AddressFeature;
+type PostcodeScope = { postcode: string; center: [number, number]; feature: AddressFeature };
 
 if (process.env.NEXT_PUBLIC_MAPBOX_TOKEN) {
   mapboxgl.accessToken = process.env.NEXT_PUBLIC_MAPBOX_TOKEN;
@@ -44,6 +50,11 @@ export function StepLocation({
   const [suggestions, setSuggestions] = useState<MapboxFeature[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [searchedQuery, setSearchedQuery] = useState('');
+  /** A chosen postcode: the next search looks for the house inside it. */
+  const [postcodeScope, setPostcodeScope] = useState<PostcodeScope | null>(null);
+  const searchSequence = useRef(0);
   const [isLocating, setIsLocating] = useState(false);
   const [isValidating, setIsValidating] = useState(false);
   const [validation, setValidation] = useState<LocationValidation | null>(
@@ -149,24 +160,32 @@ export function StepLocation({
   }, []);
 
   // Search for addresses via Mapbox geocoding
-  const searchAddress = useCallback(async (query: string) => {
-    if (!query || query.length < 2) {
+  const searchAddress = useCallback(async (query: string, scope: PostcodeScope | null) => {
+    const sequence = ++searchSequence.current;
+    setSearchError(null);
+    if (query.trim().length < MIN_ADDRESS_QUERY_LENGTH) {
       setSuggestions([]);
+      setSearchedQuery('');
+      setIsSearching(false);
       return;
     }
     setIsSearching(true);
     try {
-      const encoded = encodeURIComponent(query);
-      const token = process.env.NEXT_PUBLIC_MAPBOX_TOKEN;
-      const res = await fetch(
-        `https://api.mapbox.com/geocoding/v5/mapbox.places/${encoded}.json?country=gb&types=address,postcode,place&proximity=-4.2518,55.8617&language=en&limit=6&access_token=${token}`,
-      );
-      const data = await res.json();
-      setSuggestions(data.features || []);
-    } catch {
-      // Address search failed — silent
+      const results = await searchAddressSuggestions(query, {
+        token: process.env.NEXT_PUBLIC_MAPBOX_TOKEN,
+        withinPostcode: scope ? { postcode: scope.postcode, center: scope.center } : null,
+      });
+      // A slower response for earlier text must not replace newer results.
+      if (sequence !== searchSequence.current) return;
+      setSuggestions(results);
+      setSearchedQuery(query.trim());
+    } catch (error) {
+      if (sequence !== searchSequence.current) return;
+      setSuggestions([]);
+      setSearchedQuery(query.trim());
+      setSearchError(error instanceof AddressSearchError ? error.message : 'Address search failed. Please try again.');
     } finally {
-      setIsSearching(false);
+      if (sequence === searchSequence.current) setIsSearching(false);
     }
   }, []);
 
@@ -177,23 +196,62 @@ export function StepLocation({
     setSelectedLocation(null);
 
     if (searchTimeout.current) clearTimeout(searchTimeout.current);
-    searchTimeout.current = setTimeout(() => searchAddress(value), 250);
+    searchTimeout.current = setTimeout(() => searchAddress(value, postcodeScope), 250);
+  };
+
+  const resetSearch = () => {
+    searchSequence.current += 1;
+    if (searchTimeout.current) clearTimeout(searchTimeout.current);
+    setSuggestions([]);
+    setSearchedQuery('');
+    setSearchError(null);
+    setIsSearching(false);
+  };
+
+  const confirmLocation = async (lat: number, lng: number, addr: string) => {
+    setAddress(addr);
+    setSelectedLocation({ lat, lng, address: addr });
+    setPostcodeScope(null);
+    resetSearch();
+    setShowSuggestions(false);
+    await validateLocation(lat, lng, addr);
   };
 
   const selectAddress = async (feature: MapboxFeature) => {
+    const kind = classifyAddressFeature(feature);
+    if (kind === 'postcode') {
+      // A postcode alone covers many homes: ask for the house inside it.
+      const postcode = extractPostcode(feature);
+      if (!postcode) return;
+      resetSearch();
+      setPostcodeScope({ postcode, center: feature.center, feature });
+      setAddress('');
+      setShowSuggestions(true);
+      return;
+    }
+    if (kind !== 'address') return;
     const [lng, lat] = feature.center;
-    const addr: string = feature.place_name;
-    setAddress(addr);
-    setSelectedLocation({ lat, lng, address: addr });
-    setSuggestions([]);
-    setShowSuggestions(false);
-    await validateLocation(lat, lng, addr);
+    await confirmLocation(lat, lng, feature.place_name);
+  };
+
+  const applyPostcodeCentre = async () => {
+    if (!postcodeScope) return;
+    const [lng, lat] = postcodeScope.center;
+    await confirmLocation(lat, lng, approximatePostcodeAddress(postcodeScope.postcode, postcodeScope.feature));
+  };
+
+  const changePostcode = () => {
+    setPostcodeScope(null);
+    resetSearch();
+    setAddress('');
   };
 
   const clearSelection = () => {
     setSelectedLocation(null);
     setValidation(null);
     setAddress('');
+    setPostcodeScope(null);
+    resetSearch();
   };
 
   const useCurrentLocation = () => {
@@ -423,16 +481,21 @@ export function StepLocation({
           </Flex>
 
           {/* Address input */}
+          {postcodeScope && (
+            <Text fontSize="13px" color={c.text} mb={2} style={{ fontFamily: 'var(--font-body)' }}>
+              House number and street in {postcodeScope.postcode}
+            </Text>
+          )}
           <Box position="relative">
             <Input
               {...inputProps}
               type="text"
-              placeholder="Address or postcode…"
+              placeholder={postcodeScope ? 'e.g. 45 Main Street' : 'Address or postcode…'}
               value={address}
               onChange={(e) => handleAddressChange(e.target.value)}
-              onFocus={() => { if (suggestions.length > 0) setShowSuggestions(true); }}
+              onFocus={() => setShowSuggestions(true)}
               onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
-              aria-label="Address or postcode"
+              aria-label={postcodeScope ? `House number and street in ${postcodeScope.postcode}` : 'Address or postcode'}
               aria-autocomplete="list"
             />
 
@@ -487,6 +550,69 @@ export function StepLocation({
               </Box>
             )}
           </Box>
+
+          {/* Search feedback: an error is never shown as "no results" */}
+          {!isSearching && searchError && address.trim().length >= MIN_ADDRESS_QUERY_LENGTH && (
+            <Flex mt={2} gap={3} align="center" role="alert">
+              <Text fontSize="13px" color="red.400" style={{ fontFamily: 'var(--font-body)' }}>
+                {searchError}
+              </Text>
+              <Text
+                as="button"
+                fontSize="13px"
+                color={c.accent}
+                bg="transparent"
+                border="none"
+                cursor="pointer"
+                style={{ fontFamily: 'var(--font-body)' }}
+                onClick={() => { void searchAddress(address, postcodeScope); }}
+              >
+                Retry
+              </Text>
+            </Flex>
+          )}
+          {!isSearching && !searchError && suggestions.length === 0 && searchedQuery && searchedQuery === address.trim() && (
+            <Text fontSize="13px" color={c.muted} mt={2} role="status" style={{ fontFamily: 'var(--font-body)' }}>
+              {postcodeScope
+                ? `We couldn't find that street in ${postcodeScope.postcode}. Check the house number and street, or use the postcode location below.`
+                : "We couldn't find that address. Try your postcode, or use your current location."}
+            </Text>
+          )}
+
+          {/* Postcode chosen: ask for the house inside it */}
+          {postcodeScope && (
+            <Box mt={3} p={3} bg={c.surface} border={`1px solid ${c.border}`} borderRadius="8px">
+              <Text fontSize="13px" color={c.muted} style={{ fontFamily: 'var(--font-body)' }}>
+                Postcode {postcodeScope.postcode} found. A postcode covers many homes, so please add your house number and street so our fitter finds you.
+              </Text>
+              <Flex gap={4} mt={2} wrap="wrap">
+                <Text
+                  as="button"
+                  fontSize="13px"
+                  color={c.accent}
+                  bg="transparent"
+                  border="none"
+                  cursor="pointer"
+                  style={{ fontFamily: 'var(--font-body)' }}
+                  onClick={() => { void applyPostcodeCentre(); }}
+                >
+                  Use postcode location (approximate)
+                </Text>
+                <Text
+                  as="button"
+                  fontSize="13px"
+                  color={c.muted}
+                  bg="transparent"
+                  border="none"
+                  cursor="pointer"
+                  style={{ fontFamily: 'var(--font-body)' }}
+                  onClick={changePostcode}
+                >
+                  Change postcode
+                </Text>
+              </Flex>
+            </Box>
+          )}
         </Box>
       )}
 
