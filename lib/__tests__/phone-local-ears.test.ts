@@ -1,13 +1,22 @@
 import { EventEmitter } from 'node:events';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type WebSocket from 'ws';
-import { LOCAL_EARS_REST_MS, localEars, localEarsWanted, withBackupEars } from '@/lib/phone/live/local-ears';
+import {
+  LOCAL_EARS_PING_EVERY_MS,
+  LOCAL_EARS_REST_MS,
+  localEars,
+  localEarsRest,
+  localEarsWanted,
+  withBackupEars,
+} from '@/lib/phone/live/local-ears';
 import type { Ears, EarsEvents, OpenEars, TurnKind } from '@/lib/phone/live/session';
 
 /** A stand-in for the ws socket. */
 class FakeSocket extends EventEmitter {
   readyState = 0;
   sent: unknown[] = [];
+  pings = 0;
+  answersPings = true;
   constructor(outcome: 'open' | 'fail') {
     super();
     setTimeout(() => {
@@ -21,8 +30,16 @@ class FakeSocket extends EventEmitter {
     }, 0);
   }
   send(data: unknown) { this.sent.push(data); }
+  ping() {
+    this.pings += 1;
+    if (this.answersPings) setTimeout(() => this.emit('pong'), 0);
+  }
   close() { this.readyState = 3; this.emit('close', 1000); }
-  terminate() { this.readyState = 3; }
+  terminate() {
+    if (this.readyState === 3) return;
+    this.readyState = 3;
+    this.emit('close', 1006);
+  }
 }
 
 function recorder() {
@@ -34,7 +51,13 @@ function recorder() {
 
 const ENV = { PHONE_EARS: 'local', PHONE_EARS_LOCAL_URL: 'wss://office.example/listen', PHONE_EARS_LOCAL_KEY: 'k'.repeat(40) };
 
-afterEach(() => vi.restoreAllMocks());
+beforeEach(() => {
+  localEarsRest.until = 0;
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 describe('our own hearing (Faster-Whisper on the office computer)', () => {
   it('is off unless PHONE_EARS=local', () => {
@@ -68,6 +91,41 @@ describe('our own hearing (Faster-Whisper on the office computer)', () => {
     ears.close();
     expect(socket.sent).toContain(JSON.stringify({ type: 'CloseStream' }));
     expect(r.closed).toEqual([null]);
+  });
+});
+
+describe('our own hearing: still there?', () => {
+  it('keeps a line that answers its checks', async () => {
+    vi.useFakeTimers();
+    let socket!: FakeSocket;
+    const open = localEars(ENV, () => {
+      socket = new FakeSocket('open');
+      return socket as unknown as WebSocket;
+    })!;
+    const r = recorder();
+    const opening = open(r.events);
+    await vi.advanceTimersByTimeAsync(1);
+    await opening;
+    await vi.advanceTimersByTimeAsync(LOCAL_EARS_PING_EVERY_MS * 4);
+    expect(socket.pings).toBeGreaterThanOrEqual(3);
+    expect(r.closed).toEqual([]);
+  });
+
+  it('gives up on a line that stops answering, so Deepgram can take over', async () => {
+    vi.useFakeTimers();
+    let socket!: FakeSocket;
+    const open = localEars(ENV, () => {
+      socket = new FakeSocket('open');
+      return socket as unknown as WebSocket;
+    })!;
+    const r = recorder();
+    const opening = open(r.events);
+    await vi.advanceTimersByTimeAsync(1);
+    await opening;
+    socket.answersPings = false;
+    await vi.advanceTimersByTimeAsync(LOCAL_EARS_PING_EVERY_MS * 3);
+    expect(r.closed).toHaveLength(1);
+    expect(r.closed[0]?.message).toContain('1006');
   });
 });
 
@@ -137,6 +195,61 @@ describe('withBackupEars: Deepgram behind our own hearing', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(log).toEqual(['open ours']);
     expect(r.closed).toEqual([null]);
+  });
+
+  it('rests ours for every call this server handles, not only the call that failed', async () => {
+    const log: string[] = [];
+    let now = 5_000;
+    const deepgram = fakeEars('deepgram', log);
+    // Each call builds its own hearing (liveParts runs per call): the rest must still carry over.
+    await withBackupEars(fakeEars('ours', log, { fail: true }).open, deepgram.open, () => now, () => {})!(recorder().events);
+    log.length = 0;
+    await withBackupEars(fakeEars('ours', log).open, deepgram.open, () => now, () => {})!(recorder().events);
+    expect(log).toEqual(['open deepgram']);
+    now += LOCAL_EARS_REST_MS;
+    log.length = 0;
+    await withBackupEars(fakeEars('ours', log).open, deepgram.open, () => now, () => {})!(recorder().events);
+    expect(log).toEqual(['open ours']);
+  });
+
+  it('ends the turn the caller was in with what ours had heard, and keeps the audio from the switch', async () => {
+    const log: string[] = [];
+    const ours = fakeEars('ours', log);
+    let letDeepgramOpen!: () => void;
+    const deepgramReady = new Promise<void>((resolve) => { letDeepgramOpen = resolve; });
+    const deepgram = fakeEars('deepgram', log);
+    const slowDeepgram: OpenEars = async (e) => {
+      await deepgramReady;
+      return deepgram.open(e);
+    };
+    const r = recorder();
+    const ears = await withBackupEars(ours.open, slowDeepgram, Date.now, () => {})!(r.events);
+    ours.events().turn('start', '');
+    ours.events().turn('update', 'my postcode is');
+    ours.events().turn('eager', 'my postcode is G3 8AB');
+    ours.events().closed(new Error('our hearing closed (1011)'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    ears.send(Buffer.alloc(640));
+    ears.send(Buffer.alloc(320));
+    letDeepgramOpen();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(r.turns).toEqual([
+      ['start', ''], ['update', 'my postcode is'], ['eager', 'my postcode is G3 8AB'], ['end', 'my postcode is G3 8AB'],
+    ]);
+    expect(log).toEqual(['open ours', 'open deepgram', 'deepgram got 640', 'deepgram got 320']);
+    expect(r.closed).toEqual([]);
+  });
+
+  it('does not invent a turn end when the caller was not mid-turn', async () => {
+    const log: string[] = [];
+    const ours = fakeEars('ours', log);
+    const r = recorder();
+    await withBackupEars(ours.open, fakeEars('deepgram', log).open, Date.now, () => {})!(r.events);
+    ours.events().turn('start', '');
+    ours.events().turn('end', 'hello');
+    ours.events().closed(new Error('gone'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(r.turns).toEqual([['start', ''], ['end', 'hello']]);
   });
 
   it('tells the call hearing is lost only when Deepgram cannot take over either', async () => {
