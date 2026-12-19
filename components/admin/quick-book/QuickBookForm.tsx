@@ -7,7 +7,7 @@ import { loadStripe } from '@stripe/stripe-js';
 import { QuickBookMap } from './QuickBookMap';
 import { colorTokens as c, inputProps } from '@/lib/design-tokens';
 import { anim } from '@/lib/animations';
-import type { AddressFeature } from '@/lib/address-search';
+import { addressWithScopedPostcode, type AddressFeature } from '@/lib/address-search';
 import { useAddressAutocomplete, type ConfirmedAddress } from '@/lib/hooks/useAddressAutocomplete';
 import { AddressSearchStatus } from '@/components/admin/AddressSearchStatus';
 import {
@@ -401,6 +401,7 @@ export function QuickBookForm() {
   };
 
   // ── Submit quick booking ──
+  const scopedPostcode = addressSearch.postcodeScope?.postcode ?? null;
   const handleSubmit = useCallback(async () => {
     // التحقق من البريد الإلكتروني عند الضرورة قبل إرسال الطلب
     if (form.customerEmailMode === 'send_customer_confirmation' && !form.customerEmail.trim()) {
@@ -420,7 +421,7 @@ export function QuickBookForm() {
           customerEmail: form.customerEmail || undefined,
           customerEmailMode: form.customerEmailMode,
           locationMethod: form.locationMethod,
-          locationAddress: form.locationMethod === 'address' ? form.locationAddress : undefined,
+          locationAddress: form.locationMethod === 'address' ? addressWithScopedPostcode(form.locationAddress, form.locationLat, scopedPostcode) : undefined,
           locationLat: form.locationLat ?? undefined,
           locationLng: form.locationLng ?? undefined,
           serviceType: form.serviceType,
@@ -443,7 +444,7 @@ export function QuickBookForm() {
       setError(err instanceof Error ? err.message : 'Unknown error');
       setStatus('error');
     }
-  }, [form]);
+  }, [form, scopedPostcode]);
 
   // ── Initiate deposit payment (create PaymentIntent) ──
   const initiateDepositPayment = useCallback(async (bookingId: string) => {
@@ -702,6 +703,7 @@ export function QuickBookForm() {
   };
 
   const handleReset = () => {
+    addressSearch.clearPostcodeScope();
     setForm(initialForm);
     setCreated(null);
     setFinalized(null);

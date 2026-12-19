@@ -29,6 +29,19 @@ describe('isAllowedChatAttachmentUrl', () => {
     }
   });
 
+  it('refuses text another parser could read as a different host', () => {
+    for (const url of [
+      'https://abc.public.blob.vercel-storage.com\\@attacker.example/x.jpg',
+      'https://abc.public.blob.vercel-storage.com /x.jpg',
+      ' https://abc.public.blob.vercel-storage.com/x.jpg',
+      'https://abc.public.blob.vercel-storage.com/x.jpg\n',
+      'https://abc.public.blob.vercel-storage.com/x\t.jpg',
+    ]) {
+      expect(isAllowedChatAttachmentUrl(url, ORIGIN, { production: true }), JSON.stringify(url)).toBe(false);
+    }
+    expect(isAllowedChatAttachmentUrl('https://abc.public.blob.vercel-storage.com/chat/x-1.jpg', ORIGIN, { production: true })).toBe(true);
+  });
+
   it('allows the localhost dev fallback outside production only', () => {
     const devUrl = 'http://localhost:3002/api/chat/uploads/x.jpg';
     expect(isAllowedChatAttachmentUrl(devUrl, 'http://192.168.1.5:3002', { production: false })).toBe(true);

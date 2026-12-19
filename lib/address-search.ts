@@ -71,6 +71,19 @@ export function distanceKm([lng1, lat1]: [number, number], [lng2, lat2]: [number
 }
 
 /** Text saved as the address when someone accepts a postcode centre. */
+/**
+ * The address text to send when no point was chosen. A house number and street
+ * typed inside a chosen postcode keeps that postcode, so the server looks it
+ * up in the right place rather than anywhere in the UK.
+ */
+export function addressWithScopedPostcode(text: string, lat: number | null, postcode: string | null | undefined): string {
+  const typed = text.trim();
+  if (lat !== null || !postcode || !typed) return text;
+  const compact = (value: string) => value.replace(/\s+/g, '').toUpperCase();
+  if (compact(typed).includes(compact(postcode))) return text;
+  return `${typed}, ${postcode}`;
+}
+
 export function approximatePostcodeAddress(postcode: string, feature: AddressFeature): string {
   const area = feature.place_name.split(',').slice(1, 2).join('').trim();
   return `${postcode}${area ? `, ${area}` : ''} (postcode centre, house number not confirmed)`;

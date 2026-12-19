@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  addressWithScopedPostcode,
   approximatePostcodeAddress,
   classifyAddressFeature,
   extractPostcode,
@@ -26,6 +27,19 @@ function fakeFetch(features: AddressFeature[], status = 200) {
   }) as unknown as typeof fetch;
   return { urls, fetchImpl };
 }
+
+describe('address typed inside a chosen postcode', () => {
+  it('keeps the postcode when no point was chosen', () => {
+    expect(addressWithScopedPostcode('45 Main Street', null, 'G40 1AA')).toBe('45 Main Street, G40 1AA');
+    expect(addressWithScopedPostcode('  45 Main Street ', null, 'G40 1AA')).toBe('45 Main Street, G40 1AA');
+  });
+  it('leaves the text alone with a chosen point, no postcode, no text, or the postcode already in it', () => {
+    expect(addressWithScopedPostcode('45 Main Street', 55.85, 'G40 1AA')).toBe('45 Main Street');
+    expect(addressWithScopedPostcode('45 Main Street', null, null)).toBe('45 Main Street');
+    expect(addressWithScopedPostcode('', null, 'G40 1AA')).toBe('');
+    expect(addressWithScopedPostcode('45 Main Street g401aa', null, 'G40 1AA')).toBe('45 Main Street g401aa');
+  });
+});
 
 describe('address autocomplete', () => {
   it('never offers cities or postcode districts', async () => {

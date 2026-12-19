@@ -12,6 +12,10 @@ export function isAllowedChatAttachmentUrl(
   requestOrigin: string,
   options: { production?: boolean } = {},
 ): boolean {
+  // The text is stored and handed to the apps as sent. A backslash, space or
+  // control character can make another URL parser read a different host
+  // from the one checked here, so such text is refused outright.
+  if (/[\\\s\u0000-\u001f\u007f]/.test(rawUrl)) return false;
   let url: URL;
   try {
     url = new URL(rawUrl);
