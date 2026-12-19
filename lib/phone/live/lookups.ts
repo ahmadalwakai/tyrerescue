@@ -41,7 +41,7 @@ function areaSentence(rt: RegionResponseTime): string {
     ? 'Emergency callouts run round the clock there.'
     : rt.region === 'islands' ? '' : 'Callouts there are days and evenings, with night callouts by arrangement.';
   const reach = rt.region === 'islands'
-    ? "Visits are booked at least 48 hours ahead, because the tyres travel by ferry."
+    ? `Visits are pre-booked, because the tyres travel by ferry, and a fitter usually reaches you ${rt.label} (a usual time, not a promise).`
     : `A fitter usually takes ${rt.label} to get there (a usual time, not a promise).`;
   return `${rt.areaLabel}. ${hours} ${reach}`.replace(/\s+/g, ' ').trim();
 }

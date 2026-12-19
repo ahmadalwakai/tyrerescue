@@ -79,7 +79,7 @@ const faqs = [
   },
   {
     question: 'Do you cover rural Scotland and the Highlands?',
-    answer: `Yes — we cover all of Scotland including rural Highland areas, the NC500 route, and Scottish islands such as Skye, Lewis and Shetland. Highland areas, Skye included, are usually reached ${RESPONSE_TIMES.highlands.label}, with the time confirmed by phone; the Western Isles, Shetland, Orkney and ferry-served Argyll islands need at least 48 hours' advance booking. Call 0333 015 2519 to confirm availability and your exact ETA.`,
+    answer: `Yes — we cover all of Scotland including rural Highland areas, the NC500 route, and Scottish islands such as Skye, Lewis and Shetland. Highland areas, Skye included, are usually reached ${RESPONSE_TIMES.highlands.label}, with the time confirmed by phone; the Western Isles, Shetland, Orkney and ferry-served Argyll islands are pre-booked, and a fitter reaches you ${RESPONSE_TIMES.islands.label}. Call 0333 015 2519 to confirm availability and your exact ETA.`,
   },
   {
     question: 'Can you fit tyres at my home or workplace?',

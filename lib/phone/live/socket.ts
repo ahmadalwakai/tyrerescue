@@ -1,5 +1,6 @@
 import 'server-only';
 import type { WebSocket, WebSocketData } from '@vercel/functions';
+import { isUkMobile } from '../assistant';
 import { verifyVonageSocket } from '../auth';
 import { isOurWebhookQuery, type PhoneConfig } from '../config';
 import { liveRecord, liveTeam, type FlowDeps } from '../flow';
@@ -8,7 +9,7 @@ import { claudeLiveBrain } from './claude-live';
 import { deepgramEars } from './deepgram';
 import { elevenLabsVoice } from './elevenlabs';
 import { liveLookups } from './lookups';
-import { LiveCall, type LiveBrain, type OpenEars, type Speak } from './session';
+import { LiveCall, type LiveBrain, type LiveCaller, type OpenEars, type Speak } from './session';
 
 /** What the live receptionist needs besides the call flow: hearing, a voice and Claude. */
 export interface LiveParts {
@@ -37,7 +38,7 @@ export function liveParts(env: Record<string, string | undefined> = process.env)
 export async function checkLiveSocket(
   config: Pick<PhoneConfig, 'signatureSecret' | 'applicationId'>,
   request: Request,
-): Promise<{ callId: string } | { status: number }> {
+): Promise<{ callId: string; caller: LiveCaller } | { status: number }> {
   if ((request.headers.get('upgrade') ?? '').toLowerCase() !== 'websocket') return { status: 426 };
   const query = Object.fromEntries(new URL(request.url).searchParams.entries());
   if (!query.call || !query.sig || !isOurWebhookQuery(config, 'live', query)) return { status: 401 };
@@ -46,7 +47,7 @@ export async function checkLiveSocket(
   if (!call || call.ended || call.direction !== 'inbound' || call.status !== 'voicemail') return { status: 409 };
   const state = await store.receptionistState(call.id);
   if (!state || state.transcript !== null || state.status !== null) return { status: 409 };
-  return { callId: call.id };
+  return { callId: call.id, caller: { department: call.department, textable: isUkMobile(call.from) } };
 }
 
 function asBuffer(data: WebSocketData): Buffer {
@@ -56,9 +57,10 @@ function asBuffer(data: WebSocketData): Buffer {
 }
 
 /** Runs one call's conversation on Vonage's socket until either side closes it. */
-export function runLiveCall(socket: WebSocket, deps: FlowDeps, callId: string, parts: LiveParts): LiveCall {
+export function runLiveCall(socket: WebSocket, deps: FlowDeps, callId: string, parts: LiveParts, caller?: LiveCaller): LiveCall {
   const call = new LiveCall({
     ...parts,
+    caller,
     record: liveRecord(deps, callId),
     lookups: liveLookups(callId),
     team: liveTeam(deps, callId),

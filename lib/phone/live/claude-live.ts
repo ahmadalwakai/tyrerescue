@@ -2,7 +2,8 @@ import 'server-only';
 import Anthropic from '@anthropic-ai/sdk';
 import { z } from 'zod';
 import { LIVE_SYSTEM_PROMPT, TEAM_CONTACT_NAME, type ReceptionistTurn } from '../receptionist';
-import type { BrainLookups, LiveBrain, LiveNotes } from './session';
+import type { Department } from '../ncco';
+import type { BrainLookups, LiveBrain, LiveCaller, LiveNotes } from './session';
 
 /**
  * The live receptionist's replies: Claude, streamed, so the first sentence can
@@ -180,6 +181,26 @@ export function notesSoFar(known: LiveNotes | null): string {
   return `${notes}${teamCallNews(known.teamCall)}`;
 }
 
+/** What the caller pressed at the menu, as Claude is told it. */
+const PRESSED: Readonly<Record<Department, string>> = {
+  emergency: 'pressed 1 at the menu, for emergency mobile fitting',
+  garage: 'pressed 2 at the menu, for the garage (having tyres fitted there at a booked time)',
+  enquiry: 'pressed 3 at the menu, for general enquiries',
+};
+
+/**
+ * Who is calling, before the conversation: what they pressed (nobody from the
+ * team could answer), and whether a text can reach them. A number from abroad
+ * (a visitor, say) gets no text: the team rings them back instead.
+ */
+export function aboutTheCall(caller: LiveCaller): string {
+  const pressed = caller.department ? `The caller ${PRESSED[caller.department]}, and nobody from the team could answer. ` : '';
+  const reach = caller.textable
+    ? 'They are calling from a UK mobile, so the link can be texted to them.'
+    : 'They are calling from a number abroad (perhaps a visitor), so no text can reach them: never offer or promise a text or a link, and keep send_link false. Find out what the team needs (what has happened, where they are, the tyre size if they have it, their name), tell them the team will ring them back on this number as soon as they can, and set call_back true.';
+  return `About this call: ${pressed}${reach}`;
+}
+
 /** Where ringing the team for the caller has got to, as Claude is told it. */
 function teamCallNews(teamCall: LiveNotes['teamCall']): string {
   if (teamCall === 'ringing') {
@@ -199,11 +220,13 @@ function teamCallNews(teamCall: LiveNotes['teamCall']): string {
  * seen is read from the cache next time (the last turn carries the marker).
  * The notes so far follow it, after the cached part: they change.
  */
-export function conversationBlocks(turns: ReceptionistTurn[], known?: LiveNotes | null) {
+export function conversationBlocks(turns: ReceptionistTurn[], known?: LiveNotes | null, caller?: LiveCaller) {
   const lines = turns.map((turn) => (turn.role === 'caller'
     ? `Caller (speech recognition): ${turn.text}`
     : `You said: ${turn.text}`));
   const blocks: Array<{ type: 'text'; text: string; cache_control?: { type: 'ephemeral' } }> = [
+    // The same all call, so it stays in the cached part.
+    ...(caller ? [{ type: 'text' as const, text: aboutTheCall(caller) }] : []),
     { type: 'text', text: 'The call so far, after your greeting:' },
     ...lines.map((text) => ({ type: 'text' as const, text })),
   ];
@@ -264,7 +287,7 @@ export function claudeLiveBrain(
 
   const once = async (
     turns: ReceptionistTurn[], onText: (delta: string) => void, signal: AbortSignal,
-    lookups: BrainLookups | undefined, known: LiveNotes | null,
+    lookups: BrainLookups | undefined, known: LiveNotes | null, caller: LiveCaller | undefined,
   ) => {
     client ??= new Anthropic({ apiKey: env.ANTHROPIC_API_KEY!.trim(), maxRetries: 0, ...(options.fetch ? { fetch: options.fetch } : {}) });
     const started = Date.now();
@@ -278,7 +301,7 @@ export function claudeLiveBrain(
       delivered += 1;
       onText(delta);
     };
-    const messages: Anthropic.Beta.Messages.BetaMessageParam[] = [{ role: 'user', content: conversationBlocks(turns, known) }];
+    const messages: Anthropic.Beta.Messages.BetaMessageParam[] = [{ role: 'user', content: conversationBlocks(turns, known, caller) }];
 
     // One request; turned away (busy, overloaded, or fast mode refused) before any of its
     // words were handed on, the same request once more at standard speed.
@@ -417,6 +440,7 @@ export function claudeLiveBrain(
 
   const brain = (
     turns: ReceptionistTurn[], onText: (delta: string) => void, signal: AbortSignal, lookups?: BrainLookups, known: LiveNotes | null = null,
-  ) => once(turns, onText, signal, lookups, known);
+    caller?: LiveCaller,
+  ) => once(turns, onText, signal, lookups, known, caller);
   return Object.assign(brain, { warm });
 }

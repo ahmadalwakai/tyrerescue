@@ -21,7 +21,7 @@ vi.mock('@/lib/voodoo-sms', () => ({
 }));
 
 import {
-  assistantTakesUnanswered, heardSpeech, isUkMobile, spokenName, type AssistantLinkInput, type AssistantLinkResult,
+  assistantTakesUnanswered, heardSpeech, isFromAbroad, isUkMobile, spokenName, type AssistantLinkInput, type AssistantLinkResult,
 } from '@/lib/phone/assistant';
 import { textLocationLink } from '@/lib/phone/assistant-link';
 import { handleAnswer, handleEvent, handleInput, handleRecording, handleTranscription, sweepStuckCalls, type FlowDeps } from '@/lib/phone/flow';
@@ -226,12 +226,34 @@ describe('what the assistant makes of what it heard', () => {
     for (const off of ['false', '0', 'no', 'Disabled']) expect(parseAssistantMode(off)).toBe('off');
   });
 
-  it('takes an unanswered call only when on, for an emergency from a mobile', () => {
+  it('tells a number from abroad from a UK, withheld or local one', () => {
+    expect(isFromAbroad('12025550123')).toBe(true);
+    expect(isFromAbroad('+33612345678')).toBe(true);
+    expect(isFromAbroad('4915112345678')).toBe(true);
+    expect(isFromAbroad('447911123456')).toBe(false);
+    expect(isFromAbroad('441312000000')).toBe(false);
+    expect(isFromAbroad('07911123456')).toBe(false);
+    expect(isFromAbroad(null)).toBe(false);
+    expect(isFromAbroad('')).toBe(false);
+    expect(isFromAbroad('Unknown')).toBe(false);
+    expect(isFromAbroad('anonymous')).toBe(false);
+    expect(isFromAbroad('1234')).toBe(false);
+  });
+
+  it('takes an unanswered call only when on, from a UK mobile, whatever was pressed', () => {
     const on = phoneConfig('on');
     expect(assistantTakesUnanswered(on, { from: MOBILE, department: 'emergency' })).toBe(true);
-    expect(assistantTakesUnanswered(on, { from: MOBILE, department: 'garage' })).toBe(false);
-    expect(assistantTakesUnanswered(on, { from: MOBILE, department: 'enquiry' })).toBe(false);
-    expect(assistantTakesUnanswered(on, { from: MOBILE, department: null })).toBe(false);
+    expect(assistantTakesUnanswered(on, { from: MOBILE, department: 'garage' })).toBe(true);
+    expect(assistantTakesUnanswered(on, { from: MOBILE, department: 'enquiry' })).toBe(true);
+    expect(assistantTakesUnanswered(on, { from: MOBILE, department: null })).toBe(true);
+    expect(assistantTakesUnanswered(on, { from: null, department: 'garage' })).toBe(false);
+    // From abroad (a visitor): an emergency only, and never in test mode.
+    expect(assistantTakesUnanswered(on, { from: '12025550123', department: 'emergency' })).toBe(true);
+    expect(assistantTakesUnanswered(on, { from: '4915112345678', department: 'emergency' })).toBe(true);
+    expect(assistantTakesUnanswered(on, { from: '12025550123', department: 'garage' })).toBe(false);
+    expect(assistantTakesUnanswered(on, { from: '12025550123', department: 'enquiry' })).toBe(false);
+    expect(assistantTakesUnanswered(phoneConfig('test'), { from: '12025550123', department: 'emergency' })).toBe(false);
+    expect(assistantTakesUnanswered(on, { from: 'Unknown', department: 'emergency' })).toBe(false);
     expect(assistantTakesUnanswered(on, { from: '441312000000', department: 'emergency' })).toBe(false);
     expect(assistantTakesUnanswered(phoneConfig('test'), { from: MOBILE, department: 'emergency' })).toBe(false);
     expect(assistantTakesUnanswered(phoneConfig(), { from: MOBILE, department: 'emergency' })).toBe(false);
@@ -444,8 +466,20 @@ describe('a caller nobody answered', () => {
     expect(h.links).toHaveLength(1);
   });
 
-  it('still goes to voicemail in test mode, for the garage and enquiries, and from a landline', async () => {
-    for (const [mode, key, from] of [['test', '1', MOBILE], ['on', '2', MOBILE], ['on', '3', MOBILE], ['on', '1', '441312000000']] as const) {
+  it('goes to the assistant for the garage and enquiries too when it is on', async () => {
+    for (const [key, section] of [['2', 'Garage appointment'], ['3', 'General enquiry']] as const) {
+      await pg.exec('DELETE FROM phone_call_legs; DELETE FROM phone_calls');
+      const h = harness('on');
+      await unanswered(h, key);
+      expect(h.transfers).toHaveLength(1);
+      expect(h.transfers[0].ncco.map((step) => step.action)).not.toContain('record');
+      expect(inputQuery(h.transfers[0].ncco)).toMatchObject({ mode: 'assistant-problem' });
+      expect(h.pushes[0].body).toMatch(new RegExp(`\\(${section}\\): nobody answered, the virtual assistant is taking it\\.$`));
+    }
+  });
+
+  it('still goes to voicemail in test mode, and from a landline', async () => {
+    for (const [mode, key, from] of [['test', '1', MOBILE], ['test', '2', MOBILE], ['on', '1', '441312000000'], ['on', '2', '441312000000']] as const) {
       await pg.exec('DELETE FROM phone_call_legs; DELETE FROM phone_calls');
       const h = harness(mode);
       await unanswered(h, key, from);

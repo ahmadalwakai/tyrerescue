@@ -1,5 +1,6 @@
+import type { Department } from '../ncco';
 import {
-  LIVE_GREETING, MAX_CALLER_WORDS, NO_PRICE_OR_TIME, PLAIN_GOODBYE, RECEPTIONIST_FALLBACK_GOODBYE, RECEPTIONIST_LINK_SENTENCE,
+  LIVE_GREETING, MAX_CALLER_WORDS, NO_PRICE_OR_TIME, NO_TEXT_GOODBYE, PLAIN_GOODBYE, RECEPTIONIST_FALLBACK_GOODBYE, RECEPTIONIST_LINK_SENTENCE,
   callerTurnCount, cleanName, oneLine, receptionistSummary, renderTranscript, soFarNotes, soundsLikePriceOrTime,
   type ReceptionistTurn,
 } from '../receptionist';
@@ -85,10 +86,19 @@ export function notesOfFailure(error: unknown): LiveNotes | null {
   return notes && typeof notes === 'object' ? notes as LiveNotes : null;
 }
 
+/** Who is calling, as Claude is told before the conversation. */
+export interface LiveCaller {
+  /** What they pressed at the menu (null: the hidden test key). */
+  department: Department | null;
+  /** A UK mobile: the link can go by text. False for a number from abroad. */
+  textable: boolean;
+}
+
 export type LiveBrain = ((
   turns: ReceptionistTurn[], onText: (delta: string) => void, signal: AbortSignal, lookups?: BrainLookups,
   /** The notes Claude gave last (null: none yet). It calls call_notes again only when something changed. */
   known?: LiveNotes | null,
+  caller?: LiveCaller,
 ) => Promise<LiveNotes | null>) & {
   /** Gets ready while the greeting plays, so the first reply is quick too. Best effort. */
   warm?: () => void;
@@ -155,6 +165,8 @@ export interface LiveDeps {
   now?: () => number;
   /** Timings and reasons only: nothing the caller said. */
   log?: (what: string, details?: Record<string, unknown>) => void;
+  /** Who is calling; missing: a UK mobile, nothing pressed. */
+  caller?: LiveCaller;
 }
 
 /** No word from the caller after we finish speaking: asked once if they're there. */
@@ -513,6 +525,7 @@ export class LiveCall {
       controller.signal,
       this.brainLookups(),
       this.knownForClaude(),
+      this.deps.caller,
     );
     // Dropped ones are never awaited.
     prefetch.result.catch(() => undefined);
@@ -663,7 +676,7 @@ export class LiveCall {
         prefetch.listener = onText;
         notes = await prefetch.result;
       } else {
-        notes = await this.deps.brain([...this.turns], onText, signal, this.brainLookups(), this.knownForClaude());
+        notes = await this.deps.brain([...this.turns], onText, signal, this.brainLookups(), this.knownForClaude(), this.deps.caller);
       }
     } catch (error) {
       // What Claude noted before it failed, or before the caller talked over it, still stands.
@@ -693,16 +706,20 @@ export class LiveCall {
     // Claude's goodbye stands only if none of it was stopped: a stopped sentence asked "anything else?".
     const goodbyeStands = notes?.endCall === true && !blocked;
     if (goodbyeStands || mustEnd) {
-      const sendLink = known?.sendLink ?? true;
+      const sendLink = this.linkGoes(known);
       // Cut short by the ceiling: the team rings back to finish.
-      const goodbye = !notes?.endCall ? liveTimeUpGoodbye(sendLink) : sendLink ? RECEPTIONIST_FALLBACK_GOODBYE : PLAIN_GOODBYE;
+      const goodbye = !notes?.endCall ? liveTimeUpGoodbye(sendLink) : sendLink ? RECEPTIONIST_FALLBACK_GOODBYE : this.textable() ? PLAIN_GOODBYE : NO_TEXT_GOODBYE;
       // The goodbye must say the link is coming, and a call out of time can't run on.
       let words = said;
       if (!said) words = goodbye;
       else if (!goodbyeStands) words = `${said} ${goodbye}`;
       else if (sendLink && !/\b(text|link)\b/i.test(said)) words = `${said} ${RECEPTIONIST_LINK_SENTENCE}`;
       const extra = words.slice(said.length).trim();
-      const summary = goodbyeStands ? (known ? receptionistSummary(known) : this.fallbackClosing().summary) : this.fallbackClosing(true).summary;
+      // Our goodbye to a caller from abroad promises the team rings them back.
+      const promised = !said && !this.textable();
+      const summary = goodbyeStands
+        ? (known ? receptionistSummary(promised ? { ...known, callBack: true } : known) : this.fallbackClosing().summary)
+        : this.fallbackClosing(true).summary;
       await this.endWith({
         words,
         summary,
@@ -1107,14 +1124,25 @@ export class LiveCall {
     if (this.notes) this.notes = { ...this.notes, callBack: true };
   }
 
+  /** A text reaches the caller: a UK mobile (a number from abroad gets none). */
+  private textable(): boolean {
+    return this.deps.caller?.textable ?? true;
+  }
+
+  /** Whether the link goes at the end: Claude's say, only where a text can reach them. */
+  private linkGoes(known: LiveNotes | null): boolean {
+    return this.textable() && (known?.sendLink ?? true);
+  }
+
   /** The closing when Claude gave none; callBack when the goodbye promises the team will ring them. */
   private fallbackClosing(wantsCallBack = false): LiveClosing {
-    const callBack = wantsCallBack || this.promisedCallBack;
+    // Our goodbye to a caller from abroad promises the team rings them back.
+    const callBack = wantsCallBack || this.promisedCallBack || !this.textable();
     const known = this.notes;
     const first = this.turns.find((turn) => turn.role === 'caller');
-    const sendLink = known?.sendLink ?? true;
+    const sendLink = this.linkGoes(known);
     return {
-      words: sendLink ? RECEPTIONIST_FALLBACK_GOODBYE : PLAIN_GOODBYE,
+      words: sendLink ? RECEPTIONIST_FALLBACK_GOODBYE : this.textable() ? PLAIN_GOODBYE : NO_TEXT_GOODBYE,
       summary: known
         ? receptionistSummary(callBack ? { ...known, callBack: true } : known)
         : receptionistSummary({ name: null, problem: first?.text ?? null, tyreSize: null, location: null, callBack }),

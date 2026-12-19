@@ -153,6 +153,9 @@ export function lastReceptionistWords(turns: ReceptionistTurn[]): string | null 
 
 export const PLAIN_GOODBYE = 'Thank you for calling Tyre Rescue. Goodbye.';
 
+/** The goodbye for a caller no text can reach (from abroad): the team rings them back. */
+export const NO_TEXT_GOODBYE = 'Thank you. The team will ring you back on this number as soon as they can. Thanks for calling Tyre Rescue. Goodbye.';
+
 /** The goodbye: Claude's own words, with the link sentence added if they did not mention it. */
 export function closingWords(reply: Pick<ReceptionistReply, 'say' | 'sendLink'>): string {
   const said = oneLine(reply.say);
@@ -198,7 +201,7 @@ const NUMBER_WORD = String.raw`(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eig
 
 const PRICE_OR_TIME = new RegExp([
   String.raw`£`, String.raw`\bpounds?\b`, String.raw`\bquid\b`, String.raw`\bdiscount`,
-  // Minutes, or a few hours: "24 hours a day" and the islands' "48 hours" are not arrival times.
+  // Minutes, or a few hours: "24 hours a day" and the islands' "within 24 hours" are not arrival times.
   String.raw`\b\d+\s*(?:minutes?|mins?)\b`, String.raw`\b(?:[1-9]|1[0-2])\s*(?:hours?|hrs?)\b`,
   String.raw`\b(?:${NUMBER_WORD}|a few|a couple of|couple of|several)\s+(?:minutes?|mins?)\b`,
   String.raw`\b(?:an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half an|a few|a couple of|couple of|several)\s+hours?\b`,
@@ -265,7 +268,7 @@ export function cleanName(name: string | null | undefined): string | null {
 // are never given: the team confirms every price (the owner's rule).
 
 const USUAL_REACH = Object.values(RESPONSE_TIMES)
-  .map((area) => `  - ${area.areaLabel}: ${area.region === 'islands' ? `booked at least ${area.label}` : `usually ${area.label}`}${area.roundTheClock ? ', round the clock' : ''}.`)
+  .map((area) => `  - ${area.areaLabel}: ${area.region === 'islands' ? `pre-booked, usually ${area.label}` : `usually ${area.label}`}${area.roundTheClock ? ', round the clock' : ''}.`)
   .join('\n');
 
 /** What the receptionist knows about Tyre Rescue, and the rules it never breaks (both kinds of call). */

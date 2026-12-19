@@ -23,7 +23,7 @@ import { textLocationLink } from '@/lib/phone/assistant-link';
 import { handleAnswer, handleEvent, handleInput, handleLegAnswer, handleLiveEvent, liveRecord, liveTeam, ringTeam, sweepStuckCalls, type FlowDeps } from '@/lib/phone/flow';
 import { LIVE_CALL_LIMIT_SECONDS, TEAM_RING_SECONDS, teamBriefText, type Ncco } from '@/lib/phone/ncco';
 import {
-  MAX_CALLER_WORDS, NO_PRICE_OR_TIME, PLAIN_GOODBYE, RECEPTIONIST_FALLBACK_GOODBYE, RECEPTIONIST_HEADER,
+  MAX_CALLER_WORDS, NO_PRICE_OR_TIME, NO_TEXT_GOODBYE, PLAIN_GOODBYE, RECEPTIONIST_FALLBACK_GOODBYE, RECEPTIONIST_HEADER,
   RECEPTIONIST_LINK_SENTENCE, RECEPTIONIST_MAX_CALLER_TURNS, RECEPTIONIST_SYSTEM_PROMPT, callerTurnCount, cleanName,
   closingWords, conversationForClaude, hungUpSummary, knownSoFar, lastReceptionistWords, parseTranscript,
   receptionistSummary, renderTranscript, replyToCallerTurn, soFarNotes, soundsLikePriceOrTime, transcriptLine,
@@ -826,6 +826,75 @@ describe('the live receptionist (its call, and its socket closing)', () => {
     expect(h.transfers).toHaveLength(2);
     expect(connect(h.transfers[0].ncco)).toBeDefined();
     expect(inputQuery(h.transfers[1].ncco)).toMatchObject({ mode: 'ai-turn', turn: '1' });
+  });
+
+  const ABROAD = '12025550123';
+  async function unansweredFrom(h: Harness, key: string, from: string) {
+    const menu = await handleAnswer(h.deps, inbound(from));
+    await handleInput(h.deps, inputQuery(menu)!, pressed(key));
+    await h.flush();
+    for (const body of h.created) {
+      const uuid = `leg-${body.to[0].type === 'app' ? 'app' : (body.to[0] as { number: string }).number}`;
+      await handleEvent(h.deps, query(body.event_url[0]), { uuid, status: 'unanswered' });
+    }
+  }
+
+  it('the garage and enquiries from a UK mobile go live too when it is on', async () => {
+    for (const key of ['2', '3']) {
+      await pg.exec('DELETE FROM phone_call_legs; DELETE FROM phone_calls');
+      const h = harness([], { assistant: 'on', live: true });
+      await unansweredFrom(h, key, MOBILE);
+      expect(h.transfers).toHaveLength(1);
+      expect(connect(h.transfers[0].ncco)).toBeDefined();
+    }
+  });
+
+  it('an emergency from abroad goes live, and to voicemail (never a text offer) if Vonage refuses the socket step', async () => {
+    const h = harness([], { assistant: 'on', live: true, transferFails: 1 });
+    await unansweredFrom(h, '1', ABROAD);
+    expect(h.transfers).toHaveLength(2);
+    expect(connect(h.transfers[0].ncco)).toBeDefined();
+    expect(h.transfers[1].ncco.map((step) => step.action)).toContain('record');
+    expect(h.pushes[0].body).toBe('+12025550123 (Emergency mobile fitting): nobody answered, sent to voicemail.');
+  });
+
+  it('from abroad: voicemail without live, and for the garage', async () => {
+    for (const [key, live] of [['1', false], ['2', true], ['3', true]] as const) {
+      await pg.exec('DELETE FROM phone_call_legs; DELETE FROM phone_calls');
+      const h = harness([], { assistant: 'on', live });
+      await unansweredFrom(h, key, ABROAD);
+      expect(h.transfers).toHaveLength(1);
+      expect(h.transfers[0].ncco.map((step) => step.action)).toContain('record');
+      expect(h.pushes[0].body).toMatch(/nobody answered, sent to voicemail\.$/);
+    }
+  });
+
+  it('from abroad: a socket that never opened is voicemail, not the turn-based receptionist', async () => {
+    const h = harness([], { assistant: 'on', live: true });
+    await unansweredFrom(h, '1', ABROAD);
+    const next = await event(h, 'failed');
+    expect(next!.some((step) => step.action === 'record')).toBe(true);
+    expect(inputQuery(next!)).toBeNull();
+  });
+
+  it('from abroad, cut off mid-conversation: the team rings them back, and no text', async () => {
+    const h = harness([], { assistant: 'on', live: true });
+    await unansweredFrom(h, '1', ABROAD);
+    const id = await callId();
+    const kept = renderTranscript([
+      { role: 'caller', text: 'flat tyre near Fort William' },
+      { role: 'receptionist', text: 'Oh no. What is your name?' },
+    ], { soFar: 'Problem: Flat tyre near Fort William.' });
+    await writeReceptionistTranscript(id, null, kept);
+    const next = await event(h, 'disconnected');
+    expect(spoken(next!)).toBe(NO_TEXT_GOODBYE);
+    await h.flush();
+    expect(h.links).toHaveLength(0);
+    expect(h.pushes.at(-1)).toMatchObject({
+      kind: 'phone_voicemail',
+      title: 'AI receptionist: +12025550123',
+      body: 'Problem: Flat tyre near Fort William. Wants a call back. Number from abroad, no text: call them back.',
+    });
   });
 
   it('a socket that never opened: the turn-based receptionist', async () => {

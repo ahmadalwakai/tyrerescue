@@ -90,7 +90,7 @@ const regions = [
   },
   {
     name: 'Scottish Islands',
-    description: `Skye is usually reached ${RESPONSE_TIMES.highlands.label}, with the time confirmed by phone. Ferry-served islands need at least 48 hours' advance booking.`,
+    description: `Skye is usually reached ${RESPONSE_TIMES.highlands.label}, with the time confirmed by phone. Ferry-served islands are pre-booked, and a fitter reaches you ${RESPONSE_TIMES.islands.label}.`,
     cities: [
       { name: 'Isle of Skye', slug: 'isle-of-skye', postcode: 'IV41–IV56' },
       { name: 'Stornoway (Lewis & Harris)', slug: 'stornoway', postcode: 'HS1–HS9' },
@@ -113,7 +113,7 @@ const coverageFaqs = [
   },
   {
     question: 'How quickly can you reach areas outside Glasgow and Edinburgh?',
-    answer: `Around Glasgow and Hamilton a fitter usually reaches you within ${RESPONSE_TIMES.glasgow.label}; Falkirk, Stirling and Kirkcaldy are usually ${RESPONSE_TIMES.central.label}; Dundee, Perth and Aberdeen ${RESPONSE_TIMES.northeast.label}; Inverness and the Highlands the same day. Very remote Highland locations are best booked ahead, and the Western Isles, Shetland, Orkney and ferry-served Argyll islands need at least 48 hours' advance booking. Call 0333 015 2519 to confirm availability and your exact ETA.`,
+    answer: `Around Glasgow and Hamilton a fitter usually reaches you within ${RESPONSE_TIMES.glasgow.label}; Falkirk, Stirling and Kirkcaldy are usually ${RESPONSE_TIMES.central.label}; Dundee, Perth and Aberdeen ${RESPONSE_TIMES.northeast.label}; Inverness and the Highlands the same day. Very remote Highland locations are best booked ahead, and the Western Isles, Shetland, Orkney and ferry-served Argyll islands are pre-booked, and a fitter reaches you ${RESPONSE_TIMES.islands.label}. Call 0333 015 2519 to confirm availability and your exact ETA.`,
   },
   {
     question: 'Do you cover the NC500 tourist route?',
@@ -125,7 +125,7 @@ const coverageFaqs = [
   },
   {
     question: 'Do you cover the Scottish islands?',
-    answer: `Yes — we operate on Skye (accessible by bridge), Lewis and Harris, Shetland and other islands. Skye is usually reached ${RESPONSE_TIMES.highlands.label}, with the time confirmed by phone; the Western Isles, Shetland, Orkney and ferry-served Argyll islands need at least 48 hours' advance booking. Call 0333 015 2519 to confirm availability and your exact ETA.`,
+    answer: `Yes — we operate on Skye (accessible by bridge), Lewis and Harris, Shetland and other islands. Skye is usually reached ${RESPONSE_TIMES.highlands.label}, with the time confirmed by phone; the Western Isles, Shetland, Orkney and ferry-served Argyll islands are pre-booked, and a fitter reaches you ${RESPONSE_TIMES.islands.label}. Call 0333 015 2519 to confirm availability and your exact ETA.`,
   },
 ];
 
@@ -225,7 +225,7 @@ export default function ServiceAreasPage() {
             <p style={{ color: '#A1A1AA', fontSize: '16px', maxWidth: '760px', marginBottom: '0' }}>
               All services are available across our coverage area, with response times from{' '}
               {RESPONSE_TIMES.glasgow.label} around Glasgow to the same day in the Highlands and Skye.
-              Ferry-served island routes need at least 48 hours&apos; advance booking.
+              Ferry-served islands are pre-booked, and a fitter reaches you {RESPONSE_TIMES.islands.label}.
             </p>
             <div style={s.serviceGrid}>
               {services.map((svc) => (

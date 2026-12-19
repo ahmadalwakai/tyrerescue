@@ -6,7 +6,8 @@
  * en-route -> arrived times of past emergency jobs (median 32 min around
  * Glasgow, 68 min Edinburgh and the Central Belt, about 83 min Ayrshire,
  * about 2.5 h Tayside/Aberdeen). Highlands are same day; ferry islands are
- * pre-booked with 48 hours' notice. Round-the-clock cover is Glasgow and the
+ * pre-booked, and a fitter reaches them within 24 hours (the owner, 19 Dec
+ * 2026). Round-the-clock cover is Glasgow and the
  * Central Belt only; elsewhere customers call to confirm.
  *
  * Every phrase a page needs comes from here so a region's promise changes in
@@ -33,7 +34,7 @@ export interface RegionResponseTime {
   readonly adjective: string;
   /** One plain sentence a page can use as it is. */
   readonly sentence: string;
-  /** Fragment for meta descriptions and cards: "30–60 min response", "Pre-booked, 48 hours ahead". */
+  /** Fragment for meta descriptions and cards: "30–60 min response", "Pre-booked, within 24 hours". */
   readonly tagline: string;
   /** True only where fitters go out round the clock (Glasgow and the Central Belt). */
   readonly roundTheClock: boolean;
@@ -93,11 +94,11 @@ export const RESPONSE_TIMES: Readonly<Record<ResponseRegion, RegionResponseTime>
   islands: {
     region: 'islands',
     areaLabel: 'the ferry islands',
-    label: "48 hours' notice",
-    short: "48 hrs' notice",
+    label: 'within 24 hours',
+    short: 'Within 24 hrs',
     adjective: 'pre-booked',
-    sentence: "Island visits are pre-booked with at least 48 hours' notice, because the tyres travel by ferry.",
-    tagline: 'Pre-booked, 48 hours ahead',
+    sentence: 'Island visits are pre-booked, because the tyres travel by ferry, and a fitter reaches you within 24 hours.',
+    tagline: 'Pre-booked, within 24 hours',
     roundTheClock: false,
   },
 };
@@ -252,7 +253,7 @@ export function availabilityTag(rt: RegionResponseTime): string {
  */
 export function outOfHoursAnswer(placeName: string, rt: RegionResponseTime): string {
   if (rt.region === 'islands') {
-    return `Visits to ${placeName} are pre-booked with ${rt.label}, including weekends where the ferry timetable allows. Call 0333 015 2519 to arrange a time.`;
+    return `Visits to ${placeName} are pre-booked, and a fitter reaches you ${rt.label}, including weekends where the ferry timetable allows. Call 0333 015 2519 to arrange a time.`;
   }
   return `We cover ${placeName} seven days a week, days and evenings. Night callouts are by arrangement, so call 0333 015 2519 and we will tell you honestly when a fitter can reach you.`;
 }
@@ -260,6 +261,6 @@ export function outOfHoursAnswer(placeName: string, rt: RegionResponseTime): str
 /** Hours phrase for running copy: "24/7" or the honest alternative. */
 export function availabilityPhrase(rt: RegionResponseTime): string {
   if (rt.roundTheClock) return '24/7';
-  if (rt.region === 'islands') return "by pre-booked visit with 48 hours' notice";
+  if (rt.region === 'islands') return 'by pre-booked visit, within 24 hours';
   return 'days and evenings, with night cover by arrangement';
 }

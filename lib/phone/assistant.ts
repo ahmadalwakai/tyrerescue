@@ -20,18 +20,32 @@ export function isUkMobile(number: string | null | undefined): boolean {
   return value !== null && /^447[1-57-9]\d{8}$/.test(value);
 }
 
+/**
+ * A caller from abroad (a visitor's phone): a number that is not British, and
+ * not withheld. No text reaches it.
+ */
+export function isFromAbroad(number: string | null | undefined): boolean {
+  const digits = (number ?? '').trim().replace(/^\+/, '');
+  return /^[1-9]\d{7,14}$/.test(digits) && !digits.startsWith('44');
+}
+
 /** The hidden test key: anywhere the assistant is not switched off, from a mobile. */
 export function assistantTestAllowed(config: PhoneConfig, from: string | null): boolean {
   return assistantMode(config) !== 'off' && isUkMobile(from);
 }
 
 /**
- * A caller nobody answered: the assistant takes an emergency from a mobile
- * once it is switched on. The garage and enquiries still get voicemail: a
- * location link is for a fitter coming out.
+ * A caller nobody answered: once it is switched on, the assistant takes the
+ * call from a UK mobile whatever they pressed (the owner, 2026-12-19: every
+ * section; the receptionist answers garage and general questions too, and
+ * texts the link only to someone who needs a fitter), and an emergency from
+ * abroad (the owner: "ممكن يكون في سياح"), who gets no text: flow.ts sends it
+ * only to the live receptionist, told so. A landline or a withheld number
+ * still gets voicemail.
  */
 export function assistantTakesUnanswered(config: PhoneConfig, call: { from: string | null; department: Department | null }): boolean {
-  return assistantMode(config) === 'on' && call.department === 'emergency' && isUkMobile(call.from);
+  if (assistantMode(config) !== 'on') return false;
+  return isUkMobile(call.from) || (call.department === 'emergency' && isFromAbroad(call.from));
 }
 
 const MAX_HEARD = 200;

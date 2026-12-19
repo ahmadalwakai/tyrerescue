@@ -1,6 +1,6 @@
 import type { AdminOpsPushInput } from '@/lib/notifications/admin-ops-push';
 import {
-  assistantTakesUnanswered, assistantTestAllowed, heardSpeech, spokenName, type AssistantLinkSender,
+  assistantTakesUnanswered, assistantTestAllowed, heardSpeech, isFromAbroad, isUkMobile, spokenName, type AssistantLinkSender,
 } from './assistant';
 import { staffUserId } from './auth';
 import { PANEL_USER, formatUkNumber, isDiallableUkNumber, isVonageApiUrl, normaliseUkNumber, webhookUrl, type PhoneConfig } from './config';
@@ -15,7 +15,7 @@ import {
   TEAM_RING_SECONDS, teamBriefNcco, teamBriefText, teamCallerJoinNcco, teamJoinNcco, teamLaterNcco, teamTooLateNcco,
 } from './ncco';
 import {
-  MAX_CALLER_WORDS, NO_PRICE_OR_TIME, PLAIN_GOODBYE, RECEPTIONIST_AGAIN, RECEPTIONIST_FALLBACK_GOODBYE, RECEPTIONIST_LINK_SENTENCE, RECEPTIONIST_MAX_CALLER_TURNS,
+  MAX_CALLER_WORDS, NO_PRICE_OR_TIME, NO_TEXT_GOODBYE, PLAIN_GOODBYE, RECEPTIONIST_AGAIN, RECEPTIONIST_FALLBACK_GOODBYE, RECEPTIONIST_LINK_SENTENCE, RECEPTIONIST_MAX_CALLER_TURNS,
   callerTurnCount, cleanName, closingWords, hungUpSummary, isReceptionistTranscript, knownSoFar, lastReceptionistWords, oneLine,
   parseTranscript, receptionistSummary, renderTranscript, replyToCallerTurn, soFarNotes, soundsLikePriceOrTime,
   type KnownSoFar, type ReceptionistBrain, type ReceptionistReply, type ReceptionistTurn,
@@ -96,7 +96,10 @@ export function clientCustomData(value: unknown): Body {
 }
 
 function callerLabel(number: string | null): string {
-  return normaliseUkNumber(number) ? formatUkNumber(normaliseUkNumber(number)) : 'A withheld number';
+  const uk = normaliseUkNumber(number);
+  if (uk) return formatUkNumber(uk);
+  // A visitor's phone: shown in full, so the team can ring them back.
+  return isFromAbroad(number) ? `+${(number ?? '').trim().replace(/^\+/, '')}` : 'A withheld number';
 }
 
 /** "07911 123456 (Emergency mobile fitting)": who called, and what they pressed. */
@@ -553,7 +556,11 @@ async function sendToVoicemailIfUnanswered(deps: FlowDeps, callId: string): Prom
 }
 
 async function startVoicemail(deps: FlowDeps, callId: string, voicemail: store.VoicemailStart): Promise<void> {
-  const moved = await moveToVoicemail(deps, callId, voicemail.callerLegUuid, assistantTakesUnanswered(deps.config, voicemail));
+  // A caller no text can reach (an emergency from abroad) gets only the live
+  // receptionist, which is told so: the others offer the link by text.
+  const textable = isUkMobile(voicemail.from);
+  const assistant = assistantTakesUnanswered(deps.config, voicemail) && (textable || Boolean(deps.live && deps.receptionist));
+  const moved = await moveToVoicemail(deps, callId, voicemail.callerLegUuid, assistant, textable);
   const taker = deps.receptionist ? 'the AI receptionist' : 'the virtual assistant';
   const where = moved === 'assistant' ? `, ${taker} is taking it` : moved === 'voicemail' ? ', sent to voicemail' : '';
   await deps.push({
@@ -569,13 +576,14 @@ async function startVoicemail(deps: FlowDeps, callId: string, voicemail: store.V
  * hung up, or Vonage would not move them). Never leaves them listening to ringing.
  */
 async function moveToVoicemail(
-  deps: FlowDeps, callId: string, callerLegUuid: string, assistant = false,
+  deps: FlowDeps, callId: string, callerLegUuid: string, assistant = false, textable = true,
 ): Promise<'voicemail' | 'assistant' | null> {
   const attempts = 3;
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     // The last try is plain voicemail: Vonage may be refusing the assistant's
-    // steps. The live receptionist is tried first only.
-    const toAssistant = assistant && attempt < attempts;
+    // steps. The live receptionist is tried first only, and is the only one
+    // for a caller no text can reach.
+    const toAssistant = assistant && attempt < attempts && (textable || attempt === 1);
     const steps = toAssistant ? assistantOpeningNcco(deps, callId, attempt === 1) : voicemailNcco(deps.config, callId);
     try {
       await deps.api.transfer(callerLegUuid, steps);
@@ -737,8 +745,12 @@ export async function handleLiveEvent(deps: FlowDeps, query: Query, body: Body):
   if (!state || state.ended) return null;
   console.info('[phone] live receptionist socket', JSON.stringify({ status, kept: state.status ?? 'nothing' }));
 
-  // Never got going: the turn-based receptionist (or the scripted assistant) instead.
-  if (state.transcript === null && state.status === null) return assistantOpeningNcco(deps, callId, false);
+  const textable = isUkMobile(call.from);
+  // Never got going: the turn-based receptionist (or the scripted assistant)
+  // instead; they offer a text, so a caller none reaches leaves a message.
+  if (state.transcript === null && state.status === null) {
+    return textable ? assistantOpeningNcco(deps, callId, false) : voicemailNcco(deps.config, callId);
+  }
   // Wrapped up (the goodbye was said), or someone else's notes: the call ends.
   if (state.status !== 'assistant' || !isReceptionistTranscript(state.transcript)) return null;
   const transcript = state.transcript!;
@@ -751,10 +763,10 @@ export async function handleLiveEvent(deps: FlowDeps, query: Query, body: Body):
   const known = knownSoFar(transcript);
   // The team member they were being put through to has gone again: they'll ring back.
   if (call.answeredSlot?.startsWith(store.TEAM_SLOT_PREFIX) && /putting you through/i.test(lastReceptionistWords(turns) ?? '')) {
-    return finishReceptionist(deps, callId, transcript, turns, teamDroppedClosing(deps, turns, known));
+    return finishReceptionist(deps, callId, transcript, turns, teamDroppedClosing(deps, turns, known, textable));
   }
   // Cut off mid-conversation: goodbye with what is known, and the link.
-  return finishReceptionist(deps, callId, transcript, turns, fallbackClosing(turns, known));
+  return finishReceptionist(deps, callId, transcript, turns, fallbackClosing(turns, known, textable));
 }
 
 // ---------------------------------------------------------------------------
@@ -924,9 +936,9 @@ function withoutCallBack(summary: string): string {
 }
 
 /** The team member they were going through to has gone again: they'll ring back, and the link if it's needed. */
-function teamDroppedClosing(deps: FlowDeps, turns: ReceptionistTurn[], known: KnownSoFar | null): Closing {
+function teamDroppedClosing(deps: FlowDeps, turns: ReceptionistTurn[], known: KnownSoFar | null, textable = true): Closing {
   const name = deps.config.team?.name ?? 'the team';
-  const base = fallbackClosing(turns, known);
+  const base = fallbackClosing(turns, known, textable);
   const summary = /Wants a call back\./.test(base.summary) ? base.summary : `${base.summary} Wants a call back.`;
   return {
     ...base,
@@ -1090,12 +1102,14 @@ async function repeatedTurn(deps: FlowDeps, callId: string, turn: number): Promi
 }
 
 /** The end without Claude's last word: what it knew so far, else what the caller said first. */
-function fallbackClosing(turns: ReceptionistTurn[], known: KnownSoFar | null): Closing {
+function fallbackClosing(turns: ReceptionistTurn[], known: KnownSoFar | null, textable = true): Closing {
   const first = turns.find((item) => item.role === 'caller');
-  const sendLink = known?.sendLink ?? true;
+  // No text reaches a caller from abroad: the team rings them back instead, as the goodbye says.
+  const sendLink = textable && (known?.sendLink ?? true);
+  const summary = known?.summary ?? (first ? receptionistSummary({ name: null, problem: first.text, tyreSize: null, location: null, callBack: false }) : 'No details given.');
   return {
-    words: sendLink ? RECEPTIONIST_FALLBACK_GOODBYE : PLAIN_GOODBYE,
-    summary: known?.summary ?? (first ? receptionistSummary({ name: null, problem: first.text, tyreSize: null, location: null, callBack: false }) : 'No details given.'),
+    words: sendLink ? RECEPTIONIST_FALLBACK_GOODBYE : textable ? PLAIN_GOODBYE : NO_TEXT_GOODBYE,
+    summary: textable || /Wants a call back\./.test(summary) ? summary : `${summary} Wants a call back.`,
     sendLink,
     name: known?.name ?? null,
   };
@@ -1119,7 +1133,7 @@ function receptionistOutcome(deps: FlowDeps, callId: string, finished: store.Ass
     await deps.push({
       kind: 'phone_voicemail',
       title: `AI receptionist: ${callerLabel(finished.from)}`,
-      body: `${closing.summary} No link sent.`,
+      body: `${closing.summary} ${isFromAbroad(finished.from) ? 'Number from abroad, no text: call them back.' : 'No link sent.'}`,
       data: { callId },
     });
   };

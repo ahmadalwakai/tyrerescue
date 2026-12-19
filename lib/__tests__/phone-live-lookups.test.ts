@@ -108,7 +108,8 @@ describe('checking an area on the call', () => {
     expect(areaAnswer('G31 1PD')).toContain('round the clock');
     expect(areaAnswer('EH1')).toContain('Edinburgh and the Central Belt');
     expect(areaAnswer('KA7')).toContain('night callouts by arrangement');
-    expect(areaAnswer('HS1')).toContain('48 hours ahead');
+    expect(areaAnswer('HS1')).toContain('a fitter usually reaches you within 24 hours');
+    expect(areaAnswer('HS1')).not.toContain('48');
     expect(areaAnswer('Paisley')).toContain('Greater Glasgow');
     expect(areaAnswer('East Kilbride')).toContain('Greater Glasgow');
   });

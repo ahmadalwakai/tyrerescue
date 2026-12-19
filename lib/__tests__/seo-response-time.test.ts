@@ -46,14 +46,16 @@ describe('response times by region', () => {
     expect(RESPONSE_TIMES.southwest.label).toBe('1–2 hours');
     expect(RESPONSE_TIMES.northeast.label).toBe('2–3 hours');
     expect(RESPONSE_TIMES.highlands.label).toBe('the same day');
-    expect(RESPONSE_TIMES.islands.label).toBe("48 hours' notice");
+    // The owner, 19 Dec 2026: the ferry islands are reached within 24 hours.
+    expect(RESPONSE_TIMES.islands.label).toBe('within 24 hours');
+    expect(RESPONSE_TIMES.islands.tagline).toBe('Pre-booked, within 24 hours');
     const roundTheClock = Object.values(RESPONSE_TIMES).filter((rt) => rt.roundTheClock).map((rt) => rt.region);
     expect(roundTheClock).toEqual(['glasgow', 'central']);
     expect(ROUND_THE_CLOCK_AREA).toBe('Glasgow and the Central Belt');
     expect(availabilityTag(RESPONSE_TIMES.highlands)).toBe('Same Day');
     expect(availabilityTag(RESPONSE_TIMES.islands)).toBe('Pre-Booked');
     expect(outOfHoursAnswer('Inverness', RESPONSE_TIMES.highlands)).toContain('by arrangement');
-    expect(outOfHoursAnswer('Lerwick', RESPONSE_TIMES.islands)).toContain("48 hours' notice");
+    expect(outOfHoursAnswer('Lerwick', RESPONSE_TIMES.islands)).toContain('a fitter reaches you within 24 hours');
   });
 
   it.each([

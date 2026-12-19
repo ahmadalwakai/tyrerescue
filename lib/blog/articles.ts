@@ -3933,7 +3933,7 @@ For emergency callouts on Lewis or Harris, call to confirm fitter availability a
 
 ## Response Times in the Western Isles
 
-Visits are pre-booked with ${RESPONSE_TIMES.islands.label}; call to confirm availability and your exact ETA:
+Visits are pre-booked, and a fitter reaches you ${RESPONSE_TIMES.islands.label}; call to confirm availability and your exact ETA:
 - **Stornoway (Lewis)**: pre-booked, ${RESPONSE_TIMES.islands.label}
 - **Harris**: pre-booked, ${RESPONSE_TIMES.islands.label}
 - **North Uist / Benbecula / South Uist**: pre-booked, ${RESPONSE_TIMES.islands.label}
@@ -4020,7 +4020,7 @@ Shetland is connected to Aberdeen and Orkney via the NorthLink ferry (Aberdeenâ€
 
 ## Response Times in Shetland
 
-Visits are pre-booked with ${RESPONSE_TIMES.islands.label}; call to confirm availability and your exact ETA:
+Visits are pre-booked, and a fitter reaches you ${RESPONSE_TIMES.islands.label}; call to confirm availability and your exact ETA:
 - **Lerwick town**: pre-booked, ${RESPONSE_TIMES.islands.label}
 - **South Mainland**: pre-booked, ${RESPONSE_TIMES.islands.label}
 - **North Mainland**: pre-booked, ${RESPONSE_TIMES.islands.label}
@@ -11171,7 +11171,7 @@ Arrival time depends on your location and current fitter availability:
 | Aberdeen city | Typically ${RESPONSE_TIMES.northeast.label}, or a scheduled same-day appointment |
 | Dundee / Perth | Typically ${RESPONSE_TIMES.northeast.label} |
 | Inverness and Highland areas | Typically ${RESPONSE_TIMES.highlands.label}; confirm availability when calling |
-| Islands (Skye, Mull, Islay) | Skye ${RESPONSE_TIMES.highlands.label}; Mull and Islay pre-booked with ${RESPONSE_TIMES.islands.label}; confirm availability when calling |
+| Islands (Skye, Mull, Islay) | Skye ${RESPONSE_TIMES.highlands.label}; Mull and Islay pre-booked, ${RESPONSE_TIMES.islands.label}; confirm availability when calling |
 
 These are estimates. Call us and we will confirm the actual availability for your specific location.
 

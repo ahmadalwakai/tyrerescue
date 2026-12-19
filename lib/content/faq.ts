@@ -212,7 +212,7 @@ export const faqItems: FAQItem[] = [
     id: 'scotland-islands',
     question: 'Do you cover the Scottish Islands?',
     answer:
-      `We operate mobile tyre fitting on the larger Scottish islands including Lewis and Harris (Stornoway), Shetland (Lerwick), and Orkney (Kirkwall), as well as Skye, Arran, and the Inner Hebrides. Skye, reached by bridge, is usually served ${RESPONSE_TIMES.highlands.label} with the time confirmed by phone. Other islands require advance booking of at least 24 hours; the Western Isles, Shetland, Orkney and ferry-served Argyll islands require at least 48 hours. Call 0333 015 2519 to check availability and confirm your booking.`,
+      `We operate mobile tyre fitting on the larger Scottish islands including Lewis and Harris (Stornoway), Shetland (Lerwick), and Orkney (Kirkwall), as well as Skye, Arran, and the Inner Hebrides. Skye, reached by bridge, is usually served ${RESPONSE_TIMES.highlands.label} with the time confirmed by phone. Other islands, the Western Isles, Shetland, Orkney and the ferry-served Argyll islands included, are pre-booked, and a fitter reaches you ${RESPONSE_TIMES.islands.label}. Call 0333 015 2519 to check availability and confirm your booking.`,
     category: 'general',
     isHomepageVisible: false,
   },
@@ -268,7 +268,7 @@ export const faqItems: FAQItem[] = [
     id: 'shetland-western-isles-coverage',
     question: 'Do you cover Shetland and the Western Isles (Outer Hebrides)?',
     answer:
-      `Yes — we cover both Shetland (Lerwick, ZE postcodes) and the Western Isles (Stornoway, Lewis, Harris, Uists, Barra — HS postcodes). Island services require a minimum 48 hours advance booking due to ferry and logistics scheduling. We visit on the booked day once your slot is confirmed. Call 0333 015 2519 as early as possible to arrange island cover and confirm your exact ETA. For genuine emergencies, we will explore all available options including local partner fitters.`,
+      `Yes — we cover both Shetland (Lerwick, ZE postcodes) and the Western Isles (Stornoway, Lewis, Harris, Uists, Barra — HS postcodes). Island visits are pre-booked because of the ferry and logistics, and a fitter reaches you within 24 hours. We visit on the booked day once your slot is confirmed. Call 0333 015 2519 as early as possible to arrange island cover and confirm your exact ETA. For genuine emergencies, we will explore all available options including local partner fitters.`,
     category: 'general',
     isHomepageVisible: false,
   },

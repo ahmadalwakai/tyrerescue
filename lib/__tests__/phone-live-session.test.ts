@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { LIVE_CALL_LIMIT_SECONDS } from '@/lib/phone/ncco';
-import { ANSWER_NOW, CALL_NOTES_TOOL, LOOKUP_FILLERS, MAX_LOOKUP_ROUNDS, claudeLiveBrain, conversationBlocks, notesFromContent, notesSoFar, runLookup } from '@/lib/phone/live/claude-live';
+import { ANSWER_NOW, CALL_NOTES_TOOL, LOOKUP_FILLERS, MAX_LOOKUP_ROUNDS, aboutTheCall, claudeLiveBrain, conversationBlocks, notesFromContent, notesSoFar, runLookup } from '@/lib/phone/live/claude-live';
 import { elevenLabsVoice } from '@/lib/phone/live/elevenlabs';
 import { deepgramUrl, turnFromMessage } from '@/lib/phone/live/deepgram';
 import { FRAME_BYTES, FrameBuffer, firstPieceEnd, sentenceEnd } from '@/lib/phone/live/frames';
@@ -10,11 +10,11 @@ import {
   LIVE_ANSWER_WINDOW_MS, LIVE_CONNECT_WAIT_MS, LIVE_GOODBYE_LIMIT_MS, LIVE_GOODBYE_WAIT_MS, LIVE_HOLD_SILENCE_MS, LIVE_WRITE_LIMIT_MS, LIVE_MAX_CALLER_TURNS, LIVE_SILENCE_AGAIN_MS, LIVE_SILENCE_MS,
   LIVE_REPLY_TROUBLE, LIVE_STILL_THERE, LIVE_TALK_LIMIT_MS, LIVE_TIME_UP_GRACE_MS, LIVE_UNFINISHED_WAIT_MS, LiveCall, isBackchannel, liveTimeUpGoodbye, soundsUnfinished,
   LIVE_TEAM_HOLD_LINES, LIVE_TEAM_HOLD_MS, LIVE_TEAM_POLL_MS, LIVE_TEAM_WAIT_MS, LIVE_TEAM_WATCH_MS, liveTeamMissed, liveTeamPutThrough,
-  type EarsEvents, type LiveBrain, type LiveClosing, type LiveLookups, type LiveNotes, type Speak, type TurnKind,
+  type EarsEvents, type LiveBrain, type LiveCaller, type LiveClosing, type LiveLookups, type LiveNotes, type Speak, type TurnKind,
   type BrainLookups, notesOfFailure,
 } from '@/lib/phone/live/session';
 import {
-  LIVE_GREETING, LIVE_SYSTEM_PROMPT, NO_PRICE_OR_TIME, RECEPTIONIST_FALLBACK_GOODBYE, RECEPTIONIST_HEADER,
+  LIVE_GREETING, LIVE_SYSTEM_PROMPT, NO_PRICE_OR_TIME, NO_TEXT_GOODBYE, RECEPTIONIST_FALLBACK_GOODBYE, RECEPTIONIST_HEADER,
   RECEPTIONIST_LINK_SENTENCE, RECEPTIONIST_SYSTEM_PROMPT, parseTranscript,
   type ReceptionistTurn,
 } from '@/lib/phone/receptionist';
@@ -188,6 +188,8 @@ function setup(options: {
   team?: { slot?: string | null; ringThrows?: boolean; ringWaits?: boolean };
   /** The voice sends a little of these words, then waits until stopped. */
   voiceHangs?: (text: string) => boolean;
+  /** Who is calling (undefined: not said, a UK mobile). */
+  caller?: LiveCaller;
 } = {}) {
   const brains = [...(options.brains ?? [])];
   const teamSetUp = 'team' in options ? options.team : {};
@@ -206,6 +208,8 @@ function setup(options: {
     asked: [] as ReceptionistTurn[][],
     /** The notes each call to Claude was shown. */
     known: [] as (LiveNotes | null | undefined)[],
+    /** Who Claude was told is calling, each call. */
+    callers: [] as (LiveCaller | undefined)[],
     /** Each call to Claude's signal, in order: aborted once it was dropped. */
     signals: [] as AbortSignal[],
     logs: [] as { what: string; details?: Record<string, unknown> }[],
@@ -248,9 +252,10 @@ function setup(options: {
       return { send: () => { t.heardAudio += 1; }, close: () => { t.earsClosed += 1; } };
     },
     speak,
-    brain: Object.assign(async (turns: ReceptionistTurn[], onText: (delta: string) => void, signal: AbortSignal, lookups?: BrainLookups, known?: LiveNotes | null) => {
+    brain: Object.assign(async (turns: ReceptionistTurn[], onText: (delta: string) => void, signal: AbortSignal, lookups?: BrainLookups, known?: LiveNotes | null, caller?: LiveCaller) => {
       t.asked.push(turns.map((turn) => ({ ...turn })));
       t.known.push(known);
+      t.callers.push(caller);
       t.signals.push(signal);
       const next = brains.shift();
       return next ? next(turns, onText, signal, lookups, known) : says('Right. And your name?')(turns, onText, signal);
@@ -284,6 +289,7 @@ function setup(options: {
       hungUp: async () => { t.record.hungUps += 1; },
     },
     lookups: options.lookups,
+    caller: options.caller,
     team: teamSetUp ? {
       name: 'Abdullah',
       ring: async () => {
@@ -656,6 +662,53 @@ describe('the live receptionist on a call', () => {
     expect(s.t.closes).toEqual(['silent']);
     expect(s.t.record.transcript).toBe(RECEPTIONIST_HEADER);
     expect(s.t.record.finished).toEqual([]);
+  });
+
+  it('tells Claude who is calling; a caller from abroad gets no text, and the team rings them back', async () => {
+    const abroad: LiveCaller = { department: 'emergency', textable: false };
+    const s = setup({ caller: abroad, brains: [async () => { throw new Error('overloaded'); }] });
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'flat tyre on the A82');
+    expect(s.t.callers).toEqual([abroad]);
+    expect(s.t.spoken.at(-1)).toBe(NO_TEXT_GOODBYE);
+    expect(s.t.record.finished[0].closing).toMatchObject({
+      words: NO_TEXT_GOODBYE, sendLink: false, summary: 'Problem: flat tyre on the A82. Wants a call back.',
+    });
+  });
+
+  it('from abroad: no link even when Claude asks for one, and no link sentence added to its goodbye', async () => {
+    const s = setup({
+      caller: { department: 'emergency', textable: false },
+      brains: [says('Thanks Sam, the team will ring you back. Goodbye.', notes({ endCall: true, sendLink: true, callBack: true, name: 'Sam' }))],
+    });
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'Sam');
+    expect(s.t.record.finished[0].closing).toMatchObject({ words: 'Thanks Sam, the team will ring you back. Goodbye.', sendLink: false });
+    expect(s.t.spoken).not.toContain(RECEPTIONIST_LINK_SENTENCE);
+  });
+
+  it('from abroad, gone quiet: the goodbye promises a call back, never a text', async () => {
+    const s = setup({ caller: { department: 'emergency', textable: false }, brains: [says('Sorry to hear that. Where are you?', notes({ sendLink: true, problem: 'Puncture' }))] });
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'puncture');
+    await s.played();
+    await s.fire(LIVE_SILENCE_MS);
+    await s.played();
+    await s.fire(LIVE_SILENCE_AGAIN_MS);
+    expect(s.t.record.finished[0].closing).toMatchObject({ words: NO_TEXT_GOODBYE, summary: 'Problem: Puncture. Wants a call back.', sendLink: false });
+  });
+
+  it('a caller from a UK mobile who pressed 2 keeps the link as before', async () => {
+    const garage: LiveCaller = { department: 'garage', textable: true };
+    const s = setup({ caller: garage, brains: [says('Thanks Sam. Goodbye.', notes({ endCall: true, sendLink: true, name: 'Sam' }))] });
+    await s.connect();
+    await s.played();
+    await s.hear('end', 'Sam');
+    expect(s.t.callers).toEqual([garage]);
+    expect(s.t.record.finished[0].closing).toMatchObject({ words: `Thanks Sam. Goodbye. ${RECEPTIONIST_LINK_SENTENCE}`, sendLink: true });
   });
 
   it('a caller who goes quiet after talking gets the goodbye and the link', async () => {
@@ -1480,6 +1533,33 @@ describe('Claude on the live call: lookups, caching and fast mode', () => {
     const said: string[] = [];
     await expect(brain([{ role: 'caller', text: 'near Moffat' }], (delta) => said.push(delta), new AbortController().signal, fakeLookups)).rejects.toThrow('lookups ran out');
     expect(said.join('')).toBe(`${LOOKUP_FILLERS[0]}\n`);
+  });
+
+  it('tells Claude the ferry islands are pre-booked and reached within 24 hours (the owner, 19 Dec 2026)', () => {
+    for (const prompt of [LIVE_SYSTEM_PROMPT, RECEPTIONIST_SYSTEM_PROMPT]) {
+      expect(prompt).toContain('the ferry islands: pre-booked, usually within 24 hours.');
+      expect(prompt).not.toMatch(/48 hours|booked at least/);
+    }
+  });
+
+  it('tells Claude who is calling first, in the cached part: what they pressed, and whether a text reaches them', () => {
+    const turns: ReceptionistTurn[] = [{ role: 'caller', text: 'flat tyre' }];
+    const garage = conversationBlocks(turns, null, { department: 'garage', textable: true });
+    expect(garage[0].text).toBe(aboutTheCall({ department: 'garage', textable: true }));
+    expect(garage[0].text).toContain('pressed 2 at the menu, for the garage');
+    expect(garage[0].text).toContain('the link can be texted to them');
+    expect(garage[1].text).toBe('The call so far, after your greeting:');
+    // Still one marker, on the last turn: the line about the caller is before it, so it is cached too.
+    expect(garage.filter((block) => block.cache_control)).toEqual([garage[2]]);
+
+    const abroad = aboutTheCall({ department: 'emergency', textable: false });
+    expect(abroad).toContain('pressed 1 at the menu, for emergency mobile fitting');
+    expect(abroad).toContain('never offer or promise a text or a link, and keep send_link false');
+    expect(abroad).toContain('set call_back true');
+    expect(aboutTheCall({ department: null, textable: true })).toBe('About this call: They are calling from a UK mobile, so the link can be texted to them.');
+    expect(aboutTheCall({ department: 'enquiry', textable: true })).toContain('pressed 3 at the menu, for general enquiries');
+    // Not told: as before.
+    expect(conversationBlocks(turns, null)[0].text).toBe('The call so far, after your greeting:');
   });
 
   it('shows Claude the notes it gave last, after the cached part, so it writes them only when they change', async () => {

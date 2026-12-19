@@ -27,6 +27,6 @@ export async function GET(request: Request) {
     },
   };
   return upgradeWebSocket((socket) => {
-    runLiveCall(socket, deps, check.callId, parts);
+    runLiveCall(socket, deps, check.callId, parts, check.caller);
   }, { maxPayload: 64 * 1024 });
 }

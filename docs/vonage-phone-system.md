@@ -104,9 +104,15 @@ the text went ("Text not sent: call them back" otherwise).
 
 - `PHONE_ASSISTANT=test` (the default): only a caller who presses the unannounced
   key 9 at the menu, from a UK mobile, reaches it. Nothing rings.
-- `PHONE_ASSISTANT=on`: also an emergency call (key 1) from a UK mobile that
-  nobody answered, instead of voicemail. The garage, enquiries, landlines,
-  withheld numbers and numbers from abroad still get voicemail.
+- `PHONE_ASSISTANT=on`: also any call from a UK mobile that nobody answered,
+  whatever the caller pressed (emergency, garage or enquiries; the owner,
+  2026-12-19), instead of voicemail. The live receptionist is told what they
+  pressed. An emergency from a number abroad (a visitor) goes to the live
+  receptionist too, which is told that no text reaches them: it promises a
+  call back, never a text, and the iPhones get "Number from abroad, no text:
+  call them back" with the number in full. If the live receptionist can't take
+  it, that caller gets voicemail (the turn-based and scripted ones offer a
+  text). Landlines and withheld numbers still get voicemail.
 - Silence twice, or a server error while it asks: voicemail as before.
 - A caller who hangs up after saying what happened still gets the link.
 - Code: `lib/phone/assistant.ts` (rules, what it heard), `assistant-link.ts`

@@ -49,7 +49,7 @@ const faqs = [
   },
   {
     question: 'Do you cover puncture repair in the Highlands and Islands?',
-    answer: `Yes — we cover all of Scotland including the Highlands, the NC500 route and the islands. Highland callouts, Skye included, are usually the same day; Lewis and Shetland are pre-booked with ${RESPONSE_TIMES.islands.label}. Call 0333 015 2519 to confirm your exact ETA.`,
+    answer: `Yes — we cover all of Scotland including the Highlands, the NC500 route and the islands. Highland callouts, Skye included, are usually the same day; Lewis and Shetland are pre-booked, and a fitter reaches you ${RESPONSE_TIMES.islands.label}. Call 0333 015 2519 to confirm your exact ETA.`,
   },
 ];
 
