@@ -3,20 +3,11 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { usePathname } from 'next/navigation';
 import { useSession } from 'next-auth/react';
-import { initTracker, trackEvent } from '@/lib/analytics-tracker';
+import { initTracker, trackEvent, visitorSessionId } from '@/lib/analytics-tracker';
 import { analyticsUrl } from '@/lib/analytics/private-urls';
 
-const SESSION_KEY = 'tr_visitor_sid';
-
-function getSessionId(): string {
-  if (typeof window === 'undefined') return '';
-  let sid = sessionStorage.getItem(SESSION_KEY);
-  if (!sid) {
-    sid = crypto.randomUUID();
-    sessionStorage.setItem(SESSION_KEY, sid);
-  }
-  return sid;
-}
+/** Kept in the browser's storage only after analytics consent (see visitorSessionId). */
+const getSessionId = visitorSessionId;
 
 function detectDevice(): string {
   const ua = navigator.userAgent;

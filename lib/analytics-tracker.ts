@@ -31,16 +31,36 @@ function hasAnalyticsConsent(): boolean {
   return c.analytics === true;
 }
 
-function getOrCreateSessionId(): string {
+let memorySessionId = '';
+
+/**
+ * This visit's id, shared with the visitor counter. Nothing goes into the browser's storage
+ * until the visitor agrees to analytics (PECR): before that the id lives in memory for as long
+ * as the page does, and the same id is carried into storage once they agree.
+ */
+export function visitorSessionId(): string {
   if (typeof window === 'undefined') return '';
-  let sid = sessionStorage.getItem(SESSION_KEY);
-  if (!sid) {
-    sid = crypto.randomUUID();
-    sessionStorage.setItem(SESSION_KEY, sid);
+  if (hasAnalyticsConsent()) {
+    try {
+      let sid = sessionStorage.getItem(SESSION_KEY);
+      if (!sid) {
+        sid = memorySessionId || crypto.randomUUID();
+        sessionStorage.setItem(SESSION_KEY, sid);
+      }
+      memorySessionId = sid;
+      return sid;
+    } catch {
+      /* storage blocked: fall through to memory */
+    }
   }
-  return sid;
+  if (!memorySessionId) memorySessionId = crypto.randomUUID();
+  return memorySessionId;
 }
 
+const getOrCreateSessionId = visitorSessionId;
+
+// The visit count is read by the booking quote (x-visit-count, returning-visitor pricing), so
+// it is left exactly as it was: changing it would change prices.
 function getVisitCount(): number {
   if (typeof window === 'undefined') return 1;
   try {
