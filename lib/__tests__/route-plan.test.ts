@@ -82,6 +82,20 @@ describe('planRoute', () => {
 
   it('returns an empty plan for no stops', () => {
     expect(planRoute(fromGarage, [])).toMatchObject({ stops: [], totalMiles: 0, startAtMs: null, finishAtMs: null });
+    expect(planRoute(fromGarage, [], GARAGE)).toMatchObject({ returnMiles: 0, returnMinutes: 0, backAtMs: null });
+  });
+
+  it('adds the drive back to the end point after the last stop, outside the totals', () => {
+    const stops = [stop('a', 55.8642, -4.2518), stop('edinburgh', 55.9533, -3.1883, 12)];
+    const oneWay = planRoute(fromGarage, stops);
+    const round = planRoute(fromGarage, stops, GARAGE);
+    expect(oneWay).toMatchObject({ returnMiles: 0, returnMinutes: 0, backAtMs: null });
+    expect(round.returnMiles).toBeCloseTo(roadMiles(stops[1], GARAGE), 1);
+    expect(round.returnMinutes).toBe(driveMinutesForMiles(roadMiles(stops[1], GARAGE)));
+    expect(round.backAtMs).toBe((round.finishAtMs as number) + round.returnMinutes * 60_000);
+    expect(round.totalMiles).toBe(oneWay.totalMiles);
+    expect(round.totalDriveMinutes).toBe(oneWay.totalDriveMinutes);
+    expect(round.stops).toEqual(oneWay.stops);
   });
 });
 
