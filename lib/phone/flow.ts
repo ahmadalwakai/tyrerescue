@@ -56,6 +56,12 @@ export interface FlowDeps {
   live?: boolean;
   /** Answers the team member's questions on the brief after a call (Claude); missing: he hears the brief only. */
   briefAnswer?: BriefAnswerer;
+  /**
+   * The config with the app's receptionist switch read again now: a call rings
+   * for up to ~40 s after the webhook these deps came from, and the switch may
+   * have been flipped meanwhile. Missing: deps.config.
+   */
+  currentConfig?: () => Promise<PhoneConfig>;
 }
 
 function wait(deps: FlowDeps, ms: number): Promise<void> {
@@ -573,7 +579,9 @@ async function startVoicemail(deps: FlowDeps, callId: string, voicemail: store.V
   // A caller no text can reach (an emergency from abroad) gets only the live
   // receptionist, which is told so: the others offer the link by text.
   const textable = isUkMobile(voicemail.from);
-  const assistant = assistantTakesUnanswered(deps.config, voicemail) && (textable || Boolean(deps.live && deps.receptionist));
+  // Where an unanswered call goes is decided now, with the switch as it is now.
+  const config = deps.currentConfig ? await deps.currentConfig() : deps.config;
+  const assistant = assistantTakesUnanswered(config, voicemail) && (textable || Boolean(deps.live && deps.receptionist));
   const moved = await moveToVoicemail(deps, callId, voicemail.callerLegUuid, assistant, textable);
   const taker = deps.receptionist ? 'the AI receptionist' : 'the virtual assistant';
   const where = moved === 'assistant' ? `, ${taker} is taking it` : moved === 'voicemail' ? ', sent to voicemail' : '';

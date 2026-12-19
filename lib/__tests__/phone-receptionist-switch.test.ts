@@ -42,7 +42,7 @@ import { PUT } from '@/app/api/mobile/admin/phone/line/receptionist/route';
 import { GET as STATUS } from '@/app/api/mobile/admin/phone/line/status/route';
 import type { PhoneConfig } from '@/lib/phone/config';
 import {
-  readReceptionistSwitch, receptionistState, setReceptionistSwitch, switchedMode, withReceptionistSwitch,
+  forgetLastKnownSwitch, readReceptionistSwitch, receptionistState, setReceptionistSwitch, switchedMode, withReceptionistSwitch,
 } from '@/lib/phone/receptionist-switch';
 import { callCustomerOnTheWay } from '@/lib/phone/update-call';
 
@@ -126,11 +126,22 @@ describe('the AI receptionist switch', () => {
     expect(state.queries).toBe(0);
   });
 
-  it('goes on with PHONE_ASSISTANT alone when the switch cannot be read', async () => {
+  it('through a database error: the switch as last known here, or else PHONE_ASSISTANT alone', async () => {
     const on = { ...CONFIG, assistant: 'on' as const };
-    state.fail = true;
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    forgetLastKnownSwitch();
+    state.fail = true;
     expect((await withReceptionistSwitch(on)).assistant).toBe('on');
+    state.fail = false;
+    await setReceptionistSwitch(false, { userId: 'user-1', name: 'Ahmad' });
+    state.fail = true;
+    expect((await withReceptionistSwitch(on)).assistant).toBe('test');
+    state.fail = false;
+    await setReceptionistSwitch(true, { userId: 'user-1', name: 'Ahmad' });
+    await pg.exec(`UPDATE phone_settings SET value = 'off'`);
+    expect((await withReceptionistSwitch(on)).assistant).toBe('test');
+    state.fail = true;
+    expect((await withReceptionistSwitch(on)).assistant).toBe('test');
     errors.mockRestore();
   });
 

@@ -32,6 +32,10 @@ export function productionDeps(config: PhoneConfig): FlowDeps {
     assistantLink: textLocationLink,
     receptionist: claudeReceptionist(),
     briefAnswer: claudeBriefAnswerer(),
+    currentConfig: async () => {
+      const fromEnv = getPhoneConfig();
+      return fromEnv ? withReceptionistSwitch(fromEnv) : config;
+    },
     live: liveParts() !== null,
     defer: (task) => after(() => task().catch((error: unknown) => {
       console.error('[phone] background step failed', error instanceof Error ? error.message : 'unknown error');

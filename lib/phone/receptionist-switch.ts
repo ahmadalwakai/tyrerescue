@@ -35,6 +35,18 @@ export interface ReceptionistState {
 
 const KEY = 'receptionist';
 
+/**
+ * The switch as this server instance last read or saved it. Used when the
+ * database cannot be read: a receptionist switched off stays off through a
+ * brief database error. Undefined: nothing read yet, PHONE_ASSISTANT alone.
+ */
+let lastKnown: SwitchValue | null | undefined;
+
+/** Tests only: forget what was last read. */
+export function forgetLastKnownSwitch(): void {
+  lastKnown = undefined;
+}
+
 function envMode(config: PhoneConfig): AssistantMode {
   return config.assistant ?? 'test';
 }
@@ -65,7 +77,9 @@ export async function readReceptionistSwitch(): Promise<ReceptionistSwitch> {
   const result = await db.execute(sql`
     SELECT value, updated_at, updated_by_name FROM phone_settings WHERE key = ${KEY}
   `);
-  return fromRow(result.rows[0] as Record<string, unknown> | undefined);
+  const current = fromRow(result.rows[0] as Record<string, unknown> | undefined);
+  lastKnown = current.value;
+  return current;
 }
 
 /** Saves the switch with who changed it and when. */
@@ -80,13 +94,16 @@ export async function setReceptionistSwitch(on: boolean, by: { userId: string; n
       updated_by_user_id = EXCLUDED.updated_by_user_id, updated_by_name = EXCLUDED.updated_by_name
     RETURNING value, updated_at, updated_by_name
   `);
-  return fromRow(result.rows[0] as Record<string, unknown> | undefined);
+  const saved = fromRow(result.rows[0] as Record<string, unknown> | undefined);
+  lastKnown = saved.value;
+  return saved;
 }
 
 /**
  * The config a call is handled with: the app's switch applied. Read once per
- * webhook, only when PHONE_ASSISTANT lets it decide. If it cannot be read, the
- * call goes on with PHONE_ASSISTANT alone, as before the switch existed.
+ * webhook, only when PHONE_ASSISTANT lets it decide. If it cannot be read: the
+ * switch as this instance last knew it, or else PHONE_ASSISTANT alone, as
+ * before the switch existed.
  */
 export async function withReceptionistSwitch(config: PhoneConfig): Promise<PhoneConfig> {
   if (envMode(config) !== 'on') return config;
@@ -95,7 +112,7 @@ export async function withReceptionistSwitch(config: PhoneConfig): Promise<Phone
     return { ...config, assistant: switchedMode('on', current.value) };
   } catch (error) {
     console.error('[phone] receptionist switch unreadable', error instanceof Error ? error.message : 'unknown error');
-    return config;
+    return lastKnown === undefined ? config : { ...config, assistant: switchedMode('on', lastKnown) };
   }
 }
 

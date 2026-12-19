@@ -451,6 +451,16 @@ describe('a caller nobody answered', () => {
     }
   }
 
+  it("decides with the app's switch as it is when the ringing stops, not as it was when the caller pressed", async () => {
+    const h = harness('on');
+    h.deps.currentConfig = async () => ({ ...h.deps.config, assistant: 'test' });
+    await unanswered(h, '1');
+    expect(h.transfers).toHaveLength(1);
+    expect(JSON.stringify(h.transfers[0].ncco)).not.toContain('virtual assistant');
+    expect(h.transfers[0].ncco.some((step) => step.action === 'record')).toBe(true);
+    expect(h.pushes[0]).toMatchObject({ body: expect.stringContaining('sent to voicemail') });
+  });
+
   it('goes to the assistant when it is on, for an emergency from a mobile', async () => {
     const h = harness('on');
     await unanswered(h, '1');

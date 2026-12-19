@@ -28,6 +28,8 @@ vi.mock('@vercel/functions', () => ({
 
 import { GET as LIVE } from '@/app/api/webhooks/vonage/live/route';
 import { POST } from '@/app/api/webhooks/vonage/voice/[hook]/route';
+import { getPhoneConfig } from '@/lib/phone/config';
+import { productionDeps } from '@/lib/phone/webhook';
 
 const APP_ID = '11111111-2222-3333-4444-555555555555';
 const SECRET = 'test-signature-secret-0123456789';
@@ -341,14 +343,16 @@ describe('Vonage voice webhooks', () => {
     expect((await pg.query('SELECT count(*)::int AS n FROM phone_calls')).rows[0]).toEqual({ n: 0 });
   });
 
-  it("follows the app's switch for a call nobody answers: off, voicemail; on, the assistant", async () => {
+  it("follows the app's switch for a call nobody answers, as it is when the ringing stops", async () => {
     vi.stubEnv('PHONE_ASSISTANT', 'on');
     try {
-      for (const value of ['off', 'on']) {
+      // 'flip': on when the caller pressed 1, switched off while their call rang.
+      for (const value of ['off', 'on', 'flip']) {
         await pg.exec('DELETE FROM phone_call_legs; DELETE FROM phone_calls; DELETE FROM phone_settings;');
-        await pg.query(`INSERT INTO phone_settings (key, value, updated_by_name) VALUES ('receptionist', $1, 'Ahmad')`, [value]);
+        await pg.query(`INSERT INTO phone_settings (key, value, updated_by_name) VALUES ('receptionist', $1, 'Ahmad')`, [value === 'off' ? 'off' : 'on']);
         fetchCalls.length = 0;
         await callAndPress('1');
+        if (value === 'flip') await pg.query(`UPDATE phone_settings SET value = 'off'`);
         const legs = fetchCalls.filter((item) => item.url.endsWith('/v1/calls') && (item.body as { event_url?: string[] }).event_url);
         expect(legs).toHaveLength(2);
         for (const leg of legs) {
@@ -359,13 +363,29 @@ describe('Vonage voice webhooks', () => {
         await Promise.all(state.deferred);
         const moved = fetchCalls.filter((item) => item.url.includes('/v1/calls/caller-1'));
         const said = JSON.stringify(moved.map((item) => item.body));
-        if (value === 'off') {
+        if (value !== 'on') {
           expect(said).toContain('record');
           expect(said).not.toMatch(/virtual assistant|receptionist/i);
         } else {
           expect(said).toMatch(/virtual assistant|receptionist/i);
         }
       }
+    } finally {
+      vi.stubEnv('PHONE_ASSISTANT', '');
+      await pg.exec('DELETE FROM phone_settings;');
+    }
+  });
+
+  it("reads the app's switch again when a call's ringing stops, from PHONE_ASSISTANT, not from the deps it came with", async () => {
+    vi.stubEnv('PHONE_ASSISTANT', 'on');
+    try {
+      await pg.exec(`DELETE FROM phone_settings; INSERT INTO phone_settings (key, value) VALUES ('receptionist', 'off');`);
+      const deps = productionDeps({ ...getPhoneConfig()!, assistant: 'on' });
+      expect((await deps.currentConfig!()).assistant).toBe('test');
+      await pg.exec(`UPDATE phone_settings SET value = 'on';`);
+      // Made while it was off: still switched on again now.
+      const offDeps = productionDeps({ ...getPhoneConfig()!, assistant: 'test' });
+      expect((await offDeps.currentConfig!()).assistant).toBe('on');
     } finally {
       vi.stubEnv('PHONE_ASSISTANT', '');
       await pg.exec('DELETE FROM phone_settings;');
