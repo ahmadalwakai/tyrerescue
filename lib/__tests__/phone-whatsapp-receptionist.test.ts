@@ -1,13 +1,22 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/lib/db', () => ({ db: { execute: async () => ({ rows: [] }) } }));
+const db = vi.hoisted(() => ({ rows: [] as Array<Record<string, unknown>>, queue: [] as Array<Array<Record<string, unknown>>>, fail: false }));
+vi.mock('@/lib/db', () => ({
+  db: {
+    execute: async () => {
+      if (db.fail) throw new Error('Failed query: ... params: 447700900001,Hi');
+      return { rows: db.queue.shift() ?? db.rows };
+    },
+  },
+}));
 
-import { WHATSAPP_NO_REPLY, WHATSAPP_SYSTEM_PROMPT } from '@/lib/phone/receptionist';
+import { WHATSAPP_NO_PRICE_OR_TIME, WHATSAPP_NO_REPLY, WHATSAPP_SYSTEM_PROMPT } from '@/lib/phone/receptionist';
 import { RECEPTIONIST_SENDER } from '@/lib/phone/whatsapp';
 import {
-  answerWhatsApp, chatForClaude, claudeWhatsAppBrain, decide, deepgramTranscriber, GATHER_MS, MAX_REPLIES_A_DAY,
-  MAX_TOOL_ROUNDS, mediaWanted, runTool, TEAM_KEEPS_CHAT_MS, whatsAppReceptionistMode,
-  type ThreadMessage, type WhatsAppReceptionistDeps, type WhatsAppTools,
+  answerWhatsApp, chatForClaude, claudeWhatsAppBrain, decide, deepgramTranscriber, GATHER_MS, loadStats, loadThread,
+  MAX_MESSAGES_AN_HOUR, MAX_REPLIES_A_DAY, MAX_TOOL_ROUNDS, mediaWanted, productionWhatsAppReceptionist, runTool,
+  TEAM_KEEPS_CHAT_MS, TOOL_LIMIT_MS, whatsAppReceptionistMode,
+  type ChatStats, type ThreadMessage, type WhatsAppReceptionistDeps, type WhatsAppTools,
 } from '@/lib/phone/whatsapp-receptionist';
 
 const NOW = Date.parse('2026-12-19T12:00:00Z');
@@ -22,6 +31,7 @@ function msg(over: Partial<ThreadMessage> = {}): ThreadMessage {
   };
 }
 const ours = (over: Partial<ThreadMessage> = {}) => msg({ direction: 'outbound', sentByName: RECEPTIONIST_SENDER.name, contactName: null, body: 'Hi Jane', ...over });
+const QUIET: ChatStats = { repliesToday: 0, teamWroteAt: null, messagesThisHour: 1 };
 const staff = (over: Partial<ThreadMessage> = {}) => msg({ direction: 'outbound', sentById: 'aaaaaaaa-0000-4000-8000-000000000001', sentByName: 'Abdullah', contactName: null, body: 'On it', ...over });
 
 describe('switching it on', () => {
@@ -36,47 +46,46 @@ describe('switching it on', () => {
 describe('whether it answers', () => {
   it('answers the newest message from the customer', () => {
     const last = msg();
-    expect(decide('on', [msg(), last], last.id, NOW)).toEqual({ reply: true });
+    expect(decide('on', [msg(), last], last.id, NOW, QUIET)).toEqual({ reply: true });
   });
 
   it('leaves it to the answer for a later message, and to a chat already answered', () => {
     const first = msg();
-    expect(decide('on', [first, msg()], first.id, NOW)).toEqual({ reply: false, why: 'newer message' });
+    expect(decide('on', [first, msg()], first.id, NOW, QUIET)).toEqual({ reply: false, why: 'newer message' });
     const asked = msg();
-    expect(decide('on', [asked, ours()], asked.id, NOW)).toEqual({ reply: false, why: 'answered' });
-    expect(decide('on', [], 'x', NOW)).toEqual({ reply: false, why: 'answered' });
-    expect(decide('off', [asked], asked.id, NOW)).toEqual({ reply: false, why: 'off' });
+    expect(decide('on', [asked, ours()], asked.id, NOW, QUIET)).toEqual({ reply: false, why: 'answered' });
+    expect(decide('on', [], 'x', NOW, QUIET)).toEqual({ reply: false, why: 'answered' });
+    expect(decide('off', [asked], asked.id, NOW, QUIET)).toEqual({ reply: false, why: 'off' });
   });
 
-  it('stays out of a chat the team has written in, for twelve hours', () => {
+  it('stays out of a chat the team has written in, for twelve hours, however far back in the chat', () => {
     const last = msg();
-    expect(decide('on', [staff({ at: new Date(NOW - 2 * 3600_000) }), last], last.id, NOW)).toEqual({ reply: false, why: 'the team has the chat' });
-    const later = msg();
-    expect(decide('on', [staff({ at: new Date(NOW - TEAM_KEEPS_CHAT_MS - 1) }), later], later.id, NOW)).toEqual({ reply: true });
+    expect(decide('on', [last], last.id, NOW, { ...QUIET, teamWroteAt: new Date(NOW - 2 * 3600_000) })).toEqual({ reply: false, why: 'the team has the chat' });
+    expect(decide('on', [last], last.id, NOW, { ...QUIET, teamWroteAt: new Date(NOW - TEAM_KEEPS_CHAT_MS - 1) })).toEqual({ reply: true });
   });
 
   it('needs nothing for a reaction or a sticker on its own', () => {
     const thumbs = msg({ kind: 'other', body: null });
-    expect(decide('on', [msg(), ours(), thumbs], thumbs.id, NOW)).toEqual({ reply: false, why: 'nothing to answer' });
+    expect(decide('on', [msg(), ours(), thumbs], thumbs.id, NOW, QUIET)).toEqual({ reply: false, why: 'nothing to answer' });
     const words = msg();
-    expect(decide('on', [ours(), thumbs, words], words.id, NOW)).toEqual({ reply: true });
+    expect(decide('on', [ours(), thumbs, words], words.id, NOW, QUIET)).toEqual({ reply: true });
   });
 
   it('in test mode, answers only a chat where the customer wrote "test"', () => {
     const plain = msg();
-    expect(decide('test', [plain], plain.id, NOW)).toEqual({ reply: false, why: 'test mode' });
+    expect(decide('test', [plain], plain.id, NOW, QUIET)).toEqual({ reply: false, why: 'test mode' });
     const later = msg();
-    expect(decide('test', [msg({ body: 'Test: flat tyre on the M8' }), ours(), later], later.id, NOW)).toEqual({ reply: true });
+    expect(decide('test', [msg({ body: 'Test: flat tyre on the M8' }), ours(), later], later.id, NOW, QUIET)).toEqual({ reply: true });
     const tester = msg({ body: 'testing 1 2 3' });
-    expect(decide('test', [tester], tester.id, NOW)).toEqual({ reply: false, why: 'test mode' });
+    expect(decide('test', [tester], tester.id, NOW, QUIET)).toEqual({ reply: false, why: 'test mode' });
   });
 
-  it('stops at a daily ceiling', () => {
-    const thread: ThreadMessage[] = [];
-    for (let i = 0; i < MAX_REPLIES_A_DAY; i += 1) thread.push(msg(), ours());
+  it('stops at a daily ceiling, and for a flood of messages', () => {
     const last = msg();
-    expect(decide('on', [...thread, last], last.id, NOW)).toEqual({ reply: false, why: 'daily limit' });
-    expect(decide('on', [...thread.slice(2), last], last.id, NOW)).toEqual({ reply: true });
+    expect(decide('on', [last], last.id, NOW, { ...QUIET, repliesToday: MAX_REPLIES_A_DAY })).toEqual({ reply: false, why: 'daily limit' });
+    expect(decide('on', [last], last.id, NOW, { ...QUIET, repliesToday: MAX_REPLIES_A_DAY - 1 })).toEqual({ reply: true });
+    expect(decide('on', [last], last.id, NOW, { ...QUIET, messagesThisHour: MAX_MESSAGES_AN_HOUR + 1 })).toEqual({ reply: false, why: 'too many messages' });
+    expect(decide('on', [last], last.id, NOW, { ...QUIET, messagesThisHour: MAX_MESSAGES_AN_HOUR })).toEqual({ reply: true });
   });
 });
 
@@ -200,7 +209,7 @@ describe('Claude', () => {
     });
     expect(said).toBe('Good news, we cover G31 round the clock.');
     expect(asked).toEqual(['G31']);
-    expect(bodies[0]).toMatchObject({ model: 'claude-opus-5-5', tool_choice: { type: 'auto' }, fallbacks: 'default' });
+    expect(bodies[0]).toMatchObject({ model: 'claude-opus-5-5', tool_choice: { type: 'auto' }, fallbacks: 'default', max_tokens: 8_000 });
     expect((bodies[0].system as Array<Record<string, unknown>>)[0]).toMatchObject({ text: WHATSAPP_SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } });
     expect((bodies[0].tools as Array<{ name: string }>).map((t) => t.name)).toEqual(['check_area', 'check_tyre_stock', 'customer_bookings', 'send_booking_link', 'pass_to_team']);
     const second = bodies[1].messages as Array<{ role: string; content: Array<Record<string, unknown>> }>;
@@ -222,7 +231,9 @@ describe('Claude', () => {
     expect(await claudeWhatsAppBrain({ ANTHROPIC_API_KEY: 'k' }, { fetch: fetcher })!([{ type: 'text', text: 'chat' }], tools)).toBe('Done.');
     expect(bodies).toHaveLength(MAX_TOOL_ROUNDS + 1);
     const refusing = (async () => claudeMessage([{ type: 'text', text: 'No.' }], 'refusal')) as unknown as typeof fetch;
-    expect(await claudeWhatsAppBrain({ ANTHROPIC_API_KEY: 'k' }, { fetch: refusing })!([{ type: 'text', text: 'chat' }], tools)).toBeNull();
+    await expect(claudeWhatsAppBrain({ ANTHROPIC_API_KEY: 'k' }, { fetch: refusing })!([{ type: 'text', text: 'chat' }], tools)).rejects.toThrow('declined');
+    const thinkingOnly = (async () => claudeMessage([{ type: 'thinking', thinking: '', signature: 's' }], 'max_tokens')) as unknown as typeof fetch;
+    await expect(claudeWhatsAppBrain({ ANTHROPIC_API_KEY: 'k' }, { fetch: thinkingOnly })!([{ type: 'text', text: 'chat' }], tools)).rejects.toThrow('cut off');
     expect(claudeWhatsAppBrain({})).toBeUndefined();
     vi.restoreAllMocks();
   });
@@ -265,6 +276,7 @@ describe('answering a chat', () => {
       now: () => NOW,
       sleep: async (ms) => { slept.push(ms); },
       thread: async () => thread,
+      stats: async () => QUIET,
       brain: async () => 'Oh no, sorry to hear that. Where are you just now?',
       send: async (_contact, text) => { sent.push(text); return true; },
       link: async (input) => { links.push(input as Record<string, unknown>); return { ok: true, message: 'Hi Jane, Tyre Rescue here. Tap this link: https://x/locate/abc', reused: false }; },
@@ -350,6 +362,68 @@ describe('answering a chat', () => {
     vi.restoreAllMocks();
   });
 
+  it('holds back a price or an arrival time and tells the team, but lets the usual times through', async () => {
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const last = msg({ body: 'Just a rough price?' });
+    const priced = setup([last], { brain: async () => 'It is usually around £60 to £80 for a budget tyre.' });
+    expect(await answerWhatsApp(priced.deps, CONTACT, last.id)).toBe('replied');
+    expect(priced.sent).toEqual([WHATSAPP_NO_PRICE_OR_TIME]);
+    expect(priced.pushes).toEqual([expect.objectContaining({ body: 'Asked about a price or a time: please reply.' })]);
+    const timed = setup([last], { brain: async () => "A fitter will be with you in 20 minutes." });
+    await answerWhatsApp(timed.deps, CONTACT, last.id);
+    expect(timed.sent).toEqual([WHATSAPP_NO_PRICE_OR_TIME]);
+    const usual = setup([last], { brain: async () => 'In Glasgow a fitter usually gets to you in 30 to 60 minutes, and the team confirms the time.' });
+    await answerWhatsApp(usual.deps, CONTACT, last.id);
+    expect(usual.sent).toEqual(['In Glasgow a fitter usually gets to you in 30 to 60 minutes, and the team confirms the time.']);
+    vi.restoreAllMocks();
+  });
+
+  it('never sends a link Claude was told had failed (it came too late)', async () => {
+    const last = msg();
+    const box = setup([last]);
+    box.deps.link = async () => {
+      const real = Date.now;
+      const start = real();
+      vi.spyOn(Date, 'now').mockImplementation(() => start + TOOL_LIMIT_MS);
+      return { ok: true, message: 'late link', reused: false };
+    };
+    box.deps.brain = async (_c, tools) => {
+      expect(await tools.link({ name: null, tyreSize: null, tyreCount: null, problem: 'x' })).toBe('Too late.');
+      vi.restoreAllMocks();
+      return 'Someone from the team will send you the link.';
+    };
+    await answerWhatsApp(box.deps, CONTACT, last.id);
+    expect(box.sent).toEqual(['Someone from the team will send you the link.']);
+  });
+
+  it('cleans the WhatsApp name before it goes on a booking', async () => {
+    const last = msg({ contactName: 'Dave 🚗 | Car Sales 24/7' });
+    const box = setup([last]);
+    box.deps.brain = async (_c, tools) => { await tools.link({ name: null, tyreSize: null, tyreCount: null, problem: 'x' }); return 'Tap the link.'; };
+    await answerWhatsApp(box.deps, CONTACT, last.id);
+    expect(box.links[0].name).toBe('Dave Car Sales');
+    const named = setup([last]);
+    named.deps.brain = async (_c, tools) => { await tools.link({ name: 'J4ne Smith!!', tyreSize: null, tyreCount: null, problem: 'x' }); return 'Tap the link.'; };
+    await answerWhatsApp(named.deps, CONTACT, last.id);
+    expect(named.links[0].name).toBe('J ne Smith');
+  });
+
+  it('gives Claude a deadline, and tells the team about a message that came in as it replied', async () => {
+    const last = msg();
+    const box = setup([last]);
+    let signal: AbortSignal | undefined;
+    box.deps.brain = async (_c, _t, s) => { signal = s; return 'Where are you?'; };
+    const sendWas = box.deps.send;
+    box.deps.send = async (contact, text) => {
+      // The customer's next message lands just before ours is saved.
+      box.setThread([last, msg({ body: 'Also it is the front one' }), ours({ body: text })]);
+      return sendWas(contact, text);
+    };
+    expect(await answerWhatsApp(box.deps, CONTACT, last.id)).toBe('replied');
+    expect(signal).toBeInstanceOf(AbortSignal);
+    expect(box.pushes).toEqual([expect.objectContaining({ body: 'A message came in as the AI receptionist replied: please check the chat.' })]);
+  });
+
   it("looks up bookings by the customer's own number", async () => {
     const last = msg();
     const keys: string[] = [];
@@ -358,5 +432,66 @@ describe('answering a chat', () => {
     await answerWhatsApp(box.deps, CONTACT, last.id);
     expect(keys).toEqual(['7700900001']);
     expect(box.sent).toEqual(['One booking, TR-1, on its way.']);
+  });
+});
+
+describe('in production', () => {
+  it('reads a sticker as a reaction, and the counts from the whole chat', async () => {
+    db.rows = [
+      { id: 'b', direction: 'inbound', kind: 'image', vonage_type: 'sticker', body: null, media_url: 'u', sent_by_id: null, sent_by_name: null, contact_name: 'Jane', sent_at: '2026-12-19T11:59:00Z' },
+      { id: 'a', direction: 'inbound', kind: 'image', vonage_type: 'image', body: null, media_url: 'u', sent_by_id: null, sent_by_name: null, contact_name: 'Jane', sent_at: '2026-12-19T11:58:00Z' },
+    ];
+    const thread = await loadThread(CONTACT);
+    expect(thread.map((m) => [m.id, m.kind])).toEqual([['a', 'image'], ['b', 'other']]);
+    db.rows = [{ replies_today: 3, team_wrote_at: '2026-12-19T09:00:00Z', messages_this_hour: 5 }];
+    expect(await loadStats(CONTACT)).toEqual({ repliesToday: 3, teamWroteAt: new Date('2026-12-19T09:00:00Z'), messagesThisHour: 5 });
+    db.rows = [];
+  });
+
+  it('a failure tells the team and never logs the number or the words', async () => {
+    vi.useFakeTimers();
+    const errors: unknown[][] = [];
+    vi.spyOn(console, 'error').mockImplementation((...args) => { errors.push(args); });
+    try {
+      const pushes: unknown[] = [];
+      const run = productionWhatsAppReceptionist({} as never, async () => new Response(), async (input) => { pushes.push(input); },
+        { WHATSAPP_RECEPTIONIST: 'on', ANTHROPIC_API_KEY: 'k' })!;
+      db.fail = true;
+      const outcome = run(CONTACT, 'm1');
+      await vi.advanceTimersByTimeAsync(GATHER_MS);
+      expect(await outcome).toBe('failed');
+      expect(pushes).toEqual([expect.objectContaining({ title: 'WhatsApp: the AI receptionist stopped' })]);
+      expect(JSON.stringify(errors)).not.toContain('447700900001');
+      expect(JSON.stringify(errors)).not.toContain('params');
+    } finally {
+      db.fail = false;
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('stays out of a chat the team wrote in, from the counts kept in the database', async () => {
+    vi.useFakeTimers();
+    try {
+      const run = productionWhatsAppReceptionist({} as never, async () => new Response(), async () => undefined,
+        { WHATSAPP_RECEPTIONIST: 'on', ANTHROPIC_API_KEY: 'k' })!;
+      db.queue = [
+        [{ id: 'm1', direction: 'inbound', kind: 'text', vonage_type: 'text', body: 'Hi', media_url: null, sent_by_id: null, sent_by_name: null, contact_name: 'Jane', sent_at: new Date().toISOString() }],
+        [{ replies_today: 0, team_wrote_at: new Date(Date.now() - 3600_000).toISOString(), messages_this_hour: 1 }],
+      ];
+      vi.spyOn(console, 'info').mockImplementation(() => undefined);
+      const outcome = run(CONTACT, 'm1');
+      await vi.advanceTimersByTimeAsync(GATHER_MS);
+      expect(await outcome).toBe('the team has the chat');
+    } finally {
+      db.queue = [];
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('is not there while off or without the Claude key', () => {
+    expect(productionWhatsAppReceptionist({} as never, async () => new Response(), async () => undefined, { WHATSAPP_RECEPTIONIST: 'on' })).toBeUndefined();
+    expect(productionWhatsAppReceptionist({} as never, async () => new Response(), async () => undefined, { ANTHROPIC_API_KEY: 'k' })).toBeUndefined();
   });
 });

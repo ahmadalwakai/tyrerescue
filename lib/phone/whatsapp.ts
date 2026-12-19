@@ -524,7 +524,8 @@ export async function sendReply(
   try {
     await db.execute(sql`UPDATE whatsapp_messages SET message_uuid = COALESCE(message_uuid, ${uuid}) WHERE id = ${id}::uuid`);
   } catch (error) {
-    console.error('[whatsapp] could not save the sent message id', error instanceof Error ? error.message : 'unknown error');
+    // Only the kind of error: a database error's message carries the query, the number and the words.
+    console.error('[whatsapp] could not save the sent message id', error instanceof Error ? error.name : 'unknown error');
   }
   return { ok: true, message: view(saved) };
 }

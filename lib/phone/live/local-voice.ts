@@ -69,7 +69,8 @@ export function localVoice(
   let checks: ReturnType<typeof setInterval> | null = null;
   const check = () => {
     send(`${base}/health`, { signal: AbortSignal.timeout(2_000) })
-      .then((response) => response.body?.cancel())
+      // Read to the end, so the connection goes back to the pool open (a cancel can close it).
+      .then((response) => response.arrayBuffer())
       .catch(() => undefined);
   };
   const warm = () => {

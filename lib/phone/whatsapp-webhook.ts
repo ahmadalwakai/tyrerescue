@@ -30,7 +30,7 @@ export function productionWhatsAppDeps(): WhatsAppWebhookDeps {
     fetchFile,
     receptionist: config ? productionWhatsAppReceptionist(config, fetchFile, sendAdminOpsPush) : undefined,
     defer: (task) => after(() => task().then(() => undefined, (error: unknown) => {
-      console.error('[whatsapp] background step failed', error instanceof Error ? error.message : 'unknown error');
+      console.error('[whatsapp] background step failed', error instanceof Error ? error.name : 'unknown error');
     })),
   };
 }
@@ -84,7 +84,7 @@ export async function handleWhatsAppWebhook(hook: WhatsAppHook, request: Request
     if (update) await applyStatus(update);
     return OK();
   } catch (error) {
-    console.error(`[whatsapp] ${hook} webhook failed`, error instanceof Error ? error.message : 'unknown error');
+    console.error(`[whatsapp] ${hook} webhook failed`, error instanceof Error ? error.name : 'unknown error');
     // Vonage sends it again after an error, so a database hiccup loses nothing. Saving twice is harmless.
     return new NextResponse(null, { status: 500 });
   }

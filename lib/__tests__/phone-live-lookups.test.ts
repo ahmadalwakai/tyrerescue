@@ -34,6 +34,7 @@ describe('what the receptionist knows about Tyre Rescue', () => {
     // The owner's test call (19 Dec 2026) heard "that's you booked in" before any price was confirmed.
     for (const prompt of [LIVE_SYSTEM_PROMPT, RECEPTIONIST_SYSTEM_PROMPT]) {
       expect(prompt).toContain("Never tell the caller they're booked, booked in, or all sorted");
+      expect(prompt).not.toMatch(/booked it in|you're booked|that's you booked/);
     }
   });
 });
