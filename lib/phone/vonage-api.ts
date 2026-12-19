@@ -30,6 +30,8 @@ export interface CreateCallBody {
   event_method?: 'POST';
   ringing_timer?: number;
   length_timer?: number;
+  /** A voicemail that answers: the call ends ('hangup'), or carries on with an event ('continue'). */
+  machine_detection?: 'continue' | 'hangup';
 }
 
 export class VonageApiError extends Error {

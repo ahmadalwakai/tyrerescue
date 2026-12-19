@@ -386,8 +386,14 @@ the same moments go to a live conversation instead:
   from the call as kept, and he can ask again (up to 7 times). Silence or
   another key ends it.
 - Not when he took the call himself (pressed 1 when rung for the caller), when
-  the call came from his phone, when no text went, or with
-  `PHONE_TEAM_NUMBER=off`. Its events (`kind=brief`) keep nothing.
+  the call came from his phone, when no text went, when an open link was only
+  sent again (one brief per booking), when the caller hung up before saying
+  who or what (nothing to tell), or with `PHONE_TEAM_NUMBER=off`. It is rung
+  after the caller's call has ended, and his voicemail picking up ends it
+  (`machine_detection: hangup`). Its events (`kind=brief`) keep nothing.
+- "When" is not put on the booking: the link always files it as a callout.
+  A day and time (or "at the garage") the caller asked for is in the booking's
+  notes and the brief, for the admin to set when confirming the price.
 
 ## Customers rung with updates
 

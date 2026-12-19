@@ -705,9 +705,12 @@ async function sendAssistantLink(
   // The size and how many the receptionist heard go on the booking.
   const booking = ai ? bookingFromSummary(summary ?? knownSoFar(finished.notes)?.summary) : { tyreSize: null, tyreCount: null };
   let texted = false;
+  let reused = false;
   if (phone && deps.assistantLink) {
     try {
-      texted = (await deps.assistantLink({ callId, phone, name, notes, ...booking })).ok;
+      const result = await deps.assistantLink({ callId, phone, name, notes, ...booking });
+      texted = result.ok;
+      reused = result.reused;
     } catch (error) {
       logFailure('texting the location link', error);
     }
@@ -719,8 +722,13 @@ async function sendAssistantLink(
     body: `${notes.replace(/^(Virtual assistant|AI receptionist): /, '')} ${texted ? 'Location link texted.' : 'Text not sent: call them back.'}`,
     data: { callId },
   });
-  // A booking made: the team is rung and told what was done.
-  if (ai && texted) await ringBrief(deps, callId, finished.from, 'texted');
+  // A booking made (not an open one sent again), with something to tell: the team is rung and told what was done.
+  if (ai && texted && !reused && hasBookingDetails(notes)) deps.defer(() => ringBrief(deps, callId, finished.from, 'texted'));
+}
+
+/** The summary says something about the caller (their name, problem, tyre or place), not only that they hung up. */
+function hasBookingDetails(summary: string): boolean {
+  return /(?:^|[.:] )(?:Name|Problem|Tyre size|Location): /.test(summary);
 }
 
 // ---------------------------------------------------------------------------
@@ -1163,7 +1171,7 @@ function receptionistOutcome(deps: FlowDeps, callId: string, finished: store.Ass
     });
     // A caller from abroad no text reaches, waiting to be rung back.
     if (abroad && /Wants a call back\./.test(closing.summary)) {
-      await ringBrief(deps, callId, finished.from, 'abroad');
+      deps.defer(() => ringBrief(deps, callId, finished.from, 'abroad'));
     }
   };
 }
@@ -1193,6 +1201,8 @@ async function ringBrief(deps: FlowDeps, callId: string, from: string | null, ou
       event_url: [webhookUrl(deps.config, 'event', { call: callId, kind: 'brief' })],
       ringing_timer: BRIEF_RING_SECONDS,
       length_timer: BRIEF_LENGTH_SECONDS,
+      // His voicemail picking up: no brief left on it (the iPhones have the alert).
+      machine_detection: 'hangup',
     });
   } catch (error) {
     logFailure('ringing the team with the brief', error);
@@ -1243,7 +1253,11 @@ export async function ringOnTheWay(deps: FlowDeps, booking: UpdateBooking): Prom
 async function updateInput(deps: FlowDeps, bookingId: string, body: Body): Promise<Ncco> {
   const dtmf = (body.dtmf && typeof body.dtmf === 'object' ? body.dtmf : {}) as Body;
   if (str(dtmf.digits) !== '1') return onTheWayByeNcco();
-  const booking = await store.bookingForUpdate(bookingId);
+  // The team is told even if the booking cannot be looked up just now.
+  const booking = await store.bookingForUpdate(bookingId).catch((error: unknown) => {
+    logFailure('finding the booking for an update call', error);
+    return null;
+  });
   const phone = normaliseUkNumber(booking?.phone);
   const who = booking
     ? `${cleanName(booking.name) ?? 'The customer'}${phone ? ` (${formatUkNumber(phone)})` : ''}, booking ${booking.ref},`

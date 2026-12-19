@@ -1560,6 +1560,8 @@ describe('the brief rung to Abdullah after the call', () => {
     expect(answerQuery).toMatchObject({ mode: 'brief', slot: 'texted' });
     expect(isOurWebhookQuery(h.deps.config, 'leg-answer', answerQuery)).toBe(true);
     expect(query(leg.event_url[0])).toMatchObject({ kind: 'brief' });
+    // His voicemail picking up gets nothing.
+    expect(leg.machine_detection).toBe('hangup');
 
     const heard = await handleLegAnswer(h.deps, answerQuery);
     expect(spoken(heard)).toBe(
@@ -1642,6 +1644,29 @@ describe('the brief rung to Abdullah after the call', () => {
     notSent.deps.assistantLink = async () => ({ ok: false, reused: false });
     await bookedCall(notSent);
     expect(briefLegs(notSent)).toEqual([]);
+  });
+
+  it('rings him once per booking: not again when the same open link is sent again', async () => {
+    await pg.query(`INSERT INTO users (id, name, role) VALUES ('aaaaaaaa-0000-4000-8000-000000000001', 'A', 'admin')`);
+    const h = harness([booked(), booked()], { team: true, realLink: true });
+    await bookedCall(h);
+    expect(briefLegs(h)).toHaveLength(1);
+    const again = await startByKey(h, MOBILE, 'caller-2');
+    await handleInput(h.deps, inputQuery(again)!, said('me again, flat tyre'));
+    await h.flush();
+    expect(h.links).toHaveLength(2);
+    expect((await pg.query('SELECT id FROM quick_bookings')).rows).toHaveLength(1);
+    expect(briefLegs(h)).toHaveLength(1);
+  });
+
+  it('never rings him about a caller who said a word and hung up (a link, but nothing to tell)', async () => {
+    const h = harness([], { team: true });
+    await startByKey(h);
+    await writeReceptionistTranscript(String((await callRow()).id), null, renderTranscript([{ role: 'caller', text: 'hello?' }], null));
+    await handleEvent(h.deps, {}, { uuid: 'caller-1', status: 'completed', from: MOBILE });
+    await h.flush();
+    expect(h.links).toHaveLength(1);
+    expect(briefLegs(h)).toEqual([]);
   });
 
   it('a call to him that fails is only logged', async () => {
@@ -1787,6 +1812,17 @@ describe('a customer rung when their fitter sets off', () => {
     // A booking that is not there (or not an id): still passed on.
     await handleInput(h.deps, { ...keyQuery, call: 'not-an-id' }, pressed('1'));
     expect(h.pushes.at(-1)!.body).toMatch(/^A customer pressed 1/);
+    // The database not answering: the team is still told, and the customer still hears it.
+    await pg.exec('ALTER TABLE bookings RENAME TO bookings_away');
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const told = await handleInput(h.deps, keyQuery, pressed('1'));
+      expect(spoken(told)).toBe("Thanks. I've let the team know, and they'll ring you back in a few minutes. Goodbye.");
+      expect(h.pushes.at(-1)!.body).toMatch(/^A customer pressed 1/);
+    } finally {
+      quiet.mockRestore();
+      await pg.exec('ALTER TABLE bookings_away RENAME TO bookings');
+    }
   });
 
   it('keeps nothing of its own events', async () => {
