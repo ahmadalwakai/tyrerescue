@@ -10,12 +10,12 @@ vi.mock('@/lib/db', () => ({
   },
 }));
 
-import { WHATSAPP_NO_PRICE_OR_TIME, WHATSAPP_NO_REPLY, WHATSAPP_SYSTEM_PROMPT } from '@/lib/phone/receptionist';
+import { WHATSAPP_NO_PRICE_OR_TIME, WHATSAPP_NO_PRICE_OR_TIME_NO_LINK, WHATSAPP_NO_REPLY, WHATSAPP_SYSTEM_PROMPT } from '@/lib/phone/receptionist';
 import { RECEPTIONIST_SENDER } from '@/lib/phone/whatsapp';
 import {
   answerWhatsApp, chatForClaude, claudeWhatsAppBrain, decide, deepgramTranscriber, GATHER_MS, loadStats, loadThread,
   MAX_MESSAGES_AN_HOUR, MAX_REPLIES_A_DAY, MAX_TOOL_ROUNDS, mediaWanted, productionWhatsAppReceptionist, runTool,
-  TEAM_KEEPS_CHAT_MS, TOOL_LIMIT_MS, whatsAppReceptionistMode,
+  TEAM_KEEPS_CHAT_MS, whatsAppReceptionistMode,
   type ChatStats, type ThreadMessage, type WhatsAppReceptionistDeps, type WhatsAppTools,
 } from '@/lib/phone/whatsapp-receptionist';
 
@@ -239,6 +239,18 @@ describe('Claude', () => {
   });
 });
 
+describe("the answer's deadline", () => {
+  it('stops Claude when the deadline has passed', async () => {
+    let called = 0;
+    const fetcher = (async () => { called += 1; return claudeMessage([{ type: 'text', text: 'Hi' }], 'end_turn'); }) as unknown as typeof fetch;
+    const tools: WhatsAppTools = { area: async () => '', stock: async () => '', bookings: async () => '', link: async () => '', team: async () => '' };
+    const passed = new AbortController();
+    passed.abort();
+    await expect(claudeWhatsAppBrain({ ANTHROPIC_API_KEY: 'k' }, { fetch: fetcher })!([{ type: 'text', text: 'chat' }], tools, passed.signal)).rejects.toThrow();
+    expect(called).toBe(0);
+  });
+});
+
 describe('voice notes', () => {
   it("sends the note to Deepgram and keeps what it heard", async () => {
     const calls: Array<{ url: string; init: RequestInit }> = [];
@@ -367,28 +379,66 @@ describe('answering a chat', () => {
     const last = msg({ body: 'Just a rough price?' });
     const priced = setup([last], { brain: async () => 'It is usually around £60 to £80 for a budget tyre.' });
     expect(await answerWhatsApp(priced.deps, CONTACT, last.id)).toBe('replied');
-    expect(priced.sent).toEqual([WHATSAPP_NO_PRICE_OR_TIME]);
+    expect(priced.sent).toEqual([WHATSAPP_NO_PRICE_OR_TIME_NO_LINK]);
     expect(priced.pushes).toEqual([expect.objectContaining({ body: 'Asked about a price or a time: please reply.' })]);
     const timed = setup([last], { brain: async () => "A fitter will be with you in 20 minutes." });
     await answerWhatsApp(timed.deps, CONTACT, last.id);
-    expect(timed.sent).toEqual([WHATSAPP_NO_PRICE_OR_TIME]);
-    const usual = setup([last], { brain: async () => 'In Glasgow a fitter usually gets to you in 30 to 60 minutes, and the team confirms the time.' });
-    await answerWhatsApp(usual.deps, CONTACT, last.id);
-    expect(usual.sent).toEqual(['In Glasgow a fitter usually gets to you in 30 to 60 minutes, and the team confirms the time.']);
+    expect(timed.sent).toEqual([WHATSAPP_NO_PRICE_OR_TIME_NO_LINK]);
+    // With a link going in this chat, the fixed line points to it.
+    const linked = setup([last]);
+    linked.deps.brain = async (_c, tools) => { await tools.link({ name: null, tyreSize: null, tyreCount: null, problem: 'x' }); return 'That will be £70 a tyre.'; };
+    await answerWhatsApp(linked.deps, CONTACT, last.id);
+    expect(linked.sent[0]).toBe(WHATSAPP_NO_PRICE_OR_TIME);
+    // A journey hidden behind "take N minutes" is still held.
+    const hidden = setup([last], { brain: async () => 'The fitter will take 20 minutes to get to you.' });
+    await answerWhatsApp(hidden.deps, CONTACT, last.id);
+    expect(hidden.sent).toEqual([WHATSAPP_NO_PRICE_OR_TIME_NO_LINK]);
+    for (const fine of [
+      'In Glasgow a fitter usually gets to you in 30 to 60 minutes, and the team confirms the time.',
+      'In Glasgow it is usually between half an hour and an hour.',
+      'If you cancel within 2 hours of the booking, a callout charge applies.',
+      "With less than two hours' notice the callout charge applies.",
+      'No rush, take a few minutes to find the size on the side of the tyre.',
+      'Filling in the link takes 2 minutes, it will only take a couple of minutes.',
+      'We answer 24/7, and the garage is open 8am to midnight.',
+    ]) {
+      const box = setup([last], { brain: async () => fine });
+      await answerWhatsApp(box.deps, CONTACT, last.id);
+      expect(box.sent).toEqual([fine]);
+      expect(box.pushes).toEqual([]);
+    }
+    vi.restoreAllMocks();
+  });
+
+  it('says a fitter is on the way only when their booking shows one driving to them', async () => {
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const last = msg({ body: "Where's my fitter?" });
+    const reply = 'Your fitter is on their way to you now.';
+    const driving = setup([last], { bookings: async () => ({ text: 'TR-1: the fitter is on the way to them now.', enRoute: true }) });
+    driving.deps.brain = async (_c, tools) => { await tools.bookings(); return reply; };
+    await answerWhatsApp(driving.deps, CONTACT, last.id);
+    expect(driving.sent).toEqual([reply]);
+    const notYet = setup([last], { bookings: async () => ({ text: 'TR-1: booked for tomorrow.', enRoute: false }) });
+    notYet.deps.brain = async (_c, tools) => { await tools.bookings(); return reply; };
+    await answerWhatsApp(notYet.deps, CONTACT, last.id);
+    expect(notYet.sent).toEqual([WHATSAPP_NO_PRICE_OR_TIME_NO_LINK]);
     vi.restoreAllMocks();
   });
 
   it('never sends a link Claude was told had failed (it came too late)', async () => {
     const last = msg();
     const box = setup([last]);
+    let made = false;
     box.deps.link = async () => {
-      const real = Date.now;
-      const start = real();
-      vi.spyOn(Date, 'now').mockImplementation(() => start + TOOL_LIMIT_MS);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      made = true;
       return { ok: true, message: 'late link', reused: false };
     };
     box.deps.brain = async (_c, tools) => {
-      expect(await tools.link({ name: null, tyreSize: null, tyreCount: null, problem: 'x' })).toBe('Too late.');
+      vi.spyOn(console, 'info').mockImplementation(() => undefined);
+      expect(await runTool(tools, 'send_booking_link', { name: null, tyre_size: null, tyre_count: null, problem: 'x' }, 10)).toMatch(/pass_to_team/);
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      expect(made).toBe(true);
       vi.restoreAllMocks();
       return 'Someone from the team will send you the link.';
     };

@@ -8,7 +8,9 @@ import type { AdminOpsPushInput } from '@/lib/notifications/admin-ops-push';
 import { prepareWhatsAppLink } from './assistant-link';
 import type { PhoneConfig } from './config';
 import { areaAnswer, bookingsLookup, stockLookup } from './live/lookups';
-import { cleanName, soundsLikePriceOrTime, WHATSAPP_NO_PRICE_OR_TIME, WHATSAPP_NO_REPLY, WHATSAPP_SYSTEM_PROMPT } from './receptionist';
+import {
+  cleanName, soundsLikePriceOrTime, WHATSAPP_NO_PRICE_OR_TIME, WHATSAPP_NO_PRICE_OR_TIME_NO_LINK, WHATSAPP_NO_REPLY, WHATSAPP_SYSTEM_PROMPT,
+} from './receptionist';
 import {
   copyMedia, RECEPTIONIST_SENDER, savedMedia, sendReply, vonageMessagesApi, type MessagesApi, type WhatsAppKind,
 } from './whatsapp';
@@ -178,7 +180,8 @@ export interface WhatsAppTools {
   area(place: string): Promise<string>;
   stock(size: string): Promise<string>;
   bookings(): Promise<string>;
-  link(input: { name: string | null; tyreSize: string | null; tyreCount: number | null; problem: string }): Promise<string>;
+  /** signal: aborted once runTool has told Claude it took too long (the link must not go then). */
+  link(input: { name: string | null; tyreSize: string | null; tyreCount: number | null; problem: string }, signal?: AbortSignal): Promise<string>;
   team(reason: string): Promise<string>;
 }
 
@@ -262,6 +265,7 @@ export async function runTool(tools: WhatsAppTools, name: string | undefined, in
   const parsed = ToolInput[name as ToolName].safeParse(input);
   if (!parsed.success) return 'That tool call was malformed. Try again if it matters.';
   const data = parsed.data as Record<string, unknown>;
+  const gaveUp = new AbortController();
   const task = name === 'check_area' ? tools.area(String(data.place))
     : name === 'check_tyre_stock' ? tools.stock(String(data.size))
       : name === 'customer_bookings' ? tools.bookings()
@@ -269,11 +273,11 @@ export async function runTool(tools: WhatsAppTools, name: string | undefined, in
           ? tools.link({
             name: (data.name as string | null) ?? null, tyreSize: (data.tyre_size as string | null) ?? null,
             tyreCount: (data.tyre_count as number | null) ?? null, problem: String(data.problem),
-          })
+          }, gaveUp.signal)
           : tools.team(String(data.reason));
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error('too slow')), limitMs);
+    timer = setTimeout(() => { gaveUp.abort(); reject(new Error('too slow')); }, limitMs);
   });
   try {
     return await Promise.race([task, late]);
@@ -317,7 +321,8 @@ export function claudeWhatsAppBrain(
         // Room to think (it always does) and still write: a long chat with photos can use a lot.
         max_tokens: 8_000,
         messages,
-      }, { timeout: 30_000, ...(signal ? { signal } : {}) });
+      // Long enough to use that room; the whole answer's deadline (signal) still bounds it.
+      }, { timeout: 55_000, ...(signal ? { signal } : {}) });
       // Token counts only: what the customer wrote stays out of the logs.
       console.info('[whatsapp] receptionist reply', JSON.stringify({
         round, stop: message.stop_reason, model: message.model,
@@ -392,10 +397,23 @@ export interface WhatsAppReceptionistDeps {
   transcribe?: (audio: { contentType: string; bytes: Uint8Array }) => Promise<string | null>;
   area?: (place: string) => Promise<string>;
   stock?: (size: string) => Promise<string>;
-  bookings?: (key: string) => Promise<{ text: string }>;
+  bookings?: (key: string) => Promise<{ text: string; enRoute?: boolean }>;
 }
 
 export type ReplyOutcome = 'replied' | 'no reply needed' | 'failed' | string;
+
+/**
+ * Times that are no price and no arrival, said in a chat: the cancellation
+ * window ("within 2 hours of the booking"), the customer's own few minutes
+ * ("take a few minutes to find the size", "the link takes 2 minutes") unless a
+ * fitter's journey follows, and the usual reach said as "between half an hour
+ * and an hour". Taken out before soundsLikePriceOrTime looks.
+ */
+export const WHATSAPP_SAFE_TIMES = new RegExp([
+  String.raw`\b(?:within|less than|under|later than|inside|fewer than)\s+(?:2|two)\s+hours?(?:['\u2019]s?)?\s+(?:of|before|notice|ahead)`,
+  String.raw`\b(?:take|takes|taking|need|needs|spend)\s+(?:only\s+|just\s+|about\s+)?(?:a few|a couple of|couple of|\d+|one|two|three|four|five|ten)\s+(?:minutes?|mins?)\b(?![^.?!]{0,30}\b(?:get|gets|getting|reach|arrive|arrives|be with|come|comes|drive|there|to you|out)\b)`,
+  String.raw`\bbetween half an hour and (?:an|one) hour\b`,
+].join('|'), 'gi');
 
 /** The task's result, or null if it fails or takes longer than ms. */
 function within<T>(task: Promise<T>, ms: number): Promise<T | null> {
@@ -433,6 +451,7 @@ export async function answerWhatsApp(deps: WhatsAppReceptionistDeps, contact: st
 
   const customerName = cleanName([...thread].reverse().find((m) => m.contactName)?.contactName);
   let linkMessage: string | null = null;
+  let enRoute = false;
   let teamReason: string | null = null;
   const tools: WhatsAppTools = {
     area: deps.area ?? (async (place) => areaAnswer(place)),
@@ -440,17 +459,19 @@ export async function answerWhatsApp(deps: WhatsAppReceptionistDeps, contact: st
     bookings: async () => {
       const key = callerPhoneKey(contact);
       if (!key) return 'No bookings can be looked up for this number. The team can check.';
-      return (await (deps.bookings ?? bookingsLookup)(key)).text;
+      const found = await (deps.bookings ?? bookingsLookup)(key);
+      // A fitter driving to them: "on the way" is then true, not a promise (as on calls).
+      if (found.enRoute) enRoute = true;
+      return found.text;
     },
-    link: async (input) => {
+    link: async (input, signal) => {
       if (linkMessage) return 'Done already: the link goes in a message straight after yours.';
-      const asked = Date.now();
       const made = await deps.link({
         contact, name: cleanName(input.name) ?? customerName, notes: `AI receptionist: ${input.problem}`,
         tyreSize: input.tyreSize, tyreCount: input.tyreCount,
       });
       // Too late: Claude was already told it failed (runTool's limit), so it is not sent after all.
-      if (Date.now() - asked >= TOOL_LIMIT_MS) return 'Too late.';
+      if (signal?.aborted) return 'Too late.';
       if (!made.ok) return "The link couldn't be made just now. Use pass_to_team so someone sends it.";
       linkMessage = made.message;
       return 'Done: the link goes in a message straight after yours. Tell them to tap it.';
@@ -477,9 +498,9 @@ export async function answerWhatsApp(deps: WhatsAppReceptionistDeps, contact: st
 
   let text = said && said !== WHATSAPP_NO_REPLY && !said.startsWith(WHATSAPP_NO_REPLY) ? said : null;
   // As on calls: never a price or an arrival time (the usual times are fine). Held back, and the team told.
-  if (text && soundsLikePriceOrTime(text)) {
+  if (text && soundsLikePriceOrTime(text.replace(WHATSAPP_SAFE_TIMES, ' '), { onTheWay: enRoute })) {
     console.info('[whatsapp] receptionist reply held back', JSON.stringify({ reason: 'price or time' }));
-    text = WHATSAPP_NO_PRICE_OR_TIME;
+    text = linkMessage ? WHATSAPP_NO_PRICE_OR_TIME : WHATSAPP_NO_PRICE_OR_TIME_NO_LINK;
     teamReason ??= 'Asked about a price or a time: please reply.';
   }
   let outcome: ReplyOutcome = text ? 'replied' : 'no reply needed';
@@ -494,7 +515,7 @@ export async function answerWhatsApp(deps: WhatsAppReceptionistDeps, contact: st
     const seen = new Set(snapshot.map((m) => m.id));
     const latest = await deps.thread(contact).catch(() => [] as ThreadMessage[]);
     const lastOurs = latest.map((m) => m.direction).lastIndexOf('outbound');
-    if (latest.slice(0, lastOurs).some((m) => m.direction === 'inbound' && !seen.has(m.id))) {
+    if (lastOurs > 0 && latest.slice(0, lastOurs).some((m) => m.direction === 'inbound' && m.kind !== 'other' && !seen.has(m.id))) {
       teamReason ??= 'A message came in as the AI receptionist replied: please check the chat.';
     }
   }
