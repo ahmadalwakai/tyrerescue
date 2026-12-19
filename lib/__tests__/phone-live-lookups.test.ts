@@ -31,6 +31,10 @@ describe('what the receptionist knows about Tyre Rescue', () => {
     expect(LIVE_GREETING).toContain('AI receptionist');
     expect(LIVE_GREETING).toContain('How can I help?');
     expect(LIVE_SYSTEM_PROMPT).toContain('Never claim to be a person');
+    // The owner's test call (19 Dec 2026) heard "that's you booked in" before any price was confirmed.
+    for (const prompt of [LIVE_SYSTEM_PROMPT, RECEPTIONIST_SYSTEM_PROMPT]) {
+      expect(prompt).toContain("Never tell the caller they're booked, booked in, or all sorted");
+    }
   });
 });
 

@@ -20,6 +20,23 @@ const FIRST_AUDIO_TIMEOUT_MS = 2_500;
 const NEXT_AUDIO_TIMEOUT_MS = 4_000;
 /** After a failure, the backup speaks for this long before our voice is tried again. */
 export const LOCAL_VOICE_REST_MS = 60_000;
+/**
+ * The site runs in the US and the office computer is in Glasgow, and Node closes
+ * an idle connection after 4 s: the first sentence of every reply waited for a
+ * new one across the Atlantic (~0.65-0.88 s in the owner's test call, 19 Dec
+ * 2026). A light check every 3 s keeps it open between replies.
+ */
+const KEEP_OPEN_EVERY_MS = 3_000;
+/** For this long after the call starts or the last sentence: then the checks stop. */
+const KEEP_OPEN_FOR_MS = 45_000;
+
+/** A voice that can open its connection ahead of the first sentence. */
+export type WarmSpeak = Speak & { warm: () => void };
+
+/** Opens the voice's connection now, if it has one to open (the call is starting). */
+export function warmVoice(speak: Speak): void {
+  (speak as Partial<WarmSpeak>).warm?.();
+}
 
 async function readWithin(reader: ReadableStreamDefaultReader<Uint8Array>, ms: number): Promise<ReadableStreamReadResult<Uint8Array>> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -35,8 +52,8 @@ async function readWithin(reader: ReadableStreamDefaultReader<Uint8Array>, ms: n
 
 export function localVoice(
   env: Record<string, string | undefined> = process.env,
-  options: { fetch?: typeof fetch; firstMs?: number; stallMs?: number } = {},
-): Speak | undefined {
+  options: { fetch?: typeof fetch; firstMs?: number; stallMs?: number; keepOpenEveryMs?: number; keepOpenForMs?: number } = {},
+): WarmSpeak | undefined {
   const base = env.PHONE_VOICE_LOCAL_URL?.trim().replace(/\/+$/, '') ?? '';
   const key = env.PHONE_VOICE_LOCAL_KEY?.trim() ?? '';
   if (!/^https:\/\/[^\s/]+$/.test(base) || key.length < 32) return undefined;
@@ -45,8 +62,33 @@ export function localVoice(
   const send = options.fetch ?? fetch;
   const firstMs = options.firstMs ?? FIRST_AUDIO_TIMEOUT_MS;
   const stallMs = options.stallMs ?? NEXT_AUDIO_TIMEOUT_MS;
+  const keepOpenEveryMs = options.keepOpenEveryMs ?? KEEP_OPEN_EVERY_MS;
+  const keepOpenForMs = options.keepOpenForMs ?? KEEP_OPEN_FOR_MS;
 
-  return async function* speak(text: string, _previous: string | null, signal: AbortSignal) {
+  let lastUsed = 0;
+  let checks: ReturnType<typeof setInterval> | null = null;
+  const check = () => {
+    send(`${base}/health`, { signal: AbortSignal.timeout(2_000) })
+      .then((response) => response.body?.cancel())
+      .catch(() => undefined);
+  };
+  const warm = () => {
+    lastUsed = Date.now();
+    if (checks) return;
+    check();
+    checks = setInterval(() => {
+      if (Date.now() - lastUsed > keepOpenForMs) {
+        if (checks) clearInterval(checks);
+        checks = null;
+        return;
+      }
+      check();
+    }, keepOpenEveryMs);
+    (checks as { unref?: () => void }).unref?.();
+  };
+
+  const speak = async function* speak(text: string, _previous: string | null, signal: AbortSignal) {
+    warm();
     const started = Date.now();
     const timeout = new AbortController();
     const timer = setTimeout(() => timeout.abort(new Error('our voice was too slow to start')), firstMs);
@@ -84,6 +126,7 @@ export function localVoice(
       reader.cancel().catch(() => undefined);
     }
   };
+  return Object.assign(speak, { warm });
 }
 
 /**
@@ -100,7 +143,7 @@ export function withBackupVoice(
   if (!primary) return backup;
   if (!backup) return primary;
   let restUntil = 0;
-  return async function* speak(text: string, previous: string | null, signal: AbortSignal) {
+  const speak = async function* speak(text: string, previous: string | null, signal: AbortSignal) {
     if (clock() >= restUntil) {
       let started = false;
       try {
@@ -117,4 +160,5 @@ export function withBackupVoice(
     }
     yield* backup(text, previous, signal);
   };
+  return Object.assign(speak, { warm: () => warmVoice(primary) });
 }

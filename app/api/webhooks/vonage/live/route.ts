@@ -1,6 +1,7 @@
 import { upgradeWebSocket } from '@vercel/functions';
 import { NextResponse } from 'next/server';
 import { getPhoneConfig } from '@/lib/phone/config';
+import { warmVoice } from '@/lib/phone/live/local-voice';
 import { checkLiveSocket, liveParts, runLiveCall } from '@/lib/phone/live/socket';
 import { productionDeps } from '@/lib/phone/webhook';
 
@@ -17,6 +18,8 @@ export async function GET(request: Request) {
   if (!config || !parts) return new NextResponse(null, { status: 503 });
   const check = await checkLiveSocket(config, request);
   if ('status' in check) return new NextResponse(null, { status: check.status });
+  // The connection to our voice opens now, so the greeting does not wait for it.
+  warmVoice(parts.speak);
   // The socket outlives the request: work after a write runs in the background, not in after().
   const deps = {
     ...productionDeps(config),
