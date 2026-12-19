@@ -174,6 +174,41 @@ describe("Google's voice", () => {
     vi.restoreAllMocks();
   });
 
+  it('closes a stream that opens after it was given up on, so its later error is heard', async () => {
+    silenced();
+    let late: FakeStream | undefined;
+    const slow: GoogleSynth = {
+      open: () => new Promise((resolve) => setTimeout(() => {
+        late = new FakeStream(() => undefined);
+        resolve(late);
+      }, 80)),
+      warm: async () => undefined,
+    };
+    await expect(collect(googleVoice(ENV, { synth: slow, firstMs: 20 })!)).rejects.toThrow('too slow to start');
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(late?.cancelled).toBe(true);
+    expect(() => late?.emit('error', new Error('14 UNAVAILABLE'))).not.toThrow();
+    vi.restoreAllMocks();
+  });
+
+  it('sends nothing to Google when the caller goes while the stream opens', async () => {
+    silenced();
+    let opened: FakeStream | undefined;
+    const slow: GoogleSynth = {
+      open: () => new Promise((resolve) => setTimeout(() => {
+        opened = new FakeStream((s) => s.audio(1));
+        resolve(opened);
+      }, 40)),
+      warm: async () => undefined,
+    };
+    const control = new AbortController();
+    setTimeout(() => control.abort(), 10);
+    expect(await collect(googleVoice(ENV, { synth: slow })!, 'Hello.', control.signal)).toEqual([]);
+    expect(opened?.written).toEqual([]);
+    expect(opened?.cancelled).toBe(true);
+    vi.restoreAllMocks();
+  });
+
   it('opens the connection as the call starts, once a minute at most, and a failure there changes nothing', async () => {
     let now = 0;
     const warmed: number[] = [];

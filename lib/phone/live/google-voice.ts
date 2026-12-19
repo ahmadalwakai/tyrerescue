@@ -41,6 +41,7 @@ export interface GoogleSynth {
 }
 
 type Client = {
+  initialize(): Promise<unknown>;
   streamingSynthesize(): SynthStream;
   listVoices(request: { languageCode: string }): Promise<unknown>;
 };
@@ -61,10 +62,14 @@ let shared: { key: string; client: Promise<Client> } | null = null;
 function googleSynth(key: string): GoogleSynth {
   const client = (): Promise<Client> => {
     if (!shared || shared.key !== key) {
-      const created = import('@google-cloud/text-to-speech').then(
-        (module) => new module.TextToSpeechClient(googleClientOptions(key)) as unknown as Client,
-      );
-      // A failed import is tried again with the next sentence.
+      const created = import('@google-cloud/text-to-speech').then(async (module) => {
+        const made = new module.TextToSpeechClient(googleClientOptions(key)) as unknown as Client;
+        // Set up here, where a failure is ours to catch: the client's own first call
+        // would otherwise leave it as an unhandled rejection.
+        await made.initialize();
+        return made;
+      });
+      // A failed set-up is tried again with the next sentence.
       created.catch(() => {
         if (shared?.client === created) shared = null;
       });
@@ -73,7 +78,12 @@ function googleSynth(key: string): GoogleSynth {
     return shared.client;
   };
   return {
-    open: async () => (await client()).streamingSynthesize(),
+    open: async () => {
+      const stream = (await client()).streamingSynthesize();
+      // From the first moment: an error with no listener would bring the whole server down.
+      stream.on('error', () => undefined);
+      return stream;
+    },
     warm: async () => (await client()).listVoices({ languageCode: 'en-GB' }),
   };
 }
@@ -105,12 +115,31 @@ export function googleVoice(
     warm();
     const started = Date.now();
     let opening: ReturnType<typeof setTimeout> | undefined;
-    const stream = await Promise.race([
-      synth.open(),
-      new Promise<never>((_, reject) => {
-        opening = setTimeout(() => reject(new Error('Google voice was too slow to start')), firstMs);
-      }),
-    ]).finally(() => clearTimeout(opening));
+    const opened = synth.open();
+    let stream: SynthStream;
+    try {
+      stream = await Promise.race([
+        opened,
+        new Promise<never>((_, reject) => {
+          opening = setTimeout(() => reject(new Error('Google voice was too slow to start')), firstMs);
+        }),
+      ]);
+    } catch (error) {
+      // A stream that opens after we gave up on it is closed, never left to fail unheard.
+      opened.then((late) => {
+        late.on('error', () => undefined);
+        late.cancel?.();
+      }, () => undefined);
+      throw error;
+    } finally {
+      clearTimeout(opening);
+    }
+    if (signal.aborted) {
+      // The caller went while it opened: nothing is sent, so nothing is billed.
+      stream.on('error', () => undefined);
+      stream.cancel?.();
+      return;
+    }
     const audio: Uint8Array[] = [];
     let ended = false;
     let failure: Error | null = null;
