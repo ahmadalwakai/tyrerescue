@@ -4,6 +4,9 @@ const nextConfig: NextConfig = {
   typescript: {
     tsconfigPath: 'tsconfig.next.json',
   },
+  // Google's text-to-speech client (the phone receptionist's voice) loads its gRPC
+  // definitions from files at run time: Node requires it as it is, unbundled.
+  serverExternalPackages: ['@google-cloud/text-to-speech'],
   // Allow the Expo web dev apps (assisted-chat, driver-app, customer app) to call the Next.js
   // dev server cross-origin. This only applies in development; production CORS
   // is handled by the proxy function.

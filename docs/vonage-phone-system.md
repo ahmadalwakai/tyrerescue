@@ -522,7 +522,9 @@ URL are signed by us (`sig`), and a URL changed in any way gets 401.
 | `PHONE_AI` | `off` brings back the scripted assistant while the key stays |
 | `PHONE_AI_MODEL` | Another Claude model for the receptionist (default `claude-opus-5-5`) |
 | `DEEPGRAM_API_KEY` | Deepgram key: with the ElevenLabs and Claude keys, the live receptionist |
-| `ELEVENLABS_API_KEY` | ElevenLabs key (Text to Speech access): the live receptionist's voice |
+| `GOOGLE_TTS_API_KEY` | Google Cloud key limited to the Text-to-Speech API: the live receptionist's voice (Chirp 3 HD Aoede, the owner's pick of 19 Dec 2026), streamed; ElevenLabs speaks a sentence it cannot start and for the minute after |
+| `PHONE_VOICE_GOOGLE` | Another British Chirp 3 HD voice (default `en-GB-Chirp3-HD-Aoede`) |
+| `ELEVENLABS_API_KEY` | ElevenLabs key (Text to Speech access): the live receptionist's backup voice (its only voice without the Google key) |
 | `PHONE_AI_LIVE` | `off` keeps the turn-based receptionist while the keys stay |
 | `PHONE_AI_SPEED` | `standard` turns off Claude's fast mode on live calls (fast costs twice as much per token) |
 | `PHONE_VOICE_ID`, `PHONE_VOICE_MODEL` | Another ElevenLabs voice or model (default George, `eleven_flash_v2_5`) |

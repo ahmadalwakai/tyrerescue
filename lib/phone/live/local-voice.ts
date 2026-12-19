@@ -141,9 +141,10 @@ export function localVoice(
 }
 
 /**
- * Our voice first; the backup (ElevenLabs) for a sentence ours could not start,
- * and for the next minute after that, so a call does not wait on a computer
- * that is off for every sentence. Once a sentence has started, a failure is
+ * The first voice (Google's, or ours on the office computer); the backup
+ * (ElevenLabs) for a sentence the first could not start, and for the next
+ * minute after that, so a call does not wait on a voice that is down for every
+ * sentence. Once a sentence has started, a failure is
  * the caller's to hear about (the session recovers as for any voice failure).
  */
 export function withBackupVoice(
@@ -166,7 +167,7 @@ export function withBackupVoice(
       } catch (error) {
         if (started || signal.aborted) throw error;
         restUntil = clock() + LOCAL_VOICE_REST_MS;
-        console.warn('[phone] our voice failed, the backup speaks', error instanceof Error ? error.message : 'unknown error');
+        console.warn('[phone] the first voice failed, the backup speaks', error instanceof Error ? error.message : 'unknown error');
       }
     }
     yield* backup(text, previous, signal);
