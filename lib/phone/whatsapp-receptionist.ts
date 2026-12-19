@@ -1,0 +1,542 @@
+import 'server-only';
+import Anthropic from '@anthropic-ai/sdk';
+import { sql } from 'drizzle-orm';
+import { z } from 'zod';
+import { db } from '@/lib/db';
+import { callerPhoneKey } from '@/lib/calls/daily-callers';
+import type { AdminOpsPushInput } from '@/lib/notifications/admin-ops-push';
+import { prepareWhatsAppLink } from './assistant-link';
+import type { PhoneConfig } from './config';
+import { areaAnswer, bookingsLookup, stockLookup } from './live/lookups';
+import { WHATSAPP_NO_REPLY, WHATSAPP_SYSTEM_PROMPT } from './receptionist';
+import {
+  copyMedia, RECEPTIONIST_SENDER, savedMedia, sendReply, vonageMessagesApi, type MessagesApi, type WhatsAppKind,
+} from './whatsapp';
+
+/**
+ * The AI receptionist on WhatsApp (the owner, 19 Dec 2026: "it should answer
+ * WhatsApp messages too"). A customer's message is answered by Claude with the
+ * receptionist's own brief and rules, the same checks (area, tyre stock, their
+ * bookings) and the same booking link, sent in the chat. It reads photos (a
+ * tyre's sidewall) and voice notes (Deepgram). Once someone from the team
+ * replies in a chat, it stays out of that chat. WHATSAPP_RECEPTIONIST switches
+ * it: off (the default), test (only chats where the customer wrote a message
+ * starting "test") or on.
+ */
+
+export type WhatsAppReceptionistMode = 'off' | 'test' | 'on';
+
+export function whatsAppReceptionistMode(env: Record<string, string | undefined> = process.env): WhatsAppReceptionistMode {
+  const value = env.WHATSAPP_RECEPTIONIST?.trim().toLowerCase();
+  return value === 'on' ? 'on' : value === 'test' ? 'test' : 'off';
+}
+
+/** People often send a few messages in a row: one answer, to all of them. */
+export const GATHER_MS = 6_000;
+/** Once the team has written in a chat, it is theirs for this long. */
+export const TEAM_KEEPS_CHAT_MS = 12 * 60 * 60 * 1000;
+/** A ceiling on the receptionist's messages to one customer a day (a loop, or someone toying with it). */
+export const MAX_REPLIES_A_DAY = 30;
+/** The chat as Claude reads it: the last day, at most this many messages. */
+const THREAD_LIMIT = 40;
+const MAX_IMAGES = 2;
+const MAX_VOICE_NOTES = 3;
+/** Test mode: only chats where the customer wrote a message starting "test". */
+const TEST_WORD = /^\s*test\b/i;
+const CLAUDE_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
+/** Claude takes images up to 5 MB. */
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+
+export interface ThreadMessage {
+  id: string;
+  direction: 'inbound' | 'outbound';
+  kind: WhatsAppKind;
+  body: string | null;
+  mediaUrl: string | null;
+  location: { lat: number; lng: number; name: string | null; address: string | null } | null;
+  /** A staff member's id; null for the customer and for the receptionist itself. */
+  sentById: string | null;
+  sentByName: string | null;
+  contactName: string | null;
+  at: Date;
+}
+
+export type Decision = { reply: true } | { reply: false; why: string };
+
+/** Whether the receptionist answers now, for the message that woke it. */
+export function decide(mode: WhatsAppReceptionistMode, thread: ThreadMessage[], triggerId: string, now: number): Decision {
+  if (mode === 'off') return { reply: false, why: 'off' };
+  const latest = thread[thread.length - 1];
+  if (!latest || latest.direction !== 'inbound') return { reply: false, why: 'answered' };
+  // A later message woke its own answer, to all of them.
+  if (latest.id !== triggerId) return { reply: false, why: 'newer message' };
+  if (thread.some((m) => m.direction === 'outbound' && m.sentById !== null && now - m.at.getTime() < TEAM_KEEPS_CHAT_MS)) {
+    return { reply: false, why: 'the team has the chat' };
+  }
+  const lastOurs = thread.map((m) => m.direction).lastIndexOf('outbound');
+  const unanswered = thread.slice(lastOurs + 1);
+  // A reaction or a sticker on its own needs no answer.
+  if (unanswered.every((m) => m.kind === 'other')) return { reply: false, why: 'nothing to answer' };
+  if (mode === 'test' && !thread.some((m) => m.direction === 'inbound' && TEST_WORD.test(m.body ?? ''))) {
+    return { reply: false, why: 'test mode' };
+  }
+  const ours = thread.filter((m) => m.direction === 'outbound' && m.sentById === null && m.sentByName === RECEPTIONIST_SENDER.name
+    && now - m.at.getTime() < 24 * 60 * 60 * 1000);
+  if (ours.length >= MAX_REPLIES_A_DAY) return { reply: false, why: 'daily limit' };
+  return { reply: true };
+}
+
+/** The photos and voice notes Claude is given: the latest photos, and voice notes not yet answered. */
+export function mediaWanted(thread: ThreadMessage[]): { images: ThreadMessage[]; voiceNotes: ThreadMessage[] } {
+  const lastOurs = thread.map((m) => m.direction).lastIndexOf('outbound');
+  const images = thread.slice(-8).filter((m) => m.direction === 'inbound' && m.kind === 'image' && m.mediaUrl).slice(-MAX_IMAGES);
+  const voiceNotes = thread.slice(lastOurs + 1).filter((m) => m.kind === 'audio' && m.mediaUrl).slice(-MAX_VOICE_NOTES);
+  return { images, voiceNotes };
+}
+
+const CLOCK = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', weekday: 'short', hour: '2-digit', minute: '2-digit' });
+
+function quoted(text: string, max = 2_000): string {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  return clean.length > max ? `${clean.slice(0, max)}…` : clean;
+}
+
+export interface ChatExtras {
+  images: Map<string, { mediaType: string; data: string }>;
+  transcripts: Map<string, string | null>;
+}
+
+type Block = Anthropic.Beta.Messages.BetaContentBlockParam;
+
+/** The chat as Claude reads it: one message, the customer's words marked as theirs, photos shown. */
+export function chatForClaude(thread: ThreadMessage[], extras: ChatExtras, contact: string): Block[] {
+  const blocks: Block[] = [];
+  const name = [...thread].reverse().find((m) => m.contactName)?.contactName ?? null;
+  const intro = [
+    `WhatsApp chat with ${name ? `${quoted(name, 60)} (their WhatsApp name)` : 'a customer'}, ${/^447\d{9}$/.test(contact) ? 'on a UK mobile' : `on a number from abroad (+${contact.slice(0, 3)}…)`}.`,
+    'The last day of the chat, oldest first, times in UK time:',
+  ];
+  let text = intro.join('\n');
+  const flush = () => {
+    if (text) blocks.push({ type: 'text', text });
+    text = '';
+  };
+  for (const m of thread) {
+    const at = CLOCK.format(m.at);
+    let line: string;
+    if (m.direction === 'outbound') {
+      line = m.sentById === null && m.sentByName === RECEPTIONIST_SENDER.name
+        ? `You (${at}): ${quoted(m.body ?? '')}`
+        : `${m.sentByName ? quoted(m.sentByName, 40) : 'Someone'} from the team (${at}): ${quoted(m.body ?? '')}`;
+    } else {
+      const who = `Customer (${at})`;
+      switch (m.kind) {
+        case 'text': line = `${who}: ${quoted(m.body ?? '')}`; break;
+        case 'image': line = `${who} sent a photo${m.body ? ` with the caption: ${quoted(m.body, 300)}` : ''}${extras.images.has(m.id) ? ':' : ' (not shown)'}`; break;
+        case 'audio': {
+          const heard = extras.transcripts.get(m.id);
+          line = heard ? `${who} sent a voice note (speech recognition): ${quoted(heard)}` : `${who} sent a voice note (not transcribed)`;
+          break;
+        }
+        case 'location': line = m.location
+          ? `${who} shared a location: ${[m.location.name, m.location.address].filter(Boolean).map((part) => quoted(part!, 200)).join(', ') || 'a pin'} (${m.location.lat.toFixed(5)}, ${m.location.lng.toFixed(5)})`
+          : `${who} shared a location`; break;
+        case 'video': line = `${who} sent a video${m.body ? `: ${quoted(m.body, 300)}` : ''} (not shown)`; break;
+        case 'file': line = `${who} sent a file${m.body ? `: ${quoted(m.body, 300)}` : ''} (not shown)`; break;
+        default: line = `${who} sent a reaction or a sticker`;
+      }
+    }
+    text += `${text ? '\n' : ''}${line}`;
+    const image = m.direction === 'inbound' ? extras.images.get(m.id) : undefined;
+    if (image) {
+      flush();
+      blocks.push({ type: 'image', source: { type: 'base64', media_type: image.mediaType as 'image/jpeg', data: image.data } });
+    }
+  }
+  text += `${text ? '\n\n' : ''}Write your next WhatsApp message to the customer, or ${WHATSAPP_NO_REPLY} if nothing needs saying.`;
+  flush();
+  return blocks;
+}
+
+// ---------------------------------------------------------------------------
+// Claude
+
+export interface WhatsAppTools {
+  area(place: string): Promise<string>;
+  stock(size: string): Promise<string>;
+  bookings(): Promise<string>;
+  link(input: { name: string | null; tyreSize: string | null; tyreCount: number | null; problem: string }): Promise<string>;
+  team(reason: string): Promise<string>;
+}
+
+/** Claude's next message for the chat, or null for none. */
+export type WhatsAppBrain = (content: Block[], tools: WhatsAppTools) => Promise<string | null>;
+
+const nullable = (type: 'string' | 'integer', description: string) => ({ type: [type, 'null'], description });
+
+const TOOLS = [
+  {
+    name: 'check_area',
+    description: 'The area for a postcode or town: whether callouts run round the clock there, and the usual time a fitter takes to reach it.',
+    input_schema: {
+      type: 'object' as const,
+      properties: { place: { type: 'string', description: 'The postcode (best, even just the first half like G31) or the town.' } },
+      required: ['place'], additionalProperties: false,
+    },
+    strict: true,
+  },
+  {
+    name: 'check_tyre_stock',
+    description: 'Whether a tyre size is on the shelf now (budget, fitted the same day) or has to be ordered in. Never gives prices.',
+    input_schema: {
+      type: 'object' as const,
+      properties: { size: { type: 'string', description: 'The tyre size in figures, like 205/55 R16.' } },
+      required: ['size'], additionalProperties: false,
+    },
+    strict: true,
+  },
+  {
+    name: 'customer_bookings',
+    description: 'Bookings and booking links made from this WhatsApp number, and where each is up to.',
+    input_schema: { type: 'object' as const, properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'send_booking_link',
+    description: 'Sends the customer their booking link, in a message straight after yours: they share their location and tyre size there, the team confirms the price there, and they pay there.',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        name: nullable('string', "The customer's name if they gave it."),
+        tyre_size: nullable('string', 'The tyre size if known for sure, like 205/55 R16.'),
+        tyre_count: nullable('integer', 'How many tyres, 1 to 6, if known.'),
+        problem: { type: 'string', description: 'One short line for the team: what happened, which tyre, where, when.' },
+      },
+      required: ['name', 'tyre_size', 'tyre_count', 'problem'], additionalProperties: false,
+    },
+    strict: true,
+  },
+  {
+    name: 'pass_to_team',
+    description: 'Tells the team someone needs to reply in this chat themselves.',
+    input_schema: {
+      type: 'object' as const,
+      properties: { reason: { type: 'string', description: 'One short line for the team: who, and what they need.' } },
+      required: ['reason'], additionalProperties: false,
+    },
+    strict: true,
+  },
+];
+
+const ToolInput = {
+  check_area: z.object({ place: z.string().min(1).max(80) }),
+  check_tyre_stock: z.object({ size: z.string().min(1).max(40) }),
+  customer_bookings: z.object({}),
+  send_booking_link: z.object({
+    name: z.string().max(60).nullable(), tyre_size: z.string().max(40).nullable(),
+    tyre_count: z.number().int().min(1).max(6).nullable(), problem: z.string().min(1).max(400),
+  }),
+  pass_to_team: z.object({ reason: z.string().min(1).max(400) }),
+} as const;
+
+type ToolName = keyof typeof ToolInput;
+const TOOL_LIMIT_MS = 8_000;
+/** Rounds of tool calls before Claude must write its message. */
+export const MAX_TOOL_ROUNDS = 3;
+
+/** One tool call, answered in plain sentences (or why it couldn't be). */
+export async function runTool(tools: WhatsAppTools, name: string | undefined, input: unknown, limitMs = TOOL_LIMIT_MS): Promise<string> {
+  if (!name || !(name in ToolInput)) return 'There is no such tool.';
+  const parsed = ToolInput[name as ToolName].safeParse(input);
+  if (!parsed.success) return 'That tool call was malformed. Try again if it matters.';
+  const data = parsed.data as Record<string, unknown>;
+  const task = name === 'check_area' ? tools.area(String(data.place))
+    : name === 'check_tyre_stock' ? tools.stock(String(data.size))
+      : name === 'customer_bookings' ? tools.bookings()
+        : name === 'send_booking_link'
+          ? tools.link({
+            name: (data.name as string | null) ?? null, tyreSize: (data.tyre_size as string | null) ?? null,
+            tyreCount: (data.tyre_count as number | null) ?? null, problem: String(data.problem),
+          })
+          : tools.team(String(data.reason));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('too slow')), limitMs);
+  });
+  try {
+    return await Promise.race([task, late]);
+  } catch (error) {
+    // A fixed reason only: a database error's message carries the query and its values (the customer's number).
+    console.info('[whatsapp] receptionist tool failed', JSON.stringify({ name, reason: error instanceof Error && error.message === 'too slow' ? 'too slow' : 'error' }));
+    return name === 'send_booking_link'
+      ? "The link couldn't be made just now. Use pass_to_team so someone sends it."
+      : "Couldn't check that just now. Say the team will confirm it.";
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function takesFallbacks(model: string): boolean {
+  return /^claude-(opus-5|sonnet-5-5|fable-5)/.test(model);
+}
+
+const ANSWER_NOW = 'Now write your message to the customer, using what you found. No more tools.';
+
+export function claudeWhatsAppBrain(
+  env: Record<string, string | undefined> = process.env,
+  options: { fetch?: typeof fetch } = {},
+): WhatsAppBrain | undefined {
+  if (!env.ANTHROPIC_API_KEY?.trim()) return undefined;
+  const model = env.PHONE_AI_MODEL?.trim() || 'claude-opus-5-5';
+  let client: Anthropic | null = null;
+  return async (content, tools) => {
+    client ??= new Anthropic({ apiKey: env.ANTHROPIC_API_KEY!.trim(), maxRetries: 2, ...(options.fetch ? { fetch: options.fetch } : {}) });
+    const messages: Anthropic.Beta.Messages.BetaMessageParam[] = [{ role: 'user', content }];
+    for (let round = 1; ; round += 1) {
+      const last = round > MAX_TOOL_ROUNDS;
+      const message = await client.beta.messages.create({
+        model,
+        ...(takesFallbacks(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
+        system: [{ type: 'text' as const, text: WHATSAPP_SYSTEM_PROMPT, cache_control: { type: 'ephemeral' as const } }],
+        tools: TOOLS,
+        tool_choice: last ? { type: 'none' } : { type: 'auto' },
+        output_config: { effort: 'medium' as const },
+        max_tokens: 2_000,
+        messages,
+      }, { timeout: 40_000 });
+      // Token counts only: what the customer wrote stays out of the logs.
+      console.info('[whatsapp] receptionist reply', JSON.stringify({
+        round, stop: message.stop_reason, model: message.model,
+        input: message.usage.input_tokens, cached: message.usage.cache_read_input_tokens ?? 0, output: message.usage.output_tokens,
+      }));
+      if (message.stop_reason === 'refusal') return null;
+      const blocks = message.content as ReadonlyArray<{ type: string; id?: string; name?: string; input?: unknown; text?: string }>;
+      const asked = blocks.filter((block) => block.type === 'tool_use');
+      if (asked.length === 0 || message.stop_reason !== 'tool_use' || last) {
+        const said = blocks.filter((block) => block.type === 'text').map((block) => block.text ?? '').join('').trim();
+        return said || null;
+      }
+      const results = await Promise.all(asked.map(async (block) => ({
+        type: 'tool_result' as const,
+        tool_use_id: block.id!,
+        content: await runTool(tools, block.name, block.input),
+      })));
+      messages.push(
+        { role: 'assistant', content: message.content as Anthropic.Beta.Messages.BetaContentBlockParam[] },
+        { role: 'user', content: round + 1 > MAX_TOOL_ROUNDS ? [...results, { type: 'text' as const, text: ANSWER_NOW }] : results },
+      );
+    }
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Voice notes
+
+const TRANSCRIBE_TIMEOUT_MS = 15_000;
+
+/** A voice note as text (Deepgram's pre-recorded API), or null. */
+export function deepgramTranscriber(
+  env: Record<string, string | undefined> = process.env,
+  send: typeof fetch = fetch,
+): ((audio: { contentType: string; bytes: Uint8Array }) => Promise<string | null>) | undefined {
+  const key = env.DEEPGRAM_API_KEY?.trim();
+  if (!key) return undefined;
+  return async ({ contentType, bytes }) => {
+    const url = 'https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&language=multi';
+    const response = await send(url, {
+      method: 'POST',
+      headers: { Authorization: `Token ${key}`, 'Content-Type': contentType.startsWith('audio/') ? contentType : 'audio/ogg' },
+      body: Buffer.from(bytes),
+      signal: AbortSignal.timeout(TRANSCRIBE_TIMEOUT_MS),
+    });
+    if (!response.ok) {
+      console.info('[whatsapp] voice note not transcribed', JSON.stringify({ status: response.status }));
+      return null;
+    }
+    const result = await response.json().catch(() => null) as { results?: { channels?: { alternatives?: { transcript?: string }[] }[] } } | null;
+    const heard = result?.results?.channels?.[0]?.alternatives?.[0]?.transcript?.trim();
+    return heard || null;
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Answering a chat
+
+export interface WhatsAppReceptionistDeps {
+  mode: WhatsAppReceptionistMode;
+  now: () => number;
+  sleep: (ms: number) => Promise<void>;
+  thread: (contact: string) => Promise<ThreadMessage[]>;
+  brain: WhatsAppBrain;
+  /** Sends a message as the receptionist; false if it did not go. */
+  send: (contact: string, text: string) => Promise<boolean>;
+  link: typeof prepareWhatsAppLink;
+  push: (input: AdminOpsPushInput) => Promise<unknown>;
+  media: (message: ThreadMessage) => Promise<{ contentType: string; bytes: Uint8Array } | null>;
+  transcribe?: (audio: { contentType: string; bytes: Uint8Array }) => Promise<string | null>;
+  area?: (place: string) => Promise<string>;
+  stock?: (size: string) => Promise<string>;
+  bookings?: (key: string) => Promise<{ text: string }>;
+}
+
+export type ReplyOutcome = 'replied' | 'no reply needed' | 'failed' | string;
+
+/** Answers a customer's WhatsApp, if the receptionist should: woken by each message, after a short wait for more. */
+export async function answerWhatsApp(deps: WhatsAppReceptionistDeps, contact: string, triggerId: string): Promise<ReplyOutcome> {
+  if (deps.mode === 'off') return 'off';
+  await deps.sleep(GATHER_MS);
+  const thread = await deps.thread(contact);
+  const decision = decide(deps.mode, thread, triggerId, deps.now());
+  if (!decision.reply) return decision.why;
+
+  const wanted = mediaWanted(thread);
+  const extras: ChatExtras = { images: new Map(), transcripts: new Map() };
+  await Promise.all([
+    ...wanted.images.map(async (m) => {
+      const file = await deps.media(m).catch(() => null);
+      if (file && CLAUDE_IMAGE_TYPES.has(file.contentType) && file.bytes.length <= MAX_IMAGE_BYTES) {
+        extras.images.set(m.id, { mediaType: file.contentType, data: Buffer.from(file.bytes).toString('base64') });
+      }
+    }),
+    ...wanted.voiceNotes.map(async (m) => {
+      const file = deps.transcribe ? await deps.media(m).catch(() => null) : null;
+      extras.transcripts.set(m.id, file && deps.transcribe ? await deps.transcribe(file).catch(() => null) : null);
+    }),
+  ]);
+
+  const customerName = [...thread].reverse().find((m) => m.contactName)?.contactName ?? null;
+  let linkMessage: string | null = null;
+  let teamReason: string | null = null;
+  const tools: WhatsAppTools = {
+    area: deps.area ?? (async (place) => areaAnswer(place)),
+    stock: deps.stock ?? stockLookup,
+    bookings: async () => {
+      const key = callerPhoneKey(contact);
+      if (!key) return 'No bookings can be looked up for this number. The team can check.';
+      return (await (deps.bookings ?? bookingsLookup)(key)).text;
+    },
+    link: async (input) => {
+      if (linkMessage) return 'Done already: the link goes in a message straight after yours.';
+      const made = await deps.link({
+        contact, name: input.name ?? customerName, notes: `AI receptionist: ${input.problem}`,
+        tyreSize: input.tyreSize, tyreCount: input.tyreCount,
+      });
+      if (!made.ok) return "The link couldn't be made just now. Use pass_to_team so someone sends it.";
+      linkMessage = made.message;
+      return 'Done: the link goes in a message straight after yours. Tell them to tap it.';
+    },
+    team: async (reason) => {
+      teamReason = reason;
+      return 'Done: the team has been told and will reply here as soon as they can. Tell them so.';
+    },
+  };
+
+  let said: string | null;
+  try {
+    said = await deps.brain(chatForClaude(thread, extras, contact), tools);
+  } catch (error) {
+    console.error('[whatsapp] receptionist failed', error instanceof Error ? error.name : 'unknown');
+    said = null;
+    teamReason ??= 'The AI receptionist could not answer this chat.';
+  }
+
+  // Someone wrote meanwhile (the customer again, or the team): that wins, and this answer is dropped.
+  const now = await deps.thread(contact);
+  const after = decide(deps.mode, now, triggerId, deps.now());
+  if (!after.reply) return `dropped: ${after.why}`;
+
+  const text = said && said !== WHATSAPP_NO_REPLY && !said.startsWith(WHATSAPP_NO_REPLY) ? said : null;
+  let outcome: ReplyOutcome = text ? 'replied' : 'no reply needed';
+  if (text && !(await deps.send(contact, text))) outcome = 'failed';
+  if (linkMessage && outcome !== 'failed' && !(await deps.send(contact, linkMessage))) {
+    teamReason ??= 'The booking link could not be sent on WhatsApp.';
+  }
+  const who = customerName ?? (contact.startsWith('44') ? `0${contact.slice(2)}` : `+${contact}`);
+  if (outcome === 'failed') teamReason ??= 'The AI receptionist could not send its reply.';
+  if (teamReason) {
+    await deps.push({
+      kind: 'whatsapp_message',
+      title: `WhatsApp: ${who} needs someone`,
+      body: teamReason,
+      data: { contact },
+    }).catch(() => undefined);
+  } else if (linkMessage) {
+    await deps.push({
+      kind: 'whatsapp_message',
+      title: `WhatsApp: booking link sent to ${who}`,
+      body: 'The AI receptionist sent the link. The price comes to you to confirm as usual.',
+      data: { contact },
+    }).catch(() => undefined);
+  }
+  return outcome;
+}
+
+// ---------------------------------------------------------------------------
+// Production wiring
+
+type Row = Record<string, unknown>;
+
+function asNumber(value: unknown): number | null {
+  const n = typeof value === 'number' ? value : value === null || value === undefined ? NaN : Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** The last day of one chat, oldest first. */
+export async function loadThread(contact: string): Promise<ThreadMessage[]> {
+  const result = await db.execute(sql`
+    SELECT id, direction, kind, body, media_url, location_lat, location_lng, location_name, location_address,
+      sent_by_id, sent_by_name, contact_name, sent_at
+    FROM whatsapp_messages
+    WHERE contact_number = ${contact} AND sent_at > now() - interval '24 hours'
+    ORDER BY sent_at DESC, created_at DESC
+    LIMIT ${THREAD_LIMIT}
+  `);
+  const found = (result.rows as Row[]).reverse();
+  return found.map((row) => {
+    const lat = asNumber(row.location_lat);
+    const lng = asNumber(row.location_lng);
+    return {
+      id: String(row.id),
+      direction: row.direction === 'outbound' ? 'outbound' : 'inbound',
+      kind: row.kind as WhatsAppKind,
+      body: (row.body as string | null) ?? null,
+      mediaUrl: (row.media_url as string | null) ?? null,
+      location: row.kind === 'location' && lat !== null && lng !== null
+        ? { lat, lng, name: (row.location_name as string | null) ?? null, address: (row.location_address as string | null) ?? null }
+        : null,
+      sentById: row.sent_by_id ? String(row.sent_by_id) : null,
+      sentByName: (row.sent_by_name as string | null) ?? null,
+      contactName: (row.contact_name as string | null) ?? null,
+      at: new Date(String(row.sent_at)),
+    };
+  });
+}
+
+/** The receptionist as the WhatsApp webhook runs it, or undefined while it is off or not set up. */
+export function productionWhatsAppReceptionist(
+  config: PhoneConfig,
+  fetchFile: (url: string) => Promise<Response>,
+  push: (input: AdminOpsPushInput) => Promise<unknown>,
+  env: Record<string, string | undefined> = process.env,
+): ((contact: string, triggerId: string) => Promise<ReplyOutcome>) | undefined {
+  const mode = whatsAppReceptionistMode(env);
+  const brain = claudeWhatsAppBrain(env);
+  if (mode === 'off' || !brain) return undefined;
+  const api: MessagesApi = vonageMessagesApi(config);
+  const deps: WhatsAppReceptionistDeps = {
+    mode,
+    now: Date.now,
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    thread: loadThread,
+    brain,
+    send: async (contact, text) => (await sendReply(config, api, contact, text, RECEPTIONIST_SENDER)).ok,
+    link: prepareWhatsAppLink,
+    push,
+    media: async (m) => (await savedMedia(m.id)) ?? (m.mediaUrl ? copyMedia(fetchFile, m.id, m.mediaUrl) : null),
+    transcribe: deepgramTranscriber(env),
+  };
+  return async (contact, triggerId) => {
+    const outcome = await answerWhatsApp(deps, contact, triggerId);
+    console.info('[whatsapp] receptionist', JSON.stringify({ outcome }));
+    return outcome;
+  };
+}

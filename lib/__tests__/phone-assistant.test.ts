@@ -23,7 +23,7 @@ vi.mock('@/lib/voodoo-sms', () => ({
 import {
   assistantTakesUnanswered, heardSpeech, isFromAbroad, isUkMobile, spokenName, type AssistantLinkInput, type AssistantLinkResult,
 } from '@/lib/phone/assistant';
-import { textLocationLink } from '@/lib/phone/assistant-link';
+import { prepareWhatsAppLink, textLocationLink } from '@/lib/phone/assistant-link';
 import { handleAnswer, handleEvent, handleInput, handleRecording, handleTranscription, sweepStuckCalls, type FlowDeps } from '@/lib/phone/flow';
 import type { Ncco } from '@/lib/phone/ncco';
 import { listCalls, saveAssistantProblem } from '@/lib/phone/store';
@@ -620,6 +620,34 @@ describe('the location link', () => {
     expect(state.sms[1].message).toContain(`/locate/${rows[0].location_link_token}`);
     // The name from the first call is used.
     expect(state.sms[1].message).toMatch(/^Hi Sam,/);
+  });
+
+  it('makes the same link for a WhatsApp chat, UK or abroad, sent in the chat (no text message)', async () => {
+    await admins(ADMIN_B);
+    const uk = await prepareWhatsAppLink({ contact: MOBILE, name: 'Sam Smith', notes: 'AI receptionist: flat on the M8', tyreSize: '205/55 R16', tyreCount: 2 });
+    expect(uk).toMatchObject({ ok: true, reused: false });
+    const abroad = await prepareWhatsAppLink({ contact: '33612345678', name: null, notes: 'AI receptionist: puncture' });
+    expect(abroad).toMatchObject({ ok: true, reused: false });
+    const { rows } = await pg.query<Record<string, unknown>>('SELECT * FROM quick_bookings ORDER BY created_at');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({
+      admin_id: ADMIN_B, customer_name: 'Sam Smith', customer_phone: '07911123456', status: 'pending_location',
+      tyre_count: 2, notes: 'WhatsApp. AI receptionist: flat on the M8',
+    });
+    expect(String(rows[0].tyre_size)).toContain('205');
+    expect(rows[1]).toMatchObject({ customer_name: 'Customer', customer_phone: '+33612345678', notes: 'WhatsApp. AI receptionist: puncture' });
+    expect(uk.ok && uk.message).toMatch(new RegExp(`^Hi Sam, Tyre Rescue here\\. .*/locate/${rows[0].location_link_token} \\(valid 2hrs\\)$`));
+    expect(abroad.ok && abroad.message).toMatch(/^Hi there,/);
+    expect(state.sms).toEqual([]);
+    // Asked again in the same chat (or after a call from the same mobile): the open link again.
+    expect(await prepareWhatsAppLink({ contact: MOBILE, name: null, notes: 'AI receptionist: again' })).toMatchObject({ ok: true, reused: true });
+    expect(await textLocationLink(input())).toEqual({ ok: true, reused: true });
+    expect((await pg.query('SELECT 1 FROM quick_bookings')).rows).toHaveLength(2);
+  });
+
+  it('turns down a WhatsApp contact that is not a phone number', async () => {
+    await admins(null);
+    expect(await prepareWhatsAppLink({ contact: '1234', name: null, notes: 'x' })).toEqual({ ok: false, error: 'Not a phone number' });
   });
 
   it('never sends again a link staff made for the number, and keeps a reused one good for two hours', async () => {

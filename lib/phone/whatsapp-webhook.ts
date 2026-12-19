@@ -4,6 +4,7 @@ import { verifyVonageWebhook } from './auth';
 import { getPhoneConfig, type PhoneConfig } from './config';
 import { vonageVoiceApi } from './vonage-api';
 import { applyStatus, contactNumber, copyMedia, parseInbound, parseStatus, previewText, saveInbound, senderLabel } from './whatsapp';
+import { productionWhatsAppReceptionist } from './whatsapp-receptionist';
 
 /** Vonage Messages webhooks: a customer's message (inbound) and what happened to ours (status). */
 export const WHATSAPP_HOOKS = ['inbound', 'status'] as const;
@@ -16,14 +17,18 @@ export interface WhatsAppWebhookDeps {
   fetchFile: (url: string) => Promise<Response>;
   /** Runs work after the response, so Vonage is not kept waiting. */
   defer: (task: () => Promise<unknown>) => void;
+  /** The AI receptionist, woken by each customer message; missing while it is off. */
+  receptionist?: (contact: string, messageId: string) => Promise<unknown>;
 }
 
 export function productionWhatsAppDeps(): WhatsAppWebhookDeps {
   const config = getPhoneConfig();
+  const fetchFile = (url: string) => (config ? vonageVoiceApi(config).fetchFile(url) : Promise.reject(new Error('phone system not set up')));
   return {
     config,
     push: sendAdminOpsPush,
-    fetchFile: (url) => (config ? vonageVoiceApi(config).fetchFile(url) : Promise.reject(new Error('phone system not set up'))),
+    fetchFile,
+    receptionist: config ? productionWhatsAppReceptionist(config, fetchFile, sendAdminOpsPush) : undefined,
     defer: (task) => after(() => task().then(() => undefined, (error: unknown) => {
       console.error('[whatsapp] background step failed', error instanceof Error ? error.message : 'unknown error');
     })),
@@ -70,6 +75,8 @@ export async function handleWhatsAppWebhook(hook: WhatsAppHook, request: Request
           body: previewText(message),
           data: { contact: message.contact },
         }));
+        const receptionist = deps.receptionist;
+        if (receptionist) deps.defer(() => receptionist(message.contact, id));
       }
       return OK();
     }

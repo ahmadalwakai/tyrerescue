@@ -461,13 +461,22 @@ export type SendResult =
   | { ok: true; message: WhatsAppMessageView }
   | { ok: false; status: 400 | 409 | 502; error: string };
 
+/** Who a message from us is shown as sent by: a staff member, or the AI receptionist (no user). */
+export interface WhatsAppSender {
+  userId: string | null;
+  name: string;
+}
+
+/** The AI receptionist, as its messages are shown in the app. */
+export const RECEPTIONIST_SENDER: WhatsAppSender = { userId: null, name: 'AI receptionist' };
+
 /** Sends a staff member's reply. Saved first, so what was typed is kept whatever Vonage says. */
 export async function sendReply(
   config: PhoneConfig,
   api: MessagesApi,
   contact: string,
   rawText: unknown,
-  admin: { userId: string; name: string },
+  admin: WhatsAppSender,
   now = Date.now(),
 ): Promise<SendResult> {
   const text = typeof rawText === 'string' ? rawText.trim() : '';

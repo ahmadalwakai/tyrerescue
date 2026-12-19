@@ -38,6 +38,7 @@ import { GET as INBOX } from '@/app/api/mobile/admin/phone/whatsapp/route';
 import { GET as THREAD, POST as REPLY } from '@/app/api/mobile/admin/phone/whatsapp/[contact]/route';
 import { GET as MEDIA } from '@/app/api/mobile/admin/phone/whatsapp/media/[id]/route';
 import { contactNumber, parseInbound, parseStatus, previewText, replyWindow, senderLabel } from '@/lib/phone/whatsapp';
+import { handleWhatsAppWebhook, productionWhatsAppDeps } from '@/lib/phone/whatsapp-webhook';
 
 const ADMIN = 'aaaaaaaa-0000-4000-8000-000000000001';
 const APP_ID = '11111111-2222-3333-4444-555555555555';
@@ -219,6 +220,34 @@ describe('the webhook', () => {
     expect(state.pushes).toEqual([{
       kind: 'whatsapp_message', title: 'WhatsApp from Jane Smith', body: 'Hi, I have a flat tyre', data: { contact: CUSTOMER },
     }]);
+  });
+
+  it('wakes the AI receptionist once for each new customer message, never for a repeat or a status', async () => {
+    const woken: Array<[string, string]> = [];
+    const deps = { ...productionWhatsAppDeps(), receptionist: async (contact: string, id: string) => { woken.push([contact, id]); } };
+    const send = async (name: 'inbound' | 'status', body: unknown) => {
+      const response = await handleWhatsAppWebhook(name, await signed(name, body), deps);
+      await Promise.all(state.deferred.splice(0));
+      return response;
+    };
+    const message = inbound();
+    expect((await send('inbound', message)).status).toBe(200);
+    expect((await send('inbound', message)).status).toBe(200);
+    expect((await send('status', { channel: 'whatsapp', message_uuid: 'out-x', status: 'delivered', timestamp: new Date().toISOString() })).status).toBe(200);
+    const [saved] = await messages();
+    expect(woken).toEqual([[CUSTOMER, String(saved.id)]]);
+  });
+
+  it('has no AI receptionist unless WHATSAPP_RECEPTIONIST and the Claude key say so', () => {
+    expect(productionWhatsAppDeps().receptionist).toBeUndefined();
+    vi.stubEnv('WHATSAPP_RECEPTIONIST', 'test');
+    expect(productionWhatsAppDeps().receptionist).toBeUndefined();
+    vi.stubEnv('ANTHROPIC_API_KEY', 'k');
+    expect(productionWhatsAppDeps().receptionist).toBeTypeOf('function');
+    vi.stubEnv('WHATSAPP_RECEPTIONIST', 'off');
+    expect(productionWhatsAppDeps().receptionist).toBeUndefined();
+    vi.stubEnv('WHATSAPP_RECEPTIONIST', '');
+    vi.stubEnv('ANTHROPIC_API_KEY', '');
   });
 
   it('turns away anything not signed by Vonage, and asks again for an unsigned one', async () => {

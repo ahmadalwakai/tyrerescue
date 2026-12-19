@@ -3,8 +3,9 @@ import { handleWhatsAppWebhook, productionWhatsAppDeps, WHATSAPP_HOOKS, type Wha
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-// Time after the answer to copy a customer's photo or file from Vonage (up to 8 MB).
-export const maxDuration = 60;
+// Time after the answer to copy a customer's photo or file from Vonage (up to 8 MB), and
+// for the AI receptionist to answer (a short wait for more messages, a voice note, Claude).
+export const maxDuration = 180;
 
 /** Vonage Messages webhooks for WhatsApp on our number: inbound and status. */
 export async function POST(request: Request, context: { params: Promise<{ hook: string }> }) {

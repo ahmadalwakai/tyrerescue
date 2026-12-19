@@ -63,7 +63,7 @@ async function filingAdmin(): Promise<string | null> {
 }
 
 /** What the assistant and the AI receptionist write first in their bookings' notes: only those are ever sent again. */
-const NOTES_STARTS = ['Phone call. Virtual assistant:', 'Phone call. AI receptionist:'] as const;
+const NOTES_STARTS = ['Phone call. Virtual assistant:', 'Phone call. AI receptionist:', 'WhatsApp. AI receptionist:'] as const;
 
 /**
  * A link the assistant texted this number in the last two hours that has not
@@ -84,7 +84,8 @@ async function reuseOpenLink(
     WHERE id = (
       SELECT id FROM quick_bookings
       WHERE regexp_replace(customer_phone, '[^0-9]', '', 'g') IN (${national}, ${international})
-        AND (notes LIKE ${`${NOTES_STARTS[0]}%`} OR notes LIKE ${`${NOTES_STARTS[1]}%`}) AND service_type = 'fit'
+        AND (notes LIKE ${`${NOTES_STARTS[0]}%`} OR notes LIKE ${`${NOTES_STARTS[1]}%`} OR notes LIKE ${`${NOTES_STARTS[2]}%`})
+        AND service_type = 'fit'
         AND status = 'pending_location' AND location_link_token IS NOT NULL
         AND COALESCE(location_link_used, FALSE) = FALSE
         AND location_link_expiry > now()
@@ -98,7 +99,7 @@ async function reuseOpenLink(
 }
 
 async function createLinkBooking(
-  input: AssistantLinkInput, national: string, expiry: string,
+  input: Pick<AssistantLinkInput, 'name' | 'notes'> & { channel?: 'phone' | 'whatsapp' }, national: string, expiry: string,
   details: { tyreSize: string | null; tyreCount: number | null },
 ): Promise<string | null> {
   const adminId = await filingAdmin();
@@ -115,10 +116,38 @@ async function createLinkBooking(
     ) VALUES (
       ${adminId}::uuid, ${input.name ?? NO_NAME}, ${national}, 'link', ${token}, ${expiry}::timestamptz,
       'fit', ${details.tyreSize}, ${details.tyreCount ?? 1}, '0.00', ${JSON.stringify(breakdown)}::jsonb, '0.00', 'pending_location',
-      ${`Phone call. ${input.notes}`}
+      ${`${input.channel === 'whatsapp' ? 'WhatsApp.' : 'Phone call.'} ${input.notes}`}
     )
   `);
   return token;
+}
+
+/**
+ * The same link for a WhatsApp chat (the AI receptionist sends it there, so no
+ * text message): any number WhatsApp has, UK or not. The booking keeps a UK
+ * mobile in its usual 07 form and any other number as +country.
+ */
+export async function prepareWhatsAppLink(input: {
+  contact: string; name: string | null; notes: string; tyreSize?: string | null; tyreCount?: number | null;
+}): Promise<{ ok: true; message: string; reused: boolean } | { ok: false; error: string }> {
+  const contact = input.contact.replace(/\D/g, '');
+  if (contact.length < 8 || contact.length > 15) return { ok: false, error: 'Not a phone number' };
+  const national = /^447\d{9}$/.test(contact) ? `0${contact.slice(2)}` : `+${contact}`;
+  const expiry = new Date(Date.now() + LINK_HOURS * 60 * 60 * 1000).toISOString();
+  const details = bookingDetails({ ...input, callId: '', phone: contact });
+  const open = await reuseOpenLink(national, contact, input.name, expiry, details);
+  const token = open?.token ?? await createLinkBooking({ name: input.name, notes: input.notes, channel: 'whatsapp' }, national, expiry, details);
+  if (!token) return { ok: false, error: 'No admin to file the booking under' };
+  return {
+    ok: true,
+    reused: Boolean(open),
+    message: buildLocationSmsMessage({
+      customerName: open?.name ?? input.name ?? NO_NAME,
+      locationLink: `${getOutboundUrl()}/locate/${token}`,
+      serviceType: 'fit',
+      expiryHours: LINK_HOURS,
+    }),
+  };
 }
 
 export async function textLocationLink(input: AssistantLinkInput): Promise<AssistantLinkResult> {

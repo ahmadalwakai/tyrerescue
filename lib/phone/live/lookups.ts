@@ -184,63 +184,71 @@ function asDate(value: unknown): Date | null {
 }
 
 /** The lookups for one call: its bookings are those made from the caller's number. */
+/** Whether a size is on the shelf: a few plain sentences, never a price. */
+export async function stockLookup(size: string): Promise<string> {
+  const parts = tyreSizeParts(size);
+  if (!parts) return "Couldn't read that size. Ask for the three numbers on the side of the tyre, like two oh five, fifty-five, sixteen.";
+  const found = await rows(sql`
+    SELECT p.stock_new, p.season, c.tier
+    FROM tyre_products p
+    LEFT JOIN tyre_catalogue c ON c.id = p.catalogue_id
+    WHERE p.width = ${parts.width} AND p.aspect = ${parts.aspect} AND p.rim = ${parts.rim} AND p.available_new = true
+      AND p.price_new IS NOT NULL
+  `);
+  return stockAnswer(parts, found.map((row) => ({
+    stockNew: row.stock_new === null ? null : Number(row.stock_new),
+    season: (row.season as string | null) ?? null,
+    tier: (row.tier as string | null) ?? null,
+  })));
+}
+
+/** Bookings and open links made from one number (its last 10 digits, callerPhoneKey). */
+export async function bookingsLookup(key: string): Promise<{ text: string; enRoute: boolean }> {
+  const [bookings, links] = await Promise.all([
+    rows(sql`
+      SELECT ref_number, status, created_at, scheduled_at, quantity, tyre_size_display
+      FROM bookings
+      WHERE right(regexp_replace(customer_phone, '[^0-9]', '', 'g'), 10) = ${key}
+        AND created_at > now() - interval '60 days'
+      ORDER BY created_at DESC
+      LIMIT 3
+    `),
+    rows(sql`
+      SELECT status, created_at
+      FROM quick_bookings
+      WHERE right(regexp_replace(customer_phone, '[^0-9]', '', 'g'), 10) = ${key}
+        AND booking_id IS NULL
+        AND status IN ('pending_location', 'location_received', 'quoted')
+        AND created_at > now() - interval '3 days'
+      ORDER BY created_at DESC
+      LIMIT 2
+    `),
+  ]);
+  return bookingsAnswer(
+    bookings.map((row) => ({
+      ref: String(row.ref_number),
+      status: String(row.status),
+      createdAt: asDate(row.created_at) ?? new Date(),
+      scheduledAt: asDate(row.scheduled_at),
+      quantity: row.quantity === null ? null : Number(row.quantity),
+      tyreSize: (row.tyre_size_display as string | null) ?? null,
+    })),
+    links.map((row) => ({ status: String(row.status), createdAt: asDate(row.created_at) ?? new Date() })),
+    new Date(),
+  );
+}
+
 export function liveLookups(callId: string): LiveLookups {
   return {
     area: async (place) => areaAnswer(place),
-    stock: async (size) => {
-      const parts = tyreSizeParts(size);
-      if (!parts) return "Couldn't read that size. Ask for the three numbers on the side of the tyre, like two oh five, fifty-five, sixteen.";
-      const found = await rows(sql`
-        SELECT p.stock_new, p.season, c.tier
-        FROM tyre_products p
-        LEFT JOIN tyre_catalogue c ON c.id = p.catalogue_id
-        WHERE p.width = ${parts.width} AND p.aspect = ${parts.aspect} AND p.rim = ${parts.rim} AND p.available_new = true
-          AND p.price_new IS NOT NULL
-      `);
-      return stockAnswer(parts, found.map((row) => ({
-        stockNew: row.stock_new === null ? null : Number(row.stock_new),
-        season: (row.season as string | null) ?? null,
-        tier: (row.tier as string | null) ?? null,
-      })));
-    },
+    stock: stockLookup,
     bookings: async () => {
       const call = await store.findCall(callId);
       const key = callerPhoneKey(call?.from);
       if (!key) {
         return { text: "The caller's number is withheld, so their bookings can't be looked up on the call. The team can check.", enRoute: false };
       }
-      const [bookings, links] = await Promise.all([
-        rows(sql`
-          SELECT ref_number, status, created_at, scheduled_at, quantity, tyre_size_display
-          FROM bookings
-          WHERE right(regexp_replace(customer_phone, '[^0-9]', '', 'g'), 10) = ${key}
-            AND created_at > now() - interval '60 days'
-          ORDER BY created_at DESC
-          LIMIT 3
-        `),
-        rows(sql`
-          SELECT status, created_at
-          FROM quick_bookings
-          WHERE right(regexp_replace(customer_phone, '[^0-9]', '', 'g'), 10) = ${key}
-            AND booking_id IS NULL
-            AND status IN ('pending_location', 'location_received', 'quoted')
-            AND created_at > now() - interval '3 days'
-          ORDER BY created_at DESC
-          LIMIT 2
-        `),
-      ]);
-      return bookingsAnswer(
-        bookings.map((row) => ({
-          ref: String(row.ref_number),
-          status: String(row.status),
-          createdAt: asDate(row.created_at) ?? new Date(),
-          scheduledAt: asDate(row.scheduled_at),
-          quantity: row.quantity === null ? null : Number(row.quantity),
-          tyreSize: (row.tyre_size_display as string | null) ?? null,
-        })),
-        links.map((row) => ({ status: String(row.status), createdAt: asDate(row.created_at) ?? new Date() })),
-        new Date(),
-      );
+      return bookingsLookup(key);
     },
   };
 }
