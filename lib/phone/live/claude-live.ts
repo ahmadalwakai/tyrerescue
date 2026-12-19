@@ -65,6 +65,8 @@ const NotesSchema = z.object({
   // Asked for every time; a reply without them (an older shape) is still read.
   hold: z.boolean().optional(),
   put_through: z.boolean().optional(),
+  tyre_count: z.number().int().nullable().optional(),
+  when: z.string().nullable().optional(),
 });
 
 const nullableText = (description: string) => ({ type: ['string', 'null'], description });
@@ -81,11 +83,13 @@ export const CALL_NOTES_TOOL = {
       name: nullableText("The caller's name, or null."),
       problem: nullableText('A short summary of what happened, for the team, or null.'),
       tyre_size: nullableText('The tyre size if they gave it, or null.'),
+      tyre_count: { type: ['integer', 'null'], description: 'How many tyres they need (1 to 6), or null.' },
       location: nullableText('Roughly where they are, or null.'),
+      when: nullableText('When they want it: "now", a day and time, or "at the garage", or null.'),
       hold: { type: 'boolean', description: 'True while the caller has gone to check or fetch something (like the tyre size) and you are waiting for them.' },
       put_through: { type: 'boolean', description: `True once the caller has asked to speak to a person and you have told them you are trying ${TEAM_CONTACT_NAME} for them now.` },
     },
-    required: ['send_link', 'end_call', 'call_back', 'name', 'problem', 'tyre_size', 'location', 'hold', 'put_through'],
+    required: ['send_link', 'end_call', 'call_back', 'name', 'problem', 'tyre_size', 'tyre_count', 'location', 'when', 'hold', 'put_through'],
     additionalProperties: false,
   },
   strict: true,
@@ -176,7 +180,9 @@ export function notesSoFar(known: LiveNotes | null): string {
     name: known.name,
     problem: known.problem,
     tyre_size: known.tyreSize,
+    tyre_count: known.tyreCount ?? null,
     location: known.location,
+    when: known.when ?? null,
   })}`;
   return `${notes}${teamCallNews(known.teamCall)}`;
 }
@@ -256,6 +262,8 @@ export function notesFromContent(content: ReadonlyArray<{ type: string; name?: s
     location: notes.location,
     hold: notes.hold ?? false,
     putThrough: notes.put_through ?? false,
+    tyreCount: notes.tyre_count ?? null,
+    when: notes.when ?? null,
   };
 }
 

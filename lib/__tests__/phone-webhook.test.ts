@@ -66,7 +66,7 @@ beforeAll(async () => {
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(), admin_id uuid NOT NULL REFERENCES users (id),
       customer_name varchar(255) NOT NULL, customer_phone varchar(20) NOT NULL, location_method text,
       location_link_token varchar(64) UNIQUE, location_link_expiry timestamptz, location_link_used boolean DEFAULT FALSE,
-      service_type text NOT NULL, tyre_count integer DEFAULT 1, surcharge_percent numeric(5, 2) DEFAULT '0.00',
+      service_type text NOT NULL, tyre_size varchar(20), tyre_count integer DEFAULT 1, surcharge_percent numeric(5, 2) DEFAULT '0.00',
       price_breakdown jsonb, admin_adjustment_amount numeric(10, 2) DEFAULT '0.00',
       status text NOT NULL DEFAULT 'pending_location', notes text, created_at timestamptz DEFAULT NOW(),
       updated_at timestamptz DEFAULT NOW()

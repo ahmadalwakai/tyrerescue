@@ -12,7 +12,7 @@ import {
 } from './ncco';
 import { textLocationLink } from './assistant-link';
 import { liveParts } from './live/socket';
-import { claudeReceptionist } from './receptionist-claude';
+import { claudeBriefAnswerer, claudeReceptionist } from './receptionist-claude';
 import { vonageVoiceApi } from './vonage-api';
 import { apnsVoipPusher } from './voip-push';
 
@@ -30,6 +30,7 @@ export function productionDeps(config: PhoneConfig): FlowDeps {
     voip: apnsVoipPusher(config.appBundleId),
     assistantLink: textLocationLink,
     receptionist: claudeReceptionist(),
+    briefAnswer: claudeBriefAnswerer(),
     live: liveParts() !== null,
     defer: (task) => after(() => task().catch((error: unknown) => {
       console.error('[phone] background step failed', error instanceof Error ? error.message : 'unknown error');

@@ -13,14 +13,17 @@ import {
   DEPARTMENT_LABELS, MENU_WAIT_SECONDS, agentJoinNcco, alreadyTakenNcco, callIdFromConversationName, callOverNcco, callerWaitNcco, dialOutNcco,
   menuDepartment, menuNcco, mobileWhisperNcco, rejectedDialNcco, voicemailNcco, type Department, type Ncco,
   TEAM_RING_SECONDS, teamBriefNcco, teamBriefText, teamCallerJoinNcco, teamJoinNcco, teamLaterNcco, teamTooLateNcco,
+  BRIEF_MAX_TURNS, BRIEF_RING_SECONDS, spokenAnyNumber, teamBookingBriefGoodbyeNcco, teamBookingBriefNcco, teamBookingBriefText,
+  type BriefOutcome,
 } from './ncco';
 import {
   MAX_CALLER_WORDS, NO_PRICE_OR_TIME, NO_TEXT_GOODBYE, PLAIN_GOODBYE, RECEPTIONIST_AGAIN, RECEPTIONIST_FALLBACK_GOODBYE, RECEPTIONIST_LINK_SENTENCE, RECEPTIONIST_MAX_CALLER_TURNS,
-  callerTurnCount, cleanName, closingWords, hungUpSummary, isReceptionistTranscript, knownSoFar, lastReceptionistWords, oneLine,
+  bookingFromSummary, callerTurnCount, cleanName, closingWords, hungUpSummary, isReceptionistTranscript, keptSummary, knownSoFar, lastReceptionistWords, oneLine,
   parseTranscript, receptionistSummary, renderTranscript, replyToCallerTurn, soFarNotes, soundsLikePriceOrTime,
   type KnownSoFar, type ReceptionistBrain, type ReceptionistReply, type ReceptionistTurn,
 } from './receptionist';
 import type { LiveRecord, LiveTeam } from './live/session';
+import type { BriefAnswerer } from './receptionist-claude';
 import * as store from './store';
 import { isGoneLeg, isRejected, type VoiceApi } from './vonage-api';
 import type { VoipPusher } from './voip-push';
@@ -50,6 +53,8 @@ export interface FlowDeps {
    * the caller talks with it over a WebSocket instead of turn by turn.
    */
   live?: boolean;
+  /** Answers the team member's questions on the brief after a call (Claude); missing: he hears the brief only. */
+  briefAnswer?: BriefAnswerer;
 }
 
 function wait(deps: FlowDeps, ms: number): Promise<void> {
@@ -393,6 +398,8 @@ export async function handleLegAnswer(deps: FlowDeps, query: Query): Promise<Ncc
   const slot = query.slot ?? '';
   // The team member the live receptionist rang for a caller picked up: who it is, as it stands now.
   if (query.mode === 'team' && slot.startsWith(store.TEAM_SLOT_PREFIX)) return teamBrief(deps, callId, slot);
+  // The team member rung after the call with what the receptionist did.
+  if (query.mode === 'brief' && isBriefOutcome(slot)) return bookingBrief(deps, callId, slot, 1);
   if (slot !== 'panel') return alreadyTakenNcco();
   return takeCall(deps, callId, slot, 'Office (panel)');
 }
@@ -421,6 +428,8 @@ export async function handleInput(deps: FlowDeps, query: Query, body: Body): Pro
   }
   // The team member the live receptionist rang for the caller, after hearing who wants them.
   if (query.mode === 'team') return teamInput(deps, callId, query.slot ?? '', body);
+  // The team member on the brief after a call: 1 hears it again, or a question about the call.
+  if (query.mode === 'brief') return briefInput(deps, callId, query.slot ?? '', Number(query.turn), body);
   const staffId = query.staff ?? '';
   const member = deps.config.staff.find((item) => item.id === staffId);
   const dtmf = (body.dtmf && typeof body.dtmf === 'object' ? body.dtmf : {}) as Body;
@@ -446,6 +455,8 @@ export async function handleEvent(deps: FlowDeps, query: Query, body: Body): Pro
     await recordingFromEvent(deps, body, recordingUrl);
     return;
   }
+  // The brief rung to the team after a call: it is no call of a customer's, and nothing is kept of it.
+  if (query.kind === 'brief') return;
   const status = str(body.status);
   if (!status) return;
   const uuid = str(body.uuid);
@@ -688,10 +699,12 @@ async function sendAssistantLink(
   const ai = isReceptionistTranscript(finished.notes);
   const notes = ai ? `AI receptionist: ${summary ?? hungUpSummary(finished.notes)}` : finished.notes;
   const phone = normaliseUkNumber(finished.from);
+  // The size and how many the receptionist heard go on the booking.
+  const booking = ai ? bookingFromSummary(summary ?? knownSoFar(finished.notes)?.summary) : { tyreSize: null, tyreCount: null };
   let texted = false;
   if (phone && deps.assistantLink) {
     try {
-      texted = (await deps.assistantLink({ callId, phone, name, notes })).ok;
+      texted = (await deps.assistantLink({ callId, phone, name, notes, ...booking })).ok;
     } catch (error) {
       logFailure('texting the location link', error);
     }
@@ -703,6 +716,8 @@ async function sendAssistantLink(
     body: `${notes.replace(/^(Virtual assistant|AI receptionist): /, '')} ${texted ? 'Location link texted.' : 'Text not sent: call them back.'}`,
     data: { callId },
   });
+  // A booking made: the team is rung and told what was done.
+  if (ai && texted) await ringBrief(deps, callId, finished.from, 'texted');
 }
 
 // ---------------------------------------------------------------------------
@@ -1136,13 +1151,91 @@ async function finishReceptionist(
 function receptionistOutcome(deps: FlowDeps, callId: string, finished: store.AssistantFinish, closing: Closing): () => Promise<void> {
   if (closing.sendLink) return () => sendAssistantLink(deps, callId, finished, closing.name, closing.summary);
   return async () => {
+    const abroad = isFromAbroad(finished.from);
     await deps.push({
       kind: 'phone_voicemail',
       title: `AI receptionist: ${callerLabel(finished.from)}`,
-      body: `${closing.summary} ${isFromAbroad(finished.from) ? 'Number from abroad, no text: call them back.' : 'No link sent.'}`,
+      body: `${closing.summary} ${abroad ? 'Number from abroad, no text: call them back.' : 'No link sent.'}`,
       data: { callId },
     });
+    // A caller from abroad no text reaches, waiting to be rung back.
+    if (abroad && /Wants a call back\./.test(closing.summary)) {
+      await ringBrief(deps, callId, finished.from, 'abroad');
+    }
   };
+}
+
+// ---------------------------------------------------------------------------
+// After the receptionist's call, the team member is rung with what it did:
+// the booking it texted the caller, or a caller from abroad to ring back. He
+// can ask about the call, and Claude answers from the call as it was kept.
+
+function isBriefOutcome(value: string): value is BriefOutcome {
+  return value === 'texted' || value === 'abroad';
+}
+
+async function ringBrief(deps: FlowDeps, callId: string, from: string | null, outcome: BriefOutcome): Promise<void> {
+  const person = deps.config.team;
+  if (!person) return;
+  // His own phone made the call: nothing to tell him.
+  if (normaliseUkNumber(from) === person.number) return;
+  // He took the call himself (pressed 1 when the receptionist rang him for the caller): he knows.
+  const call = await store.findCall(callId);
+  if (call?.answeredSlot?.startsWith(store.TEAM_SLOT_PREFIX)) return;
+  try {
+    await deps.api.createCall({
+      to: [{ type: 'phone', number: person.number }],
+      from: { type: 'phone', number: deps.config.number },
+      answer_url: [webhookUrl(deps.config, 'leg-answer', { call: callId, mode: 'brief', slot: outcome })],
+      event_url: [webhookUrl(deps.config, 'event', { call: callId, kind: 'brief' })],
+      ringing_timer: BRIEF_RING_SECONDS,
+      length_timer: BRIEF_LENGTH_SECONDS,
+    });
+  } catch (error) {
+    logFailure('ringing the team with the brief', error);
+  }
+}
+
+/** The longest a brief can last: a few questions. */
+const BRIEF_LENGTH_SECONDS = 600;
+
+async function briefCall(callId: string): Promise<{ call: store.CallRef; transcript: string } | null> {
+  const call = await store.findCall(callId);
+  const state = await store.receptionistState(callId);
+  if (!call || !state?.transcript || !isReceptionistTranscript(state.transcript)) return null;
+  return { call, transcript: state.transcript };
+}
+
+/** What he hears first (and on 1). */
+async function bookingBrief(deps: FlowDeps, callId: string, outcome: BriefOutcome, turn: number): Promise<Ncco> {
+  const person = deps.config.team;
+  const kept = await briefCall(callId);
+  if (!person || !kept) return teamBookingBriefGoodbyeNcco();
+  const text = teamBookingBriefText({
+    name: person.name, from: kept.call.from, department: kept.call.department, summary: keptSummary(kept.transcript), outcome,
+  });
+  return teamBookingBriefNcco(deps.config, callId, outcome, turn, text);
+}
+
+const BRIEF_NO_ANSWER = "Sorry, I can't look that up right now. Everything from the call is in Assisted Chat.";
+
+/** He pressed 1, asked something, or said nothing: the brief again, an answer, or goodbye. */
+async function briefInput(deps: FlowDeps, callId: string, outcome: string, turn: number, body: Body): Promise<Ncco> {
+  if (!isBriefOutcome(outcome) || !Number.isInteger(turn) || turn < 1 || turn >= BRIEF_MAX_TURNS) return teamBookingBriefGoodbyeNcco();
+  const dtmf = (body.dtmf && typeof body.dtmf === 'object' ? body.dtmf : {}) as Body;
+  if (str(dtmf.digits) === '1') return bookingBrief(deps, callId, outcome, turn + 1);
+  const question = heardSpeech(body);
+  const kept = question ? await briefCall(callId) : null;
+  if (!question || !kept) return teamBookingBriefGoodbyeNcco();
+  let answer = BRIEF_NO_ANSWER;
+  if (deps.briefAnswer) {
+    try {
+      answer = oneLine(await deps.briefAnswer({ transcript: kept.transcript, callerNumber: spokenAnyNumber(kept.call.from) }, question)) || BRIEF_NO_ANSWER;
+    } catch (error) {
+      logFailure('answering on the brief', error);
+    }
+  }
+  return teamBookingBriefNcco(deps.config, callId, outcome, turn + 1, `${answer} Anything else? Or press 1 to hear the brief again.`);
 }
 
 /** Ends the customer's leg when nobody of ours is left on an answered call. */

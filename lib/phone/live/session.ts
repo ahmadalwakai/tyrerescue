@@ -32,6 +32,10 @@ export interface LiveNotes {
   problem: string | null;
   tyreSize: string | null;
   location: string | null;
+  /** How many tyres (1 to 6), for their booking. */
+  tyreCount?: number | null;
+  /** When they want it: now, a day and time, or at the garage. */
+  when?: string | null;
   /** The caller has gone to check or fetch something (the tyre size): silence is waited out longer. */
   hold?: boolean;
   /** The caller asked for a person, and was told the team is being rung for them. */

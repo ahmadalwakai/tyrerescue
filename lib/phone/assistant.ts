@@ -99,6 +99,9 @@ export interface AssistantLinkInput {
   name: string | null;
   /** What the assistant kept of the call, for the booking's notes. */
   notes: string;
+  /** The tyre size the caller gave (the link then asks them only to check it), and how many tyres. */
+  tyreSize?: string | null;
+  tyreCount?: number | null;
 }
 
 export interface AssistantLinkResult {

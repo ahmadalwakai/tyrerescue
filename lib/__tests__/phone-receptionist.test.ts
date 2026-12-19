@@ -21,16 +21,16 @@ vi.mock('@/lib/voodoo-sms', () => ({
 import type { AssistantLinkInput } from '@/lib/phone/assistant';
 import { textLocationLink } from '@/lib/phone/assistant-link';
 import { handleAnswer, handleEvent, handleInput, handleLegAnswer, handleLiveEvent, liveRecord, liveTeam, ringTeam, sweepStuckCalls, type FlowDeps } from '@/lib/phone/flow';
-import { LIVE_CALL_LIMIT_SECONDS, TEAM_RING_SECONDS, teamBriefText, type Ncco } from '@/lib/phone/ncco';
+import { BRIEF_MAX_TURNS, LIVE_CALL_LIMIT_SECONDS, TEAM_RING_SECONDS, spokenAnyNumber, teamBriefText, type Ncco } from '@/lib/phone/ncco';
 import {
   MAX_CALLER_WORDS, NO_PRICE_OR_TIME, NO_TEXT_GOODBYE, PLAIN_GOODBYE, RECEPTIONIST_FALLBACK_GOODBYE, RECEPTIONIST_HEADER,
   RECEPTIONIST_LINK_SENTENCE, RECEPTIONIST_MAX_CALLER_TURNS, RECEPTIONIST_SYSTEM_PROMPT, callerTurnCount, cleanName,
-  closingWords, conversationForClaude, hungUpSummary, knownSoFar, lastReceptionistWords, parseTranscript,
+  bookingFromSummary, closingWords, conversationForClaude, hungUpSummary, knownSoFar, lastReceptionistWords, parseTranscript,
   receptionistSummary, renderTranscript, replyToCallerTurn, soFarNotes, soundsLikePriceOrTime, transcriptLine,
   RECEPTIONIST_GREETING, RECEPTIONIST_AGAIN,
   type ReceptionistBrain, type ReceptionistReply, type ReceptionistTurn,
 } from '@/lib/phone/receptionist';
-import { claudeReceptionist } from '@/lib/phone/receptionist-claude';
+import { BRIEF_SYSTEM_PROMPT, claudeBriefAnswerer, claudeReceptionist } from '@/lib/phone/receptionist-claude';
 import { claimTeamCall, finishReceptionistTranscript, teamCallState, writeReceptionistTranscript } from '@/lib/phone/store';
 import { VonageApiError, type CreateCallBody, type VoiceApi } from '@/lib/phone/vonage-api';
 
@@ -186,6 +186,7 @@ beforeAll(async () => {
       location_link_expiry timestamptz,
       location_link_used boolean DEFAULT FALSE,
       service_type text NOT NULL,
+      tyre_size varchar(20),
       tyre_count integer DEFAULT 1,
       surcharge_percent numeric(5, 2) DEFAULT '0.00',
       price_breakdown jsonb,
@@ -365,6 +366,40 @@ describe('switching Claude on', () => {
     }
   });
 
+  it('answers his questions on the brief from the call as kept, in spoken words', async () => {
+    expect(claudeBriefAnswerer({})).toBeUndefined();
+    expect(claudeBriefAnswerer({ ANTHROPIC_API_KEY: 'test-key', PHONE_AI: 'off' })).toBeUndefined();
+    const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+    const message = (content: unknown[], stop = 'end_turn') => ({
+      id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-opus-5-5', stop_reason: stop, stop_sequence: null,
+      usage: { input_tokens: 10, output_tokens: 5 }, content,
+    });
+    const quiet = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    try {
+      const sent: Record<string, unknown>[] = [];
+      const responses = [
+        json(message([{ type: 'thinking', thinking: '', signature: 'x' }, { type: 'text', text: 'The front left one.' }])),
+        json(message([{ type: 'text', text: '' }], 'refusal')),
+        json(message([{ type: 'thinking', thinking: '', signature: 'x' }])),
+      ];
+      const answer = claudeBriefAnswerer({ ANTHROPIC_API_KEY: 'test-key' }, {
+        fetch: (async (_url: unknown, init?: RequestInit) => { sent.push(JSON.parse(String(init?.body))); return responses.shift()!; }) as typeof fetch,
+      })!;
+      const call = { transcript: 'AI receptionist\nCaller: flat tyre, front left', callerNumber: '0 7 9 1 1, 1 2 3 4 5 6' };
+      expect(await answer(call, 'which tyre')).toBe('The front left one.');
+      expect(sent[0]).toMatchObject({
+        model: 'claude-opus-5-5', fallbacks: 'default', output_config: { effort: 'low' }, system: BRIEF_SYSTEM_PROMPT,
+        messages: [{ role: 'user', content: expect.stringContaining('Caller: flat tyre, front left') }],
+      });
+      expect(String((sent[0].messages as { content: string }[])[0].content)).toMatch(/The caller's number: 0 7 9 1 1, 1 2 3 4 5 6\n\nAbdullah asks: which tyre$/);
+      expect(BRIEF_SYSTEM_PROMPT).toContain('Answer from the call as it was kept');
+      await expect(answer(call, 'which tyre')).rejects.toThrow(/refusal/);
+      await expect(answer(call, 'which tyre')).rejects.toThrow(/no usable answer/);
+    } finally {
+      quiet.mockRestore();
+    }
+  });
+
   it('signs the turn number, so it cannot be changed', () => {
     const config = phoneConfig();
     const url = webhookUrl(config, 'input', { call: 'abc', mode: 'ai-turn', turn: '2' });
@@ -409,6 +444,7 @@ describe('a call with the AI receptionist', () => {
     expect(h.links).toEqual([{
       callId: expect.any(String), phone: MOBILE, name: 'Sam',
       notes: 'AI receptionist: Name: Sam. Problem: Flat tyre on the M8. Location: M8 near junction 15.',
+      tyreSize: null, tyreCount: null,
     }]);
     expect(h.pushes.at(-1)).toMatchObject({
       kind: 'phone_voicemail', title: 'AI receptionist: 07911 123456',
@@ -758,6 +794,44 @@ describe('a call with the AI receptionist', () => {
     const start = await startByKey(h);
     expect(spoken(start)).toContain('virtual assistant');
     expect(inputQuery(start)).toMatchObject({ mode: 'assistant-problem' });
+  });
+
+  it('keeps how many tyres and when in the summary, and reads the size and count back for the booking', () => {
+    const summary = receptionistSummary({
+      name: 'Sam', problem: 'Flat tyre, front left', tyreSize: '205/55 R16', tyreCount: 2, location: 'G31 1PD', when: 'now', callBack: false,
+    });
+    expect(summary).toBe('Name: Sam. Problem: Flat tyre, front left. Tyre size: 205/55 R16. Tyres: 2. Location: G31 1PD. When: now.');
+    expect(bookingFromSummary(summary)).toEqual({ tyreSize: '205/55 R16', tyreCount: 2 });
+    expect(bookingFromSummary(`Hung up mid-call. ${summary}`)).toEqual({ tyreSize: '205/55 R16', tyreCount: 2 });
+    // Not a count it can book: left for the link.
+    expect(receptionistSummary({ name: null, problem: null, tyreSize: null, location: null, callBack: false, tyreCount: 9 })).toBe('No details given.');
+    expect(receptionistSummary({ name: null, problem: null, tyreSize: null, location: null, callBack: false, tyreCount: 1.5 })).toBe('No details given.');
+    expect(bookingFromSummary('Name: Sam. Problem: Puncture.')).toEqual({ tyreSize: null, tyreCount: null });
+    expect(bookingFromSummary(null)).toEqual({ tyreSize: null, tyreCount: null });
+    // Only our own field: a problem that mentions a size is not one.
+    expect(bookingFromSummary('Problem: says Tyre size: 1/2/3 on the wall.')).toEqual({ tyreSize: null, tyreCount: null });
+  });
+
+  it('puts the size and how many on the booking, so the link only asks the caller to check them', async () => {
+    const ADMIN = 'aaaaaaaa-0000-4000-8000-000000000001';
+    await pg.query(`INSERT INTO users (id, name, role) VALUES ($1, 'A', 'admin')`, [ADMIN]);
+    const finish = reply({
+      say: 'Thanks Sam, goodbye.', action: 'finish', sendLink: true, name: 'Sam', problem: 'Flat tyre', tyreSize: '205/55 R16', tyreCount: 2,
+    });
+    const h = harness([finish, { ...finish, tyreSize: 'two oh five', tyreCount: 3 }], { realLink: true });
+    const first = await startByKey(h);
+    await handleInput(h.deps, inputQuery(first)!, said('flat tyre'));
+    await h.flush();
+    const { rows } = await pg.query<Record<string, unknown>>('SELECT tyre_size, tyre_count, notes FROM quick_bookings');
+    expect(rows).toEqual([expect.objectContaining({ tyre_size: '205/55/R16', tyre_count: 2 })]);
+    expect(String(rows[0].notes)).toContain('Tyre size: 205/55 R16. Tyres: 2.');
+
+    // The same caller again: the open link is sent again, and a size it can't read leaves the first one.
+    const second = await startByKey(h, MOBILE, 'caller-2');
+    await handleInput(h.deps, inputQuery(second)!, said('flat tyre again'));
+    await h.flush();
+    const again = await pg.query<Record<string, unknown>>('SELECT tyre_size, tyre_count FROM quick_bookings');
+    expect(again.rows).toEqual([{ tyre_size: '205/55/R16', tyre_count: 3 }]);
   });
 
   it('files the booking like the assistant does, and sends the same open link again on a second call', async () => {
@@ -1349,6 +1423,8 @@ describe('the live receptionist ringing Abdullah for a caller who wants a person
     await h.flush();
     expect(h.links).toHaveLength(0);
     expect(h.pushes.at(-1)!.body).toContain('Number from abroad, no text: call them back.');
+    // He took it himself: no brief rung to him after.
+    expect(h.created.filter((body) => query(body.answer_url?.[0] ?? 'https://x.test/').mode === 'brief')).toEqual([]);
   });
 
   it('from abroad, the caller hangs up as they are put through: kept for a call back, no text', async () => {
@@ -1377,6 +1453,7 @@ describe('the live receptionist ringing Abdullah for a caller who wants a person
     const row = await callRow();
     expect(String(row.voicemail_transcript)).toContain('Wants a call back. Hung up as they were put through to Abdullah.');
     expect(h.links).toHaveLength(1);
+    expect(h.created.filter((body) => query(body.answer_url?.[0] ?? 'https://x.test/').mode === 'brief')).toEqual([]);
   });
 
   it('the receptionist going on without him ends the call to him', async () => {
@@ -1452,5 +1529,154 @@ describe('the live receptionist ringing Abdullah for a caller who wants a person
     await sweepStuckCalls(h.deps);
     await h.flush();
     expect(h.links).toEqual([]);
+  });
+});
+
+describe('the brief rung to Abdullah after the call', () => {
+  const booked = () => reply({
+    say: 'Thanks Sam, a text with a link is on its way. Goodbye.', action: 'finish', sendLink: true,
+    name: 'Sam', problem: 'Flat tyre', tyreSize: '205/55 R16', location: 'G31 1PD',
+  });
+  const briefLegs = (h: Harness) => h.created.filter((body) => query(body.answer_url?.[0] ?? 'https://x.test/').mode === 'brief');
+
+  async function bookedCall(h: Harness, from = MOBILE) {
+    const start = await startByKey(h, from);
+    await handleInput(h.deps, inputQuery(start)!, said('I have a flat tyre'));
+    await h.flush();
+  }
+
+  it('rings him once a booking was texted: he hears what was done, asks, and hears it again', async () => {
+    const h = harness([booked()], { team: true });
+    await bookedCall(h);
+    const [leg] = briefLegs(h);
+    expect(briefLegs(h)).toHaveLength(1);
+    expect(leg.to).toEqual([{ type: 'phone', number: ABDULLAH }]);
+    expect(leg.from).toEqual({ type: 'phone', number: '441312877618' });
+    const answerQuery = query(leg.answer_url![0]);
+    expect(answerQuery).toMatchObject({ mode: 'brief', slot: 'texted' });
+    expect(isOurWebhookQuery(h.deps.config, 'leg-answer', answerQuery)).toBe(true);
+    expect(query(leg.event_url[0])).toMatchObject({ kind: 'brief' });
+
+    const heard = await handleLegAnswer(h.deps, answerQuery);
+    expect(spoken(heard)).toBe(
+      "Hi Abdullah, it's the Tyre Rescue AI receptionist with a new booking. 0 7 9 1 1, 1 2 3 4 5 6 called for an emergency callout. "
+      + 'Name: Sam. Problem: Flat tyre. Tyre size: 205/55 R16. Location: G31 1PD. '
+      + 'I texted them the booking link: they share exactly where they are and check the tyre size on it, '
+      + 'and then their price comes to you in Assisted Chat to confirm. Ask me anything about the call, or press 1 to hear this again.',
+    );
+    expect(inputQuery(heard)).toMatchObject({ mode: 'brief', slot: 'texted', turn: '1' });
+
+    // He asks: Claude answers from the call as it was kept.
+    const asked: { transcript: string; callerNumber: string; question: string }[] = [];
+    h.deps.briefAnswer = async (call, question) => {
+      asked.push({ ...call, question });
+      return 'They said it is the "front left" tyre.';
+    };
+    const answer = await handleInput(h.deps, inputQuery(heard)!, said('which tyre was it'));
+    expect(spoken(answer)).toBe("They said it is the 'front left' tyre. Anything else? Or press 1 to hear the brief again.");
+    expect(asked).toEqual([{ transcript: expect.stringContaining('Caller: I have a flat tyre'), callerNumber: '0 7 9 1 1, 1 2 3 4 5 6', question: 'which tyre was it' }]);
+    expect(inputQuery(answer)).toMatchObject({ mode: 'brief', slot: 'texted', turn: '2' });
+
+    // 1: the brief again; nothing said: goodbye.
+    const again = await handleInput(h.deps, inputQuery(answer)!, pressed('1'));
+    expect(spoken(again)).toBe(spoken(heard));
+    expect(inputQuery(again)).toMatchObject({ turn: '3' });
+    const bye = await handleInput(h.deps, inputQuery(again)!, said(null));
+    expect(spoken(bye)).toBe('Okay. Everything from the call is in Assisted Chat. Bye for now.');
+    expect(inputQuery(bye)).toBeNull();
+  });
+
+  it('says it cannot look it up when Claude fails or is off, and stops after a few questions', async () => {
+    const h = harness([booked()], { team: true });
+    await bookedCall(h);
+    const heard = await handleLegAnswer(h.deps, query(briefLegs(h)[0].answer_url![0]));
+    const noClaude = await handleInput(h.deps, inputQuery(heard)!, said('what was their name'));
+    expect(spoken(noClaude)).toBe("Sorry, I can't look that up right now. Everything from the call is in Assisted Chat. Anything else? Or press 1 to hear the brief again.");
+    h.deps.briefAnswer = async () => { throw new Error('overloaded'); };
+    const failed = await handleInput(h.deps, inputQuery(noClaude)!, said('what was their name'));
+    expect(spoken(failed)).toBe(spoken(noClaude));
+    h.deps.briefAnswer = async () => '   ';
+    expect(spoken(await handleInput(h.deps, inputQuery(failed)!, said('and the size')))).toBe(spoken(noClaude));
+    // Another key: goodbye. The last turn: goodbye, whatever he says.
+    expect(inputQuery(await handleInput(h.deps, inputQuery(heard)!, pressed('5')))).toBeNull();
+    const last = { ...inputQuery(heard)!, turn: String(BRIEF_MAX_TURNS) };
+    expect(inputQuery(await handleInput(h.deps, last, pressed('1')))).toBeNull();
+    expect(inputQuery(await handleInput(h.deps, { ...inputQuery(heard)!, turn: 'x' }, pressed('1')))).toBeNull();
+    expect(inputQuery(await handleInput(h.deps, { ...inputQuery(heard)!, slot: 'other' }, pressed('1')))).toBeNull();
+    // A call that is not the receptionist's: nothing to tell.
+    expect(inputQuery(await handleLegAnswer(h.deps, { call: '00000000-0000-4000-8000-000000000000', mode: 'brief', slot: 'texted' }))).toBeNull();
+  });
+
+  it('keeps nothing of its own events', async () => {
+    const h = harness([booked()], { team: true });
+    await bookedCall(h);
+    const calls = (await pg.query('SELECT id FROM phone_calls')).rows.length;
+    const pushes = h.pushes.length;
+    for (const status of ['started', 'ringing', 'answered', 'completed', 'unanswered']) {
+      await handleEvent(h.deps, query(briefLegs(h)[0].event_url[0]), {
+        uuid: 'brief-leg-1', status, from: '441312877618', to: ABDULLAH, duration: '40',
+      });
+    }
+    await h.flush();
+    expect((await pg.query('SELECT id FROM phone_calls')).rows.length).toBe(calls);
+    expect(h.pushes.length).toBe(pushes);
+  });
+
+  it('never rings him with no team set up, when the call came from his phone, or when no text went', async () => {
+    const none = harness([booked()]);
+    await bookedCall(none);
+    expect(none.created.filter((body) => body.answer_url?.[0]?.includes('brief'))).toEqual([]);
+
+    await pg.exec('DELETE FROM quick_bookings; DELETE FROM phone_call_legs; DELETE FROM phone_calls');
+    const his = harness([booked()], { team: true });
+    await bookedCall(his, ABDULLAH);
+    expect(his.links).toHaveLength(1);
+    expect(briefLegs(his)).toEqual([]);
+
+    await pg.exec('DELETE FROM quick_bookings; DELETE FROM phone_call_legs; DELETE FROM phone_calls');
+    const notSent = harness([booked()], { team: true });
+    notSent.deps.assistantLink = async () => ({ ok: false, reused: false });
+    await bookedCall(notSent);
+    expect(briefLegs(notSent)).toEqual([]);
+  });
+
+  it('a call to him that fails is only logged', async () => {
+    const h = harness([booked()], { team: true, createFails: 'reject' });
+    await bookedCall(h);
+    expect(h.pushes.at(-1)!.body).toContain('Location link texted.');
+  });
+
+  it('rings him for a caller from abroad waiting to be rung back, with their number', async () => {
+    const h = harness([], { assistant: 'on', live: true, team: true });
+    const menu = await handleAnswer(h.deps, inbound('12025550123'));
+    await handleInput(h.deps, inputQuery(menu)!, pressed('1'));
+    await h.flush();
+    for (const body of h.created) {
+      const uuid = `leg-${body.to[0].type === 'app' ? 'app' : (body.to[0] as { number: string }).number}`;
+      await handleEvent(h.deps, query(body.event_url[0]), { uuid, status: 'unanswered' });
+    }
+    h.created.splice(0);
+    const id = String((await callRow()).id);
+    await writeReceptionistTranscript(id, null, renderTranscript([
+      { role: 'caller', text: 'flat tyre near Fort William' },
+      { role: 'receptionist', text: 'Oh no. What is your name?' },
+    ], { soFar: 'Problem: Flat tyre near Fort William.' }));
+    await handleEvent(h.deps, {}, { uuid: 'caller-1', status: 'completed', duration: '40' });
+    await h.flush();
+    const [leg] = briefLegs(h);
+    expect(query(leg.answer_url![0])).toMatchObject({ mode: 'brief', slot: 'abroad' });
+    const heard = await handleLegAnswer(h.deps, query(leg.answer_url![0]));
+    expect(spoken(heard)).toBe(
+      "Hi Abdullah, it's the Tyre Rescue AI receptionist. A caller from abroad called for an emergency callout, and no text can reach them, "
+      + 'so they need you to ring them back. Hung up mid-call. Problem: Flat tyre near Fort William. '
+      + 'Their number is plus 1 2 0, 2 5 5, 5 0 1, 2 3. Ask me anything about the call, or press 1 to hear this again.',
+    );
+  });
+
+  it('says any number digit by digit', () => {
+    expect(spokenAnyNumber('447911123456')).toBe('0 7 9 1 1, 1 2 3 4 5 6');
+    expect(spokenAnyNumber('+33612345678')).toBe('plus 3 3 6, 1 2 3, 4 5 6, 7 8');
+    expect(spokenAnyNumber('123')).toBe('an unknown number');
+    expect(spokenAnyNumber(null)).toBe('an unknown number');
   });
 });

@@ -68,6 +68,14 @@ export function spokenNumber(e164: string | null | undefined): string {
     .join(', ');
 }
 
+/** Any number said digit by digit: a UK one as usual, one from abroad as "plus 1, 2 0 2, ...". */
+export function spokenAnyNumber(e164: string | null | undefined): string {
+  if (normaliseUkNumber(e164)) return spokenNumber(e164);
+  const digits = (e164 ?? '').trim().replace(/^\+/, '');
+  if (!/^[1-9]\d{7,14}$/.test(digits)) return 'an unknown number';
+  return `plus ${(digits.match(/.{1,3}/g) ?? []).map((group) => group.split('').join(' ')).join(', ')}`;
+}
+
 /** Every caller hears this first, in full: a key cannot skip it. */
 export const RECORDING_NOTICE = 'Calls may be recorded for training and monitoring purposes.';
 
@@ -204,6 +212,61 @@ export function teamBriefText(name: string, summary: string | null, from: string
   const about = details && details !== 'No details given.' ? details : "They haven't given any details yet.";
   return `Hi ${name}, it's the Tyre Rescue AI receptionist. A caller would like to speak to you. ${about} `
     + `They're calling from ${spokenNumber(from)}. Press 1 to talk to them now, or 2 to hear this again.`;
+}
+
+// ---------------------------------------------------------------------------
+// After a call: the team member is rung with what the receptionist did (a
+// booking made, or a caller from abroad to ring back), and can ask about it.
+
+/** What the brief is about: a booking texted to the caller, or a caller from abroad no text reaches. */
+export type BriefOutcome = 'texted' | 'abroad';
+
+/** How long his phone rings for the brief. */
+export const BRIEF_RING_SECONDS = 30;
+/** The questions he can ask on one brief. */
+export const BRIEF_MAX_TURNS = 8;
+
+const BRIEF_PRESSED: Readonly<Record<Department, string>> = {
+  emergency: ' for an emergency callout',
+  garage: ' about the garage',
+  enquiry: ' with a general enquiry',
+};
+
+/** What he hears first. */
+export function teamBookingBriefText(input: {
+  name: string; from: string | null; department: Department | null; summary: string | null; outcome: BriefOutcome;
+}): string {
+  const details = (input.summary ?? '').replace(/\s*Wants a call back\.\s*/g, ' ').trim();
+  const about = details && details !== 'No details given.' ? `${details} ` : '';
+  const pressed = input.department ? BRIEF_PRESSED[input.department] : '';
+  if (input.outcome === 'abroad') {
+    return `Hi ${input.name}, it's the Tyre Rescue AI receptionist. A caller from abroad called${pressed}, and no text can reach them, `
+      + `so they need you to ring them back. ${about}Their number is ${spokenAnyNumber(input.from)}. `
+      + 'Ask me anything about the call, or press 1 to hear this again.';
+  }
+  return `Hi ${input.name}, it's the Tyre Rescue AI receptionist with a new booking. ${spokenNumber(input.from)} called${pressed}. ${about}`
+    + 'I texted them the booking link: they share exactly where they are and check the tyre size on it, '
+    + 'and then their price comes to you in Assisted Chat to confirm. Ask me anything about the call, or press 1 to hear this again.';
+}
+
+/** Says this, then listens for his question (or 1 to hear the brief again). */
+export function teamBookingBriefNcco(config: PhoneConfig, callId: string, outcome: BriefOutcome, turn: number, text: string): Ncco {
+  return [
+    { action: 'talk', text, bargeIn: true, ...RECEPTIONIST_VOICE },
+    {
+      action: 'input',
+      type: ['dtmf', 'speech'],
+      dtmf: { maxDigits: 1, timeOut: 10 },
+      speech: { language: 'en-GB', endOnSilence: 1.5, startTimeout: 10, maxDuration: 30 },
+      eventUrl: [webhookUrl(config, 'input', { call: callId, mode: 'brief', slot: outcome, turn: String(turn) })],
+      eventMethod: 'POST',
+    },
+  ];
+}
+
+/** He's done, or has asked as much as one brief allows. */
+export function teamBookingBriefGoodbyeNcco(): Ncco {
+  return [{ action: 'talk', text: 'Okay. Everything from the call is in Assisted Chat. Bye for now.', ...RECEPTIONIST_VOICE }];
 }
 
 /** He pressed 1: told it's coming, then a ringing tone until the receptionist has told the caller and they join. */

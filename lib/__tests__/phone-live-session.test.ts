@@ -120,7 +120,10 @@ describe("Claude's notes", () => {
   it('come from the call_notes tool, checked', () => {
     expect(notesFromContent([{ type: 'text' }, { type: 'tool_use', name: 'call_notes', input: notes }])).toEqual({
       sendLink: true, endCall: false, callBack: false, name: 'Sam', problem: 'Flat tyre', tyreSize: null, location: 'M8', hold: false, putThrough: false,
+      tyreCount: null, when: null,
     });
+    expect(notesFromContent([{ type: 'tool_use', name: 'call_notes', input: { ...notes, tyre_count: 2, when: 'now' } }])).toMatchObject({ tyreCount: 2, when: 'now' });
+    expect(notesFromContent([{ type: 'tool_use', name: 'call_notes', input: { ...notes, tyre_count: 1.5 } }])).toBeNull();
     expect(notesFromContent([{ type: 'tool_use', name: 'call_notes', input: { ...notes, hold: true } }])?.hold).toBe(true);
     expect(notesFromContent([{ type: 'tool_use', name: 'call_notes', input: { ...notes, put_through: true } }])?.putThrough).toBe(true);
     expect(notesFromContent([{ type: 'text' }])).toBeNull();

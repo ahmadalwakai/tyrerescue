@@ -158,6 +158,7 @@ beforeAll(async () => {
       location_link_expiry timestamptz,
       location_link_used boolean DEFAULT FALSE,
       service_type text NOT NULL,
+      tyre_size varchar(20),
       tyre_count integer DEFAULT 1,
       surcharge_percent numeric(5, 2) DEFAULT '0.00',
       price_breakdown jsonb,
@@ -283,6 +284,7 @@ describe('the hidden test key', () => {
     expect(h.links).toEqual([{
       callId: expect.any(String), phone: MOBILE, name: 'Sam Smith',
       notes: 'Virtual assistant: "flat tyre on the M8 near junction 15". Name: Sam Smith.',
+      tyreSize: null, tyreCount: null,
     }]);
     const row = await callRow();
     expect(row).toMatchObject({

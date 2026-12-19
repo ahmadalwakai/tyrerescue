@@ -7,6 +7,7 @@ import { getProjectSource, TYRE_RESCUE_SOURCE_APP } from '@/lib/integrations/pro
 import { buildLocationSmsMessage } from '@/lib/quick-book-message-templates';
 import { withQuickBookSchedule } from '@/lib/quick-book-schedule';
 import { withQuickBookWorkspace } from '@/lib/quick-book-workspace';
+import { parseTyreSizeInput } from '@/lib/tyre-size-input';
 import { sendVoodooSms } from '@/lib/voodoo-sms';
 import type { AssistantLinkInput, AssistantLinkResult } from './assistant';
 
@@ -21,6 +22,20 @@ const LINK_HOURS = 2;
 const NO_NAME = 'Customer';
 
 type Row = Record<string, unknown>;
+
+/**
+ * What the receptionist heard for the booking: the size in the catalogue's form
+ * ("205/55/R16", so the link asks the caller only to check it) and how many
+ * tyres (the price is for that many). Anything unclear is left for the link.
+ */
+function bookingDetails(input: AssistantLinkInput): { tyreSize: string | null; tyreCount: number | null } {
+  const parsed = parseTyreSizeInput(input.tyreSize ?? null);
+  const count = input.tyreCount;
+  return {
+    tyreSize: parsed.ok && parsed.size.length <= 20 ? parsed.size : null,
+    tyreCount: typeof count === 'number' && Number.isInteger(count) && count >= 1 && count <= 6 ? count : null,
+  };
+}
 
 async function rows<T = Row>(query: ReturnType<typeof sql>): Promise<T[]> {
   const result = await db.execute(query) as unknown as { rows?: T[] } | T[];
@@ -55,11 +70,16 @@ const NOTES_STARTS = ['Phone call. Virtual assistant:', 'Phone call. AI receptio
  * been used: sent again (good for another two hours) rather than made twice.
  * A link staff made (another brand, a repair, a scheduled job) is never reused.
  */
-async function reuseOpenLink(national: string, international: string, name: string | null, expiry: string): Promise<{ token: string; name: string } | null> {
+async function reuseOpenLink(
+  national: string, international: string, name: string | null, expiry: string,
+  details: { tyreSize: string | null; tyreCount: number | null },
+): Promise<{ token: string; name: string } | null> {
   const [row] = await rows<{ location_link_token: string; customer_name: string }>(sql`
     UPDATE quick_bookings SET
       location_link_expiry = ${expiry}::timestamptz,
       ${name ? sql`customer_name = CASE WHEN customer_name = ${NO_NAME} THEN ${name} ELSE customer_name END,` : sql``}
+      ${details.tyreSize ? sql`tyre_size = ${details.tyreSize},` : sql``}
+      ${details.tyreCount ? sql`tyre_count = ${details.tyreCount},` : sql``}
       updated_at = now()
     WHERE id = (
       SELECT id FROM quick_bookings
@@ -77,7 +97,10 @@ async function reuseOpenLink(national: string, international: string, name: stri
   return row ? { token: row.location_link_token, name: row.customer_name } : null;
 }
 
-async function createLinkBooking(input: AssistantLinkInput, national: string, expiry: string): Promise<string | null> {
+async function createLinkBooking(
+  input: AssistantLinkInput, national: string, expiry: string,
+  details: { tyreSize: string | null; tyreCount: number | null },
+): Promise<string | null> {
   const adminId = await filingAdmin();
   if (!adminId) return null;
   const token = randomBytes(32).toString('hex');
@@ -88,10 +111,11 @@ async function createLinkBooking(input: AssistantLinkInput, national: string, ex
   await db.execute(sql`
     INSERT INTO quick_bookings (
       admin_id, customer_name, customer_phone, location_method, location_link_token, location_link_expiry,
-      service_type, tyre_count, surcharge_percent, price_breakdown, admin_adjustment_amount, status, notes
+      service_type, tyre_size, tyre_count, surcharge_percent, price_breakdown, admin_adjustment_amount, status, notes
     ) VALUES (
       ${adminId}::uuid, ${input.name ?? NO_NAME}, ${national}, 'link', ${token}, ${expiry}::timestamptz,
-      'fit', 1, '0.00', ${JSON.stringify(breakdown)}::jsonb, '0.00', 'pending_location', ${`Phone call. ${input.notes}`}
+      'fit', ${details.tyreSize}, ${details.tyreCount ?? 1}, '0.00', ${JSON.stringify(breakdown)}::jsonb, '0.00', 'pending_location',
+      ${`Phone call. ${input.notes}`}
     )
   `);
   return token;
@@ -101,8 +125,9 @@ export async function textLocationLink(input: AssistantLinkInput): Promise<Assis
   // input.phone is a UK mobile as E.164 digits (447...).
   const national = `0${input.phone.slice(2)}`;
   const expiry = new Date(Date.now() + LINK_HOURS * 60 * 60 * 1000).toISOString();
-  const open = await reuseOpenLink(national, input.phone, input.name, expiry);
-  const token = open?.token ?? await createLinkBooking(input, national, expiry);
+  const details = bookingDetails(input);
+  const open = await reuseOpenLink(national, input.phone, input.name, expiry, details);
+  const token = open?.token ?? await createLinkBooking(input, national, expiry, details);
   if (!token) return { ok: false, reused: false, error: 'No admin to file the booking under' };
 
   const message = buildLocationSmsMessage({

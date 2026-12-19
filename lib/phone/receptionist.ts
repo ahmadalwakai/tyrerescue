@@ -59,6 +59,10 @@ export interface ReceptionistReply {
   problem: string | null;
   tyreSize: string | null;
   location: string | null;
+  /** How many tyres (the live receptionist notes it; the turn-based one leaves it out). */
+  tyreCount?: number | null;
+  /** When they want it: "now", a day and time, or "at the garage". */
+  when?: string | null;
 }
 
 /** Claude, or a stand-in in tests: the conversation so far in, the next reply out. */
@@ -106,6 +110,18 @@ export function knownSoFar(transcript: string | null | undefined): KnownSoFar | 
   const summary = (sendLink ? notes : notes.slice(0, -NO_LINK.length).trim()) || 'No details given.';
   const name = /^Name: ([^.]+)\./.exec(summary)?.[1] ?? null;
   return { summary, name: cleanName(name), sendLink };
+}
+
+/**
+ * The summary kept on a finished conversation (else what was known so far),
+ * without the note added once the text went or did not.
+ */
+export function keptSummary(transcript: string | null | undefined): string | null {
+  if (!isReceptionistTranscript(transcript)) return null;
+  const line = transcript!.split('\n').find((item) => item.startsWith(SUMMARY));
+  const text = line ? line.slice(SUMMARY.length) : knownSoFar(transcript)?.summary ?? null;
+  const clean = (text ?? '').replace(/\s*(Location link texted\.|Text not sent: call them back\.)\s*$/, '').trim();
+  return clean || null;
 }
 
 /** True for a conversation kept by the AI receptionist (not the scripted assistant's notes). */
@@ -164,6 +180,22 @@ export function closingWords(reply: Pick<ReceptionistReply, 'say' | 'sendLink'>)
   return `${said} ${RECEPTIONIST_LINK_SENTENCE}`;
 }
 
+/** A tyre count worth keeping: 1 to 6 (a car, a van, a camper). */
+function tyreCountOf(value: unknown): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 6 ? value : null;
+}
+
+/**
+ * The booking details in a summary (ours, from receptionistSummary): the tyre
+ * size as the caller gave it and how many tyres, for the booking the link is on.
+ */
+export function bookingFromSummary(summary: string | null | undefined): { tyreSize: string | null; tyreCount: number | null } {
+  const text = summary ?? '';
+  const size = /(?:^|\. )Tyre size: ([^.]+)\./.exec(text)?.[1]?.trim() ?? null;
+  const count = /(?:^|\. )Tyres: ([1-6])\./.exec(text)?.[1];
+  return { tyreSize: size || null, tyreCount: count ? Number(count) : null };
+}
+
 const field = (value: string | null | undefined, max = 120): string | null => {
   if (typeof value !== 'string') return null;
   const clean = oneLine(value, max).replace(/[.\s]+$/, '');
@@ -171,13 +203,18 @@ const field = (value: string | null | undefined, max = 120): string | null => {
 };
 
 /** What the team needs, in one line: for the alert, the booking's notes and under the call. */
-export function receptionistSummary(reply: Pick<ReceptionistReply, 'name' | 'problem' | 'tyreSize' | 'location' | 'callBack'>): string {
+export function receptionistSummary(
+  reply: Pick<ReceptionistReply, 'name' | 'problem' | 'tyreSize' | 'location' | 'callBack' | 'tyreCount' | 'when'>,
+): string {
   const name = cleanName(reply.name);
+  const count = tyreCountOf(reply.tyreCount);
   const parts = [
     name && `Name: ${name}.`,
     field(reply.problem) && `Problem: ${field(reply.problem)}.`,
     field(reply.tyreSize, 30) && `Tyre size: ${field(reply.tyreSize, 30)}.`,
+    count && `Tyres: ${count}.`,
     field(reply.location) && `Location: ${field(reply.location)}.`,
+    field(reply.when, 60) && `When: ${field(reply.when, 60)}.`,
     reply.callBack ? 'Wants a call back.' : null,
   ].filter(Boolean);
   return parts.length > 0 ? parts.join(' ') : 'No details given.';
@@ -343,7 +380,7 @@ ${RECEPTIONIST_BRIEF}
 Your job
 Be the receptionist a customer hopes to get: someone who knows the business, listens, answers what they actually asked, talks things through with them and sorts them out, so they rarely need anyone else.
 - Answer questions straight away and properly: the garage, opening hours, areas, usual times, how booking and paying work, which tyres, what can be repaired. Help them decide, give your honest view, and explain why.
-- When they need a fitter, find out along the way, one thing at a time and in whatever order fits the chat: what's happened, which tyre and how many, the tyre size if they have it (printed on the side of the tyre; offer to wait while they look), where they are (a postcode is best), when they want it (now, a day and time, or at the garage) and their name. Then tell them the text with the link is coming, and what happens on it.
+- When they need a fitter, find out along the way, one thing at a time and in whatever order fits the chat: what's happened, which tyre and how many, the tyre size if they have it (printed on the side of the tyre; offer to wait while they look), where they are (a postcode is best), when they want it (now, a day and time, or at the garage) and their name. Then tell them you've booked it in: a text with a link is coming, where they share exactly where they are and check the tyre size, the team confirms the price there and they pay on that page, and the team is told about it straight away.
 - If they ask to speak to a person (someone from the team, customer service, a manager, a real person) and you don't yet have their name and what it's about: say of course, and ask for both in one short question so ${TEAM_CONTACT_NAME} knows who's calling and why (for example "Of course. Can I take your name and what it's about, so ${TEAM_CONTACT_NAME} knows?"). Ask once: leave put_through false until they've answered.
 - Once you have them (or they'd rather not say, or it's urgent, or you already had them): say you'll try ${TEAM_CONTACT_NAME} from the team for them now and ask them to bear with you, and set put_through true, with their name and with problem saying what they want to talk about. ${TEAM_CONTACT_NAME} hears your notes as they are when ${TEAM_CONTACT_NAME} picks up. If ${TEAM_CONTACT_NAME} picks up, they're put straight through; if not, they're told ${TEAM_CONTACT_NAME} will ring them back. Your notes say how it's going. It's tried once a call.
 - If they want something only the team can settle but haven't asked for a person: say you'll get someone to ring them back as soon as they can, set call_back true, and carry on helping meanwhile. Don't end the call because of it.
@@ -377,7 +414,7 @@ Your notes so far are shown to you after the call so far. Call the call_notes to
 - call_back: true when the team should ring them back.
 - hold: true while they've gone to check or fetch something and you're waiting for them; once they're back, call it again with hold false.
 - put_through: true once they've asked to speak to a person and you've told them you're trying ${TEAM_CONTACT_NAME} for them now.
-- name, problem (one short line for the team: what happened, the tyre, how many, when they want it), tyre_size, location: what you know so far, or null.`;
+- name, problem (one short line for the team: what happened and which tyre), tyre_size, tyre_count (how many tyres, 1 to 6), location, when (now, a day and time, or at the garage): what you know so far, or null. The size and how many go on their booking, so get them right.`;
 
 /** The conversation as Claude reads it: one message, the caller's words marked as theirs. */
 export function conversationForClaude(turns: ReceptionistTurn[]): string {
