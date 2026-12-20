@@ -148,8 +148,10 @@ describe('its instructions', () => {
     expect(WHATSAPP_SYSTEM_PROMPT).toContain('Never claim to be a person');
     // The owner, 20 Dec 2026: it introduces itself as Paul, not as an AI assistant, and stays honest if asked.
     expect(WHATSAPP_SYSTEM_PROMPT).toContain(`as Paul from Tyre Rescue ("I'm Paul")`);
-    expect(WHATSAPP_SYSTEM_PROMPT).toContain("be honest that you're Tyre Rescue's virtual assistant");
-    expect(WHATSAPP_SYSTEM_PROMPT).not.toContain("that you're Tyre Rescue's AI assistant");
+    expect(WHATSAPP_SYSTEM_PROMPT).toContain("if they ask whether you're a person or a bot, say plainly that you're Tyre Rescue's AI assistant");
+    expect(WHATSAPP_SYSTEM_PROMPT).not.toMatch(/sincerely|virtual assistant/);
+    expect(WHATSAPP_SYSTEM_PROMPT).not.toContain("say early on, naturally, that you're Tyre Rescue's AI assistant");
+    expect(WHATSAPP_SYSTEM_PROMPT).toContain("Don't add that you're an AI assistant");
     expect(WHATSAPP_SYSTEM_PROMPT).toContain("never write a link or web address yourself");
     expect(WHATSAPP_SYSTEM_PROMPT).toContain('If they write in another language, reply in theirs');
   });
@@ -510,8 +512,11 @@ describe('in production', () => {
       const pushes: unknown[] = [];
       const run = productionWhatsAppReceptionist({} as never, async () => new Response(), async (input) => { pushes.push(input); },
         { WHATSAPP_RECEPTIONIST: 'on', ANTHROPIC_API_KEY: 'k' })!;
-      db.fail = true;
+      // The switch reads fine (never set); the database fails after that.
+      db.queue = [[]];
       const outcome = run(CONTACT, 'm1');
+      await vi.advanceTimersByTimeAsync(0);
+      db.fail = true;
       await vi.advanceTimersByTimeAsync(GATHER_MS);
       expect(await outcome).toBe('failed');
       expect(pushes).toEqual([expect.objectContaining({ title: 'WhatsApp: the AI receptionist stopped' })]);
@@ -542,6 +547,22 @@ describe('in production', () => {
     } finally {
       db.queue = [];
       vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('stays quiet when the app switch cannot be read, and does not report a failure', async () => {
+    const pushes: unknown[] = [];
+    const run = productionWhatsAppReceptionist({} as never, async () => new Response(), async (input) => { pushes.push(input); },
+      { WHATSAPP_RECEPTIONIST: 'on', ANTHROPIC_API_KEY: 'k' })!;
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    db.fail = true;
+    try {
+      expect(await run(CONTACT, 'm1')).toBe('off');
+      expect(pushes).toEqual([]);
+    } finally {
+      db.fail = false;
       vi.restoreAllMocks();
     }
   });

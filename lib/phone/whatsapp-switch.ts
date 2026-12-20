@@ -40,17 +40,6 @@ export interface WhatsAppReceptionistState {
 
 const KEY = 'whatsapp_receptionist';
 
-/**
- * The switch as this server instance last read or saved it, for when the
- * database cannot be read. Undefined: nothing read yet.
- */
-let lastKnown: WhatsAppSwitchValue | null | undefined;
-
-/** Tests only: forget what was last read. */
-export function forgetLastKnownWhatsAppSwitch(): void {
-  lastKnown = undefined;
-}
-
 /** WHATSAPP_RECEPTIONIST, with the app's switch applied: it can only turn it off. */
 export function whatsAppSwitchedMode(fromEnv: WhatsAppReceptionistMode, value: WhatsAppSwitchValue | null): WhatsAppReceptionistMode {
   return value === 'off' ? 'off' : fromEnv;
@@ -77,7 +66,6 @@ export async function readWhatsAppSwitch(): Promise<WhatsAppSwitch> {
     SELECT value, updated_at, updated_by_name FROM phone_settings WHERE key = ${KEY}
   `);
   const current = fromRow(result.rows[0] as Record<string, unknown> | undefined);
-  lastKnown = current.value;
   return current;
 }
 
@@ -94,16 +82,15 @@ export async function setWhatsAppSwitch(on: boolean, by: { userId: string; name:
     RETURNING value, updated_at, updated_by_name
   `);
   const saved = fromRow(result.rows[0] as Record<string, unknown> | undefined);
-  lastKnown = saved.value;
   return saved;
 }
 
 /**
  * The mode a WhatsApp message is answered with, read for each message so
  * turning it off takes effect at once. No lookup while the server has it off.
- * If the switch cannot be read: as this instance last knew it, or else what
- * WHATSAPP_RECEPTIONIST says (the chat itself needs the same database, so the
- * receptionist cannot answer through that error anyway).
+ * If the switch cannot be read, it stays quiet: a switch turned off must never
+ * let a reply through on a database blip, and the team is told of every
+ * message anyway.
  */
 export async function switchedWhatsAppMode(fromEnv: WhatsAppReceptionistMode): Promise<WhatsAppReceptionistMode> {
   if (fromEnv === 'off') return 'off';
@@ -111,7 +98,7 @@ export async function switchedWhatsAppMode(fromEnv: WhatsAppReceptionistMode): P
     return whatsAppSwitchedMode(fromEnv, (await readWhatsAppSwitch()).value);
   } catch (error) {
     console.error('[whatsapp] receptionist switch unreadable', error instanceof Error ? error.name : 'unknown');
-    return whatsAppSwitchedMode(fromEnv, lastKnown ?? null);
+    return 'off';
   }
 }
 

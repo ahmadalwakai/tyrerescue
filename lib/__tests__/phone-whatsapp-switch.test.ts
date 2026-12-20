@@ -31,7 +31,7 @@ import { PUT } from '@/app/api/mobile/admin/phone/line/whatsapp-receptionist/rou
 import { GET as STATUS } from '@/app/api/mobile/admin/phone/line/status/route';
 import { setReceptionistSwitch, readReceptionistSwitch } from '@/lib/phone/receptionist-switch';
 import {
-  forgetLastKnownWhatsAppSwitch, readWhatsAppSwitch, setWhatsAppSwitch, switchedWhatsAppMode, whatsAppReceptionistState, whatsAppSwitchedMode,
+  readWhatsAppSwitch, setWhatsAppSwitch, switchedWhatsAppMode, whatsAppReceptionistState, whatsAppSwitchedMode,
 } from '@/lib/phone/whatsapp-switch';
 
 let pg: PGlite;
@@ -107,21 +107,23 @@ describe('the WhatsApp receptionist switch', () => {
     expect(state.queries).toBe(0);
   });
 
-  it('through a database error: the switch as last known here, or else what the server says', async () => {
-    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    forgetLastKnownWhatsAppSwitch();
-    state.fail = true;
-    expect(await switchedWhatsAppMode('on')).toBe('on');
-    state.fail = false;
-    await setWhatsAppSwitch(false, { userId: 'user-1', name: 'Ahmad' });
+  it('through a database error it stays quiet, whatever was read before, and logs only the kind of error', async () => {
+    const errors: unknown[][] = [];
+    const spy = vi.spyOn(console, 'error').mockImplementation((...args) => { errors.push(args); });
+    // Never set, on, and off before the error: a switch turned off elsewhere must not let a reply through.
     state.fail = true;
     expect(await switchedWhatsAppMode('on')).toBe('off');
     state.fail = false;
-    await pg.exec(`UPDATE phone_settings SET value = 'on' WHERE key = 'whatsapp_receptionist'`);
+    await setWhatsAppSwitch(true, { userId: 'user-1', name: 'Ahmad' });
     expect(await switchedWhatsAppMode('on')).toBe('on');
     state.fail = true;
+    expect(await switchedWhatsAppMode('on')).toBe('off');
+    expect(await switchedWhatsAppMode('test')).toBe('off');
+    state.fail = false;
     expect(await switchedWhatsAppMode('on')).toBe('on');
-    errors.mockRestore();
+    expect(JSON.stringify(errors)).not.toContain('database down');
+    expect(errors[0]).toEqual(['[whatsapp] receptionist switch unreadable', 'Error']);
+    spy.mockRestore();
   });
 
   it('tells the app whether it may decide, whether it is on, test-only, and when it cannot tell', () => {
