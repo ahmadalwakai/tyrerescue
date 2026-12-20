@@ -135,20 +135,33 @@ describe('scheduled quick booking route lifecycle', () => {
     expect(state.pricing).toHaveBeenCalled();
     expect((await repriced.json()).booking.priceBreakdown).toMatchObject({ customerTyreReport });
   });
-  it("keeps the location link's own state when the admin reprices, and never the old price", async () => {
+  it("keeps the customer's price when an admin action reprices it to the same amount", async () => {
     const link = {
+      customerQuote: { totalPence: 12000, quotedAt: '2026-06-01T07:55:00.000Z', expiresAt: '2026-06-01T08:55:00.000Z', etaMinutes: null },
       customerPageSeenAt: '2026-06-01T07:59:50.000Z',
-      customerPriceConfirmed: { at: '2026-06-01T07:50:00.000Z', by: adminId, workedOutPence: 12000, totalPence: 12000 },
-      customerPriceDeclined: { at: '2026-06-01T07:55:00.000Z', by: adminId },
+      customerPriceConfirmed: { at: '2026-06-01T07:55:00.000Z', by: adminId, workedOutPence: 12000, totalPence: 12000 },
     };
-    const oldQuote = { totalPence: 12000, quotedAt: '2026-06-01T07:50:00.000Z', expiresAt: '2026-06-01T08:50:00.000Z', etaMinutes: null };
-    await seedQuick({ ...schedule, ...link, customerQuote: oldQuote, customerPriceProposal: { totalPence: 12000, proposedAt: '2026-06-01T07:58:00.000Z', etaMinutes: null, remindedAt: null, discount: null } });
+    await seedQuick({ ...schedule, ...link });
+    // The app sends price fields when staff copy or resend the link; the price comes out the same.
+    const repriced = await PATCH(request('PATCH', { pricingContext: 'scheduled_mobile_fitting', ...schedule }), context);
+    expect(repriced.status).toBe(200);
+    expect(state.pricing).toHaveBeenCalled();
+    expect((await repriced.json()).booking.priceBreakdown).toMatchObject(link);
+  });
+  it("starts the customer's price again when the admin changes it, keeping when the page was open", async () => {
+    const link = {
+      customerQuote: { totalPence: 12000, quotedAt: '2026-06-01T07:55:00.000Z', expiresAt: '2026-06-01T08:55:00.000Z', etaMinutes: null },
+      customerPageSeenAt: '2026-06-01T07:59:50.000Z',
+      customerPriceConfirmed: { at: '2026-06-01T07:55:00.000Z', by: adminId, workedOutPence: 12000, totalPence: 12000 },
+    };
+    await seedQuick({ ...schedule, ...link });
+    state.pricing.mockImplementation(() => ({ ...priceResult(), breakdown: { ...priceResult().breakdown, total: 125, subtotal: 104.17 } }));
     const repriced = await PATCH(request('PATCH', { adminAdjustmentAmount: 5 }), context);
     expect(repriced.status).toBe(200);
     const saved = (await repriced.json()).booking.priceBreakdown;
-    expect(saved).toMatchObject(link);
+    expect(saved.customerPageSeenAt).toBe(link.customerPageSeenAt);
     expect(saved.customerQuote).toBeUndefined();
-    expect(saved.customerPriceProposal).toBeUndefined();
+    expect(saved.customerPriceConfirmed).toBeUndefined();
   });
   it('keeps the customer\'s tyre size answer through finalize, so a cancelled finalize does not ask again', async () => {
     const customerTyreReport = { answer: 'confirm', sizes: ['205/55/R16'], at: '2026-06-01T07:59:00.000Z' };

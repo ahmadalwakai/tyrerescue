@@ -20,6 +20,8 @@ import { displayTyreSize } from '@/lib/tyre-size-input';
 export const CUSTOMER_QUOTE_TTL_MS = 15 * 60 * 1000;
 
 const QUOTE_KEY = 'customerQuote';
+/** Where the price shown to the customer is kept on the quote's breakdown. */
+export const CUSTOMER_QUOTE_KEY = QUOTE_KEY;
 
 /** Sent by the page with a typed address it could not find on the map. */
 export const UNFOUND_ADDRESS_PIN = { lat: 55.8642, lng: -4.2518 } as const;
