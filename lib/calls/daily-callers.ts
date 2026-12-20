@@ -50,7 +50,10 @@ export interface BonlineCallInput {
 }
 
 /** A ring on the phone line, its outcome already worked out by phoneLineOutcome. */
-export type PhoneLineCallInput = BonlineCallInput;
+export interface PhoneLineCallInput extends BonlineCallInput {
+  /** Just outside the day: used only to recognise a forwarded bOnline ring, never counted. */
+  matchOnly?: boolean;
+}
 
 /**
  * What an inbound phone_calls row means for the list. As in the Phone line
@@ -111,7 +114,9 @@ const OWN_LINE_KEYS: ReadonlySet<string> = new Set(
 );
 /**
  * A forwarded leg reaches the phone line after bOnline logs the ring: up to this
- * much later, or a few seconds earlier for the two clocks.
+ * much later, or a few seconds earlier for the two clocks. Wide on purpose: a
+ * forward that bOnline only makes after ringing for a while must still be
+ * recognised, or its bOnline 'answered' would hide a caller nobody spoke to.
  */
 export const FORWARDED_CALL_WINDOW_MS = 3 * 60 * 1000;
 const FORWARDED_CALL_EARLY_MS = 10 * 1000;
@@ -147,9 +152,12 @@ interface Draft {
  * old number that bOnline forwarded reaches the phone line too, so it is counted
  * once and the phone line's outcome wins (bOnline only knows the forward was
  * picked up). A bOnline ring and a phone-line ring from the same number are one
- * call when the phone-line ring starts within the forward window of it; the
- * closest such pairs are joined first, each ring at most once, so a ring that
- * never reached the phone line cannot take a later call's leg.
+ * call when the phone-line ring starts within the forward window of it. Each
+ * ring joins at most one other. bOnline rings it marked answered join first
+ * (bOnline marks a forward answered once the phone line picks it up, so those
+ * always have a leg), then the rest, closest first; a ring bOnline saw end
+ * unanswered never reached the phone line and joins nothing. A joined bOnline
+ * ring still gives the time the caller first rang.
  */
 export function buildDailyCallers(
   calls: readonly BonlineCallInput[],
@@ -176,12 +184,12 @@ export function buildDailyCallers(
     else if (outcome === 'missed') draft.missed += 1;
   };
 
-  interface Ring { key: string; phone: string; at: number; outcome: string; matched: boolean }
-  const rings = (input: readonly BonlineCallInput[]): Ring[] => input.flatMap((call) => {
+  interface Ring { key: string; phone: string; at: number; outcome: string; matchOnly: boolean; joined: Ring | null }
+  const rings = (input: readonly PhoneLineCallInput[]): Ring[] => input.flatMap((call) => {
     const key = callerPhoneKey(call.phone);
     const at = Date.parse(call.at);
     if (!key || !call.phone || !Number.isFinite(at) || OWN_LINE_KEYS.has(key)) return [];
-    return [{ key, phone: call.phone, at, outcome: call.outcome, matched: false }];
+    return [{ key, phone: call.phone, at, outcome: call.outcome, matchOnly: call.matchOnly === true, joined: null }];
   });
   const lineRings = rings(lineCalls);
   const bonlineRings = rings(calls);
@@ -190,26 +198,34 @@ export function buildDailyCallers(
   for (const line of lineRings) lineByKey.set(line.key, [...(lineByKey.get(line.key) ?? []), line]);
   const pairs: Array<{ bonline: Ring; line: Ring; gap: number }> = [];
   for (const bonline of bonlineRings) {
+    if (bonline.outcome === 'missed') continue;
     for (const line of lineByKey.get(bonline.key) ?? []) {
       const gap = line.at - bonline.at;
       if (gap >= -FORWARDED_CALL_EARLY_MS && gap <= FORWARDED_CALL_WINDOW_MS) pairs.push({ bonline, line, gap });
     }
   }
-  pairs.sort((a, b) => Math.abs(a.gap) - Math.abs(b.gap) || a.bonline.at - b.bonline.at || a.line.at - b.line.at);
+  const answeredFirst = (ring: Ring) => (ring.outcome === 'answered' ? 0 : 1);
+  pairs.sort((a, b) => answeredFirst(a.bonline) - answeredFirst(b.bonline)
+    || Math.abs(a.gap) - Math.abs(b.gap) || a.bonline.at - b.bonline.at || a.line.at - b.line.at);
   for (const { bonline, line } of pairs) {
-    if (bonline.matched || line.matched) continue;
-    bonline.matched = true;
-    line.matched = true;
+    if (bonline.joined || line.joined) continue;
+    bonline.joined = line;
+    line.joined = bonline;
   }
 
   for (const line of lineRings) {
+    if (line.matchOnly) continue;
     const draft = draftFor(line.key, line.phone, line.at);
     draft.onPhoneLine = true;
     draft.phone = line.phone;
     ring(draft, line.outcome);
   }
-  // A forwarded bOnline ring is already counted by its phone-line leg.
-  for (const bonline of bonlineRings.filter((r) => !r.matched)) {
+  for (const bonline of bonlineRings) {
+    if (bonline.joined) {
+      // Counted once, by its phone-line leg (on the leg's day); it still says when the caller first rang.
+      if (!bonline.joined.matchOnly) draftFor(bonline.key, bonline.phone, bonline.at);
+      continue;
+    }
     const draft = draftFor(bonline.key, bonline.phone, bonline.at);
     draft.onBonline = true;
     if (!draft.onPhoneLine) draft.phone = bonline.phone;
@@ -277,13 +293,16 @@ export async function readDailyCallers(
 ): Promise<{ callers: DailyCaller[]; summary: DailyCallersSummary }> {
   const fromIso = from.toISOString();
   const toIso = to.toISOString();
+  // Phone-line legs just outside the day only recognise a forwarded ring across midnight.
+  const lineFromIso = new Date(from.getTime() - FORWARDED_CALL_EARLY_MS).toISOString();
+  const lineToIso = new Date(to.getTime() + FORWARDED_CALL_WINDOW_MS).toISOString();
   const [lineRows, callRows, quickRows] = await Promise.all([
     db.execute(sql`
       SELECT from_number, started_at, status, voicemail_recording_url IS NOT NULL AS has_voicemail,
         voicemail_transcript_status
       FROM phone_calls
       WHERE direction = 'inbound' AND from_number IS NOT NULL
-        AND started_at >= ${fromIso}::timestamptz AND started_at < ${toIso}::timestamptz
+        AND started_at >= ${lineFromIso}::timestamptz AND started_at < ${lineToIso}::timestamptz
     `),
     bonlineScope
       ? db.execute(sql`
@@ -303,15 +322,19 @@ export async function readDailyCallers(
     `),
   ]);
 
-  const lineCalls: PhoneLineCallInput[] = (lineRows.rows as Row[]).map((row) => ({
-    phone: phoneLineCallerNumber(row.from_number as string | null),
-    at: iso(row.started_at),
-    outcome: phoneLineOutcome(
-      String(row.status ?? ''),
-      row.has_voicemail === true,
-      (row.voicemail_transcript_status as string | null) ?? null,
-    ),
-  }));
+  const lineCalls: PhoneLineCallInput[] = (lineRows.rows as Row[]).map((row) => {
+    const at = iso(row.started_at);
+    return {
+      phone: phoneLineCallerNumber(row.from_number as string | null),
+      at,
+      outcome: phoneLineOutcome(
+        String(row.status ?? ''),
+        row.has_voicemail === true,
+        (row.voicemail_transcript_status as string | null) ?? null,
+      ),
+      matchOnly: at < fromIso || at >= toIso,
+    };
+  });
   const calls: BonlineCallInput[] = (callRows.rows as Row[]).map((row) => ({
     phone: row.phone as string | null,
     at: iso(row.at),

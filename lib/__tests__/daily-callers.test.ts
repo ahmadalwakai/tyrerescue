@@ -123,11 +123,67 @@ describe('calls on the 0131 phone line', () => {
 
   it('never takes a ring to the old number made after a direct call for that call\'s forward', () => {
     const { callers } = buildDailyCallers(
-      [{ phone: '+447700900444', at: '2026-12-20T09:02:00Z', outcome: 'missed' }],
+      [{ phone: '+447700900444', at: '2026-12-20T09:02:00Z', outcome: 'ringing' }],
       [], new Map(),
       [{ phone: '+447700900444', at: '2026-12-20T09:00:00Z', outcome: 'answered' }],
     );
-    expect(callers).toMatchObject([{ source: 'phone_line', calls: 2, answered: 1, missed: 1, stage: 'answered' }]);
+    expect(callers).toMatchObject([{ source: 'phone_line', calls: 2, answered: 1, missed: 0, stage: 'answered' }]);
+  });
+
+  it('joins the forwarded ring first when a quick redial to the old number never got through', () => {
+    const { callers, summary } = buildDailyCallers(
+      [
+        { phone: '+447700900444', at: '2026-12-20T10:00:00Z', outcome: 'answered' },
+        { phone: '+447700900444', at: '2026-12-20T10:00:22Z', outcome: 'ringing' },
+      ],
+      [], new Map(),
+      [{ phone: '+447700900444', at: '2026-12-20T10:00:15Z', outcome: 'missed' }],
+    );
+    expect(callers).toMatchObject([{ calls: 2, answered: 0, missed: 1, stage: 'missed' }]);
+    expect(summary.callBack).toBe(1);
+  });
+
+  it('never joins a ring bOnline saw end unanswered to a later direct call', () => {
+    const { callers } = buildDailyCallers(
+      [{ phone: '+447700900444', at: '2026-12-20T10:00:00Z', outcome: 'missed' }],
+      [], new Map(),
+      [{ phone: '+447700900444', at: '2026-12-20T10:01:06Z', outcome: 'missed' }],
+    );
+    expect(callers).toMatchObject([{ calls: 2, missed: 2, stage: 'missed' }]);
+  });
+
+  it('keeps the time a forwarded caller first rang the old number', () => {
+    const { callers } = buildDailyCallers(
+      [{ phone: '+447700900111', at: '2026-12-20T09:00:00Z', outcome: 'answered' }],
+      [], new Map(),
+      [
+        { phone: '+447700900111', at: '2026-12-20T09:00:20Z', outcome: 'answered' },
+        { phone: '+447700900222', at: '2026-12-20T09:00:10Z', outcome: 'answered' },
+      ],
+    );
+    expect(callers.map((c) => [c.order, c.phone, c.firstAt, c.calls])).toEqual([
+      [1, '+447700900111', '2026-12-20T09:00:00.000Z', 1],
+      [2, '+447700900222', '2026-12-20T09:00:10.000Z', 1],
+    ]);
+  });
+
+  it('counts a forwarded call across midnight once, on the day of its phone-line leg', () => {
+    // The day before: the bOnline ring is in it, the leg just after midnight is only for recognising it.
+    const before = buildDailyCallers(
+      [{ phone: '+447700900444', at: '2026-12-20T23:59:52Z', outcome: 'answered' }],
+      [], new Map(),
+      [{ phone: '+447700900444', at: '2026-12-21T00:00:07Z', outcome: 'missed', matchOnly: true }],
+    );
+    expect(before.callers).toEqual([]);
+    // The day of the leg: counted with the phone line's outcome.
+    const after = buildDailyCallers([], [], new Map(), [
+      { phone: '+447700900444', at: '2026-12-21T00:00:07Z', outcome: 'missed' },
+    ]);
+    expect(after.callers).toMatchObject([{ calls: 1, missed: 1, stage: 'missed' }]);
+    // A leg only there for recognising is never counted on its own.
+    expect(buildDailyCallers([], [], new Map(), [
+      { phone: '+447700900444', at: '2026-12-21T00:00:07Z', outcome: 'missed', matchOnly: true },
+    ]).callers).toEqual([]);
   });
 
   it('lets each ring to the old number stand for one forwarded leg only', () => {
@@ -157,11 +213,11 @@ describe('calls on the 0131 phone line', () => {
   it('does not join two rings from one number further apart than the forward window', () => {
     const later = new Date(Date.parse('2026-12-20T09:00:00Z') + FORWARDED_CALL_WINDOW_MS + 1000).toISOString();
     const { callers } = buildDailyCallers(
-      [{ phone: '+447700900444', at: '2026-12-20T09:00:00Z', outcome: 'missed' }],
+      [{ phone: '+447700900444', at: '2026-12-20T09:00:00Z', outcome: 'ringing' }],
       [], new Map(),
       [{ phone: '+447700900444', at: later, outcome: 'answered' }],
     );
-    expect(callers).toMatchObject([{ source: 'phone_line', calls: 2, answered: 1, missed: 1, stage: 'answered' }]);
+    expect(callers).toMatchObject([{ source: 'phone_line', calls: 2, answered: 1, missed: 0, stage: 'answered' }]);
   });
 
   it('never lists our own numbers as a caller, and keeps the real caller from bOnline', () => {
