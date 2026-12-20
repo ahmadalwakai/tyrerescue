@@ -148,6 +148,28 @@ describe('scheduled quick booking route lifecycle', () => {
     expect(state.pricing).toHaveBeenCalled();
     expect((await repriced.json()).booking.priceBreakdown).toMatchObject(link);
   });
+  it("starts the customer's price again for another time, service or place, even at the same price", async () => {
+    const link = {
+      customerQuote: { totalPence: 12000, quotedAt: '2026-06-01T07:55:00.000Z', expiresAt: '2026-06-01T08:55:00.000Z', etaMinutes: null },
+      customerPriceConfirmed: { at: '2026-06-01T07:55:00.000Z', by: adminId, workedOutPence: 12000, totalPence: 12000 },
+    };
+    await state.db.insert(schema.availabilitySlots).values({ id: '30000000-0000-4000-8000-000000000002', date: '2026-06-02', timeStart: '11:00', timeEnd: '12:00', maxBookings: 1, active: true });
+    for (const change of [
+      { bookingType: 'scheduled', scheduledAt: '2026-06-02T10:00:00.000Z' },
+      { serviceType: 'locking_nut' },
+      // An address edit with the price fields the app sends alongside it.
+      { locationAddress: 'Another road', pricingContext: 'scheduled_mobile_fitting', ...schedule },
+      { locationLat: 55.9 },
+    ]) {
+      await pg.exec('TRUNCATE quick_bookings');
+      await seedQuick({ ...schedule, ...link });
+      const repriced = await PATCH(request('PATCH', change), context);
+      expect(repriced.status, JSON.stringify(change)).toBe(200);
+      const saved = (await repriced.json()).booking.priceBreakdown;
+      expect(saved.customerQuote, JSON.stringify(change)).toBeUndefined();
+      expect(saved.customerPriceConfirmed, JSON.stringify(change)).toBeUndefined();
+    }
+  });
   it("starts the customer's price again when the admin changes it, keeping when the page was open", async () => {
     const link = {
       customerQuote: { totalPence: 12000, quotedAt: '2026-06-01T07:55:00.000Z', expiresAt: '2026-06-01T08:55:00.000Z', etaMinutes: null },

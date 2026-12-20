@@ -553,8 +553,16 @@ export async function PATCH(
     (updateData.priceBreakdown ?? existingBreakdown ?? {}) as Record<string, unknown>, schedule,
   ), workspace), existingBreakdown);
   if (shouldRecalculate) {
-    // So is the link's price, when it came out the same (lib/location-share/staff-reprice.ts).
-    const newTotalPence = typeof updateData.totalPrice === 'string' ? Math.round(Number(updateData.totalPrice) * 100) : null;
+    // So is the link's price, when it came out the same for the same job
+    // (lib/location-share/staff-reprice.ts). Another time, service or place
+    // starts the link again even at the same price: the customer is shown it.
+    const sameNumber = (a: unknown, b: unknown) => (a == null && b == null) || (a != null && b != null && Number(a) === Number(b));
+    const sameJob = !timingChanged
+      && (updateData.serviceType === undefined || updateData.serviceType === existing.serviceType)
+      && (updateData.locationLat === undefined || sameNumber(updateData.locationLat, existing.locationLat))
+      && (updateData.locationLng === undefined || sameNumber(updateData.locationLng, existing.locationLng))
+      && (updateData.locationAddress === undefined || (updateData.locationAddress ?? '') === (existing.locationAddress ?? ''));
+    const newTotalPence = sameJob && typeof updateData.totalPrice === 'string' ? Math.round(Number(updateData.totalPrice) * 100) : null;
     updateData.priceBreakdown = keepCustomerLinkThroughReprice(
       updateData.priceBreakdown as Record<string, unknown>, existingBreakdown,
       newTotalPence != null && Number.isSafeInteger(newTotalPence) ? newTotalPence : null, new Date(),
