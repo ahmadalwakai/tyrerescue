@@ -14,6 +14,7 @@ import {
 import {
   copyMedia, RECEPTIONIST_SENDER, savedMedia, sendReply, vonageMessagesApi, type MessagesApi, type WhatsAppKind,
 } from './whatsapp';
+import { switchedWhatsAppMode } from './whatsapp-switch';
 
 /**
  * The AI receptionist on WhatsApp (the owner, 19 Dec 2026: "it should answer
@@ -626,7 +627,8 @@ export function productionWhatsAppReceptionist(
   };
   return async (contact, triggerId) => {
     try {
-      const outcome = await answerWhatsApp(deps, contact, triggerId);
+      // The app's switch in Phone line (whatsapp-switch.ts), read for each message.
+      const outcome = await answerWhatsApp({ ...deps, mode: await switchedWhatsAppMode(mode) }, contact, triggerId);
       console.info('[whatsapp] receptionist', JSON.stringify({ outcome }));
       return outcome;
     } catch (error) {

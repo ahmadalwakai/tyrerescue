@@ -146,6 +146,10 @@ describe('its instructions', () => {
     expect(WHATSAPP_SYSTEM_PROMPT).toContain('Never give a price, a quote or a discount');
     expect(WHATSAPP_SYSTEM_PROMPT).toContain("Never tell the caller they're booked, booked in, or all sorted");
     expect(WHATSAPP_SYSTEM_PROMPT).toContain('Never claim to be a person');
+    // The owner, 20 Dec 2026: it introduces itself as Paul, not as an AI assistant, and stays honest if asked.
+    expect(WHATSAPP_SYSTEM_PROMPT).toContain(`as Paul from Tyre Rescue ("I'm Paul")`);
+    expect(WHATSAPP_SYSTEM_PROMPT).toContain("be honest that you're Tyre Rescue's virtual assistant");
+    expect(WHATSAPP_SYSTEM_PROMPT).not.toContain("that you're Tyre Rescue's AI assistant");
     expect(WHATSAPP_SYSTEM_PROMPT).toContain("never write a link or web address yourself");
     expect(WHATSAPP_SYSTEM_PROMPT).toContain('If they write in another language, reply in theirs');
   });
@@ -526,6 +530,8 @@ describe('in production', () => {
       const run = productionWhatsAppReceptionist({} as never, async () => new Response(), async () => undefined,
         { WHATSAPP_RECEPTIONIST: 'on', ANTHROPIC_API_KEY: 'k' })!;
       db.queue = [
+        // The app's switch (whatsapp-switch.ts): never set, so WHATSAPP_RECEPTIONIST decides.
+        [],
         [{ id: 'm1', direction: 'inbound', kind: 'text', vonage_type: 'text', body: 'Hi', media_url: null, sent_by_id: null, sent_by_name: null, contact_name: 'Jane', sent_at: new Date().toISOString() }],
         [{ replies_today: 0, team_wrote_at: new Date(Date.now() - 3600_000).toISOString(), messages_this_hour: 1 }],
       ];
@@ -536,6 +542,24 @@ describe('in production', () => {
     } finally {
       db.queue = [];
       vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('stays quiet while the app switch is off, without waiting or reading the chat', async () => {
+    const run = productionWhatsAppReceptionist({} as never, async () => new Response(), async () => undefined,
+      { WHATSAPP_RECEPTIONIST: 'on', ANTHROPIC_API_KEY: 'k' })!;
+    db.queue = [
+      [{ value: 'off', updated_at: new Date().toISOString(), updated_by_name: 'Abdullah' }],
+      [{ id: 'm1', direction: 'inbound', kind: 'text', vonage_type: 'text', body: 'Hi', media_url: null, sent_by_id: null, sent_by_name: null, contact_name: 'Jane', sent_at: new Date().toISOString() }],
+    ];
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    try {
+      expect(await run(CONTACT, 'm1')).toBe('off');
+      // The chat was never read: only the switch was.
+      expect(db.queue).toHaveLength(1);
+    } finally {
+      db.queue = [];
       vi.restoreAllMocks();
     }
   });
