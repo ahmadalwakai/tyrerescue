@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import nextConfig from '@/next.config';
@@ -431,11 +431,11 @@ describe('merged services', () => {
     const root = process.cwd();
     const sourceFiles: string[] = [];
     const walk = (dir: string) => {
-      for (const name of readdirSync(dir)) {
-        const path = join(dir, name);
-        if (statSync(path).isDirectory()) {
-          if (name !== '__tests__' && name !== 'node_modules') walk(path);
-        } else if (/\.(?:ts|tsx|js|jsx|mjs|cjs)$/.test(name)) {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const path = join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name !== '__tests__' && entry.name !== 'node_modules') walk(path);
+        } else if (/\.(?:ts|tsx|js|jsx|mjs|cjs)$/.test(entry.name)) {
           sourceFiles.push(path);
         }
       }
@@ -454,8 +454,8 @@ describe('merged services', () => {
       return hits.length ? [`${relative(root, file)}: ${hits.join(', ')}`] : [];
     });
     expect(offenders).toEqual([]);
-    // Reads every source file, so it can take a while when other suites run alongside.
-  }, 30_000);
+    // Reads every source file: under the full suite, with every other file running alongside, that took 50 s.
+  }, 120_000);
 });
 
 describe('page metadata', () => {
