@@ -10,8 +10,11 @@ import { getPriorityServiceCityParams } from '@/lib/seo/priority';
 import { priceCitySlugs } from '@/lib/seo/cities';
 import { getServiceCityFaqs } from '@/lib/content/serviceCityFaq';
 import { availabilityTag, responseTimeForCity } from '@/lib/seo/response-time';
+import { isServiceCityIndexable } from '@/lib/seo/indexability';
 
-// All 95 service-city combinations are prebuilt; ISR refresh weekly so the
+// generateStaticParams lists every indexable service-city combination (3
+// services x 34 cities, less emergency pages outside the round-the-clock
+// area); the rest still render on demand, marked noindex. ISR refreshes weekly so the
 // pricing/landmark copy stays in sync with config changes without rebuilds.
 export const revalidate = 604800; // 7 days
 export const dynamicParams = true;
@@ -37,6 +40,7 @@ export async function generateMetadata({ params }: { params: Promise<{ service: 
     path: `/${service.slug}/${city.slug}`,
     socialTitle: `${service.name} in ${location} — Tyre Rescue`,
     image: { ...DEFAULT_OG_IMAGE, alt: `${service.name} in ${location}` },
+    noIndex: !isServiceCityIndexable(service.slug, city.slug),
   });
 }
 

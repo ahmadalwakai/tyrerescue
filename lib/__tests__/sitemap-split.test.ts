@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { services, serviceCities, getAreasForCity } from '@/lib/areas';
 import { EMERGENCY_LANDING_PAGES } from '@/lib/ads/emergencyCampaign';
 import { priceCitySlugs } from '@/lib/seo/cities';
+import { isServiceAreaIndexable, isServiceCityIndexable } from '@/lib/seo/indexability';
 
 // Provide a dummy DATABASE_URL so importing the sitemap module (which pulls in
 // lib/db) doesn't fail at neon() init. The 'tyres' branch is wrapped in
@@ -13,8 +14,10 @@ if (!process.env.DATABASE_URL) {
 const sitemapModule = await import('@/app/sitemap');
 const sitemap = sitemapModule.default;
 const PRIVATE_PATH_PATTERN = /^\/(?:admin|api|auth|login|dashboard|tracking|checkout)(?:\/|$)/;
-// /services/:city permanently redirects to /mobile-tyre-fitting/:city (next.config.ts).
-const REDIRECTED_PATH_PATTERN = /^\/services(?:\/|$)/;
+// /services/:city permanently redirects to /mobile-tyre-fitting/:city, and the
+// merged /tyre-repair/* and /tyre-fitting/* pages to puncture repair and
+// mobile tyre fitting (next.config.ts).
+const REDIRECTED_PATH_PATTERN = /^\/(?:services|tyre-repair|tyre-fitting)(?:\/|$)/;
 
 describe('sitemap.xml', () => {
   it('contains homepage and excludes private routes', async () => {
@@ -28,24 +31,26 @@ describe('sitemap.xml', () => {
     }
   });
 
-  it('contains every service × city combination', async () => {
+  it('contains every indexable service × city combination, and no other', async () => {
     const entries = await sitemap();
     const urls = new Set(entries.map((e) => e.url));
     for (const service of services) {
       for (const city of serviceCities) {
-        expect(urls.has(`https://www.tyrerescue.uk/${service.slug}/${city}`)).toBe(true);
+        expect(urls.has(`https://www.tyrerescue.uk/${service.slug}/${city}`)).toBe(isServiceCityIndexable(service.slug, city));
       }
     }
   });
 
-  it('contains every service × city × area URL', async () => {
+  it('contains every indexable service × city × area URL and every ad landing page', async () => {
     const entries = await sitemap();
     const expectedUrls = new Set<string>();
+    const noIndexUrls = new Set<string>();
 
     for (const service of services) {
       for (const city of serviceCities) {
         for (const area of getAreasForCity(city)) {
-          expectedUrls.add(`https://www.tyrerescue.uk/${service.slug}/${city}/${area.slug}`);
+          const url = `https://www.tyrerescue.uk/${service.slug}/${city}/${area.slug}`;
+          (isServiceAreaIndexable(service.slug, city, area.slug) ? expectedUrls : noIndexUrls).add(url);
         }
       }
     }
@@ -58,6 +63,9 @@ describe('sitemap.xml', () => {
     const urls = new Set(entries.map((e) => e.url));
     for (const url of expectedUrls) {
       expect(urls.has(url)).toBe(true);
+    }
+    for (const url of noIndexUrls) {
+      expect(urls.has(url), url).toBe(false);
     }
 
     for (const e of entries) {

@@ -3,8 +3,9 @@
  *
  * Used by `generateStaticParams` on high-volume SEO routes
  * (`/[service]/[city]` and `/[service]/[city]/[area]`) to keep the static
- * build conservative (~100 routes) while preserving full crawlable coverage
- * via on-demand ISR for everything else.
+ * build conservative while every other page still renders on demand via ISR.
+ * Only combinations that pass the indexability gate (lib/seo/indexability.ts)
+ * are prebuilt: a noindex page has no reason to be in the static build.
  *
  * TODO: Replace `PRIORITY_AREAS` with the top organic landing pages from
  * Google Search Console (top impressions/clicks, last 90 days). The current
@@ -16,6 +17,7 @@ import {
   serviceCities,
   getAreasForCity,
 } from '@/lib/areas';
+import { isServiceAreaIndexable, isServiceCityIndexable } from '@/lib/seo/indexability';
 
 /**
  * Tier 1: cities that receive the highest organic search volume.
@@ -91,9 +93,10 @@ const PRIORITY_AREAS: Record<string, readonly string[]> = {
 };
 
 /**
- * Returns the (service, city) param tuples to prebuild statically.
- * All 19 cities × 5 services = 95 — under the 100 prebuild target — so we
- * keep all of them. Other services still get ISR coverage via dynamicParams.
+ * Returns the (service, city) param tuples to prebuild statically: every
+ * indexable combination of the 3 services and 34 cities (emergency only in
+ * the round-the-clock cities). The rest still render on demand via
+ * dynamicParams, marked noindex.
  */
 export function getPriorityServiceCityParams(): {
   service: string;
@@ -102,6 +105,7 @@ export function getPriorityServiceCityParams(): {
   const params: { service: string; city: string }[] = [];
   for (const service of services) {
     for (const citySlug of serviceCities) {
+      if (!isServiceCityIndexable(service.slug, citySlug)) continue;
       params.push({ service: service.slug, city: citySlug });
     }
   }
@@ -110,8 +114,9 @@ export function getPriorityServiceCityParams(): {
 
 /**
  * Returns the (service, city, area) param tuples to prebuild statically.
- * Conservative seed: top services for Tier 1 cities only. Everything else
- * is generated on-demand and cached via long ISR.
+ * Conservative seed: top services for Tier 1 cities only, and only the
+ * combinations that pass the indexability gate. Everything else is generated
+ * on-demand and cached via long ISR.
  *
  * TODO: replace with Search Console top URLs once available.
  */
@@ -127,6 +132,7 @@ export function getPriorityServiceAreaParams(): {
     for (const areaSlug of wanted) {
       if (!validAreaSlugs.has(areaSlug)) continue;
       for (const service of TIER_1_SERVICES) {
+        if (!isServiceAreaIndexable(service, citySlug, areaSlug)) continue;
         params.push({ service, city: citySlug, area: areaSlug });
       }
     }

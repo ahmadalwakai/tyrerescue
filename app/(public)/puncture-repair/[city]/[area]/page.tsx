@@ -25,6 +25,7 @@ import {
   buildEmergencyServiceJsonLd,
 } from '@/lib/seo/emergencyMetadata';
 import { availabilityPhrase, responseTimeForPlace } from '@/lib/seo/response-time';
+import { isServiceAreaIndexable } from '@/lib/seo/indexability';
 
 export const dynamicParams = false;
 
@@ -71,7 +72,10 @@ export async function generateMetadata({ params }: PunctureRepairPageProps): Pro
   const serviceArea = getServiceArea(city, area);
   if (!serviceArea) return {};
 
-  return buildEmergencyLocalMetadata(serviceArea, 'puncture');
+  const metadata = buildEmergencyLocalMetadata(serviceArea, 'puncture');
+  if (isServiceAreaIndexable('puncture-repair', city, area)) return metadata;
+  // The robots value buildPageMetadata sends for noIndex: out of search, links still followed.
+  return { ...metadata, robots: { index: false, follow: true } };
 }
 
 export default async function PunctureRepairLocalPage({ params }: PunctureRepairPageProps) {

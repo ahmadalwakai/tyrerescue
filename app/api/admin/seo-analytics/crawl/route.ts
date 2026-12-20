@@ -8,7 +8,7 @@ const PAGES_TO_CRAWL = [
   '/', '/emergency', '/book', '/tyres', '/tracking', '/contact',
   '/blog', '/faq', '/privacy-policy', '/terms-of-service',
   '/mobile-tyre-fitting/glasgow', '/mobile-tyre-fitting/edinburgh',
-  '/emergency-tyre-fitting/glasgow', '/tyre-repair/glasgow',
+  '/emergency-tyre-fitting/glasgow', '/puncture-repair/glasgow',
   '/services/glasgow', '/services/edinburgh',
 ];
 

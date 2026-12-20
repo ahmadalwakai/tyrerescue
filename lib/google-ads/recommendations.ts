@@ -101,7 +101,7 @@ export const recommendedCampaigns: readonly CampaignPlan[] = [
     campaignName: 'Puncture Repair Core',
     intent: 'puncture_repair_city',
     defaultStatus: 'paused',
-    notes: 'Separate puncture intent to avoid mixing with general tyre repair.',
+    notes: 'Puncture repair and general tyre repair intent: both land on the puncture repair pages.',
   },
 ] as const;
 
@@ -203,7 +203,7 @@ export const recommendedAdGroups: readonly AdGroupPlan[] = [
     cityConfirmed: true,
     finalUrlApproved: true,
     needsAhmadConfirmation: false,
-    confirmationNote: 'High-confidence service-city route. Keep separate from tyre repair.',
+    confirmationNote: 'High-confidence service-city route. Also the final URL for tyre repair intent: the old tyre repair pages redirect here.',
     keywords: [
       ...exactAndPhrase('puncture repair glasgow', 'puncture_repair_city'),
       ...exactAndPhrase('mobile puncture repair glasgow', 'puncture_repair_city'),
@@ -383,9 +383,9 @@ export const campaignSafetyIssues = [
   {
     id: 'puncture-tyre-repair-overlap',
     severity: 'warning',
-    title: 'Puncture repair and tyre repair overlap',
-    description: 'Puncture repair keywords can be mixed with broader tyre repair intent.',
-    requiredAction: 'Keep ad groups and final URLs separate by intent.',
+    title: 'Tyre repair intent lands on puncture repair',
+    description: 'The old tyre repair pages redirect to puncture repair, so tyre repair and puncture repair keywords share the puncture repair pages.',
+    requiredAction: 'Use the puncture repair page as the final URL for both intents, never an old tyre repair URL.',
   },
   {
     id: 'book-quote-conversion-pages',

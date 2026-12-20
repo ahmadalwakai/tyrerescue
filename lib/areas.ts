@@ -41,15 +41,6 @@ export const services: ServiceSEO[] = [
     priceFrom: SERVICE_PRICING.emergency.label,
   },
   {
-    slug: 'tyre-repair',
-    name: 'Tyre Repair',
-    h1Template: 'Tyre Repair in {location}',
-    metaTitleTemplate: 'Tyre Repair {location} | Mobile Service | Tyre Rescue',
-    metaDescTemplate: 'Professional tyre repair in {location}. We repair punctures and damage at your location. No garage visit needed. Call 0131 287 7618.',
-    heroText: 'Expert tyre repair at your location in {location}. Fast, professional, affordable.',
-    priceFrom: SERVICE_PRICING.punctureRepair.label,
-  },
-  {
     slug: 'puncture-repair',
     name: 'Puncture Repair',
     h1Template: 'Puncture Repair in {location}',
@@ -57,15 +48,6 @@ export const services: ServiceSEO[] = [
     metaDescTemplate: 'Mobile puncture repair in {location}. Nail in your tyre? Slow puncture? Our fitters come to you and repair on the spot. Call 0131 287 7618.',
     heroText: 'Fast puncture repair at your location in {location}. We fix it while you wait.',
     priceFrom: SERVICE_PRICING.punctureRepair.label,
-  },
-  {
-    slug: 'tyre-fitting',
-    name: 'Tyre Fitting',
-    h1Template: 'Tyre Fitting in {location}',
-    metaTitleTemplate: 'Tyre Fitting {location} | New Tyres Fitted | Tyre Rescue',
-    metaDescTemplate: 'New tyre fitting in {location}. Budget, mid-range and premium tyres fitted at your home or workplace. Call 0131 287 7618 to book.',
-    heroText: 'New tyres fitted at your location in {location}. All major brands available.',
-    priceFrom: SERVICE_PRICING.fitting.label,
   },
 ];
 

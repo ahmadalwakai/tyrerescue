@@ -81,7 +81,10 @@ describe('service SEO metadata', () => {
 
   it('does not generate indexable metadata for an unknown route', async () => {
     expect(await cityMetadata({ params: Promise.resolve({ service: 'unknown-service', city: 'glasgow' }) })).toEqual({});
-    expect(await areaMetadata({ params: Promise.resolve({ service: 'tyre-repair', city: 'glasgow', area: 'unknown-area' }) })).toEqual({});
+    expect(await areaMetadata({ params: Promise.resolve({ service: 'puncture-repair', city: 'glasgow', area: 'unknown-area' }) })).toEqual({});
+    // Merged services: next.config.ts redirects their URLs before this route runs.
+    expect(await cityMetadata({ params: Promise.resolve({ service: 'tyre-repair', city: 'glasgow' }) })).toEqual({});
+    expect(await areaMetadata({ params: Promise.resolve({ service: 'tyre-fitting', city: 'glasgow', area: 'govan' }) })).toEqual({});
   });
 });
 

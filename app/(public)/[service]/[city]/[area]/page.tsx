@@ -10,10 +10,14 @@ import { getNeighborhoodEnrichment } from '@/lib/data/neighborhoodEnrichment';
 import { getPriorityServiceAreaParams } from '@/lib/seo/priority';
 import { cityContent } from '@/lib/data/cityContent';
 import { outOfHoursAnswer, responseTimeForPlace } from '@/lib/seo/response-time';
+import { isServiceAreaIndexable } from '@/lib/seo/indexability';
 
-// Hybrid rendering: prebuild only the highest-priority routes, generate the
-// remaining ~3,000 service-area pages on-demand and cache for 7 days. Keeps
-// SEO coverage intact while avoiding a static-export explosion on Vercel.
+// Hybrid rendering: generateStaticParams lists only the highest-priority
+// indexable routes; every other area page renders on demand (revalidate
+// below). At runtime this route only serves the mobile tyre fitting areas
+// (about 700): emergency and puncture area URLs have their own static routes.
+// Areas without their own local content are still served, marked noindex, so
+// no URL breaks.
 export const revalidate = 604800; // 7 days
 export const dynamicParams = true;
 
@@ -39,6 +43,7 @@ export async function generateMetadata({ params }: { params: Promise<{ service: 
     path: `/${service.slug}/${city.slug}/${area.slug}`,
     socialTitle: `${service.name} in ${area.name}, ${city.name} | Tyre Rescue`,
     image: { ...DEFAULT_OG_IMAGE, alt: `${service.name} in ${area.name}, ${city.name}` },
+    noIndex: !isServiceAreaIndexable(service.slug, city.slug, area.slug),
   });
 }
 

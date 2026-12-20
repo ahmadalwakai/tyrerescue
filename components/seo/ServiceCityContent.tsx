@@ -30,12 +30,8 @@ const serviceDescriptions: Record<string, (city: string) => string> = {
     `Our mobile tyre fitting service in ${city} brings the garage to you. Whether you are at home, at work, or stranded at the roadside, our certified fitters come to your exact location with everything needed to fit your new tyres on the spot.`,
   'emergency-tyre-fitting': (city) =>
     `When you have a flat tyre emergency in ${city}, every minute counts. ${responseTimeForCityName(city).roundTheClock ? 'Our emergency response team is available 24 hours a day. ' : ''}${responseTimeForCityName(city).sentence} Do not wait for a recovery truck — call us and we come to you.`,
-  'tyre-repair': (city) =>
-    `Not every flat tyre needs a replacement. Our mobile tyre repair service in ${city} can fix many types of tyre damage on the spot, saving you the cost of a new tyre. Our fitters assess the damage and advise you on the best course of action.`,
   'puncture-repair': (city) =>
     `A puncture does not have to ruin your day. Our mobile puncture repair service in ${city} can fix most standard punctures at your location in under an hour. Nail in your tyre? Slow puncture? Call us and we come to you.`,
-  'tyre-fitting': (city) =>
-    `Need new tyres in ${city}? Our mobile tyre fitting service stocks a wide range of budget, mid-range and premium tyres. We come to your home or workplace and fit your new tyres while you carry on with your day.`,
 };
 
 function capitalize(slug: string) {
@@ -530,7 +526,7 @@ export function ServiceCityContent({ service, city, areas, faqs = [], priceGuide
             >
               OTHER SERVICES IN {city.name.toUpperCase()}
             </Text>
-            <SimpleGrid columns={{ base: 1, md: 2, lg: 4 }} gap={4}>
+            <SimpleGrid columns={{ base: 1, md: 2 }} gap={4}>
               {otherServices.map((s) => (
                 <ChakraLink
                   key={s.slug}

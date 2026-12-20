@@ -43,3 +43,20 @@ describe('canonical city price routing', () => {
     }
   });
 });
+
+describe('merged service redirects', () => {
+  it.each([
+    ['/tyre-repair/glasgow', '/puncture-repair/glasgow'],
+    ['/tyre-repair/edinburgh/prestonfield', '/puncture-repair/edinburgh/prestonfield'],
+    ['/tyre-fitting/glasgow', '/mobile-tyre-fitting/glasgow'],
+    ['/tyre-fitting/cumbernauld/greenfaulds', '/mobile-tyre-fitting/cumbernauld/greenfaulds'],
+  ])('permanently redirects %s to %s in one hop and keeps the query', async (from, to) => {
+    const response = await unstable_getResponseFromNextConfig({ url: `${origin}${from}?utm_source=ads`, nextConfig });
+    expect(response.status).toBe(308);
+    expect(getRedirectUrl(response)).toBe(`${origin}${to}?utm_source=ads`);
+
+    const landing = await unstable_getResponseFromNextConfig({ url: `${origin}${to}`, nextConfig });
+    expect(getRedirectUrl(landing)).toBeNull();
+    expect(isRewrite(landing)).toBe(false);
+  });
+});

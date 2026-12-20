@@ -104,9 +104,7 @@ describe('the "from" prices on cards, schemas and metadata', () => {
   it('area pages, campaign cards and the emergency FAQ use the same figures', () => {
     const priceFrom = Object.fromEntries(services.map((s) => [s.slug, s.priceFrom]));
     expect(priceFrom['mobile-tyre-fitting']).toBe(SERVICE_PRICING.fitting.label);
-    expect(priceFrom['tyre-fitting']).toBe(SERVICE_PRICING.fitting.label);
     expect(priceFrom['emergency-tyre-fitting']).toBe(SERVICE_PRICING.emergency.label);
-    expect(priceFrom['tyre-repair']).toBe(SERVICE_PRICING.punctureRepair.label);
     expect(priceFrom['puncture-repair']).toBe(SERVICE_PRICING.punctureRepair.label);
 
     const card = Object.fromEntries(EMERGENCY_PRICE_ITEMS.map((item) => [item.id, item.fromAmount]));

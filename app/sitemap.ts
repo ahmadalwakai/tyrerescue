@@ -8,6 +8,7 @@ import { competitors } from '@/lib/data/competitors';
 import { getSiteUrl } from '@/lib/config/site';
 import { priceCitySlugs } from '@/lib/seo/cities';
 import { EMERGENCY_LANDING_PAGES } from '@/lib/ads/emergencyCampaign';
+import { isServiceAreaIndexable, isServiceCityIndexable } from '@/lib/seo/indexability';
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl = getSiteUrl();
@@ -58,9 +59,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     addUrl(page.path, page.priority, page.freq);
   }
 
-  // /[service]/[city] — 5 services × 19 cities = 95 URLs
+  // /[service]/[city] — 3 services × 34 cities, less the combinations the
+  // indexability gate keeps out of search (emergency outside 24/7 cover).
   for (const service of services) {
     for (const citySlug of serviceCities) {
+      if (!isServiceCityIndexable(service.slug, citySlug)) continue;
       addUrl(`/${service.slug}/${citySlug}`, 0.85, 'weekly');
     }
   }
@@ -70,14 +73,18 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     addUrl(`/mobile-tyre-fitting-${slug}-price`, 0.8, 'weekly');
   }
 
+  // /[service]/[city]/[area] — only areas with their own local content, and
+  // emergency only where fitters go out round the clock.
   for (const service of services) {
     for (const citySlug of serviceCities) {
       for (const area of getAreasForCity(citySlug)) {
+        if (!isServiceAreaIndexable(service.slug, citySlug, area.slug)) continue;
         addUrl(`/${service.slug}/${citySlug}/${area.slug}`, 0.5, 'monthly');
       }
     }
   }
 
+  // Google Ads landing pages; the gate keeps every local one indexable.
   for (const page of EMERGENCY_LANDING_PAGES) {
     addUrl(page.path, 0.8, 'weekly');
   }

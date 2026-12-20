@@ -215,8 +215,8 @@ export function Footer() {
                 { label: 'Emergency Tyre Fitting', href: '/emergency' },
                 { label: '24 Hour Tyre Fitting', href: '/24-hour-tyre-fitting' },
                 { label: 'Puncture Repair', href: '/puncture-repair' },
-                { label: 'Tyre Repair Glasgow', href: '/tyre-repair/glasgow' },
-                { label: 'Tyre Fitting Glasgow', href: '/tyre-fitting/glasgow' },
+                { label: 'Puncture Repair Glasgow', href: '/puncture-repair/glasgow' },
+                { label: 'Mobile Tyre Fitting Glasgow', href: '/mobile-tyre-fitting/glasgow' },
               ].map((link) => (
                 <ChakraLink
                   key={link.href}

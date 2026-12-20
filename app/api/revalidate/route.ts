@@ -39,9 +39,7 @@ const ALLOWED_LITERAL_PATHS = new Set<string>([
 const ALLOWED_PREFIXES: readonly string[] = [
   '/mobile-tyre-fitting/',
   '/emergency-tyre-fitting/',
-  '/tyre-repair/',
   '/puncture-repair/',
-  '/tyre-fitting/',
   '/services/',
   '/mobile-tyre-fitting-', // /mobile-tyre-fitting-{city}-price
   '/blog/',

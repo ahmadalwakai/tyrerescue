@@ -25,6 +25,7 @@ import {
   buildEmergencyServiceJsonLd,
 } from '@/lib/seo/emergencyMetadata';
 import { ROUND_THE_CLOCK_AREA, responseTimeForPlace } from '@/lib/seo/response-time';
+import { isServiceAreaIndexable } from '@/lib/seo/indexability';
 
 export const dynamicParams = false;
 
@@ -71,7 +72,10 @@ export async function generateMetadata({ params }: EmergencyPageProps): Promise<
   const serviceArea = getServiceArea(city, area);
   if (!serviceArea) return {};
 
-  return buildEmergencyLocalMetadata(serviceArea, 'emergency');
+  const metadata = buildEmergencyLocalMetadata(serviceArea, 'emergency');
+  if (isServiceAreaIndexable('emergency-tyre-fitting', city, area)) return metadata;
+  // The robots value buildPageMetadata sends for noIndex: out of search, links still followed.
+  return { ...metadata, robots: { index: false, follow: true } };
 }
 
 export default async function EmergencyTyreFittingLocalPage({ params }: EmergencyPageProps) {

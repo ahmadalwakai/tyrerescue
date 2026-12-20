@@ -1,9 +1,7 @@
 export type ServiceSlug =
   | 'mobile-tyre-fitting'
   | 'emergency-tyre-fitting'
-  | 'tyre-repair'
-  | 'puncture-repair'
-  | 'tyre-fitting';
+  | 'puncture-repair';
 
 export type CitySlug =
   | 'glasgow'
@@ -36,8 +34,6 @@ export type CampaignIntent =
   | 'mobile_tyre_fitting_city_price'
   | 'puncture_repair_city'
   | 'puncture_repair_area'
-  | 'tyre_repair_city'
-  | 'tyre_fitting_city'
   | 'tyres_catalogue'
   | 'booking'
   | 'quote'

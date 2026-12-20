@@ -18,9 +18,7 @@ vi.mock('@/app/(public)/mobile-tyre-fitting-price/[city]/CityQuoteWidget', () =>
 describe('SEO service offer prices', () => {
   it.each([
     ['mobile-tyre-fitting', 47, 'travel to you starts at £24'],
-    ['tyre-fitting', 47, 'per tyre'],
     ['emergency-tyre-fitting', 96.6, 'charged separately'],
-    ['tyre-repair', 49, 'repairable'],
     ['puncture-repair', 49, 'travel to you starts at £24'],
   ])('publishes a numeric fee with its conditions for %s', (slug, fee, condition) => {
     const offer = getServiceOffer({

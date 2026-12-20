@@ -16,17 +16,13 @@ export interface FaqItem {
 const serviceLabels: Record<string, string> = {
   'mobile-tyre-fitting': 'mobile tyre fitting',
   'emergency-tyre-fitting': 'emergency tyre fitting',
-  'tyre-repair': 'tyre repair',
   'puncture-repair': 'puncture repair',
-  'tyre-fitting': 'tyre fitting',
 };
 
 const serviceResponseNote: Record<string, string> = {
   'mobile-tyre-fitting': 'For scheduled fittings we provide a confirmed two-hour arrival window.',
   'emergency-tyre-fitting': 'Emergency callouts are prioritised, and we confirm your arrival time when you call.',
-  'tyre-repair': 'We assess the damage on arrival and advise you before doing any work.',
   'puncture-repair': 'Most standard punctures are repaired within 30 minutes of our arrival.',
-  'tyre-fitting': 'We confirm your tyre size and availability before dispatching a fitter.',
 };
 
 export function getServiceCityFaqs(

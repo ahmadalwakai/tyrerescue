@@ -105,6 +105,13 @@ const nextConfig: NextConfig = {
       { source: '/terms', destination: '/terms-of-service', permanent: true },
       { source: '/privacy', destination: '/privacy-policy', permanent: true },
       { source: '/services/:city', destination: '/mobile-tyre-fitting/:city', permanent: true },
+      // Tyre repair and tyre fitting were duplicates of puncture repair and
+      // mobile tyre fitting, competing for the same searches. Their old pages
+      // go straight to the page that now covers them, never through a chain.
+      { source: '/tyre-repair/:city', destination: '/puncture-repair/:city', permanent: true },
+      { source: '/tyre-repair/:city/:area', destination: '/puncture-repair/:city/:area', permanent: true },
+      { source: '/tyre-fitting/:city', destination: '/mobile-tyre-fitting/:city', permanent: true },
+      { source: '/tyre-fitting/:city/:area', destination: '/mobile-tyre-fitting/:city/:area', permanent: true },
       {
         source: '/mobile-tyre-fitting-price/:city',
         destination: '/mobile-tyre-fitting-:city-price',

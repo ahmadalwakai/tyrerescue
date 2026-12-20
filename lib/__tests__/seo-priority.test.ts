@@ -4,13 +4,26 @@ import {
   getPriorityServiceAreaParams,
 } from '@/lib/seo/priority';
 import { services, serviceCities, getAreasForCity } from '@/lib/areas';
+import { isServiceAreaIndexable, isServiceCityIndexable } from '@/lib/seo/indexability';
 
 describe('SEO priority — generateStaticParams gating', () => {
-  it('keeps service-city prebuilds at full coverage of every service × city', () => {
+  it('prebuilds every indexable service × city page, and only those', () => {
     const params = getPriorityServiceCityParams();
-    // The city list grows over time; the invariant is full coverage, not a fixed count.
-    expect(params.length).toBe(services.length * serviceCities.length);
+    // The city list grows over time; the invariant is full coverage of the
+    // pages the indexability gate lets into search, not a fixed count.
+    const indexable = services.flatMap((service) =>
+      serviceCities
+        .filter((city) => isServiceCityIndexable(service.slug, city))
+        .map((city) => `${service.slug}/${city}`),
+    );
+    expect(params.map((p) => `${p.service}/${p.city}`)).toEqual(indexable);
     expect(new Set(params.map((p) => `${p.service}/${p.city}`)).size).toBe(params.length);
+  });
+
+  it('prebuilds only service-area pages that pass the indexability gate', () => {
+    for (const p of getPriorityServiceAreaParams()) {
+      expect(isServiceAreaIndexable(p.service, p.city, p.area), `/${p.service}/${p.city}/${p.area}`).toBe(true);
+    }
   });
 
   it('keeps prebuilt service-area count conservative (≤ 100)', () => {
