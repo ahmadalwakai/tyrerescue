@@ -60,7 +60,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   }
 
   // /[service]/[city] — 3 services × 34 cities, less the combinations the
-  // indexability gate keeps out of search (emergency outside 24/7 cover).
+  // indexability gate keeps out of search (emergency outside 24/7 cover,
+  // unless people already find the page from search).
   for (const service of services) {
     for (const citySlug of serviceCities) {
       if (!isServiceCityIndexable(service.slug, citySlug)) continue;
@@ -73,8 +74,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     addUrl(`/mobile-tyre-fitting-${slug}-price`, 0.8, 'weekly');
   }
 
-  // /[service]/[city]/[area] — only areas with their own local content, and
-  // emergency only where fitters go out round the clock.
+  // /[service]/[city]/[area] — areas with their own local content (emergency
+  // only where fitters go out round the clock), plus area pages that people
+  // already find from search, with one page per service for each place.
   for (const service of services) {
     for (const citySlug of serviceCities) {
       for (const area of getAreasForCity(citySlug)) {

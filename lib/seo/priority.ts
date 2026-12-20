@@ -95,8 +95,8 @@ const PRIORITY_AREAS: Record<string, readonly string[]> = {
 /**
  * Returns the (service, city) param tuples to prebuild statically: every
  * indexable combination of the 3 services and 34 cities (emergency only in
- * the round-the-clock cities). The rest still render on demand via
- * dynamicParams, marked noindex.
+ * the round-the-clock cities and where people already find it from search).
+ * The rest still render on demand via dynamicParams, marked noindex.
  */
 export function getPriorityServiceCityParams(): {
   service: string;

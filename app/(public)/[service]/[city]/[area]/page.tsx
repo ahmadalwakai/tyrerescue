@@ -16,8 +16,9 @@ import { isServiceAreaIndexable } from '@/lib/seo/indexability';
 // indexable routes; every other area page renders on demand (revalidate
 // below). At runtime this route only serves the mobile tyre fitting areas
 // (about 700): emergency and puncture area URLs have their own static routes.
-// Areas without their own local content are still served, marked noindex, so
-// no URL breaks.
+// Areas the gate leaves out of search (no local content or search visits, or
+// a repeat of another page for the same place) are still served, marked
+// noindex, so no URL breaks.
 export const revalidate = 604800; // 7 days
 export const dynamicParams = true;
 

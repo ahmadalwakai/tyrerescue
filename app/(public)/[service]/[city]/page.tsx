@@ -14,7 +14,8 @@ import { isServiceCityIndexable } from '@/lib/seo/indexability';
 
 // generateStaticParams lists every indexable service-city combination (3
 // services x 34 cities, less emergency pages outside the round-the-clock
-// area); the rest still render on demand, marked noindex. ISR refreshes weekly so the
+// area that nobody finds from search); the rest still render on demand,
+// marked noindex. ISR refreshes weekly so the
 // pricing/landmark copy stays in sync with config changes without rebuilds.
 export const revalidate = 604800; // 7 days
 export const dynamicParams = true;

@@ -2,11 +2,19 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import nextConfig from '@/next.config';
-import { services, serviceCities, getAreaBySlug, getAreasForCity } from '@/lib/areas';
-import { EMERGENCY_SERVICE_AREAS } from '@/lib/ads/emergencyCampaign';
+import { services, serviceCities, getAreaBySlug, getAreasForCity, getServiceBySlug } from '@/lib/areas';
+import { getCityBySlug } from '@/lib/cities';
+import {
+  EMERGENCY_SERVICE_AREAS,
+  getEmergencyServiceArea,
+  getPunctureRepairServiceArea,
+} from '@/lib/ads/emergencyCampaign';
+import { getNeighborhoodEnrichment } from '@/lib/data/neighborhoodEnrichment';
 import { buildPageMetadata } from '@/lib/seo/metadata';
 import { isServiceAreaIndexable, isServiceCityIndexable } from '@/lib/seo/indexability';
 import { getPriorityServiceAreaParams, getPriorityServiceCityParams } from '@/lib/seo/priority';
+import { responseTimeForPlace } from '@/lib/seo/response-time';
+import { SEARCH_LANDING_PAGES } from '@/lib/seo/search-landing-pages';
 
 // Only metadata is tested here, so the page bodies are replaced.
 vi.mock('@/components/seo/ServiceCityContent', () => ({ ServiceCityContent: () => null }));
@@ -41,6 +49,54 @@ const REMOVED = [
   { slug: 'tyre-fitting', mergedInto: 'mobile-tyre-fitting' },
 ] as const;
 
+const district = (postcode: string) => postcode.trim().split(/\s+/)[0].toUpperCase();
+const serviceCityByName = new Map(serviceCities.map((slug) => [getCityBySlug(slug)!.name.toLowerCase(), slug]));
+const landings = (path: string) => SEARCH_LANDING_PAGES.get(path) ?? 0;
+const hasLocalContent = (city: string, area: string) => Boolean(getNeighborhoodEnrichment(city, area));
+
+function isAdLanding(service: string, city: string, area: string): boolean {
+  if (service === 'emergency-tyre-fitting') return getEmergencyServiceArea(city, area) !== undefined;
+  if (service === 'puncture-repair') return getPunctureRepairServiceArea(city, area) !== undefined;
+  return false;
+}
+
+function isIndexablePath(path: string): boolean {
+  const [, service, city, area] = SERVICE_ROUTE.exec(path)!;
+  return area ? isServiceAreaIndexable(service, city, area) : isServiceCityIndexable(service, city);
+}
+
+/** The other pages of the same service for the place a listed area describes. */
+function samePlacePaths(service: string, city: string, areaSlug: string): string[] {
+  const area = getAreaBySlug(city, areaSlug)!;
+  const name = area.name.toLowerCase();
+  const paths: string[] = [];
+  for (const ad of EMERGENCY_SERVICE_AREAS) {
+    if (ad.citySlug !== city || ad.areaSlug === areaSlug || ad.areaName.toLowerCase() !== name) continue;
+    if (service === 'emergency-tyre-fitting') paths.push(ad.emergencyPath);
+    if (service === 'puncture-repair' && 'punctureRepairPath' in ad) paths.push(ad.punctureRepairPath);
+  }
+  const namesake = serviceCityByName.get(name);
+  if (namesake) paths.push(`/${service}/${namesake}`);
+  for (const other of serviceCities) {
+    for (const listed of getAreasForCity(other)) {
+      if (other === city && listed.slug === areaSlug) continue;
+      if (listed.name.toLowerCase() === name && district(listed.postcode) === district(area.postcode)) {
+        paths.push(`/${service}/${other}/${listed.slug}`);
+      }
+    }
+  }
+  return paths;
+}
+
+/** One key per place and service: a city, a listed area's name and postcode district, or an ad-only area. */
+function placeOf(service: string, city: string, areaSlug: string | undefined): string {
+  if (!areaSlug) return `${service}|${getCityBySlug(city)!.name.toLowerCase()}`;
+  const listed = getAreaBySlug(city, areaSlug);
+  if (!listed) return `${service}|ad|${city}|${areaSlug}`;
+  const name = listed.name.toLowerCase();
+  return serviceCityByName.has(name) ? `${service}|${name}` : `${service}|${name}|${district(listed.postcode)}`;
+}
+
 describe('indexability gate', () => {
   it('indexes an enriched Glasgow area for mobile tyre fitting', () => {
     expect(isServiceCityIndexable('mobile-tyre-fitting', 'glasgow')).toBe(true);
@@ -48,17 +104,178 @@ describe('indexability gate', () => {
     expect(isServiceAreaIndexable('puncture-repair', 'edinburgh', 'leith')).toBe(true);
   });
 
-  it('does not index an area without its own local content', () => {
-    expect(isServiceAreaIndexable('mobile-tyre-fitting', 'glasgow', 'pollok')).toBe(false);
-    expect(isServiceAreaIndexable('puncture-repair', 'glasgow', 'springburn')).toBe(false);
-    expect(isServiceAreaIndexable('emergency-tyre-fitting', 'glasgow', 'parkhead')).toBe(false);
+  it('does not index an area without its own local content or search visits', () => {
+    for (const path of [
+      '/mobile-tyre-fitting/glasgow/hyndland',
+      '/puncture-repair/glasgow/riddrie',
+      '/emergency-tyre-fitting/glasgow/toryglen',
+    ]) {
+      expect(SEARCH_LANDING_PAGES.has(path), path).toBe(false);
+    }
+    expect(isServiceAreaIndexable('mobile-tyre-fitting', 'glasgow', 'hyndland')).toBe(false);
+    expect(isServiceAreaIndexable('puncture-repair', 'glasgow', 'riddrie')).toBe(false);
+    expect(isServiceAreaIndexable('emergency-tyre-fitting', 'glasgow', 'toryglen')).toBe(false);
+  });
+
+  it('keeps pages that bring in search visits indexable unless they repeat another page for the same place', () => {
+    for (const path of [
+      '/mobile-tyre-fitting/edinburgh/tranent',
+      '/puncture-repair/glasgow/pollok',
+      '/emergency-tyre-fitting/dumfries',
+      '/emergency-tyre-fitting/dumfries/lockerbie',
+    ]) {
+      expect(landings(path), path).toBeGreaterThan(0);
+    }
+    expect(hasLocalContent('edinburgh', 'tranent')).toBe(false);
+    expect(hasLocalContent('glasgow', 'pollok')).toBe(false);
+    // No local content, but people land on them from search.
+    expect(isServiceAreaIndexable('mobile-tyre-fitting', 'edinburgh', 'tranent')).toBe(true);
+    expect(isServiceAreaIndexable('puncture-repair', 'glasgow', 'pollok')).toBe(true);
+    // Emergency pages outside the round-the-clock area that people found from search.
+    expect(isServiceCityIndexable('emergency-tyre-fitting', 'dumfries')).toBe(true);
+    expect(isServiceAreaIndexable('emergency-tyre-fitting', 'dumfries', 'lockerbie')).toBe(true);
+
+    for (const path of SEARCH_LANDING_PAGES.keys()) {
+      const [, service, city, area] = SERVICE_ROUTE.exec(path)!;
+      if (!area) {
+        expect(isServiceCityIndexable(service, city), path).toBe(true);
+        continue;
+      }
+      // A page left out of search must leave an indexable page of the same service for that place.
+      const kept = isServiceAreaIndexable(service, city, area) || samePlacePaths(service, city, area).some(isIndexablePath);
+      expect(kept, path).toBe(true);
+    }
+  });
+
+  it('keeps one page of each service per place', () => {
+    // Tranent is listed under Edinburgh and East Lothian; the Edinburgh page brings in more search visits.
+    expect(landings('/mobile-tyre-fitting/edinburgh/tranent')).toBeGreaterThan(landings('/mobile-tyre-fitting/east-lothian/tranent'));
+    expect(hasLocalContent('east-lothian', 'tranent')).toBe(false);
+    expect(isServiceAreaIndexable('mobile-tyre-fitting', 'edinburgh', 'tranent')).toBe(true);
+    expect(isServiceAreaIndexable('mobile-tyre-fitting', 'east-lothian', 'tranent')).toBe(false);
+
+    // A clear lead in search visits beats local content: North Berwick under Edinburgh.
+    expect(landings('/mobile-tyre-fitting/edinburgh/north-berwick')).toBeGreaterThanOrEqual(
+      landings('/mobile-tyre-fitting/east-lothian/north-berwick') + 2,
+    );
+    expect(hasLocalContent('east-lothian', 'north-berwick')).toBe(true);
+    expect(isServiceAreaIndexable('mobile-tyre-fitting', 'edinburgh', 'north-berwick')).toBe(true);
+    expect(isServiceAreaIndexable('mobile-tyre-fitting', 'east-lothian', 'north-berwick')).toBe(false);
+
+    // A lead of one visit does not: Renfrew under Paisley and Montrose under Arbroath have local content.
+    expect(landings('/mobile-tyre-fitting/glasgow/renfrew')).toBe(landings('/mobile-tyre-fitting/paisley/renfrew-paisley') + 1);
+    expect(hasLocalContent('paisley', 'renfrew-paisley')).toBe(true);
+    expect(hasLocalContent('glasgow', 'renfrew')).toBe(false);
+    expect(isServiceAreaIndexable('mobile-tyre-fitting', 'paisley', 'renfrew-paisley')).toBe(true);
+    expect(isServiceAreaIndexable('mobile-tyre-fitting', 'glasgow', 'renfrew')).toBe(false);
+    expect(landings('/mobile-tyre-fitting/dundee/montrose')).toBe(landings('/mobile-tyre-fitting/arbroath/montrose') + 1);
+    expect(hasLocalContent('arbroath', 'montrose')).toBe(true);
+    expect(isServiceAreaIndexable('mobile-tyre-fitting', 'arbroath', 'montrose')).toBe(true);
+    expect(isServiceAreaIndexable('mobile-tyre-fitting', 'dundee', 'montrose')).toBe(false);
+
+    // Musselburgh brings in as many visits under both, so the page with local content holds the place.
+    expect(landings('/mobile-tyre-fitting/edinburgh/musselburgh')).toBe(landings('/mobile-tyre-fitting/east-lothian/musselburgh'));
+    expect(hasLocalContent('east-lothian', 'musselburgh')).toBe(true);
+    expect(hasLocalContent('edinburgh', 'musselburgh')).toBe(false);
+    expect(isServiceAreaIndexable('mobile-tyre-fitting', 'east-lothian', 'musselburgh')).toBe(true);
+    expect(isServiceAreaIndexable('mobile-tyre-fitting', 'edinburgh', 'musselburgh')).toBe(false);
+
+    // A full tie goes to the city listed first: Glasgow for Bothwell, Edinburgh for Tranent.
+    expect(landings('/mobile-tyre-fitting/glasgow/bothwell')).toBe(landings('/mobile-tyre-fitting/hamilton/bothwell-hamilton'));
+    expect(hasLocalContent('glasgow', 'bothwell') || hasLocalContent('hamilton', 'bothwell-hamilton')).toBe(false);
+    expect(isServiceAreaIndexable('mobile-tyre-fitting', 'glasgow', 'bothwell')).toBe(true);
+    expect(isServiceAreaIndexable('mobile-tyre-fitting', 'hamilton', 'bothwell-hamilton')).toBe(false);
+    expect(landings('/puncture-repair/edinburgh/tranent')).toBe(landings('/puncture-repair/east-lothian/tranent'));
+    expect(isServiceAreaIndexable('puncture-repair', 'edinburgh', 'tranent')).toBe(true);
+    expect(isServiceAreaIndexable('puncture-repair', 'east-lothian', 'tranent')).toBe(false);
+
+    // Pitlochry has its own city page, so the Pitlochry area under Perth is left out.
+    expect(isServiceCityIndexable('mobile-tyre-fitting', 'pitlochry')).toBe(true);
+    expect(isServiceAreaIndexable('mobile-tyre-fitting', 'perth', 'pitlochry')).toBe(false);
+
+    // Places that only share a name stay apart: Town Centre in Kilmarnock (KA1) and in Greenock (PA15).
+    for (const [city, area] of [['kilmarnock', 'kilmarnock-town-centre'], ['greenock', 'greenock-town-centre']]) {
+      expect(landings(`/mobile-tyre-fitting/${city}/${area}`)).toBe(0);
+      expect(hasLocalContent(city, area)).toBe(true);
+      expect(isServiceAreaIndexable('mobile-tyre-fitting', city, area), area).toBe(true);
+    }
+  });
+
+  it('keeps exactly one page of each service for a place whenever one of its pages could be indexed', () => {
+    const places = new Map<string, { city: string; slug: string; name: string; postcode: string }[]>();
+    for (const city of serviceCities) {
+      for (const area of getAreasForCity(city)) {
+        const key = `${area.name.toLowerCase()}|${district(area.postcode)}`;
+        places.set(key, [...(places.get(key) ?? []), { city, slug: area.slug, name: area.name, postcode: area.postcode }]);
+      }
+    }
+    // The landing, local-content and cover rules for one listing, without the rules against repeats.
+    const passesOnItsOwn = (service: string, l: { city: string; slug: string; postcode: string }) =>
+      landings(`/${service}/${l.city}/${l.slug}`) > 0 ||
+      (hasLocalContent(l.city, l.slug) &&
+        isServiceCityIndexable(service, l.city) &&
+        (service !== 'emergency-tyre-fitting' || responseTimeForPlace({ postcode: l.postcode, citySlug: l.city }).roundTheClock));
+
+    const wrong: string[] = [];
+    for (const { slug: service } of services) {
+      for (const [place, listings] of places) {
+        const name = listings[0].name.toLowerCase();
+        const pages = new Set<string>();
+        let couldIndex = false;
+        for (const l of listings) {
+          pages.add(`/${service}/${l.city}/${l.slug}`);
+          if (passesOnItsOwn(service, l) || isAdLanding(service, l.city, l.slug)) couldIndex = true;
+          for (const ad of EMERGENCY_SERVICE_AREAS) {
+            if (ad.citySlug !== l.city || ad.areaName.toLowerCase() !== name || !isAdLanding(service, ad.citySlug, ad.areaSlug)) continue;
+            pages.add(`/${service}/${ad.citySlug}/${ad.areaSlug}`);
+            couldIndex = true;
+          }
+        }
+        const namesake = serviceCityByName.get(name);
+        if (namesake) {
+          pages.add(`/${service}/${namesake}`);
+          if (isServiceCityIndexable(service, namesake)) couldIndex = true;
+        }
+        const indexed = [...pages].filter(isIndexablePath);
+        if (indexed.length !== (couldIndex ? 1 : 0)) wrong.push(`${service} ${place}: [${indexed.join(' ')}]`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('holds only organic search landings on listed service pages, under their final URL', () => {
+    expect(SEARCH_LANDING_PAGES.size).toBeGreaterThan(500);
+    for (const [path, landings] of SEARCH_LANDING_PAGES) {
+      const match = SERVICE_ROUTE.exec(path);
+      expect(match, path).not.toBeNull();
+      const [, service, city, area] = match!;
+      expect(getServiceBySlug(service), path).toBeDefined();
+      expect(getCityBySlug(city), path).toBeDefined();
+      if (area) {
+        expect(getAreaBySlug(city, area), path).toBeDefined();
+        // Ad landing areas are always indexable, so the snapshot leaves them out.
+        expect(isAdLanding(service, city, area), path).toBe(false);
+      }
+      expect(Number.isInteger(landings) && landings > 0, path).toBe(true);
+    }
   });
 
   it('keeps emergency pages out of search where fitters do not go out round the clock', () => {
+    for (const path of [
+      '/emergency-tyre-fitting/lerwick',
+      '/emergency-tyre-fitting/lerwick/scalloway',
+      '/emergency-tyre-fitting/perth',
+      '/emergency-tyre-fitting/dundee/broughty-ferry',
+    ]) {
+      expect(SEARCH_LANDING_PAGES.has(path), path).toBe(false);
+    }
     expect(isServiceCityIndexable('emergency-tyre-fitting', 'lerwick')).toBe(false);
     expect(isServiceAreaIndexable('emergency-tyre-fitting', 'lerwick', 'scalloway')).toBe(false);
-    expect(isServiceCityIndexable('emergency-tyre-fitting', 'dundee')).toBe(false);
+    expect(isServiceCityIndexable('emergency-tyre-fitting', 'perth')).toBe(false);
     expect(isServiceAreaIndexable('emergency-tyre-fitting', 'dundee', 'broughty-ferry')).toBe(false);
+    // Its only Google landings came while it was a Google Ads final URL, so they do not count.
+    expect(SEARCH_LANDING_PAGES.has('/emergency-tyre-fitting/dundee')).toBe(false);
+    expect(isServiceCityIndexable('emergency-tyre-fitting', 'dundee')).toBe(false);
     // The same islands area is still indexed for a service that does not promise emergency cover.
     expect(isServiceCityIndexable('mobile-tyre-fitting', 'lerwick')).toBe(true);
     expect(isServiceAreaIndexable('mobile-tyre-fitting', 'lerwick', 'scalloway')).toBe(true);
@@ -129,6 +346,19 @@ describe('sitemap', () => {
     }
     for (const path of paths) {
       expect(path).not.toMatch(/^\/(?:tyre-repair|tyre-fitting|services)(?:\/|$)/);
+    }
+  });
+
+  it('never lists two pages of one service for the same place, across cities either', async () => {
+    const seen = new Map<string, string>();
+    for (const { url } of await sitemap()) {
+      const path = url.replace(SITE, '');
+      const match = SERVICE_ROUTE.exec(path);
+      if (!match) continue;
+      const [, service, city, areaSlug] = match;
+      const place = placeOf(service, city, areaSlug);
+      expect(seen.get(place), `${path} repeats ${seen.get(place)}`).toBeUndefined();
+      seen.set(place, path);
     }
   });
 
@@ -224,7 +454,8 @@ describe('merged services', () => {
       return hits.length ? [`${relative(root, file)}: ${hits.join(', ')}`] : [];
     });
     expect(offenders).toEqual([]);
-  });
+    // Reads every source file, so it can take a while when other suites run alongside.
+  }, 30_000);
 });
 
 describe('page metadata', () => {
@@ -239,9 +470,9 @@ describe('page metadata', () => {
   });
 
   it('marks a service-area page that fails the gate noindex and keeps its own canonical', async () => {
-    const thin = await serviceAreaMetadata({ params: Promise.resolve({ service: 'mobile-tyre-fitting', city: 'glasgow', area: 'pollok' }) });
+    const thin = await serviceAreaMetadata({ params: Promise.resolve({ service: 'mobile-tyre-fitting', city: 'glasgow', area: 'hyndland' }) });
     expect(thin.robots).toEqual(NO_INDEX);
-    expect(thin.alternates?.canonical).toBe(`${SITE}/mobile-tyre-fitting/glasgow/pollok`);
+    expect(thin.alternates?.canonical).toBe(`${SITE}/mobile-tyre-fitting/glasgow/hyndland`);
 
     const enriched = await serviceAreaMetadata({ params: Promise.resolve({ service: 'mobile-tyre-fitting', city: 'glasgow', area: 'govan' }) });
     expect(enriched.robots).toBeUndefined();
@@ -254,9 +485,11 @@ describe('page metadata', () => {
     expect((await emergencyAreaMetadata({ params: Promise.resolve({ city: 'glasgow', area: 'govan' }) })).robots).toBeUndefined();
     expect((await emergencyAreaMetadata({ params: Promise.resolve({ city: 'dundee', area: 'city-centre' }) })).robots).toBeUndefined();
 
-    const thin = await punctureAreaMetadata({ params: Promise.resolve({ city: 'glasgow', area: 'pollok' }) });
+    const thin = await punctureAreaMetadata({ params: Promise.resolve({ city: 'glasgow', area: 'riddrie' }) });
     expect(thin.robots).toEqual(NO_INDEX);
-    expect(thin.alternates?.canonical).toBe(`${SITE}/puncture-repair/glasgow/pollok`);
+    expect(thin.alternates?.canonical).toBe(`${SITE}/puncture-repair/glasgow/riddrie`);
+    // A thin area that people find from search stays indexable.
+    expect((await punctureAreaMetadata({ params: Promise.resolve({ city: 'glasgow', area: 'pollok' }) })).robots).toBeUndefined();
     expect((await punctureAreaMetadata({ params: Promise.resolve({ city: 'glasgow', area: 'govan' }) })).robots).toBeUndefined();
     expect((await punctureAreaMetadata({ params: Promise.resolve({ city: 'aberdeen', area: 'city-centre' }) })).robots).toBeUndefined();
   });
