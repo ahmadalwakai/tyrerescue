@@ -1,0 +1,7 @@
+# The bundled mushaf data is stored byte-verbatim (Tanzil terms). Never let git
+# normalise line endings or re-encode these files.
+Quran/Resources/quran.json -text
+Quran/Resources/translation_en.json -text
+Quran/Resources/tafsir_ar.json -text
+Quran/Resources/OFL.txt -text
+*.ttf binary
