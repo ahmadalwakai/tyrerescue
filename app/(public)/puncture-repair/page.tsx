@@ -18,11 +18,11 @@ const SITE_URL = 'https://www.tyrerescue.uk';
 export const metadata: Metadata = buildPageMetadata({
   title: 'Puncture Repair Scotland | Mobile Roadside Repair',
   description:
-    `Mobile puncture repair across Scotland — roadside, home or car park. Repair visit from ${gbp(P.mobileRepairFrom)} where safe and legal, or a replacement tyre fitted. Call 0333 015 2519.`,
+    `Mobile puncture repair across Scotland — roadside, home or car park. Repair visit from ${gbp(P.mobileRepairFrom)} where safe and legal, or a replacement tyre fitted. Call 0131 287 7618.`,
   path: '/puncture-repair',
   socialTitle: 'Puncture Repair Scotland | Mobile | Tyre Rescue',
   socialDescription:
-    `Mobile puncture repair across Scotland. We come to you. Repair visit from ${gbp(P.mobileRepairFrom)}. 24/7 in ${ROUND_THE_CLOCK_AREA}. Call 0333 015 2519.`,
+    `Mobile puncture repair across Scotland. We come to you. Repair visit from ${gbp(P.mobileRepairFrom)}. 24/7 in ${ROUND_THE_CLOCK_AREA}. Call 0131 287 7618.`,
   image: { ...DEFAULT_OG_IMAGE, alt: 'Puncture repair Scotland — Tyre Rescue' },
 });
 
@@ -37,7 +37,7 @@ const faqs = [
   },
   {
     question: 'Do you repair punctures at the roadside?',
-    answer: 'Yes — roadside puncture repair is our most common callout. We come to wherever you are: motorway layby, car park, roadside verge, or any safe stopping area. Call 0333 015 2519 and we will dispatch the nearest fitter.',
+    answer: 'Yes — roadside puncture repair is our most common callout. We come to wherever you are: motorway layby, car park, roadside verge, or any safe stopping area. Call 0131 287 7618 and we will dispatch the nearest fitter.',
   },
   {
     question: 'How long does a puncture repair take?',
@@ -49,7 +49,7 @@ const faqs = [
   },
   {
     question: 'Do you cover puncture repair in the Highlands and Islands?',
-    answer: `Yes — we cover all of Scotland including the Highlands, the NC500 route and the islands. Highland callouts, Skye included, are usually the same day; Lewis and Shetland are pre-booked, and a fitter reaches you ${RESPONSE_TIMES.islands.label}. Call 0333 015 2519 to confirm your exact ETA.`,
+    answer: `Yes — we cover all of Scotland including the Highlands, the NC500 route and the islands. Highland callouts, Skye included, are usually the same day; Lewis and Shetland are pre-booked, and a fitter reaches you ${RESPONSE_TIMES.islands.label}. Call 0131 287 7618 to confirm your exact ETA.`,
   },
 ];
 
@@ -128,7 +128,7 @@ export default function PunctureRepairPage() {
               we fit a replacement tyre straight away. Available across all of Scotland, 24/7 in {ROUND_THE_CLOCK_AREA}.
             </p>
             <div style={s.ctaRow}>
-              <a href="tel:03330152519" style={s.ctaPrimary}>Call 0333 015 2519</a>
+              <a href="tel:01312877618" style={s.ctaPrimary}>Call 0131 287 7618</a>
               <Link href="/book" style={s.ctaSecondary}>Book Online</Link>
               <Link href="/emergency" style={s.ctaSecondary}>Emergency Callout</Link>
             </div>

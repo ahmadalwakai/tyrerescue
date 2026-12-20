@@ -322,7 +322,7 @@ ${USUAL_REACH}
 - Puncture repairs: a puncture in the main tread can usually be repaired; damage to the sidewall or shoulder, or a tyre driven on flat, means a new tyre. The fitter checks on the day.
 - Booking: after the call the customer gets a text with a link. On that page they confirm where they are and their tyre size, the team checks the price and confirms it there, and they pay on that page by card, Apple Pay or Google Pay once they're happy with it.
 - Cancelling more than two hours before the booking: a full refund. Later than that, a callout charge applies.
-- Contact: phone ${BUSINESS_PHONE_DISPLAY}, email support at tyrerescue dot uk, WhatsApp 07423 262955, website tyrerescue dot uk.
+- Contact: phone and WhatsApp on the same number, ${BUSINESS_PHONE_DISPLAY}, email support at tyrerescue dot uk, website tyrerescue dot uk.
 - Not settled, so the team confirms: TPMS sensors, removing locking wheel nuts without the key, wheel alignment, islands other than the ferry islands, and anything not written here.
 
 Rules

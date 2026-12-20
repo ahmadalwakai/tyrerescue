@@ -31,7 +31,7 @@ export function welcome(data: WelcomeEmailData): { subject: string; html: string
       <li>Save your vehicles and addresses</li>
     </ul>
 
-    <p>If you need immediate assistance, call us on <strong>0333 015 2519</strong>.</p>
+    <p>If you need immediate assistance, call us on <strong>0131 287 7618</strong>.</p>
   `;
 
   return {

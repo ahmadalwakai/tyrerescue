@@ -38,7 +38,6 @@ const DUKE = {
   white: '#F5F7FA',
 };
 
-const PHONE_E164 = '+443330152519';
 const RESPONSE_TIME = '30-40 mins';
 const ADDRESS = '3, 10 Gateside St, Glasgow G31 1PD';
 const GOOGLE_REVIEW_COUNT = 154;
@@ -228,7 +227,7 @@ const FAQS = [
 ] as const;
 
 function telHref() {
-  return `tel:${PHONE_E164}`;
+  return `tel:${brand.phoneTel}`;
 }
 
 function waHref(message = 'Hi, I need mobile tyre fitting') {
@@ -1534,9 +1533,9 @@ function Footer() {
             </Text>
             <Text>
               WhatsApp:{' '}
-              <Box as="span" color={DUKE.gold}>
-                07423 262 955
-              </Box>
+              <a href={waHref()} target="_blank" rel="noopener noreferrer" style={{ color: DUKE.gold, textDecoration: 'none' }}>
+                Message us
+              </a>
             </Text>
             <Text color={DUKE.muted}>Open 24/7</Text>
           </Stack>

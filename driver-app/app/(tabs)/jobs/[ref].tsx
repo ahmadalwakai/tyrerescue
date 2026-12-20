@@ -765,7 +765,7 @@ export default function JobDetailScreen() {
       <View style={styles.adminContactRow}>
         <Pressable
           style={styles.callAdminButton}
-          onPress={() => Linking.openURL('tel:03330152519')}
+          onPress={() => Linking.openURL('tel:01312877618')}
         >
           <Ionicons name="call-outline" size={20} color="#FFFFFF" />
           <Text style={styles.callAdminText}>{t('jobDetail.callAdmin')}</Text>

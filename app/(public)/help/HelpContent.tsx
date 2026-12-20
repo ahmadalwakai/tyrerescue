@@ -176,7 +176,7 @@ export function HelpContent() {
               </Box>
               <Flex gap={3} wrap="wrap">
                 <ChakraLink
-                  href="tel:03330152519"
+                  href="tel:01312877618"
                   minH="48px"
                   px={6}
                   display="inline-flex"
@@ -190,10 +190,10 @@ export function HelpContent() {
                   _hover={{ opacity: 0.9 }}
                   onClick={() => trackCallClick('help_page')}
                 >
-                  Call 0333 015 2519
+                  Call 0131 287 7618
                 </ChakraLink>
                 <ChakraLink
-                  href="https://wa.me/447423262955"
+                  href="https://wa.me/441312877618"
                   target="_blank"
                   rel="noopener noreferrer"
                   minH="48px"
@@ -251,7 +251,7 @@ export function HelpContent() {
               <Flex direction="column" gap={3}>
                 <Text fontSize="14px" color={colors.textSecondary}>Trading name: Tyre Rescue</Text>
                 <Text fontSize="14px" color={colors.textSecondary}>Garage address: 3, 10 Gateside St, Glasgow G31 1PD</Text>
-                <Text fontSize="14px" color={colors.textSecondary}>Phone: 0333 015 2519</Text>
+                <Text fontSize="14px" color={colors.textSecondary}>Phone: 0131 287 7618</Text>
                 <Text fontSize="14px" color={colors.textSecondary}>Email: support@tyrerescue.uk</Text>
               </Flex>
             </Box>

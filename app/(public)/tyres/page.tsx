@@ -9,7 +9,7 @@ export const metadata: Metadata = buildPageMetadata({
     'Browse budget, mid-range and premium tyres online, fitted at your home, work or roadside across Scotland — Glasgow, Edinburgh, Aberdeen, Inverness and beyond.',
   path: '/tyres',
   socialDescription:
-    'Browse and buy tyres online. Mobile fitting to your location across all of Scotland, or fitting at our Glasgow shop. Prices are shown per tyre. Call 0333 015 2519.',
+    'Browse and buy tyres online. Mobile fitting to your location across all of Scotland, or fitting at our Glasgow shop. Prices are shown per tyre. Call 0131 287 7618.',
 });
 
 export default function TyresPage() {

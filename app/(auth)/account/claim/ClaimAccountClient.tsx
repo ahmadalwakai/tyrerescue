@@ -9,8 +9,8 @@ import { Box, VStack, Text, Heading, Input, Button, Link as ChakraLink, Field } 
 import { colorTokens as c, inputProps } from '@/lib/design-tokens';
 import type { ClaimView } from '@/lib/account/booking-claim-store';
 
-const PHONE_DISPLAY = '0333 015 2519';
-const PHONE_TEL = 'tel:03330152519';
+const PHONE_DISPLAY = '0131 287 7618';
+const PHONE_TEL = 'tel:01312877618';
 
 interface Props {
   token: string;

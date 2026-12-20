@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { buildDailyCallers, callerPhoneKey, type QuickBookingInput } from '@/lib/calls/daily-callers';
+import {
+  buildDailyCallers, callerPhoneKey, FORWARDED_CALL_WINDOW_MS, phoneLineCallerNumber, phoneLineOutcome,
+  type QuickBookingInput,
+} from '@/lib/calls/daily-callers';
 
 const quick = (overrides: Partial<QuickBookingInput>): QuickBookingInput => ({
   id: 'q1', phone: '07700 900111', name: 'Walk-in customer', status: 'pending_location',
@@ -63,5 +66,144 @@ describe('one day of callers', () => {
   it('never shows the placeholder name', () => {
     const { callers } = buildDailyCallers([], [quick({ name: 'Walk-in customer' })]);
     expect(callers[0].name).toBeNull();
+  });
+});
+
+// Customers now ring 0131 287 7618 (the phone_calls log); the old 0333 number forwards there.
+describe('calls on the 0131 phone line', () => {
+  it('counts a ring on the phone line, and a missed one is a call to return', () => {
+    const { callers, summary } = buildDailyCallers([], [], new Map(), [
+      { phone: '+447700900444', at: '2026-12-20T09:00:00Z', outcome: 'missed' },
+    ]);
+    expect(callers).toMatchObject([
+      { order: 1, phone: '+447700900444', source: 'phone_line', calls: 1, answered: 0, missed: 1, stage: 'missed' },
+    ]);
+    expect(summary.callBack).toBe(1);
+  });
+
+  it('counts a call to the old number that bOnline forwarded once, with the phone line outcome', () => {
+    const { callers, summary } = buildDailyCallers(
+      [{ phone: '+447700900444', at: '2026-12-20T09:00:00Z', outcome: 'answered' }],
+      [], new Map(),
+      [{ phone: '+447700900444', at: '2026-12-20T09:00:25Z', outcome: 'missed' }],
+    );
+    expect(callers).toMatchObject([{ source: 'phone_line', calls: 1, answered: 0, missed: 1, stage: 'missed' }]);
+    expect(summary.callBack).toBe(1);
+  });
+
+  it('matches each forwarded leg once, and keeps the bOnline rings that were not forwarded', () => {
+    const { callers } = buildDailyCallers(
+      [
+        { phone: '+447700900444', at: '2026-12-20T09:00:00Z', outcome: 'answered' },
+        { phone: '+447700900444', at: '2026-12-20T09:01:00Z', outcome: 'missed' },
+        { phone: '+447700900555', at: '2026-12-20T09:02:00Z', outcome: 'missed' },
+      ],
+      [], new Map(),
+      [{ phone: '+447700900444', at: '2026-12-20T09:00:20Z', outcome: 'answered' }],
+    );
+    expect(callers.map((c) => [c.phone, c.source, c.calls, c.answered, c.missed])).toEqual([
+      ['+447700900444', 'phone_line', 2, 1, 1],
+      ['+447700900555', 'bonline', 1, 0, 1],
+    ]);
+  });
+
+  it('joins a forwarded redial to its own leg when an earlier ring to the old number never got through', () => {
+    // bOnline logs no end for an unanswered ring, so it stays 'ringing'.
+    const { callers, summary } = buildDailyCallers(
+      [
+        { phone: '+447700900444', at: '2026-12-20T09:00:00Z', outcome: 'ringing' },
+        { phone: '+447700900444', at: '2026-12-20T09:01:00Z', outcome: 'answered' },
+      ],
+      [], new Map(),
+      [{ phone: '+447700900444', at: '2026-12-20T09:01:03Z', outcome: 'missed' }],
+    );
+    expect(callers).toMatchObject([{ source: 'phone_line', calls: 2, answered: 0, missed: 1, stage: 'missed' }]);
+    expect(summary.callBack).toBe(1);
+  });
+
+  it('never takes a ring to the old number made after a direct call for that call\'s forward', () => {
+    const { callers } = buildDailyCallers(
+      [{ phone: '+447700900444', at: '2026-12-20T09:02:00Z', outcome: 'missed' }],
+      [], new Map(),
+      [{ phone: '+447700900444', at: '2026-12-20T09:00:00Z', outcome: 'answered' }],
+    );
+    expect(callers).toMatchObject([{ source: 'phone_line', calls: 2, answered: 1, missed: 1, stage: 'answered' }]);
+  });
+
+  it('lets each ring to the old number stand for one forwarded leg only', () => {
+    const { callers } = buildDailyCallers(
+      [
+        { phone: '+447700900444', at: '2026-12-20T09:00:00Z', outcome: 'answered' },
+        { phone: '+447700900444', at: '2026-12-20T09:00:05Z', outcome: 'answered' },
+      ],
+      [], new Map(),
+      [
+        { phone: '+447700900444', at: '2026-12-20T09:00:01Z', outcome: 'missed' },
+        { phone: '+447700900444', at: '2026-12-20T09:00:02Z', outcome: 'missed' },
+      ],
+    );
+    expect(callers).toMatchObject([{ calls: 2, answered: 0, missed: 2, stage: 'missed' }]);
+  });
+
+  it('allows the phone line clock a few seconds ahead of the bOnline clock', () => {
+    const { callers } = buildDailyCallers(
+      [{ phone: '+447700900444', at: '2026-12-20T09:00:05Z', outcome: 'answered' }],
+      [], new Map(),
+      [{ phone: '+447700900444', at: '2026-12-20T09:00:00Z', outcome: 'missed' }],
+    );
+    expect(callers).toMatchObject([{ calls: 1, missed: 1, stage: 'missed' }]);
+  });
+
+  it('does not join two rings from one number further apart than the forward window', () => {
+    const later = new Date(Date.parse('2026-12-20T09:00:00Z') + FORWARDED_CALL_WINDOW_MS + 1000).toISOString();
+    const { callers } = buildDailyCallers(
+      [{ phone: '+447700900444', at: '2026-12-20T09:00:00Z', outcome: 'missed' }],
+      [], new Map(),
+      [{ phone: '+447700900444', at: later, outcome: 'answered' }],
+    );
+    expect(callers).toMatchObject([{ source: 'phone_line', calls: 2, answered: 1, missed: 1, stage: 'answered' }]);
+  });
+
+  it('never lists our own numbers as a caller, and keeps the real caller from bOnline', () => {
+    const { callers } = buildDailyCallers(
+      [{ phone: '+447700900444', at: '2026-12-20T09:00:00Z', outcome: 'answered' }],
+      [], new Map(),
+      [
+        // A forward that does not pass on the caller's number shows our old number.
+        { phone: '+443330152519', at: '2026-12-20T09:00:20Z', outcome: 'missed' },
+        { phone: '+441312877618', at: '2026-12-20T09:05:00Z', outcome: 'missed' },
+      ],
+    );
+    expect(callers).toMatchObject([{ phone: '+447700900444', source: 'bonline', calls: 1, stage: 'answered' }]);
+    expect(callers).toHaveLength(1);
+  });
+
+  it('shows a caller the receptionist sent a link as a phone-line caller with the link sent', () => {
+    const { callers, summary } = buildDailyCallers(
+      [], [quick({ phone: '07700 900444', createdAt: '2026-12-20T09:03:00Z' })], new Map(),
+      [{ phone: '+447700900444', at: '2026-12-20T09:00:00Z', outcome: 'answered' }],
+    );
+    expect(callers).toMatchObject([{ source: 'phone_line', calls: 1, stage: 'link_sent' }]);
+    expect(summary.callBack).toBe(0);
+  });
+
+  it('reads a phone_calls row the way the Phone line list does', () => {
+    expect(phoneLineOutcome('completed', false, null)).toBe('answered');
+    expect(phoneLineOutcome('answered', false, null)).toBe('answered');
+    expect(phoneLineOutcome('missed', false, null)).toBe('missed');
+    expect(phoneLineOutcome('voicemail', true, 'done')).toBe('missed');
+    // The AI receptionist or the virtual assistant took it.
+    expect(phoneLineOutcome('voicemail', false, 'assistant')).toBe('answered');
+    expect(phoneLineOutcome('voicemail', false, 'assistant-sent')).toBe('answered');
+    expect(phoneLineOutcome('voicemail', true, 'assistant')).toBe('missed');
+    expect(phoneLineOutcome('ringing', false, null)).toBe('unknown');
+  });
+
+  it('gives a Vonage caller number the + the app dials with', () => {
+    expect(phoneLineCallerNumber('447700900444')).toBe('+447700900444');
+    expect(phoneLineCallerNumber('+447700900444')).toBe('+447700900444');
+    expect(phoneLineCallerNumber('07700900444')).toBe('07700900444');
+    expect(phoneLineCallerNumber('')).toBeNull();
+    expect(phoneLineCallerNumber(null)).toBeNull();
   });
 });

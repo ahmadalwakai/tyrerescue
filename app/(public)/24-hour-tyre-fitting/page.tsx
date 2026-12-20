@@ -16,10 +16,10 @@ import { buildPageMetadata, DEFAULT_OG_IMAGE } from '@/lib/seo/metadata';
 export const metadata: Metadata = buildPageMetadata({
   title: '24 Hour Tyre Fitting Scotland | Night Callout',
   description:
-    '24 hour mobile tyre fitting in Glasgow and the Central Belt; night callouts elsewhere by arrangement. Flat tyre at 2am? Call 0333 015 2519 — we answer night and day.',
+    '24 hour mobile tyre fitting in Glasgow and the Central Belt; night callouts elsewhere by arrangement. Flat tyre at 2am? Call 0131 287 7618 — we answer night and day.',
   path: '/24-hour-tyre-fitting',
   socialDescription:
-    'Flat tyre at midnight? We operate 24 hours a day, 7 days a week in Glasgow and the Central Belt, and cover the rest of Scotland too. Call 0333 015 2519.',
+    'Flat tyre at midnight? We operate 24 hours a day, 7 days a week in Glasgow and the Central Belt, and cover the rest of Scotland too. Call 0131 287 7618.',
   image: { ...DEFAULT_OG_IMAGE, alt: '24 hour mobile tyre fitting Scotland — Tyre Rescue' },
 });
 
@@ -27,7 +27,7 @@ const faqs = [
   {
     question: 'Are you genuinely available 24 hours a day, 7 days a week?',
     answer:
-      'Yes, in Glasgow and the Central Belt Tyre Rescue operates around the clock, including nights, weekends, bank holidays, and Christmas; elsewhere in Scotland night callouts are by arrangement. Call 0333 015 2519 at any time and our dispatch team will answer and confirm your ETA. We do not use an answering service — you speak directly to someone who can dispatch a fitter.',
+      'Yes, in Glasgow and the Central Belt Tyre Rescue operates around the clock, including nights, weekends, bank holidays, and Christmas; elsewhere in Scotland night callouts are by arrangement. Call 0131 287 7618 at any time and our dispatch team will answer and confirm your ETA. We do not use an answering service — you speak directly to someone who can dispatch a fitter.',
   },
   {
     question: 'How much does a 24-hour emergency tyre callout cost?',
@@ -108,7 +108,7 @@ const s: Record<string, CSSProperties> = {
 };
 
 const steps = [
-  { num: '1', title: 'Call 0333 015 2519', text: 'Our dispatch team answers 24 hours a day. Give your postcode and vehicle registration. We will identify your tyre size and quote a total price immediately.' },
+  { num: '1', title: 'Call 0131 287 7618', text: 'Our dispatch team answers 24 hours a day. Give your postcode and vehicle registration. We will identify your tyre size and quote a total price immediately.' },
   { num: '2', title: 'We confirm price and ETA', text: 'We quote the full price — callout fee, tyre, and fitting — before dispatching. You approve it. No surprises. ETA confirmed based on your exact location.' },
   { num: '3', title: 'Wait safely', text: 'Move off the road. Hazard lights on. Stand clear of moving traffic. Keep warm. We will call you when the fitter is close.' },
   { num: '4', title: 'Fitter arrives with your tyre', text: 'Our fitter arrives with the correct tyre already loaded. Full fitting including balancing: 20–40 minutes. TPMS reset included. Old tyre taken for recycling.' },
@@ -142,7 +142,7 @@ export default function TwentyFourHourTyreFittingPage() {
               rest of Scotland by arrangement at night. Call now and we answer immediately.
             </p>
             <div style={s.ctaRow}>
-              <a href="tel:03330152519" style={s.ctaPrimary}>Call Now — 0333 015 2519</a>
+              <a href="tel:01312877618" style={s.ctaPrimary}>Call Now — 0131 287 7618</a>
               <Link href="/book" style={s.ctaSecondary}>Book Online</Link>
               <Link href="/emergency-tyre-fitting-near-me" style={s.ctaSecondary}>Emergency Fitting</Link>
             </div>
@@ -257,11 +257,11 @@ export default function TwentyFourHourTyreFittingPage() {
               <li><strong>Turn on your hazard lights immediately</strong> — even before you stop fully, if safe to do so.</li>
               <li><strong>Do not change the tyre yourself on a motorway or busy A-road at night</strong> — the risk of being hit is too high. Call us instead.</li>
               <li><strong>Exit the vehicle</strong> on the side away from traffic. Stand behind the barrier if on a motorway. Wear a hi-vis jacket if you have one.</li>
-              <li><strong>Call 0333 015 2519.</strong> Give your postcode or nearest landmark. We will come to you.</li>
+              <li><strong>Call 0131 287 7618.</strong> Give your postcode or nearest landmark. We will come to you.</li>
               <li><strong>Stay visible.</strong> Keep your hazard lights on. Do not stand in the road to flag down help.</li>
             </ol>
             <div style={{ ...s.ctaRow, marginTop: '24px' }}>
-              <a href="tel:03330152519" style={s.ctaPrimary}>Call Now — 0333 015 2519</a>
+              <a href="tel:01312877618" style={s.ctaPrimary}>Call Now — 0131 287 7618</a>
               <Link href="/blog/what-to-do-flat-tyre-motorway" style={s.ctaSecondary}>Motorway flat tyre guide</Link>
             </div>
           </div>

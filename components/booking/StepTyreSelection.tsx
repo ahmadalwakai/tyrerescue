@@ -266,9 +266,9 @@ export function StepTyreSelection({
           <Text color={c.muted} fontSize="sm" mb={4}>
             We can still help! Call us and we will source the right tyres for you.
           </Text>
-          <a href="tel:03330152519" style={{ textDecoration: 'none' }} onClick={() => trackCallClick('booking_step_tyre_selection_no_tyres')}>
+          <a href="tel:01312877618" style={{ textDecoration: 'none' }} onClick={() => trackCallClick('booking_step_tyre_selection_no_tyres')}>
             <Button colorPalette="red" size="sm">
-              Call 0333 015 2519
+              Call 0131 287 7618
             </Button>
           </a>
         </Box>

@@ -140,7 +140,7 @@ it('gives the phone number when the booking cannot be made, and tells staff once
   state.finalize.mockResolvedValue({ status: 422, body: { error: 'Weather needs a manual quote' } });
   const response = await pay();
   expect(response.status).toBe(502);
-  expect(await response.json()).toMatchObject({ code: 'PAYMENT_UNAVAILABLE', error: expect.stringContaining('0333 015 2519') });
+  expect(await response.json()).toMatchObject({ code: 'PAYMENT_UNAVAILABLE', error: expect.stringContaining('0131 287 7618') });
   expect(state.opsPush).toHaveBeenCalledWith({
     kind: 'customer_needs_price',
     title: 'Customer could not pay online',

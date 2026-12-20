@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { normalizeCustomerPhoneInput } from '@/lib/contact-normalization';
-import { BUSINESS_PHONE_E164 } from '@/lib/config/business-contact';
+import { BONLINE_LEGACY_LINE_E164 } from '@/lib/config/business-contact';
 import type { BonlineConfig } from './config';
 
 export const BONLINE_MAX_BODY_BYTES = 32 * 1024;
@@ -74,7 +74,7 @@ export function normalizeBonlinePhone(value: unknown): string | null {
 }
 
 export function isBonlineBusinessPhone(value: unknown): boolean {
-  return normalizeBonlinePhone(value) === BUSINESS_PHONE_E164;
+  return normalizeBonlinePhone(value) === BONLINE_LEGACY_LINE_E164;
 }
 
 /** Accept only the bOnline call-event format, never caller data from arbitrary URLs. */

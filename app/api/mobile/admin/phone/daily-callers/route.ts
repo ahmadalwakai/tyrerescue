@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic';
 
 const headers = { 'Cache-Control': 'private, no-store, max-age=0', Vary: 'Authorization, Cookie' };
 
-/** The day's callers in order: bOnline rings, and numbers sent a location link from another line. */
+/** The day's callers in order: rings on the phone line and the old bOnline number, and numbers sent a location link from another line. */
 export async function GET(request: Request) {
   const user = await getMobileAdminUser(request);
   if (!user) return unauthorizedResponse();
@@ -22,7 +22,13 @@ export async function GET(request: Request) {
   const { from, to } = londonDayRange(date);
   try {
     const day = await readDailyCallers(from, to, bonlineScope);
-    return NextResponse.json({ date, today: londonToday(), bonlineEnabled: Boolean(bonlineScope), ...day }, { headers });
+    // The list always carries the phone line's rings now. Installed app builds read
+    // bonlineEnabled only to say "only numbers a link was sent to", which is no
+    // longer true, so it stays true; bonlineRingsShown says whether this account
+    // also sees rings on the old bOnline number.
+    return NextResponse.json({
+      date, today: londonToday(), bonlineEnabled: true, bonlineRingsShown: Boolean(bonlineScope), ...day,
+    }, { headers });
   } catch {
     console.error('[daily-callers] The day\'s callers could not be read.');
     return NextResponse.json({ error: 'Today\'s callers are temporarily unavailable.' }, { status: 503, headers });

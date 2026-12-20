@@ -109,7 +109,7 @@ export async function assignRouteToDriver(input: { routeId: string; driverId?: u
         const email = driverAssigned({
           customerName: booking.customerName,
           driverName: driver.name || 'Your driver',
-          driverPhone: driver.phone || '0333 015 2519',
+          driverPhone: driver.phone || '0131 287 7618',
           etaMinutes: undefined,
           scheduledFor: formatLondon(scheduledAt, { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }),
           trackingUrl,

@@ -97,6 +97,11 @@ class FakeElement {
     this.attributes.delete(name);
   }
 
+  closest(selector: string): FakeElement | null {
+    if (this.matches(selector)) return this;
+    return this.parentElement ? this.parentElement.closest(selector) : null;
+  }
+
   querySelectorAll<T extends Element = Element>(selector: string): T[] {
     const matches: FakeElement[] = [];
     const visit = (element: FakeElement) => {
@@ -154,18 +159,27 @@ function makeCallDom() {
   const doc = new FakeDocument();
   const root = doc.body;
   const businessText = root.appendElement(doc.createElement('p'));
-  businessText.textContent = 'Call 0333 015 2519 now';
+  businessText.textContent = 'Call 0131 287 7618 now';
 
   const whatsAppText = root.appendElement(doc.createElement('p'));
   whatsAppText.textContent = 'WhatsApp 07423 262955';
 
   const businessLink = root.appendElement(doc.createElement('a'));
-  businessLink.setAttribute('href', 'tel:03330152519');
-  businessLink.textContent = 'Call 0333 015 2519';
+  businessLink.setAttribute('href', 'tel:01312877618');
+  businessLink.textContent = 'Call 0131 287 7618';
 
   const whatsAppLink = root.appendElement(doc.createElement('a'));
   whatsAppLink.setAttribute('href', 'tel:07423262955');
   whatsAppLink.textContent = 'WhatsApp 07423 262955';
+
+  // WhatsApp shares the business number; a marked block keeps it as it is.
+  const sharedWhatsApp = root.appendElement(doc.createElement('div'));
+  sharedWhatsApp.setAttribute('data-tr-no-call-swap', '');
+  const sharedWhatsAppText = sharedWhatsApp.appendElement(doc.createElement('h2'));
+  sharedWhatsAppText.textContent = 'WhatsApp 0131 287 7618';
+  const sharedWhatsAppLink = sharedWhatsApp.appendElement(doc.createElement('a'));
+  sharedWhatsAppLink.setAttribute('href', 'tel:01312877618');
+  sharedWhatsAppLink.textContent = '0131 287 7618';
 
   return {
     root: root as unknown as ParentNode,
@@ -173,6 +187,8 @@ function makeCallDom() {
     whatsAppText,
     businessLink,
     whatsAppLink,
+    sharedWhatsAppText,
+    sharedWhatsAppLink,
     doc,
   };
 }
@@ -185,7 +201,7 @@ describe('Google Ads website call tracking', () => {
     });
 
     expect(ADS_FORWARDING_PHONE).toBeNull();
-    expect(getTrackingPhone('0333 015 2519')).toBe('0333 015 2519');
+    expect(getTrackingPhone('0131 287 7618')).toBe('0131 287 7618');
   });
 
   it('builds the verified actual website-call gtag config without phone-click env', async () => {
@@ -197,21 +213,21 @@ describe('Google Ads website call tracking', () => {
     } =
       await loadWebsiteCalls();
 
-    expect(getGoogleAdsWebsiteCallConfig(' 0333   015   2519 ')).toEqual({
+    expect(getGoogleAdsWebsiteCallConfig(' 0131   287   7618 ')).toEqual({
       conversionIds: [ADS_ACTUAL_WEBSITE_CALL_CONVERSION, 'AW-18601270933/fX1YCM7Ro8sdEJW946VF'],
       phoneConversionNumber: ADS_ACTUAL_WEBSITE_CALL_DISPLAY_PHONE,
     });
-    expect(renderGoogleAdsWebsiteCallConfig('0333 015 2519')).toContain(
+    expect(renderGoogleAdsWebsiteCallConfig('0131 287 7618')).toContain(
       'phone_conversion_callback',
     );
-    expect(renderGoogleAdsWebsiteCallConfig('0333 015 2519')).toContain(
+    expect(renderGoogleAdsWebsiteCallConfig('0131 287 7618')).toContain(
       'AW-18255235286/jSyqCMuSnvAcENaR44BE',
     );
     // Account 313-440-0807 runs the live call campaigns; its website-call action must be configured too.
-    expect(renderGoogleAdsWebsiteCallConfig('0333 015 2519')).toContain(
+    expect(renderGoogleAdsWebsiteCallConfig('0131 287 7618')).toContain(
       'AW-18601270933/fX1YCM7Ro8sdEJW946VF',
     );
-    expect(renderGoogleAdsWebsiteCallConfig('0333 015 2519').match(/gtag\('config'/g)).toHaveLength(2);
+    expect(renderGoogleAdsWebsiteCallConfig('0131 287 7618').match(/gtag\('config'/g)).toHaveLength(2);
   });
 
   it('keeps actual website calls independent from ADS_PHONE_CONVERSION collisions', async () => {
@@ -221,9 +237,9 @@ describe('Google Ads website call tracking', () => {
         NEXT_PUBLIC_GOOGLE_ADS_CONTACT_CONVERSION: 'AW-123456789/contactLabel',
       });
 
-    expect(getGoogleAdsWebsiteCallConfig('0333 015 2519')).toEqual({
+    expect(getGoogleAdsWebsiteCallConfig('0131 287 7618')).toEqual({
       conversionIds: ['AW-18255235286/jSyqCMuSnvAcENaR44BE', 'AW-18601270933/fX1YCM7Ro8sdEJW946VF'],
-      phoneConversionNumber: '0333 015 2519',
+      phoneConversionNumber: '0131 287 7618',
     });
   });
 
@@ -278,9 +294,9 @@ describe('Google Ads website call tracking', () => {
     const { getTelHrefForDisplayPhone, isActualWebsiteCallTelHref } = await loadWebsiteCalls();
 
     expect(getTelHrefForDisplayPhone('0800 123 4567')).toBe('tel:08001234567');
-    expect(getTelHrefForDisplayPhone('+44 333 015 2519')).toBe('tel:+443330152519');
-    expect(isActualWebsiteCallTelHref('tel:03330152519')).toBe(true);
-    expect(isActualWebsiteCallTelHref('tel:+443330152519')).toBe(true);
+    expect(getTelHrefForDisplayPhone('+44 131 287 7618')).toBe('tel:+441312877618');
+    expect(isActualWebsiteCallTelHref('tel:01312877618')).toBe(true);
+    expect(isActualWebsiteCallTelHref('tel:+441312877618')).toBe(true);
     expect(isActualWebsiteCallTelHref('tel:08001234567')).toBe(false);
   });
 
@@ -294,7 +310,7 @@ describe('Google Ads website call tracking', () => {
     vi.stubGlobal('window', { gtag });
 
     expect(buildGoogleAdsWebsiteCallConfigPayload(callback)).toMatchObject({
-      phone_conversion_number: '0333 015 2519',
+      phone_conversion_number: '0131 287 7618',
       phone_conversion_callback: callback,
     });
     expect(configureGoogleAdsWebsiteCall(undefined, callback)).toBe(true);
@@ -302,7 +318,7 @@ describe('Google Ads website call tracking', () => {
       'config',
       'AW-18255235286/jSyqCMuSnvAcENaR44BE',
       expect.objectContaining({
-        phone_conversion_number: '0333 015 2519',
+        phone_conversion_number: '0131 287 7618',
         phone_conversion_callback: callback,
       }),
     );
@@ -310,7 +326,7 @@ describe('Google Ads website call tracking', () => {
       'config',
       'AW-18601270933/fX1YCM7Ro8sdEJW946VF',
       expect.objectContaining({
-        phone_conversion_number: '0333 015 2519',
+        phone_conversion_number: '0131 287 7618',
         phone_conversion_callback: callback,
       }),
     );
@@ -324,7 +340,7 @@ describe('Google Ads website call tracking', () => {
 
     expect(
       configureGoogleAdsWebsiteCall(
-        { phoneConversionNumber: '0333 015 2519' } as never,
+        { phoneConversionNumber: '0131 287 7618' } as never,
         vi.fn(),
       ),
     ).toBe(false);
@@ -383,6 +399,24 @@ describe('Google Ads website call tracking', () => {
     expect(whatsAppLink.getAttribute('href')).toBe('tel:07423262955');
   });
 
+  it('never swaps the business number inside a block marked as WhatsApp, and restores nothing there', async () => {
+    const { syncGoogleAdsWebsiteCallDom, restoreGoogleAdsWebsiteCallDom, WEBSITE_CALL_SKIP_ATTR } = await loadWebsiteCalls();
+    const { root, businessText, businessLink, sharedWhatsAppText, sharedWhatsAppLink } = makeCallDom();
+
+    expect(WEBSITE_CALL_SKIP_ATTR).toBe('data-tr-no-call-swap');
+    syncGoogleAdsWebsiteCallDom('0800 123 4567', root);
+    expect(businessText.textContent).toBe('Call 0800 123 4567 now');
+    expect(businessLink.getAttribute('href')).toBe('tel:08001234567');
+    expect(sharedWhatsAppText.textContent).toBe('WhatsApp 0131 287 7618');
+    expect(sharedWhatsAppLink.getAttribute('href')).toBe('tel:01312877618');
+    expect(sharedWhatsAppLink.textContent).toBe('0131 287 7618');
+    expect(sharedWhatsAppText.hasAttribute('data-tr-website-call-original-text')).toBe(false);
+
+    restoreGoogleAdsWebsiteCallDom(root);
+    expect(businessText.textContent).toBe('Call 0131 287 7618 now');
+    expect(sharedWhatsAppText.textContent).toBe('WhatsApp 0131 287 7618');
+  });
+
   it('retains the validated forwarding number when unrelated DOM changes are observed', async () => {
     const { syncGoogleAdsWebsiteCallDom } = await loadWebsiteCalls();
     const { root, businessText, businessLink, doc } = makeCallDom();
@@ -405,8 +439,8 @@ describe('Google Ads website call tracking', () => {
     syncGoogleAdsWebsiteCallDom('0800 123 4567', root);
     restoreGoogleAdsWebsiteCallDom(root);
 
-    expect(businessText.textContent).toBe('Call 0333 015 2519 now');
-    expect(businessLink.getAttribute('href')).toBe('tel:03330152519');
+    expect(businessText.textContent).toBe('Call 0131 287 7618 now');
+    expect(businessLink.getAttribute('href')).toBe('tel:01312877618');
     expect(whatsAppText.textContent).toBe('WhatsApp 07423 262955');
     expect(whatsAppLink.getAttribute('href')).toBe('tel:07423262955');
   });
@@ -416,8 +450,8 @@ describe('Google Ads website call tracking', () => {
     const { root, businessText, businessLink } = makeCallDom();
 
     expect(syncGoogleAdsWebsiteCallDom('07423 262955', root)).toBeNull();
-    expect(businessText.textContent).toBe('Call 0333 015 2519 now');
-    expect(businessLink.getAttribute('href')).toBe('tel:03330152519');
+    expect(businessText.textContent).toBe('Call 0131 287 7618 now');
+    expect(businessLink.getAttribute('href')).toBe('tel:01312877618');
   });
 
   it('does not rewrite unchanged owned attributes on repeated sync', async () => {

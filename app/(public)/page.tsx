@@ -69,11 +69,11 @@ export async function generateMetadata(): Promise<Metadata> {
     title: 'Mobile Tyre Fitting Scotland | Glasgow & Edinburgh | Tyre Rescue',
     absoluteTitle: true,
     description:
-      `Mobile tyre fitting across Scotland — Glasgow, Edinburgh, Aberdeen, Inverness and beyond. Flat tyre? We come to you. Visits from ${gbp(P.mobileJobFrom)} + tyre. Call 0333 015 2519.`,
+      `Mobile tyre fitting across Scotland — Glasgow, Edinburgh, Aberdeen, Inverness and beyond. Flat tyre? We come to you. Visits from ${gbp(P.mobileJobFrom)} + tyre. Call 0131 287 7618.`,
     path: '/',
     socialTitle: 'Mobile Tyre Fitting Scotland | Tyre Rescue',
     socialDescription:
-      `Flat tyre anywhere in Scotland? We come to you — Glasgow, Edinburgh, Aberdeen, Inverness, Highlands and Islands. Fitting visit from ${gbp(P.mobileJobFrom)} + tyre. Call 0333 015 2519.`,
+      `Flat tyre anywhere in Scotland? We come to you — Glasgow, Edinburgh, Aberdeen, Inverness, Highlands and Islands. Fitting visit from ${gbp(P.mobileJobFrom)} + tyre. Call 0131 287 7618.`,
   });
 }
 

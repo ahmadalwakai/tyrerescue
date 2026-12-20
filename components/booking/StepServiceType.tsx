@@ -339,8 +339,8 @@ export function StepServiceType({
           mt={7}
         >
           Not sure? Call us on{' '}
-          <a href="tel:03330152519" style={{ color: c.text, fontWeight: 500, textDecoration: 'none' }} onClick={() => trackCallClick('booking_step_service_type')}>
-            0333 015 2519
+          <a href="tel:01312877618" style={{ color: c.text, fontWeight: 500, textDecoration: 'none' }} onClick={() => trackCallClick('booking_step_service_type')}>
+            0131 287 7618
           </a>
         </Text>
 

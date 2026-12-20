@@ -105,7 +105,7 @@ export async function POST(
       const now = new Date();
       const step = customerPriceStep(booking, now);
       if (!step.offer) {
-        return { response: NextResponse.json({ error: 'This link cannot take a payment now. Please call us on 0333 015 2519.', code: 'CLOSED' }, { status: 409 }) };
+        return { response: NextResponse.json({ error: 'This link cannot take a payment now. Please call us on 0131 287 7618.', code: 'CLOSED' }, { status: 409 }) };
       }
       const quote = liveCustomerQuote(booking.priceBreakdown, now);
       if (!quote) {
@@ -156,7 +156,7 @@ export async function POST(
             data: { quickBookingId: booking.id },
           });
         }
-        return { response: NextResponse.json({ error: 'We could not start the payment. Please call us on 0333 015 2519.', code: 'PAYMENT_UNAVAILABLE' }, { status: 502 }) };
+        return { response: NextResponse.json({ error: 'We could not start the payment. Please call us on 0131 287 7618.', code: 'PAYMENT_UNAVAILABLE' }, { status: 502 }) };
       }
 
       sendAdminOpsPushInBackground({
@@ -190,16 +190,16 @@ async function payExistingBooking(
   shownPence: number | null,
 ): Promise<NextResponse> {
   if (!link.locationLinkUsed || customerLinkClosed(link, new Date())) {
-    return NextResponse.json({ error: 'This link cannot take a payment now. Please call us on 0333 015 2519.', code: 'CLOSED' }, { status: 409 });
+    return NextResponse.json({ error: 'This link cannot take a payment now. Please call us on 0131 287 7618.', code: 'CLOSED' }, { status: 409 });
   }
   return withStripePaymentLock(bookingId, async () => {
     const [booking] = await db.select().from(bookings).where(eq(bookings.id, bookingId)).limit(1);
     if (!booking) {
-      return NextResponse.json({ error: 'We could not find your booking. Please call us on 0333 015 2519.', code: 'BOOKING_NOT_FOUND' }, { status: 404 });
+      return NextResponse.json({ error: 'We could not find your booking. Please call us on 0131 287 7618.', code: 'BOOKING_NOT_FOUND' }, { status: 404 });
     }
     const state = bookingPageState(booking, null);
     if (!state) {
-      return NextResponse.json({ error: 'This link cannot take a payment now. Please call us on 0333 015 2519.', code: 'CLOSED' }, { status: 409 });
+      return NextResponse.json({ error: 'This link cannot take a payment now. Please call us on 0131 287 7618.', code: 'CLOSED' }, { status: 409 });
     }
     if (state.state !== 'awaiting_payment') {
       // Where it stands, with its reference and invoice link for the page.
@@ -219,7 +219,7 @@ async function payExistingBooking(
       recordWhenReused: false,
     });
     if (!refreshed.ok || !refreshed.checkoutUrl) {
-      return NextResponse.json({ error: 'We could not start the payment. Please call us on 0333 015 2519.', code: 'PAYMENT_UNAVAILABLE' }, { status: 502 });
+      return NextResponse.json({ error: 'We could not start the payment. Please call us on 0131 287 7618.', code: 'PAYMENT_UNAVAILABLE' }, { status: 502 });
     }
     return NextResponse.json({ checkoutUrl: refreshed.checkoutUrl });
   });

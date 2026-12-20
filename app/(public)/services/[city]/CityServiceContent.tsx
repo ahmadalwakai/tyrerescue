@@ -211,7 +211,7 @@ export function CityServiceContent({ city }: { city: City }) {
               FLAT TYRE IN {city.name.toUpperCase()}?
             </Text>
             <ChakraLink
-              href="tel:03330152519"
+              href="tel:01312877618"
               display="inline-block"
               fontSize={{ base: '28px', md: '48px' }}
               color={c.bg}
@@ -220,11 +220,11 @@ export function CityServiceContent({ city }: { city: City }) {
               style={{ fontFamily: 'var(--font-display)' }}
               onClick={() => trackCallClick(`city_service_hero:${city.slug}`)}
             >
-              CALL 0333 015 2519
+              CALL 0131 287 7618
             </ChakraLink>
             <Flex direction={{ base: 'column', sm: 'row' }} gap={4} justify="center" mt={6}>
               <ChakraLink
-                href="tel:03330152519"
+                href="tel:01312877618"
                 px={8}
                 py={4}
                 bg={c.bg}

@@ -385,7 +385,7 @@ describe('POST /api/customer-booking/[ref]/account', () => {
     state.send.mockResolvedValueOnce({ success: false, error: 'down', notificationId: 'n' });
     const failed = await askForLink(booking.refNumber, {}, headers);
     expect(failed.status).toBe(502);
-    expect(await failed.json()).toMatchObject({ code: 'EMAIL_FAILED', error: expect.stringContaining('0333 015 2519') });
+    expect(await failed.json()).toMatchObject({ code: 'EMAIL_FAILED', error: expect.stringContaining('0131 287 7618') });
 
     state.send.mockResolvedValueOnce({ success: false, mayHaveSent: true, notificationId: 'n' });
     expect((await askForLink(booking.refNumber, {}, headers)).status).toBe(200);
@@ -553,7 +553,7 @@ describe('POST /api/account/claim: link sent to a typed address', () => {
     const booking = await seedBooking(placeholder);
     const response = await claim({ token: await typedLink(booking), name: 'Sam Smith', password: 'NewPass123', ...extra });
     expect(response.status).toBe(400);
-    expect(await response.json()).toMatchObject({ code: 'PHONE_MISMATCH', error: expect.stringContaining('0333 015 2519') });
+    expect(await response.json()).toMatchObject({ code: 'PHONE_MISMATCH', error: expect.stringContaining('0131 287 7618') });
     expect(await allUsers()).toHaveLength(0);
     expect(await bookingOwner(booking.id)).toBeNull();
   });

@@ -99,7 +99,7 @@ export function buildEmergencyServiceJsonLd(
     '@type': ['LocalBusiness', 'AutoRepair'],
     name,
     url: absoluteUrl(path),
-    telephone: '+443330152519',
+    telephone: '+441312877618',
     description: area
       ? `${serviceName(kind)} covering ${area.areaName}, ${area.cityName} and all of Scotland — Glasgow to Shetland.`
       : `Emergency mobile tyre fitting across all of Scotland — Glasgow, Edinburgh, Aberdeen, Inverness, Highlands and Islands — 24/7 in ${ROUND_THE_CLOCK_AREA}.`,
@@ -136,7 +136,7 @@ export function buildEmergencyServiceJsonLd(
     },
     contactPoint: {
       '@type': 'ContactPoint',
-      telephone: '+443330152519',
+      telephone: '+441312877618',
       contactType: 'emergency',
       areaServed: 'Mainland Scotland',
       hoursAvailable: {

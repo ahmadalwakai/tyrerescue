@@ -253,9 +253,9 @@ export function availabilityTag(rt: RegionResponseTime): string {
  */
 export function outOfHoursAnswer(placeName: string, rt: RegionResponseTime): string {
   if (rt.region === 'islands') {
-    return `Visits to ${placeName} are pre-booked, and a fitter reaches you ${rt.label}, including weekends where the ferry timetable allows. Call 0333 015 2519 to arrange a time.`;
+    return `Visits to ${placeName} are pre-booked, and a fitter reaches you ${rt.label}, including weekends where the ferry timetable allows. Call 0131 287 7618 to arrange a time.`;
   }
-  return `We cover ${placeName} seven days a week, days and evenings. Night callouts are by arrangement, so call 0333 015 2519 and we will tell you honestly when a fitter can reach you.`;
+  return `We cover ${placeName} seven days a week, days and evenings. Night callouts are by arrangement, so call 0131 287 7618 and we will tell you honestly when a fitter can reach you.`;
 }
 
 /** Hours phrase for running copy: "24/7" or the honest alternative. */

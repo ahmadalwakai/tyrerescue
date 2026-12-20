@@ -50,7 +50,7 @@ export function invoiceEmail(data: InvoiceEmailData): { subject: string; html: s
     </p>
 
     <p style="font-size: 14px; color: #666666;">
-      A PDF copy of the invoice is attached to this email. If you have any questions, please contact us on 0333 015 2519.
+      A PDF copy of the invoice is attached to this email. If you have any questions, please contact us on 0131 287 7618.
     </p>
   `;
 

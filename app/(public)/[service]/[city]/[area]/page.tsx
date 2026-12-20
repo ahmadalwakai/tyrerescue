@@ -61,12 +61,12 @@ export default async function ServiceAreaPage({ params }: { params: Promise<{ se
     },
     {
       question: `How much does ${service.name.toLowerCase()} cost in ${area.name}?`,
-      answer: `${service.name} in ${area.name}: ${service.priceFrom}. We confirm the full quote before starting work. Call 0333 015 2519 for an instant quote.`,
+      answer: `${service.name} in ${area.name}: ${service.priceFrom}. We confirm the full quote before starting work. Call 0131 287 7618 for an instant quote.`,
     },
     {
       question: `Do you cover ${area.name} 24 hours a day?`,
       answer: areaResponse.roundTheClock
-        ? `Yes — we provide ${service.name.toLowerCase()} in ${area.name} 24 hours a day, 7 days a week including bank holidays. Emergency callouts are prioritised. Call 0333 015 2519 at any time.`
+        ? `Yes — we provide ${service.name.toLowerCase()} in ${area.name} 24 hours a day, 7 days a week including bank holidays. Emergency callouts are prioritised. Call 0131 287 7618 at any time.`
         : outOfHoursAnswer(area.name, areaResponse),
     },
     {

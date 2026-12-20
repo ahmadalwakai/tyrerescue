@@ -37,18 +37,15 @@ export const APPLE_MERCHANT_ID =
     ? appleMerchantIdentifier
     : undefined;
 
-export const PHONE_DISPLAY =
-  process.env.EXPO_PUBLIC_PHONE_NUMBER || '0333 015 2519';
+// The business line, for calls and for WhatsApp. Literals on purpose, with no
+// EXPO_PUBLIC_ override: a value left in an EAS or Codemagic environment would
+// be baked into the build and send customers to an old number. A landline
+// cannot take texts, so the app offers no SMS.
+export const PHONE_DISPLAY: string = '0131 287 7618';
 
 export const PHONE_TEL = PHONE_DISPLAY.replace(/[^\d+]/g, '');
 
-export const WHATSAPP_PHONE =
-  process.env.EXPO_PUBLIC_WHATSAPP_PHONE || '+44 7423 262955';
-
-export const SMS_PHONE =
-  process.env.EXPO_PUBLIC_SMS_PHONE || WHATSAPP_PHONE;
-
-export const SMS_PHONE_TEL = SMS_PHONE.replace(/[^\d+]/g, '');
+export const WHATSAPP_PHONE: string = '+44 131 287 7618';
 
 export const SUPPORT_EMAIL =
   process.env.EXPO_PUBLIC_SUPPORT_EMAIL || 'support@tyrerescue.uk';

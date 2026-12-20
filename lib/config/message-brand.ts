@@ -6,6 +6,7 @@
 // kerbsidetyres.uk, so a Tyre Rescue email with a tyrerescue.uk link reads as a
 // mistake. Admin and driver messages are not affected.
 import { getOutboundUrl } from './site';
+import { BUSINESS_PHONE_DISPLAY } from './business-contact';
 import { normalizeProjectSourceApp } from '@/lib/integrations/project-sources';
 
 export interface MessageBrand {
@@ -67,8 +68,8 @@ export const TYRE_RESCUE_MESSAGE_BRAND: MessageBrand = {
     accent: '#F97316',
   },
   address: '3, 10 Gateside St, Glasgow G31 1PD',
-  phoneDisplay: '0333 015 2519',
-  footerPhoneLine: 'Phone: 0333 015 2519 (24/7)',
+  phoneDisplay: BUSINESS_PHONE_DISPLAY,
+  footerPhoneLine: `Phone and WhatsApp: ${BUSINESS_PHONE_DISPLAY} (24/7)`,
   footerHoursLine: 'Workshop: 8am to Midnight, Every Day',
   supportEmail: 'support@tyrerescue.uk',
   privacyPath: '/privacy-policy',

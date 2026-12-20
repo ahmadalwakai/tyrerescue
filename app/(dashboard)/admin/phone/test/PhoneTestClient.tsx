@@ -74,7 +74,8 @@ export function PhoneTestClient({ status }: { status: PhoneTestStatus }) {
     <Box maxW="640px">
       <Heading size="lg" color={c.text}>Phone line test</Heading>
       <Text color={c.muted} mt={1}>
-        Customers still call 0333 015 2519. This number is only for testing the new phone system.
+        This is our main number for calls and WhatsApp, so a test call here is a real call: it shows in the call
+        log, and the AI receptionist answers it while its switch is on.
       </Text>
 
       <Link

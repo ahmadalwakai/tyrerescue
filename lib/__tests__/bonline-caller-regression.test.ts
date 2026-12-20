@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BUSINESS_PHONE_E164 } from '@/lib/config/business-contact';
+import { BONLINE_LEGACY_LINE_E164 } from '@/lib/config/business-contact';
 
 const state = vi.hoisted(() => ({
   execute: null as null | ((query: unknown) => Promise<unknown>),
@@ -74,8 +74,8 @@ afterAll(async () => { await pg.close(); });
 
 describe('bOnline webhook through storage, mobile HTTP feed and released client parser', () => {
   it.each([
-    { orientation: 'customer in caller field with is_caller false', caller: customer, peer: BUSINESS_PHONE_E164 },
-    { orientation: 'customer in peer field with is_caller false', caller: BUSINESS_PHONE_E164, peer: customer },
+    { orientation: 'customer in caller field with is_caller false', caller: customer, peer: BONLINE_LEGACY_LINE_E164 },
+    { orientation: 'customer in peer field with is_caller false', caller: BONLINE_LEGACY_LINE_E164, peer: customer },
   ])('delivers the external customer for $orientation', async ({ caller, peer }) => {
     const accepted = await webhook(caller, peer);
     expect(accepted.status).toBe(200);
@@ -90,7 +90,7 @@ describe('bOnline webhook through storage, mobile HTTP feed and released client 
   });
 
   it('acknowledges both-owned fields without persisting or delivering our business number', async () => {
-    const ignored = await webhook('0333 015 2519', BUSINESS_PHONE_E164);
+    const ignored = await webhook('0333 015 2519', BONLINE_LEGACY_LINE_E164);
     expect(ignored.status).toBe(202);
     expect(await ignored.json()).toEqual({ received: true, accepted: false });
     const feed = await mobileFeed();
@@ -100,7 +100,7 @@ describe('bOnline webhook through storage, mobile HTTP feed and released client 
   });
 
   it('retains webhook-secret and mobile-admin authorization boundaries', async () => {
-    expect((await webhook(customer, BUSINESS_PHONE_E164, 'wrong-secret')).status).toBe(404);
+    expect((await webhook(customer, BONLINE_LEGACY_LINE_E164, 'wrong-secret')).status).toBe(404);
     expect((await pg.query('SELECT phone FROM bonline_call_events')).rows).toEqual([]);
     state.user = null;
     expect((await GET(new Request('https://example.test/api/mobile/admin/phone/incoming-call'))).status).toBe(401);

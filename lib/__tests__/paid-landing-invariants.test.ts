@@ -42,7 +42,9 @@ describe('paid landing contact and availability invariants', () => {
     expect(source).toContain("'/puncture-repair/'");
     expect(source).toContain('HIDDEN_ROUTES.includes(pathname)');
     expect(source).toContain('pathname.startsWith(p)');
-    expect(source).toContain("process.env.NEXT_PUBLIC_PHONE_NUMBER || '0333 015 2519'");
+    // The business line, with no environment override that could outlive a number change.
+    expect(source).toContain('const PHONE_NUMBER: string = BUSINESS_PHONE_DISPLAY;');
+    expect(source).not.toContain('NEXT_PUBLIC_PHONE_NUMBER');
     expect(source).toContain('buildWhatsAppHref(FALLBACK_WHATSAPP_MESSAGE, WHATSAPP_PHONE)');
   });
 

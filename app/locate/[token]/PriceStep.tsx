@@ -125,7 +125,7 @@ const BUDGET_MOMENT_MS = 1300;
 /** How often a waiting page asks whether its price is confirmed. */
 const CONFIRM_POLL_MS = 4000;
 const OVERDUE_POLL_MS = 10_000;
-const PHONE = '0333 015 2519';
+const PHONE = '0131 287 7618';
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -785,7 +785,7 @@ function PrimaryButton({ children, onClick, loading = false }: { children: React
 function CallNowButton() {
   return (
     <Link
-      href="tel:03330152519"
+      href="tel:01312877618"
       w="100%"
       h="56px"
       display="flex"
@@ -991,7 +991,7 @@ function BudgetForm({ price, onSend, onBack }: {
 function CallLine() {
   return (
     <Text color="#71717A" fontSize="xs">
-      Prefer to talk? Call <Link href="tel:03330152519" color="#F97316">{PHONE}</Link>
+      Prefer to talk? Call <Link href="tel:01312877618" color="#F97316">{PHONE}</Link>
     </Text>
   );
 }

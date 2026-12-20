@@ -1,3 +1,5 @@
+import { BUSINESS_PHONE_DISPLAY, BUSINESS_PHONE_TEL, BUSINESS_WHATSAPP_DIGITS } from './business-contact';
+
 /** Single source of truth for the canonical production URL. */
 export const SITE_URL = 'https://www.tyrerescue.uk' as const;
 export const DUKE_STREET_SITE_URL = 'https://www.dukestreettyres.com' as const;
@@ -28,9 +30,9 @@ export const CUSTOMER_BRANDS = {
     canonicalHost: 'www.tyrerescue.uk',
     productionUrl: SITE_URL,
     allowedHosts: ['www.tyrerescue.uk', 'tyrerescue.uk'],
-    phoneDisplay: '0333 015 2519',
-    phoneTel: '03330152519',
-    whatsappPhone: '447423262955',
+    phoneDisplay: BUSINESS_PHONE_DISPLAY,
+    phoneTel: BUSINESS_PHONE_TEL,
+    whatsappPhone: BUSINESS_WHATSAPP_DIGITS,
     bookingDraftKey: 'tyrerescue_booking_draft',
   },
   duke_street_tyres: {
@@ -41,9 +43,10 @@ export const CUSTOMER_BRANDS = {
     canonicalHost: 'www.dukestreettyres.com',
     productionUrl: DUKE_STREET_SITE_URL,
     allowedHosts: ['www.dukestreettyres.com', 'dukestreettyres.com'],
-    phoneDisplay: '0333 015 2519',
-    phoneTel: '03330152519',
-    whatsappPhone: '447423262955',
+    // The same Vonage line as Tyre Rescue (calls and WhatsApp).
+    phoneDisplay: BUSINESS_PHONE_DISPLAY,
+    phoneTel: BUSINESS_PHONE_TEL,
+    whatsappPhone: BUSINESS_WHATSAPP_DIGITS,
     bookingDraftKey: 'duke_street_tyres_booking_draft',
   },
 } as const satisfies Record<CustomerBrandKey, CustomerBrandConfig>;

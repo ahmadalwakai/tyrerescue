@@ -12,10 +12,21 @@ describe('buildWhatsAppHref', () => {
     expect(href).toBe('https://wa.me/447423262955?text=Hi%2C%20I%20need%20help.');
   });
 
-  it('falls back to the default phone', () => {
+  it('falls back to the business line, which takes WhatsApp', () => {
     const href = buildWhatsAppHref('x');
-    expect(href.startsWith('https://wa.me/')).toBe(true);
-    expect(href).toContain(DEFAULT_WHATSAPP_PHONE);
+    expect(DEFAULT_WHATSAPP_PHONE).toBe('441312877618');
+    expect(href).toBe('https://wa.me/441312877618?text=x');
+  });
+
+  it('is not overridden by a NEXT_PUBLIC_WHATSAPP_NUMBER left in the environment', () => {
+    const before = process.env.NEXT_PUBLIC_WHATSAPP_NUMBER;
+    process.env.NEXT_PUBLIC_WHATSAPP_NUMBER = '443330152519';
+    try {
+      expect(buildWhatsAppHref('x')).toBe('https://wa.me/441312877618?text=x');
+    } finally {
+      if (before === undefined) delete process.env.NEXT_PUBLIC_WHATSAPP_NUMBER;
+      else process.env.NEXT_PUBLIC_WHATSAPP_NUMBER = before;
+    }
   });
 
   it('strips non-digits from the phone', () => {

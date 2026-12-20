@@ -89,7 +89,7 @@ export async function POST(request: Request) {
     // bookings: it is no one's account. Those use the emailed account link.
     if (!validateRecipientEmail(booking.customerEmail).ok) {
       return NextResponse.json(
-        { error: 'Use "Create my account" on your booking page, or call us on 0333 015 2519.' },
+        { error: 'Use "Create my account" on your booking page, or call us on 0131 287 7618.' },
         { status: 409 },
       );
     }

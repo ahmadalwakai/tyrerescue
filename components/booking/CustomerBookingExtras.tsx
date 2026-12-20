@@ -13,8 +13,8 @@ import { Box, Button, Input, Link, Text, VStack } from '@chakra-ui/react';
 import { buildWhatsAppHref, DEFAULT_WHATSAPP_PHONE } from '@/lib/contact/whatsapp-options';
 
 const ORANGE = '#F97316';
-const PHONE_DISPLAY = '0333 015 2519';
-const PHONE_HREF = 'tel:03330152519';
+const PHONE_DISPLAY = '0131 287 7618';
+const PHONE_HREF = 'tel:01312877618';
 
 export interface CustomerBookingAccess {
   refNumber: string;
@@ -35,7 +35,7 @@ export function whatsAppHrefFor(refNumber: string | null, phone?: string): strin
   const message = refNumber
     ? `Hi, I have a question about my booking ${refNumber}.`
     : 'Hi, I need help with my booking link.';
-  return buildWhatsAppHref(message, phone ?? process.env.NEXT_PUBLIC_WHATSAPP_NUMBER ?? DEFAULT_WHATSAPP_PHONE);
+  return buildWhatsAppHref(message, phone ?? DEFAULT_WHATSAPP_PHONE);
 }
 
 /** The reference, large, with a copy button. */
@@ -131,14 +131,14 @@ export function InvoiceButton({ booking }: { booking: CustomerBookingAccess }) {
       </Button>
       {state === 'error' || state === 'expired' ? (
         <Text color="red.300" fontSize="sm" textAlign="center" role="alert">
-          {state === 'expired' ? PAGE_EXPIRED : 'Your invoice is not ready yet. Please try again later or call us on 0333 015 2519.'}
+          {state === 'expired' ? PAGE_EXPIRED : 'Your invoice is not ready yet. Please try again later or call us on 0131 287 7618.'}
         </Text>
       ) : null}
     </VStack>
   );
 }
 
-const PAGE_EXPIRED = 'This page has expired. Please open the link in your booking message again, or call us on 0333 015 2519.';
+const PAGE_EXPIRED = 'This page has expired. Please open the link in your booking message again, or call us on 0131 287 7618.';
 
 type AccountState =
   | { kind: 'idle' }

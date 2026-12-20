@@ -3,17 +3,19 @@ import { WORKSHOP_ADDRESS } from '@/lib/config/business-contact';
 import { areaAnswer, bookingsAnswer, postcodeIn, stockAnswer, tyreSizeParts, whenSaid } from '@/lib/phone/live/lookups';
 import {
   LIVE_GREETING, LIVE_SYSTEM_PROMPT, NO_PRICE_OR_TIME, RECEPTIONIST_SYSTEM_PROMPT, soundsLikePriceOrTime,
+  WHATSAPP_SYSTEM_PROMPT,
 } from '@/lib/phone/receptionist';
 import { RESPONSE_TIMES } from '@/lib/seo/response-time';
 
 describe('what the receptionist knows about Tyre Rescue', () => {
   it('has the garage, its hours, contact details and the usual reach times from the site', () => {
-    for (const prompt of [LIVE_SYSTEM_PROMPT, RECEPTIONIST_SYSTEM_PROMPT]) {
+    for (const prompt of [LIVE_SYSTEM_PROMPT, RECEPTIONIST_SYSTEM_PROMPT, WHATSAPP_SYSTEM_PROMPT]) {
       expect(prompt).toContain(`10 Gateside Street, Parkhead, Glasgow ${WORKSHOP_ADDRESS.postalCode}`);
       expect(prompt).toContain('Open 8am to midnight, every day');
       expect(prompt).toContain('between 10am and 6pm');
-      expect(prompt).toContain('0333 015 2519');
-      expect(prompt).toContain('WhatsApp 07423 262955');
+      expect(prompt).toContain('phone and WhatsApp on the same number, 0131 287 7618');
+      expect(prompt).not.toContain('07423');
+      expect(prompt).not.toContain('0333');
       expect(prompt).toContain('tyrerescue dot uk');
       for (const area of Object.values(RESPONSE_TIMES)) {
         expect(prompt).toContain(area.areaLabel);

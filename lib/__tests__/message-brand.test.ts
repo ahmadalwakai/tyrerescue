@@ -130,7 +130,7 @@ describe('customer emails for every other booking', () => {
     expect(html).toContain('<title>Tyre Rescue</title>');
     expect(html).toContain('src="https://www.tyrerescue.uk/logo.svg"');
     expect(html).toContain('<div style="font-size: 14px; color: #A1A1AA; margin-top: 8px;">Emergency Mobile Tyre Fitting</div>');
-    expect(html).toContain('<p>Phone: 0333 015 2519 (24/7)</p>');
+    expect(html).toContain('<p>Phone and WhatsApp: 0131 287 7618 (24/7)</p>');
     expect(html).toContain('<p>Workshop: 8am to Midnight, Every Day</p>');
     expect(html).toContain(`href="${getOutboundUrl()}/privacy-policy"`);
     expect(html).toContain(`href="${getOutboundUrl()}/terms-of-service"`);
@@ -148,7 +148,7 @@ describe('customer emails for every other booking', () => {
   });
 
   it('keeps the support mailbox and the brand wording', () => {
-    expect(emails.cancelled.html).toContain('please contact us on <strong>0333 015 2519</strong> or email <strong>support@tyrerescue.uk</strong>.');
+    expect(emails.cancelled.html).toContain('please contact us on <strong>0131 287 7618</strong> or email <strong>support@tyrerescue.uk</strong>.');
     expect(emails.rescheduled.html).toContain('your Tyre Rescue booking');
     expect(emails.complete.html).toContain('Thank you for choosing Tyre Rescue.');
   });

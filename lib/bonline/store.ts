@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
-import { BUSINESS_PHONE_E164 } from '@/lib/config/business-contact';
+import { BONLINE_LEGACY_LINE_E164 } from '@/lib/config/business-contact';
 import { BONLINE_FRESH_CALL_MS, type BonlineCallEvent } from './events';
 
 export interface IncomingCall {
@@ -55,7 +55,7 @@ export async function storeBonlineEvent(scope: string, event: BonlineCallEvent):
         scope, event_key, call_id, phone, started_at, answered_at, ended_at, outcome, explicit_unanswered, follow_up_required
       )
       SELECT ${scope}, ${event.key}, ${event.callId},
-        CASE WHEN ${event.phone} = ${BUSINESS_PHONE_E164} THEN NULL ELSE ${event.phone} END,
+        CASE WHEN ${event.phone} = ${BONLINE_LEGACY_LINE_E164} THEN NULL ELSE ${event.phone} END,
         ${event.createdAt}::timestamptz, feed.verified_answered_at,
         COALESCE(feed.provider_ended_at, feed.ended_at),
         CASE WHEN feed.verified_answered_at IS NOT NULL THEN 'answered'
@@ -64,13 +64,13 @@ export async function storeBonlineEvent(scope: string, event: BonlineCallEvent):
           WHEN ${event.createdAt}::timestamptz IS NOT NULL THEN 'ringing' ELSE 'unknown' END,
         ${event.unansweredAtEnd === true},
         feed.verified_answered_at IS NULL AND ${event.kind} = 'call_ended' AND ${event.unansweredAtEnd === true}
-          AND ${event.phone}::text IS NOT NULL AND ${event.phone} <> ${BUSINESS_PHONE_E164}
+          AND ${event.phone}::text IS NOT NULL AND ${event.phone} <> ${BONLINE_LEGACY_LINE_E164}
       FROM feed
       WHERE feed.incoming_verified OR EXISTS (
         SELECT 1 FROM bonline_calls WHERE scope = ${scope} AND event_key = ${event.key}
       )
       ON CONFLICT (scope, event_key) DO UPDATE SET
-        phone = CASE WHEN bonline_calls.phone = ${BUSINESS_PHONE_E164}
+        phone = CASE WHEN bonline_calls.phone = ${BONLINE_LEGACY_LINE_E164}
           THEN EXCLUDED.phone ELSE COALESCE(bonline_calls.phone, EXCLUDED.phone) END,
         started_at = LEAST(bonline_calls.started_at, EXCLUDED.started_at),
         answered_at = LEAST(bonline_calls.answered_at, EXCLUDED.answered_at),
@@ -80,7 +80,7 @@ export async function storeBonlineEvent(scope: string, event: BonlineCallEvent):
           COALESCE(bonline_calls.answered_at, EXCLUDED.answered_at) IS NULL
           AND COALESCE(bonline_calls.ended_at, EXCLUDED.ended_at) IS NOT NULL
           AND (bonline_calls.explicit_unanswered OR EXCLUDED.explicit_unanswered)
-          AND COALESCE(NULLIF(bonline_calls.phone, ${BUSINESS_PHONE_E164}), EXCLUDED.phone) IS NOT NULL
+          AND COALESCE(NULLIF(bonline_calls.phone, ${BONLINE_LEGACY_LINE_E164}), EXCLUDED.phone) IS NOT NULL
         ),
         last_received_at = clock_timestamp(),
         outcome = CASE
@@ -97,7 +97,7 @@ export async function storeBonlineEvent(scope: string, event: BonlineCallEvent):
         CASE WHEN outcome = 'answered' THEN 'resolved' ELSE 'pending' END,
         CASE WHEN outcome = 'answered' THEN clock_timestamp() END,
         CASE WHEN outcome = 'answered' THEN 'Answered call confirmed' END
-      FROM ledger WHERE follow_up_required AND phone IS NOT NULL AND phone <> ${BUSINESS_PHONE_E164}
+      FROM ledger WHERE follow_up_required AND phone IS NOT NULL AND phone <> ${BONLINE_LEGACY_LINE_E164}
       ON CONFLICT (scope, event_key) DO UPDATE SET
         status = 'resolved', resolved_at = EXCLUDED.resolved_at, resolved_by = NULL,
         resolution = EXCLUDED.resolution, updated_at = clock_timestamp()
@@ -121,7 +121,7 @@ export async function readBonlineFeed(scope: string, after: string | null): Prom
       WHERE scope = ${scope}
         AND sequence > ${after ?? '0'}::bigint AND sequence <= snapshot.cursor
         AND ended_at IS NULL AND phone IS NOT NULL
-        AND phone <> ${BUSINESS_PHONE_E164}
+        AND phone <> ${BONLINE_LEGACY_LINE_E164}
         AND created_at >= snapshot.server_time - (${BONLINE_FRESH_CALL_MS} * interval '1 millisecond')
         AND received_at >= snapshot.server_time - (${BONLINE_FRESH_CALL_MS} * interval '1 millisecond')
       ORDER BY sequence LIMIT 50

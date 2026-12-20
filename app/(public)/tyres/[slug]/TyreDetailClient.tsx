@@ -369,7 +369,7 @@ export function TyreDetailClient({ tyre, relatedTyres }: Props) {
             </Text>
             <HStack justify="center" gap={4}>
               <Button asChild colorPalette="orange" size="lg">
-                <a href="tel:03330152519" onClick={() => trackCallClick('tyre_detail_cta')}>Call 0333 015 2519</a>
+                <a href="tel:01312877618" onClick={() => trackCallClick('tyre_detail_cta')}>Call 0131 287 7618</a>
               </Button>
               <Button asChild variant="outline" colorPalette="orange" size="lg">
                 <NextLink href="/emergency">Book Emergency Callout</NextLink>

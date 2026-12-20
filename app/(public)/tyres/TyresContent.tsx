@@ -304,8 +304,8 @@ export function TyresContent() {
                 </Text>
                 <Text fontWeight="semibold" color={c.text}>
                   Call us:{' '}
-                  <ChakraLink href="tel:03330152519" color={c.accent} onClick={() => trackCallClick('tyres_no_results')}>
-                    0333 015 2519
+                  <ChakraLink href="tel:01312877618" color={c.accent} onClick={() => trackCallClick('tyres_no_results')}>
+                    0131 287 7618
                   </ChakraLink>
                 </Text>
               </VStack>

@@ -5,12 +5,12 @@ import { getBreadcrumbSchema, getBusinessId, getWebSiteId } from '@/lib/seo/sche
 import { absoluteUrl, buildPageMetadata } from '@/lib/seo/metadata';
 
 export const metadata: Metadata = buildPageMetadata({
-  title: 'Contact Tyre Rescue | 24/7 | 0333 015 2519',
+  title: 'Contact Tyre Rescue | 24/7 | 0131 287 7618',
   absoluteTitle: true,
   description:
-    'Contact Tyre Rescue for emergency tyre fitting, booking help, payments, cancellations and refunds. Call 0333 015 2519 — phone lines open 24/7.',
+    'Contact Tyre Rescue for emergency tyre fitting, booking help, payments, cancellations and refunds. Call 0131 287 7618 — phone lines open 24/7.',
   path: '/contact',
-  socialTitle: 'Contact Tyre Rescue | 0333 015 2519',
+  socialTitle: 'Contact Tyre Rescue | 0131 287 7618',
   socialDescription:
     'Call or message Tyre Rescue for emergency tyre fitting and booking support across all of Scotland.',
 });

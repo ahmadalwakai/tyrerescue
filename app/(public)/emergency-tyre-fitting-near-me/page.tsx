@@ -9,10 +9,10 @@ import { EmergencyTyreLanding } from '@/components/marketing/EmergencyTyreLandin
 import { EMERGENCY_PAGE_FAQS } from '@/components/marketing/emergency-faq-data';
 import type { ServiceArea } from '@/components/marketing/EmergencyServiceAreas';
 import { buildPageMetadata, DEFAULT_OG_IMAGE } from '@/lib/seo/metadata';
+import { BUSINESS_PHONE_DISPLAY, BUSINESS_PHONE_TEL } from '@/lib/config/business-contact';
 
-const PHONE_DISPLAY =
-  process.env.NEXT_PUBLIC_PHONE_NUMBER ?? '0333 015 2519';
-const PHONE_HREF = `tel:${PHONE_DISPLAY.replace(/\s/g, '')}`;
+const PHONE_DISPLAY: string = BUSINESS_PHONE_DISPLAY;
+const PHONE_HREF = `tel:${BUSINESS_PHONE_TEL}`;
 
 const SERVICE_AREAS: ServiceArea[] = [
   { name: 'Glasgow', href: '/emergency-tyre-fitting/glasgow' },
@@ -40,7 +40,7 @@ const SERVICE_AREAS: ServiceArea[] = [
 export const metadata: Metadata = buildPageMetadata({
   title: 'Emergency Mobile Tyre Fitting Near Me | Scotland',
   description:
-    'Flat tyre? Our mobile fitters come to your exact location anywhere in Scotland, 24/7 in Glasgow and the Central Belt. Call 0333 015 2519.',
+    'Flat tyre? Our mobile fitters come to your exact location anywhere in Scotland, 24/7 in Glasgow and the Central Belt. Call 0131 287 7618.',
   path: '/emergency-tyre-fitting-near-me',
   socialTitle: 'Emergency Mobile Tyre Fitting Near Me | All of Scotland | Tyre Rescue',
   socialDescription:

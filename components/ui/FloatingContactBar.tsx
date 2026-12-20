@@ -10,9 +10,12 @@ import {
   DEFAULT_WHATSAPP_PHONE,
   FALLBACK_WHATSAPP_MESSAGE,
 } from '@/lib/contact/whatsapp-options';
+import { BUSINESS_PHONE_DISPLAY, BUSINESS_PHONE_TEL } from '@/lib/config/business-contact';
 
-const PHONE_NUMBER = process.env.NEXT_PUBLIC_PHONE_NUMBER || '0333 015 2519';
-const PHONE_TEL = PHONE_NUMBER.replace(/\s/g, '');
+// The business line (lib/config/business-contact.ts). No environment override:
+// a NEXT_PUBLIC_ value is baked into the build and would outlive a number change.
+const PHONE_NUMBER: string = BUSINESS_PHONE_DISPLAY;
+const PHONE_TEL: string = BUSINESS_PHONE_TEL;
 const WHATSAPP_PHONE = DEFAULT_WHATSAPP_PHONE;
 // Href fallback used when JavaScript fails: still opens WhatsApp directly
 // with a safe default message, matching prior behaviour.

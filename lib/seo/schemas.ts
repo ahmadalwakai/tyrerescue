@@ -11,12 +11,12 @@
 
 import { SERVICE_PRICING, PRICE_RANGE_DISPLAY, type ServicePricingEntry } from '@/lib/pricing';
 import { RESPONSE_TIMES, ROUND_THE_CLOCK_AREA } from '@/lib/seo/response-time';
-import { WORKSHOP_ADDRESS } from '@/lib/config/business-contact';
+import { BUSINESS_PHONE_E164, WORKSHOP_ADDRESS } from '@/lib/config/business-contact';
 import { getServicePricingKey } from '@/lib/seo/service-pricing';
 import { DEFAULT_OG_IMAGE } from '@/lib/seo/metadata';
 
 const DEFAULT_BASE_URL = 'https://www.tyrerescue.uk';
-const PHONE = '+443330152519';
+const PHONE = BUSINESS_PHONE_E164;
 const EMAIL = 'support@tyrerescue.uk';
 const BUSINESS_NAME = 'Tyre Rescue';
 const BUSINESS_TYPES = ['AutoRepair', 'TireShop'];

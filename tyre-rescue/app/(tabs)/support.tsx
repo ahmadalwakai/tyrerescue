@@ -3,7 +3,7 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { PHONE_DISPLAY, PHONE_TEL, SMS_PHONE_TEL, SUPPORT_EMAIL, whatsappUrl } from '@/src/config';
+import { PHONE_DISPLAY, PHONE_TEL, SUPPORT_EMAIL, whatsappUrl } from '@/src/config';
 import { colors, radii, spacing, typography } from '@/src/theme';
 import { AppHeader, ListRow, PrimaryButton, ScreenHeader, useScreenContentInsets } from '@/src/ui';
 import { CustomerCallbackRequest } from '@/src/customer-callback';
@@ -27,7 +27,6 @@ export default function SupportScreen() {
         <ListRow icon="smartphone" title="WhatsApp" detail="Usually the quickest reply"
           onPress={() => Linking.openURL(whatsappUrl('Hi, I need help with my Tyre Rescue booking.'))} />
         <ListRow icon="phone-incoming" title="Request a callback" detail="Leave your number and we'll ring you" onPress={() => setCallbackOpen(value => !value)} />
-        <ListRow icon="message-square" title="Send a text" detail={PHONE_DISPLAY} onPress={() => Linking.openURL(`sms:${SMS_PHONE_TEL}`)} />
         <ListRow icon="mail" title="Email" detail={SUPPORT_EMAIL} last
           onPress={() => Linking.openURL(`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent('Tyre Rescue support')}`)} />
       </View>

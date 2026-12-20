@@ -262,7 +262,7 @@ export async function PATCH(request: Request, { params }: Props) {
       const customerEmail = driverAssigned({
         customerName: booking.customerName,
         driverName: driverUser?.name || 'Your driver',
-        driverPhone: driverUser?.phone || '0333 015 2519',
+        driverPhone: driverUser?.phone || '0131 287 7618',
         etaMinutes: booking.bookingType === 'emergency' ? 45 : undefined,
         scheduledFor: booking.bookingType !== 'emergency' && booking.scheduledAt
           ? new Date(booking.scheduledAt).toLocaleString('en-GB', {

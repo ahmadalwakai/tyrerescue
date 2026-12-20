@@ -650,8 +650,8 @@ export function StepPricing({
             </Text>
             <Text color={c.muted} fontSize="sm">
               Please call us on{' '}
-              <a href="tel:03330152519" style={{ color: c.accent, fontWeight: 500 }} onClick={() => trackCallClick('booking_step_pricing_quote_error')}>
-                0333 015 2519
+              <a href="tel:01312877618" style={{ color: c.accent, fontWeight: 500 }} onClick={() => trackCallClick('booking_step_pricing_quote_error')}>
+                0131 287 7618
               </a>
             </Text>
             {buildSha && buildSha !== 'unknown' && (
@@ -683,8 +683,8 @@ export function StepPricing({
             </Text>
             <Text color={c.muted} fontSize="sm">
               Need help? Call{' '}
-              <a href="tel:03330152519" style={{ color: c.accent, fontWeight: 500 }} onClick={() => trackCallClick('booking_step_pricing_timeout')}>
-                0333 015 2519
+              <a href="tel:01312877618" style={{ color: c.accent, fontWeight: 500 }} onClick={() => trackCallClick('booking_step_pricing_timeout')}>
+                0131 287 7618
               </a>
             </Text>
             {buildSha && buildSha !== 'unknown' && (

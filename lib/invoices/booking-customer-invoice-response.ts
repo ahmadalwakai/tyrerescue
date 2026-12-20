@@ -18,7 +18,7 @@ export interface CustomerInvoiceOptions {
 const COMPANY = {
   name: 'Tyre Rescue',
   address: '3, 10 Gateside St, Glasgow G31 1PD',
-  phone: '0333 015 2519',
+  phone: '0131 287 7618',
   email: 'support@tyrerescue.uk',
 };
 

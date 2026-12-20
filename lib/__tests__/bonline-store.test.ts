@@ -5,7 +5,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BonlineCallEvent } from '@/lib/bonline/events';
-import { BUSINESS_PHONE_E164 } from '@/lib/config/business-contact';
+import { BONLINE_LEGACY_LINE_E164 } from '@/lib/config/business-contact';
 
 const state = vi.hoisted(() => ({ execute: null as null | ((query: unknown) => Promise<unknown>) }));
 vi.mock('@/lib/db', () => ({ db: { execute: (query: unknown) => state.execute!(query) } }));
@@ -106,7 +106,7 @@ describe('persistent bOnline call feed', () => {
   it('does not create a ledger without verified incoming direction or a follow-up without an external number', async () => {
     await storeBonlineEvent('scope-a', event('unverified'));
     expect((await pg.query('SELECT * FROM bonline_calls')).rows).toEqual([]);
-    for (const [id, phone] of [['anonymous', null], ['own-number', BUSINESS_PHONE_E164]] as const) {
+    for (const [id, phone] of [['anonymous', null], ['own-number', BONLINE_LEGACY_LINE_E164]] as const) {
       await storeBonlineEvent('scope-a', event(id, { kind: 'call_ended', verifiedInbound: true, unansweredAtEnd: true, phone }));
     }
     expect((await pg.query<{ phone: string | null }>('SELECT phone FROM bonline_calls')).rows).toEqual([{ phone: null }, { phone: null }]);
@@ -123,7 +123,7 @@ describe('persistent bOnline call feed', () => {
     }
   });
   it('suppresses a previously stored business number without hiding later customer calls or stalling the cursor', async () => {
-    await storeBonlineEvent('scope-a', event('legacy-own-line', { phone: BUSINESS_PHONE_E164 }));
+    await storeBonlineEvent('scope-a', event('legacy-own-line', { phone: BONLINE_LEGACY_LINE_E164 }));
     const suppressed = await readBonlineFeed('scope-a', null);
     expect(suppressed.events).toEqual([]);
     expect(suppressed.cursor).toBe('1');

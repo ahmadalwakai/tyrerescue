@@ -156,7 +156,7 @@ export async function POST(
           case 'size_first':
             return NextResponse.json({ error: 'Please send your tyre size first.', code: 'SIZE_FIRST' }, { status: 409 });
           case 'closed':
-            return NextResponse.json({ error: 'This link has closed. Please call us on 0333 015 2519.', code: 'CLOSED' }, { status: 409 });
+            return NextResponse.json({ error: 'This link has closed. Please call us on 0131 287 7618.', code: 'CLOSED' }, { status: 409 });
           default:
             return needsStaff();
         }

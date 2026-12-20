@@ -9,6 +9,8 @@
  * internal database IDs, admin notes or any private data.
  */
 
+import { BUSINESS_WHATSAPP_DIGITS } from '@/lib/config/business-contact';
+
 export type WhatsAppContextSource = 'home' | 'quote' | 'checkout' | 'tracking';
 
 /**
@@ -195,17 +197,18 @@ export function buildWhatsAppOptions(ctx: WhatsAppContext): WhatsAppOption[] {
 /**
  * Encode a WhatsApp deep link for the given message body.
  *
- * Phone is taken from NEXT_PUBLIC_WHATSAPP_NUMBER if present,
- * otherwise falls back to the long-standing site number used in
- * the floating contact bar and SEO schema.
+ * The number is the business line, which takes WhatsApp too
+ * (lib/config/business-contact.ts). No environment variable can
+ * override it: an old NEXT_PUBLIC_WHATSAPP_NUMBER would be baked into
+ * the build and quietly send customers somewhere else.
  *
  * Pass `phone` to override (used by callers that already resolve
  * the site config phone target).
  */
-export const DEFAULT_WHATSAPP_PHONE = '447423262955';
+export const DEFAULT_WHATSAPP_PHONE: string = BUSINESS_WHATSAPP_DIGITS;
 
 export function buildWhatsAppHref(message: string, phone?: string): string {
-  const raw = (phone ?? process.env.NEXT_PUBLIC_WHATSAPP_NUMBER ?? DEFAULT_WHATSAPP_PHONE) || DEFAULT_WHATSAPP_PHONE;
+  const raw = phone || DEFAULT_WHATSAPP_PHONE;
   const cleanPhone = raw.replace(/[^\d]/g, '');
   return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`;
 }

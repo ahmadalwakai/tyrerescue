@@ -89,7 +89,8 @@ then hang up. Every call is logged with who answered, how long, and what Vonage 
   asks for, at most 4 MB an answer (`MAX_AUDIO_CHUNK`): a one-hour call is about 29 MB.
 - A recording or transcript webhook that fails to save answers 503, so Vonage sends it once
   more (it never retries after 500). So does the `event` hook for a recording.
-- The old line 0333 015 2519 (bOnline) is not ours to record.
+- The old number 0333 015 2519 (bOnline) is not ours to record; while it is kept it only forwards
+  to 0131 287 7618, where the call is recorded as usual.
 
 ## The virtual assistant (phase 1)
 
@@ -561,8 +562,20 @@ Without the first four the system is off: webhooks answer 503 and the panel page
     Messages capability and link the WhatsApp number to it (above). Test: write to the
     number from a phone, see the push and the message in the app, and reply.
 
-0333 015 2519 stays on bOnline until the owner decides to port it (Vonage dashboard →
-Numbers → Port your numbers) or to advertise the 0131 number.
+0131 287 7618 is the public number for calls and WhatsApp. The receptionist and the shared
+parts of the site (`lib/config/site.ts`, the floating contact bar, schema.org data, the Google
+Ads call tracking, the email brand) read it from `lib/config/business-contact.ts`
+(`BUSINESS_PHONE_*`, `BUSINESS_WHATSAPP_DIGITS`). Many pages, emails and invoices (the
+booking-invoice-sync INSERT too) carry it as a literal, so a number change greps for
+`0131 287 7618`, `01312877618` and `441312877618`. No `NEXT_PUBLIC_` variable overrides it.
+The customer app (`tyre-rescue/src/config.ts`, no `EXPO_PUBLIC_` override) and the driver app
+(`driver-app/app/(tabs)/jobs/[ref].tsx`) keep their own copies and change only with a new build.
+The staff "Today's calls" list counts rings on the phone line and on the old number, and a call
+to the old number that bOnline forwards is counted once (`lib/calls/daily-callers.ts`).
+0333 015 2519 (bOnline) is the old number: keep it forwarding to 0131 287 7618, passing on the
+caller's number, while customers still have it, until the owner decides to port it (Vonage
+dashboard → Numbers → Port your numbers) or let it go. bOnline still reports its calls, and
+`BONLINE_LEGACY_LINE_*` keeps them from being taken for a customer.
 
 ## Domestic calling price (send to Vonage support)
 

@@ -1,4 +1,5 @@
 import { PUBLIC_PRICES as P, gbp } from '@/lib/pricing';
+import { BUSINESS_PHONE_DISPLAY, BUSINESS_PHONE_TEL } from '@/lib/config/business-contact';
 
 export type CampaignNetwork = 'Search Network Only';
 export type CurrencyCode = 'GBP';
@@ -80,8 +81,8 @@ export interface Campaign {
   readonly adGroups: readonly AdGroup[];
 }
 
-export const EMERGENCY_PHONE_DISPLAY = '0333 015 2519' as const;
-export const EMERGENCY_PHONE_TEL = '03330152519' as const;
+export const EMERGENCY_PHONE_DISPLAY = BUSINESS_PHONE_DISPLAY;
+export const EMERGENCY_PHONE_TEL = BUSINESS_PHONE_TEL;
 export const EMERGENCY_PHONE_HREF = `tel:${EMERGENCY_PHONE_TEL}` as const;
 export const EMERGENCY_RESPONSE_MINUTES = 45 as const;
 

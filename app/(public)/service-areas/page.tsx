@@ -12,7 +12,7 @@ import { PUBLIC_PRICES as P, gbp } from '@/lib/pricing';
 export const metadata: Metadata = buildPageMetadata({
   title: 'Mobile Tyre Fitting Service Areas Scotland',
   description:
-    'Find mobile tyre fitting in your area — Glasgow, Edinburgh, Aberdeen, Inverness, Dundee, Perth, Stirling, the Highlands and Islands. Call 0333 015 2519.',
+    'Find mobile tyre fitting in your area — Glasgow, Edinburgh, Aberdeen, Inverness, Dundee, Perth, Stirling, the Highlands and Islands. Call 0131 287 7618.',
   path: '/service-areas',
   socialTitle: 'Mobile Tyre Fitting Service Areas — All of Scotland | Tyre Rescue',
   socialDescription:
@@ -113,11 +113,11 @@ const coverageFaqs = [
   },
   {
     question: 'How quickly can you reach areas outside Glasgow and Edinburgh?',
-    answer: `Around Glasgow and Hamilton a fitter usually reaches you within ${RESPONSE_TIMES.glasgow.label}; Falkirk, Stirling and Kirkcaldy are usually ${RESPONSE_TIMES.central.label}; Dundee, Perth and Aberdeen ${RESPONSE_TIMES.northeast.label}; Inverness and the Highlands the same day. Very remote Highland locations are best booked ahead. The Western Isles, Shetland, Orkney and ferry-served Argyll islands are pre-booked, and a fitter reaches you ${RESPONSE_TIMES.islands.label}. Call 0333 015 2519 to confirm availability and your exact ETA.`,
+    answer: `Around Glasgow and Hamilton a fitter usually reaches you within ${RESPONSE_TIMES.glasgow.label}; Falkirk, Stirling and Kirkcaldy are usually ${RESPONSE_TIMES.central.label}; Dundee, Perth and Aberdeen ${RESPONSE_TIMES.northeast.label}; Inverness and the Highlands the same day. Very remote Highland locations are best booked ahead. The Western Isles, Shetland, Orkney and ferry-served Argyll islands are pre-booked, and a fitter reaches you ${RESPONSE_TIMES.islands.label}. Call 0131 287 7618 to confirm availability and your exact ETA.`,
   },
   {
     question: 'Do you cover the NC500 tourist route?',
-    answer: 'Yes. Our mobile fitters cover the entire NC500 route — from Inverness, around the north coast, through Torridon and Applecross, and back south. If you have a flat tyre on the NC500, call 0333 015 2519 immediately. Tell us your exact location and we will dispatch the nearest available fitter and give you a realistic ETA.',
+    answer: 'Yes. Our mobile fitters cover the entire NC500 route — from Inverness, around the north coast, through Torridon and Applecross, and back south. If you have a flat tyre on the NC500, call 0131 287 7618 immediately. Tell us your exact location and we will dispatch the nearest available fitter and give you a realistic ETA.',
   },
   {
     question: 'Is there an extra charge for remote or Highland locations?',
@@ -125,7 +125,7 @@ const coverageFaqs = [
   },
   {
     question: 'Do you cover the Scottish islands?',
-    answer: `Yes — we operate on Skye (accessible by bridge), Lewis and Harris, Shetland and other islands. Skye is usually reached ${RESPONSE_TIMES.highlands.label}, with the time confirmed by phone; the Western Isles, Shetland, Orkney and ferry-served Argyll islands are pre-booked, and a fitter reaches you ${RESPONSE_TIMES.islands.label}. Call 0333 015 2519 to confirm availability and your exact ETA.`,
+    answer: `Yes — we operate on Skye (accessible by bridge), Lewis and Harris, Shetland and other islands. Skye is usually reached ${RESPONSE_TIMES.highlands.label}, with the time confirmed by phone; the Western Isles, Shetland, Orkney and ferry-served Argyll islands are pre-booked, and a fitter reaches you ${RESPONSE_TIMES.islands.label}. Call 0131 287 7618 to confirm availability and your exact ETA.`,
   },
 ];
 
@@ -179,10 +179,10 @@ export default function ServiceAreasPage() {
             <h1 style={s.h1}>Mobile Tyre Fitting Across All of Scotland</h1>
             <p style={s.lead}>
               We cover every Scottish postcode from G (Glasgow) to ZE (Shetland), 7 days a week,
-              and 24 hours a day in {ROUND_THE_CLOCK_AREA}. Find your area below, or call 0333 015 2519 for an immediate response.
+              and 24 hours a day in {ROUND_THE_CLOCK_AREA}. Find your area below, or call 0131 287 7618 for an immediate response.
             </p>
             <div style={s.ctaRow}>
-              <a href="tel:03330152519" style={s.ctaPrimary}>Call 0333 015 2519</a>
+              <a href="tel:01312877618" style={s.ctaPrimary}>Call 0131 287 7618</a>
               <Link href="/book" style={s.ctaSecondary}>Book Online</Link>
               <Link href="/emergency" style={s.ctaSecondary}>Emergency Callout</Link>
             </div>

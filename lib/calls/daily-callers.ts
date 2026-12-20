@@ -1,13 +1,19 @@
 import { sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { isPlaceholderCustomerName } from '@/lib/customer-greeting';
+import { BONLINE_LEGACY_LINE_E164, BUSINESS_PHONE_E164 } from '@/lib/config/business-contact';
 
 /**
  * One London day's callers, first to last. A caller is a phone number: rings
- * on the bOnline business line, and numbers an admin sent a location link to
- * that never rang that line (the call came in on another phone).
+ * on our phone line (0131 287 7618, the phone_calls log), rings on the old
+ * bOnline number (kept forwarding to the phone line), and
+ * numbers an admin sent a location link to that rang neither (the call came in
+ * on another phone).
+ *
+ * 'phone_line' is new: an app build that predates it reads any source other
+ * than 'other_line' as 'bonline', so it still shows the caller and the rings.
  */
-export type DailyCallerSource = 'bonline' | 'other_line';
+export type DailyCallerSource = 'phone_line' | 'bonline' | 'other_line';
 /** How far the caller got that day, most advanced wins. */
 export type DailyCallerStage =
   | 'paid' | 'booked' | 'cancelled' | 'priced' | 'location_received' | 'link_sent'
@@ -18,7 +24,7 @@ export interface DailyCaller {
   phone: string;
   firstAt: string;
   lastAt: string;
-  /** Rings on the bOnline line that day (0 for another line). */
+  /** Rings on our lines that day: the phone line and the old bOnline number (0 for another line). */
   calls: number;
   answered: number;
   missed: number;
@@ -41,6 +47,35 @@ export interface BonlineCallInput {
   phone: string | null;
   at: string;
   outcome: string;
+}
+
+/** A ring on the phone line, its outcome already worked out by phoneLineOutcome. */
+export type PhoneLineCallInput = BonlineCallInput;
+
+/**
+ * What an inbound phone_calls row means for the list. As in the Phone line
+ * list's "missed" filter (listCalls in lib/phone/store.ts), a call the AI
+ * receptionist or the virtual assistant took was answered: only a call nobody
+ * took, or one that ended in a voicemail, is missed.
+ */
+export function phoneLineOutcome(
+  status: string,
+  hasVoicemail: boolean,
+  transcriptStatus: string | null,
+): 'answered' | 'missed' | 'unknown' {
+  if (status === 'answered' || status === 'completed') return 'answered';
+  if (status === 'missed' || status === 'voicemail') {
+    const assistantTookIt = !hasVoicemail && (transcriptStatus === 'assistant' || transcriptStatus === 'assistant-sent');
+    return assistantTookIt ? 'answered' : 'missed';
+  }
+  return 'unknown';
+}
+
+/** Vonage gives the caller as 447700900123: the app dials and shows +447700900123, as bOnline stores it. */
+export function phoneLineCallerNumber(raw: string | null | undefined): string | null {
+  const value = (raw ?? '').trim();
+  if (!value) return null;
+  return /^[1-9]\d{9,14}$/.test(value) ? `+${value}` : value;
 }
 
 export interface QuickBookingInput {
@@ -69,6 +104,18 @@ export function callerPhoneKey(phone: string | null | undefined): string | null 
   return digits.slice(-10);
 }
 
+/** Our own numbers are never callers: a forward that does not pass on the caller's number shows one of them. */
+const OWN_LINE_KEYS: ReadonlySet<string> = new Set(
+  [callerPhoneKey(BUSINESS_PHONE_E164), callerPhoneKey(BONLINE_LEGACY_LINE_E164)]
+    .filter((key): key is string => Boolean(key)),
+);
+/**
+ * A forwarded leg reaches the phone line after bOnline logs the ring: up to this
+ * much later, or a few seconds earlier for the two clocks.
+ */
+export const FORWARDED_CALL_WINDOW_MS = 3 * 60 * 1000;
+const FORWARDED_CALL_EARLY_MS = 10 * 1000;
+
 function quickBookingStage(quick: QuickBookingInput): DailyCallerStage {
   if (quick.bookingRef) {
     if (quick.bookingStatus && CANCELLED_BOOKING_STATUSES.has(quick.bookingStatus)) return 'cancelled';
@@ -87,25 +134,35 @@ interface Draft {
   calls: number;
   answered: number;
   missed: number;
-  onLine: boolean;
+  onPhoneLine: boolean;
+  onBonline: boolean;
   name: string | null;
   stage: DailyCallerStage;
   quickBookingId: string | null;
   bookingRef: string | null;
 }
 
-/** Pure: merges a day's rings and link sends into numbered callers. */
+/**
+ * Pure: merges a day's rings and link sends into numbered callers. A call to the
+ * old number that bOnline forwarded reaches the phone line too, so it is counted
+ * once and the phone line's outcome wins (bOnline only knows the forward was
+ * picked up). A bOnline ring and a phone-line ring from the same number are one
+ * call when the phone-line ring starts within the forward window of it; the
+ * closest such pairs are joined first, each ring at most once, so a ring that
+ * never reached the phone line cannot take a later call's leg.
+ */
 export function buildDailyCallers(
   calls: readonly BonlineCallInput[],
   quickBookings: readonly QuickBookingInput[],
   knownNames: ReadonlyMap<string, string> = new Map(),
+  lineCalls: readonly PhoneLineCallInput[] = [],
 ): { callers: DailyCaller[]; summary: DailyCallersSummary } {
   const byKey = new Map<string, Draft>();
   const draftFor = (key: string, phone: string, at: number): Draft => {
     let draft = byKey.get(key);
     if (!draft) {
-      draft = { phone, first: at, last: at, calls: 0, answered: 0, missed: 0, onLine: false, name: null,
-        stage: 'unknown', quickBookingId: null, bookingRef: null };
+      draft = { phone, first: at, last: at, calls: 0, answered: 0, missed: 0, onPhoneLine: false, onBonline: false,
+        name: null, stage: 'unknown', quickBookingId: null, bookingRef: null };
       byKey.set(key, draft);
     }
     draft.first = Math.min(draft.first, at);
@@ -113,16 +170,50 @@ export function buildDailyCallers(
     return draft;
   };
 
-  for (const call of calls) {
+  const ring = (draft: Draft, outcome: string) => {
+    draft.calls += 1;
+    if (outcome === 'answered') draft.answered += 1;
+    else if (outcome === 'missed') draft.missed += 1;
+  };
+
+  interface Ring { key: string; phone: string; at: number; outcome: string; matched: boolean }
+  const rings = (input: readonly BonlineCallInput[]): Ring[] => input.flatMap((call) => {
     const key = callerPhoneKey(call.phone);
     const at = Date.parse(call.at);
-    if (!key || !call.phone || !Number.isFinite(at)) continue;
-    const draft = draftFor(key, call.phone, at);
-    draft.onLine = true;
-    draft.phone = call.phone;
-    draft.calls += 1;
-    if (call.outcome === 'answered') draft.answered += 1;
-    else if (call.outcome === 'missed') draft.missed += 1;
+    if (!key || !call.phone || !Number.isFinite(at) || OWN_LINE_KEYS.has(key)) return [];
+    return [{ key, phone: call.phone, at, outcome: call.outcome, matched: false }];
+  });
+  const lineRings = rings(lineCalls);
+  const bonlineRings = rings(calls);
+
+  const lineByKey = new Map<string, Ring[]>();
+  for (const line of lineRings) lineByKey.set(line.key, [...(lineByKey.get(line.key) ?? []), line]);
+  const pairs: Array<{ bonline: Ring; line: Ring; gap: number }> = [];
+  for (const bonline of bonlineRings) {
+    for (const line of lineByKey.get(bonline.key) ?? []) {
+      const gap = line.at - bonline.at;
+      if (gap >= -FORWARDED_CALL_EARLY_MS && gap <= FORWARDED_CALL_WINDOW_MS) pairs.push({ bonline, line, gap });
+    }
+  }
+  pairs.sort((a, b) => Math.abs(a.gap) - Math.abs(b.gap) || a.bonline.at - b.bonline.at || a.line.at - b.line.at);
+  for (const { bonline, line } of pairs) {
+    if (bonline.matched || line.matched) continue;
+    bonline.matched = true;
+    line.matched = true;
+  }
+
+  for (const line of lineRings) {
+    const draft = draftFor(line.key, line.phone, line.at);
+    draft.onPhoneLine = true;
+    draft.phone = line.phone;
+    ring(draft, line.outcome);
+  }
+  // A forwarded bOnline ring is already counted by its phone-line leg.
+  for (const bonline of bonlineRings.filter((r) => !r.matched)) {
+    const draft = draftFor(bonline.key, bonline.phone, bonline.at);
+    draft.onBonline = true;
+    if (!draft.onPhoneLine) draft.phone = bonline.phone;
+    ring(draft, bonline.outcome);
   }
 
   for (const quick of quickBookings) {
@@ -151,7 +242,7 @@ export function buildDailyCallers(
         calls: draft.calls,
         answered: draft.answered,
         missed: draft.missed,
-        source: draft.onLine ? 'bonline' as const : 'other_line' as const,
+        source: (draft.onPhoneLine ? 'phone_line' : draft.onBonline ? 'bonline' : 'other_line') as DailyCallerSource,
         name: draft.name ?? knownNames.get(key) ?? null,
         stage,
         quickBookingId: draft.quickBookingId,
@@ -175,7 +266,10 @@ export function buildDailyCallers(
 type Row = Record<string, unknown>;
 const iso = (value: unknown): string => new Date(value as string).toISOString();
 
-/** Reads one day [from, to). bOnline rings only when the admin may see them (bonlineScope set). */
+/**
+ * Reads one day [from, to). Phone-line calls for every admin, as the Phone line
+ * list shows them; bOnline rings only when the admin may see them (bonlineScope set).
+ */
 export async function readDailyCallers(
   from: Date,
   to: Date,
@@ -183,7 +277,14 @@ export async function readDailyCallers(
 ): Promise<{ callers: DailyCaller[]; summary: DailyCallersSummary }> {
   const fromIso = from.toISOString();
   const toIso = to.toISOString();
-  const [callRows, quickRows] = await Promise.all([
+  const [lineRows, callRows, quickRows] = await Promise.all([
+    db.execute(sql`
+      SELECT from_number, started_at, status, voicemail_recording_url IS NOT NULL AS has_voicemail,
+        voicemail_transcript_status
+      FROM phone_calls
+      WHERE direction = 'inbound' AND from_number IS NOT NULL
+        AND started_at >= ${fromIso}::timestamptz AND started_at < ${toIso}::timestamptz
+    `),
     bonlineScope
       ? db.execute(sql`
           SELECT phone, coalesce(started_at, first_received_at) AS at, outcome
@@ -202,6 +303,15 @@ export async function readDailyCallers(
     `),
   ]);
 
+  const lineCalls: PhoneLineCallInput[] = (lineRows.rows as Row[]).map((row) => ({
+    phone: phoneLineCallerNumber(row.from_number as string | null),
+    at: iso(row.started_at),
+    outcome: phoneLineOutcome(
+      String(row.status ?? ''),
+      row.has_voicemail === true,
+      (row.voicemail_transcript_status as string | null) ?? null,
+    ),
+  }));
   const calls: BonlineCallInput[] = (callRows.rows as Row[]).map((row) => ({
     phone: row.phone as string | null,
     at: iso(row.at),
@@ -218,7 +328,7 @@ export async function readDailyCallers(
   }));
 
   // Names from earlier bookings, for callers who gave none today.
-  const keys = [...new Set([...calls.map((c) => c.phone), ...quickBookings.map((q) => q.phone)]
+  const keys = [...new Set([...lineCalls.map((c) => c.phone), ...calls.map((c) => c.phone), ...quickBookings.map((q) => q.phone)]
     .map(callerPhoneKey).filter((key): key is string => Boolean(key)))];
   const knownNames = new Map<string, string>();
   if (keys.length > 0) {
@@ -235,5 +345,5 @@ export async function readDailyCallers(
       if (!knownNames.has(key) && !isPlaceholderCustomerName(name)) knownNames.set(key, name!.trim());
     }
   }
-  return buildDailyCallers(calls, quickBookings, knownNames);
+  return buildDailyCallers(calls, quickBookings, knownNames, lineCalls);
 }

@@ -75,11 +75,11 @@ const faqs = [
   },
   {
     question: 'How quickly can a mobile tyre fitter reach me in Scotland?',
-    answer: `Around Glasgow a fitter usually reaches you within ${RESPONSE_TIMES.glasgow.label}, and in Edinburgh and the Central Belt within ${RESPONSE_TIMES.central.label}. Dundee, Perth and Aberdeen are usually ${RESPONSE_TIMES.northeast.label}, Inverness and the Highlands the same day, and the islands are pre-booked. Call 0333 015 2519 to confirm your exact ETA.`,
+    answer: `Around Glasgow a fitter usually reaches you within ${RESPONSE_TIMES.glasgow.label}, and in Edinburgh and the Central Belt within ${RESPONSE_TIMES.central.label}. Dundee, Perth and Aberdeen are usually ${RESPONSE_TIMES.northeast.label}, Inverness and the Highlands the same day, and the islands are pre-booked. Call 0131 287 7618 to confirm your exact ETA.`,
   },
   {
     question: 'Do you cover rural Scotland and the Highlands?',
-    answer: `Yes — we cover all of Scotland including rural Highland areas, the NC500 route, and Scottish islands such as Skye, Lewis and Shetland. Highland areas, Skye included, are usually reached ${RESPONSE_TIMES.highlands.label}, with the time confirmed by phone; the Western Isles, Shetland, Orkney and ferry-served Argyll islands are pre-booked, and a fitter reaches you ${RESPONSE_TIMES.islands.label}. Call 0333 015 2519 to confirm availability and your exact ETA.`,
+    answer: `Yes — we cover all of Scotland including rural Highland areas, the NC500 route, and Scottish islands such as Skye, Lewis and Shetland. Highland areas, Skye included, are usually reached ${RESPONSE_TIMES.highlands.label}, with the time confirmed by phone; the Western Isles, Shetland, Orkney and ferry-served Argyll islands are pre-booked, and a fitter reaches you ${RESPONSE_TIMES.islands.label}. Call 0131 287 7618 to confirm availability and your exact ETA.`,
   },
   {
     question: 'Can you fit tyres at my home or workplace?',
@@ -95,7 +95,7 @@ const howTo = getHowToSchema({
   name: 'How to get mobile tyre fitting in Scotland',
   description: 'Simple steps to get a tyre fitted at your location anywhere in Scotland.',
   steps: [
-    { name: 'Call or book online', text: 'Call 0333 015 2519 or use our online booking form. Give your postcode, vehicle registration, and describe the tyre issue.' },
+    { name: 'Call or book online', text: 'Call 0131 287 7618 or use our online booking form. Give your postcode, vehicle registration, and describe the tyre issue.' },
     { name: 'Confirm your quote', text: 'We will quote a total price covering the tyre, fitting fee, and any callout charge. For emergencies, we confirm before dispatching.' },
     { name: 'Wait at your location', text: 'Stay safely at your car, home, or workplace. For motorway breakdowns, exit the vehicle and stand behind the barrier. We will give you an ETA.' },
     { name: 'Fitter arrives with your tyre', text: 'Our fitter arrives with the correct tyre already loaded on the van. The full fitting including balancing takes 20–40 minutes.' },
@@ -164,7 +164,7 @@ export default function MobileTyreFittingPage() {
               Available 24 hours a day, 7 days a week in {ROUND_THE_CLOCK_AREA}.
             </p>
             <div style={s.ctaRow}>
-              <a href="tel:03330152519" style={s.ctaPrimary}>Call 0333 015 2519</a>
+              <a href="tel:01312877618" style={s.ctaPrimary}>Call 0131 287 7618</a>
               <Link href="/book" style={s.ctaSecondary}>Book Online</Link>
               <Link href="/emergency" style={s.ctaSecondary}>Emergency Callout</Link>
             </div>
@@ -239,7 +239,7 @@ export default function MobileTyreFittingPage() {
               <li><strong>Drive away</strong> — new tyre fitted, balanced, torqued. Old tyre recycled.</li>
             </ol>
             <div style={{ ...s.ctaRow, marginTop: '24px' }}>
-              <a href="tel:03330152519" style={s.ctaPrimary}>Call 0333 015 2519</a>
+              <a href="tel:01312877618" style={s.ctaPrimary}>Call 0131 287 7618</a>
               <Link href="/book" style={s.ctaSecondary}>Book Online Now</Link>
             </div>
           </div>

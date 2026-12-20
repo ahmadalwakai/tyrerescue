@@ -98,7 +98,7 @@ export async function POST(request: NextRequest) {
       distanceProvider: result.distanceProvider,
       message: valid
         ? `Location is ${Math.round(distanceMiles)} miles from ${result.distanceSource === 'driver' ? 'nearest driver' : 'garage'}`
-        : `We do not currently cover your area (${Math.round(distanceMiles)} miles). Call 0333 015 2519 to discuss.`,
+        : `We do not currently cover your area (${Math.round(distanceMiles)} miles). Call 0131 287 7618 to discuss.`,
     });
   } catch (error) {
     console.error('Location validation error:', error);

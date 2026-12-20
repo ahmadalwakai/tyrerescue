@@ -59,7 +59,7 @@ const WALK_IN_DB_EMAIL = 'phone-booking@tyrerescue.uk';
 const COMPANY = {
   name: 'Tyre Rescue',
   address: GARAGE_ADDRESS,
-  phone: '0333 015 2519',
+  phone: '0131 287 7618',
   email: 'support@tyrerescue.uk',
 };
 

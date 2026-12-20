@@ -4,8 +4,8 @@ import Link from 'next/link';
 import { event, trackCallClick } from '@/lib/analytics/gtag';
 import styles from './HomeConversionHero.module.css';
 
-const PHONE_NUMBER = '0333 015 2519';
-const PHONE_HREF = 'tel:03330152519';
+const PHONE_NUMBER = '0131 287 7618';
+const PHONE_HREF = 'tel:01312877618';
 const IOS_APP_URL = 'https://apps.apple.com/gb/app/tyre-rescue/id6782555222';
 
 type IconName = 'phone' | 'calendar' | 'smartphone' | 'clock' | 'location' | 'shield' | 'tracking';

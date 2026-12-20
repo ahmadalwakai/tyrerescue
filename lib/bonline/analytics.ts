@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
-import { BUSINESS_PHONE_E164 } from '@/lib/config/business-contact';
+import { BONLINE_LEGACY_LINE_E164 } from '@/lib/config/business-contact';
 import { getBookingPaymentSummaryMap, type PaymentBookingInput } from '@/lib/payments/payment-summary';
 
 /** Call-cohort report: calls received in the period, linked sales/payments known now. */
@@ -8,7 +8,7 @@ export async function readBonlineAnalytics(scope: string, days: 7 | 30 | 90, now
   const from = new Date(now.getTime() - days * 86_400_000).toISOString();
   const to = now.toISOString();
   const cohort = sql`c.scope = ${scope} AND c.first_received_at >= ${from}::timestamptz
-    AND c.first_received_at <= ${to}::timestamptz AND (c.phone IS NULL OR c.phone <> ${BUSINESS_PHONE_E164})`;
+    AND c.first_received_at <= ${to}::timestamptz AND (c.phone IS NULL OR c.phone <> ${BONLINE_LEGACY_LINE_E164})`;
   const attribution = sql`
     FROM bonline_calls c
     LEFT JOIN bonline_call_links l ON l.scope = c.scope AND l.event_key = c.event_key

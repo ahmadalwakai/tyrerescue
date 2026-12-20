@@ -708,8 +708,8 @@ export function StepTyreDetails({
               Please search for it before the appointment, or call us to discuss options.
             </Text>
             <Text fontSize="14px" mt={2}>
-              <a href="tel:03330152519" style={{ color: '#fc8181', fontWeight: 600 }} onClick={() => trackCallClick('booking_step_tyre_details_locking_nut')}>
-                0333 015 2519
+              <a href="tel:01312877618" style={{ color: '#fc8181', fontWeight: 600 }} onClick={() => trackCallClick('booking_step_tyre_details_locking_nut')}>
+                0131 287 7618
               </a>
             </Text>
           </Box>

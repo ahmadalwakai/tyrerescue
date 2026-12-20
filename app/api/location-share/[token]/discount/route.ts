@@ -92,7 +92,7 @@ export async function POST(
       const now = new Date();
       if (booking.bookingId) return refuse(409, 'FINALIZED', 'This booking is already made.');
       if (!customerPriceStep(booking, now).offer) {
-        return refuse(409, 'CLOSED', 'This link has closed. Please call us on 0333 015 2519.');
+        return refuse(409, 'CLOSED', 'This link has closed. Please call us on 0131 287 7618.');
       }
       const current = asRecord(booking.priceBreakdown) ?? {};
       const live = liveCustomerQuote(current, now);
@@ -102,7 +102,7 @@ export async function POST(
       const waiting = readPriceProposal(current);
       if (waiting && !proposalStale(waiting, now)) return refuse(409, 'ALREADY_ASKED', 'We are already checking your price.');
       // Only a price staff confirmed: they are the ones who answer.
-      if (!current[CONFIRMED_KEY]) return refuse(409, 'NOT_AVAILABLE', 'Please call us on 0333 015 2519 to talk about your price.');
+      if (!current[CONFIRMED_KEY]) return refuse(409, 'NOT_AVAILABLE', 'Please call us on 0131 287 7618 to talk about your price.');
 
       const asked: CustomerDiscount = {
         budgetPence,

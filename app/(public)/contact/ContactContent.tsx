@@ -16,6 +16,7 @@ import { colorTokens } from '@/lib/design-tokens';
 import { anim } from '@/lib/animations';
 import { trackCallClick, trackWhatsAppClick } from '@/lib/analytics/gtag';
 import { ROUND_THE_CLOCK_AREA } from '@/lib/seo/response-time';
+import { WEBSITE_CALL_SKIP_ATTR } from '@/lib/analytics/website-calls';
 
 const colors = {
   bg: colorTokens.bg,
@@ -30,9 +31,9 @@ const colors = {
 const contactMethods = [
   {
     label: 'Phone',
-    title: '0333 015 2519',
+    title: '0131 287 7618',
     body: 'Fastest option for emergency tyre help, active bookings and same-day support.',
-    href: 'tel:03330152519',
+    href: 'tel:01312877618',
     action: 'Call now',
   },
   {
@@ -44,10 +45,12 @@ const contactMethods = [
   },
   {
     label: 'WhatsApp',
-    title: '07423 262955',
-    body: 'Send photos, tyre sizes or location details when our team asks for more information.',
-    href: 'https://wa.me/447423262955',
+    title: '0131 287 7618',
+    body: 'Message us on WhatsApp. Send photos, tyre sizes or location details when our team asks for more information.',
+    href: 'https://wa.me/441312877618',
     action: 'Open WhatsApp',
+    // A Google Ads forwarding number cannot take WhatsApp messages (lib/analytics/website-calls.ts).
+    keepNumber: true,
   },
 ];
 
@@ -116,7 +119,7 @@ export function ContactContent() {
               </Box>
               <Flex gap={3} wrap="wrap">
                 <ChakraLink
-                  href="tel:03330152519"
+                  href="tel:01312877618"
                   minH="48px"
                   px={6}
                   display="inline-flex"
@@ -130,7 +133,7 @@ export function ContactContent() {
                   _hover={{ opacity: 0.9 }}
                   onClick={() => trackCallClick('contact_page_urgent')}
                 >
-                  Call 0333 015 2519
+                  Call 0131 287 7618
                 </ChakraLink>
                 <ChakraLink
                   asChild
@@ -155,7 +158,12 @@ export function ContactContent() {
 
           <SimpleGrid columns={{ base: 1, md: 3 }} gap={5} mb={14}>
             {contactMethods.map((method, index) => (
-              <Box key={method.label} bg={colors.card} p={6} borderRadius="8px" borderWidth="1px" borderColor={colors.border} style={anim.stagger('fadeUp', index, '0.35s', 0.1, 0.05)}>
+              <Box
+                key={method.label}
+                bg={colors.card} p={6} borderRadius="8px" borderWidth="1px" borderColor={colors.border}
+                style={anim.stagger('fadeUp', index, '0.35s', 0.1, 0.05)}
+                {...(method.keepNumber ? { [WEBSITE_CALL_SKIP_ATTR]: '' } : {})}
+              >
                 <Text fontSize="11px" fontWeight="700" color={colors.textSecondary} textTransform="uppercase" letterSpacing="0.15em" mb={4}>
                   {method.label}
                 </Text>

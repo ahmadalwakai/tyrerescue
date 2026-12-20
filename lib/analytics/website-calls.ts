@@ -1,3 +1,5 @@
+import { BUSINESS_PHONE_DISPLAY, BUSINESS_PHONE_TEL } from '@/lib/config/business-contact';
+
 /**
  * Google Ads Website Call Tracking.
  *
@@ -11,7 +13,12 @@
 
 export const ADS_ACTUAL_WEBSITE_CALL_CONVERSION =
   'AW-18255235286/jSyqCMuSnvAcENaR44BE';
-/** "Call (0333 015 2519)" in Google Ads account 313-440-0807 (the live call campaigns). */
+/**
+ * The website-call conversion in Google Ads account 313-440-0807 (the live call
+ * campaigns), created as "Call (0333 015 2519)". Its id stays valid when the
+ * site number changes; the number it measures is the phone_conversion_number
+ * sent with it, which follows BUSINESS_PHONE_DISPLAY.
+ */
 export const ADS_313_WEBSITE_CALL_CONVERSION =
   'AW-18601270933/fX1YCM7Ro8sdEJW946VF';
 /**
@@ -23,13 +30,20 @@ export const ADS_ACTUAL_WEBSITE_CALL_CONVERSIONS: readonly string[] = [
   ADS_ACTUAL_WEBSITE_CALL_CONVERSION,
   ADS_313_WEBSITE_CALL_CONVERSION,
 ];
-export const ADS_ACTUAL_WEBSITE_CALL_DISPLAY_PHONE = '0333 015 2519';
+export const ADS_ACTUAL_WEBSITE_CALL_DISPLAY_PHONE: string = BUSINESS_PHONE_DISPLAY;
 export const GOOGLE_ADS_PHONE_CONVERSION_CALLBACK_NAME =
   '__TR_GOOGLE_ADS_PHONE_CONVERSION_CALLBACK__';
 
-const ACTUAL_WEBSITE_CALL_TEL_DIGITS = '03330152519';
+const ACTUAL_WEBSITE_CALL_TEL_DIGITS: string = BUSINESS_PHONE_TEL;
 const ACTUAL_WEBSITE_CALL_INTL_DIGITS = `44${ACTUAL_WEBSITE_CALL_TEL_DIGITS.slice(1)}`;
-const WHATSAPP_PHONE_DIGITS = new Set(['07423262955', '447423262955']);
+// WhatsApp now runs on the business number itself; the old WhatsApp mobile is
+// kept so a callback carrying it is still never taken as a forwarding number.
+const WHATSAPP_PHONE_DIGITS = new Set([
+  ACTUAL_WEBSITE_CALL_TEL_DIGITS,
+  ACTUAL_WEBSITE_CALL_INTL_DIGITS,
+  '07423262955',
+  '447423262955',
+]);
 const WEBSITE_CALL_ALLOWED_HOSTS = new Set(['www.tyrerescue.uk', 'tyrerescue.uk']);
 const WEBSITE_CALL_LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '0.0.0.0']);
 const WEBSITE_CALL_BLOCKED_ROUTE_PREFIXES = [
@@ -41,10 +55,18 @@ const WEBSITE_CALL_BLOCKED_ROUTE_PREFIXES = [
   '/tracking',
 ] as const;
 
+// The business number as pages print it: 0131 287 7618, 01312877618,
+// +44 131 287 7618 and +441312877618 (lib/config/business-contact.ts).
 const ACTUAL_PHONE_TEXT_PATTERN =
-  /(?:\+44\s?333\s?015\s?2519|\+443330152519|0333\s?015\s?2519|03330152519)/g;
+  /(?:\+44\s?131\s?287\s?7618|\+441312877618|0131\s?287\s?7618|01312877618)/g;
 
 export const WEBSITE_CALL_ORIGINAL_HREF_ATTR = 'data-tr-website-call-original-href';
+/**
+ * Put on an element whose number must never become Google's forwarding
+ * number, such as a WhatsApp label: WhatsApp shares the business number, and a
+ * forwarding number cannot receive WhatsApp messages.
+ */
+export const WEBSITE_CALL_SKIP_ATTR = 'data-tr-no-call-swap';
 export const WEBSITE_CALL_SYNCED_HREF_ATTR = 'data-tr-website-call-synced-href';
 export const WEBSITE_CALL_ORIGINAL_TEXT_ATTR = 'data-tr-website-call-original-text';
 
@@ -304,9 +326,14 @@ function getDocumentForRoot(root: ParentNode): Document | null {
   return (root as Node).ownerDocument ?? (typeof document === 'undefined' ? null : document);
 }
 
+function isInsideSkippedElement(element: Element): boolean {
+  return typeof element.closest === 'function' && element.closest(`[${WEBSITE_CALL_SKIP_ATTR}]`) !== null;
+}
+
 function shouldIgnoreTextNode(node: Node): boolean {
   const parent = node.parentElement;
   if (!parent) return true;
+  if (isInsideSkippedElement(parent)) return true;
   return ['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEXTAREA', 'INPUT'].includes(parent.tagName);
 }
 
@@ -358,7 +385,7 @@ export function prepareGoogleAdsWebsiteCallVisibleNumbers(
     .querySelectorAll<HTMLAnchorElement>('a[href^="tel:"], a[href^="TEL:"]')
     .forEach((anchor) => {
       const href = anchor.getAttribute('href') ?? '';
-      if (!isActualWebsiteCallTelHref(href)) return;
+      if (!isActualWebsiteCallTelHref(href) || isInsideSkippedElement(anchor)) return;
       if (!anchor.hasAttribute(WEBSITE_CALL_ORIGINAL_HREF_ATTR)) {
         setAttributeIfChanged(anchor, WEBSITE_CALL_ORIGINAL_HREF_ATTR, href);
       }

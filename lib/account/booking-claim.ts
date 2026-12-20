@@ -234,4 +234,4 @@ export function claimPhoneMatches(typed: string | null | undefined, bookingPhone
 /** Statuses that never get an account link: the job is off. */
 export const CLAIM_CLOSED_STATUSES: ReadonlySet<string> = new Set(['cancelled', 'cancelled_refund_pending', 'refunded']);
 
-export const CLAIM_SUPPORT_PHONE = '0333 015 2519';
+export const CLAIM_SUPPORT_PHONE = '0131 287 7618';

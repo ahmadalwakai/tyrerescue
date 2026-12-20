@@ -72,11 +72,11 @@ export default async function CityPricePage({
     },
     {
       question: `How quickly can a mobile tyre fitter reach me in ${city.name}?`,
-      answer: `${responseTimeForCity(slug).sentence} We dispatch the nearest available fitter to your exact location. You'll receive an accurate ETA when you call 0333 015 2519.`,
+      answer: `${responseTimeForCity(slug).sentence} We dispatch the nearest available fitter to your exact location. You'll receive an accurate ETA when you call 0131 287 7618.`,
     },
     {
       question: `Do you offer 24-hour emergency tyre fitting in ${city.name}?`,
-      answer: `${cityResponse.roundTheClock ? `Yes — we provide 24/7 emergency mobile tyre fitting in ${city.name}. Call 0333 015 2519 at any time, day or night, and we'll dispatch a fitter to your location.` : outOfHoursAnswer(city.name, cityResponse)} Emergency callouts start from ${gbp(SERVICE_PRICING.emergency.from)}, and travel rises with distance. The tyre and any additional work are charged separately.`,
+      answer: `${cityResponse.roundTheClock ? `Yes — we provide 24/7 emergency mobile tyre fitting in ${city.name}. Call 0131 287 7618 at any time, day or night, and we'll dispatch a fitter to your location.` : outOfHoursAnswer(city.name, cityResponse)} Emergency callouts start from ${gbp(SERVICE_PRICING.emergency.from)}, and travel rises with distance. The tyre and any additional work are charged separately.`,
     },
     {
       question: `What tyre brands do you carry in ${city.name}?`,
@@ -202,8 +202,8 @@ export default async function CityPricePage({
           <p style={{ fontSize: '1.1rem', marginBottom: '0.5rem', fontWeight: 600 }}>
             Need a tyre in {city.name} now?
           </p>
-          <a href="tel:03330152519" style={{ fontSize: '1.75rem', fontWeight: 900, color: '#fff', textDecoration: 'none', letterSpacing: '0.05em' }}>
-            0333 015 2519
+          <a href="tel:01312877618" style={{ fontSize: '1.75rem', fontWeight: 900, color: '#fff', textDecoration: 'none', letterSpacing: '0.05em' }}>
+            0131 287 7618
           </a>
           <p style={{ fontSize: '0.9rem', marginTop: '0.5rem', opacity: 0.9 }}>{cityResponse.roundTheClock ? 'Available 24/7 — emergency and scheduled' : 'Emergency and scheduled — call to confirm your time'}</p>
         </section>

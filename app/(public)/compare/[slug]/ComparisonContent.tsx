@@ -274,7 +274,7 @@ export function ComparisonContent({ data }: { data: CompetitorComparison }) {
                 <Link href="/book">Book Online Now</Link>
               </ChakraLink>
               <ChakraLink
-                href="tel:03330152519"
+                href="tel:01312877618"
                 bg="transparent"
                 color={colors.accent}
                 px={8}
@@ -289,7 +289,7 @@ export function ComparisonContent({ data }: { data: CompetitorComparison }) {
                 style={{ fontFamily: 'var(--font-body)' }}
                 onClick={() => trackCallClick(`compare:${data.slug}`)}
               >
-                Call 0333 015 2519
+                Call 0131 287 7618
               </ChakraLink>
             </Flex>
           </Box>

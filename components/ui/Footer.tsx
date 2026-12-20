@@ -142,7 +142,7 @@ export function Footer() {
           </Box>
           <Flex direction="column" gap={2} align={{ base: 'flex-start', md: 'flex-end' }}>
             <ChakraLink
-              href="tel:03330152519"
+              href="tel:01312877618"
               onClick={() => trackCallClick('footer')}
               fontSize={{ base: '24px', md: '32px' }}
               color={colors.accent}
@@ -150,10 +150,10 @@ export function Footer() {
               transition="opacity 0.2s"
               style={{ fontFamily: 'var(--font-display)' }}
             >
-              0333 015 2519
+              0131 287 7618
             </ChakraLink>
             <ChakraLink
-              href="https://wa.me/447423262955"
+              href="https://wa.me/441312877618"
               target="_blank"
               rel="noopener noreferrer"
               onClick={() => trackWhatsAppClick('footer')}

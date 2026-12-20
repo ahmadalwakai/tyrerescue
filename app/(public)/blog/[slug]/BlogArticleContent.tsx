@@ -273,7 +273,7 @@ export function BlogArticleContent({
             </Text>
             <Flex gap={4} justify="center" wrap="wrap">
               <Link
-                href="tel:+443330152519"
+                href="tel:+441312877618"
                 onClick={() => trackCallClick(`blog:${article.slug}`)}
                 style={{
                   display: 'inline-block',
@@ -286,7 +286,7 @@ export function BlogArticleContent({
                   textDecoration: 'none',
                 }}
               >
-                Call 0333 015 2519
+                Call 0131 287 7618
               </Link>
               <Link
                 href="/book"
@@ -374,7 +374,7 @@ export function BlogArticleContent({
               Need a tyre fitter in Scotland?
             </Heading>
             <Text color={colors.textSecondary} fontSize="15px" mb={5}>
-              Tyre Rescue covers all of Scotland — Glasgow to Shetland. Call 0333 015 2519 or book
+              Tyre Rescue covers all of Scotland — Glasgow to Shetland. Call 0131 287 7618 or book
               online for mobile tyre fitting at your location.
             </Text>
             <Flex gap={3} flexWrap="wrap">

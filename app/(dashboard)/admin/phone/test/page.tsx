@@ -6,7 +6,7 @@ import { PhoneTestClient, type PhoneTestStatus } from './PhoneTestClient';
 
 export const dynamic = 'force-dynamic';
 
-/** The new line's number, for testing only; customers keep calling the old one. */
+/** The main line's number: customers call and WhatsApp it, so test calls are real calls. */
 const TEST_NUMBER = '441312877618';
 
 export default async function PhoneTestPage() {

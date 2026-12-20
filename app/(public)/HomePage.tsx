@@ -45,7 +45,7 @@ const colors = {
   border: colorTokens.border,
 };
 
-const PHONE_NUMBER = '0333 015 2519';
+const PHONE_NUMBER = '0131 287 7618';
 const PHONE_HREF = `tel:${PHONE_NUMBER.replace(/\s/g, '')}`;
 const heroMenuItems = [
   { label: 'Emergency', href: '/emergency' },
@@ -1167,7 +1167,7 @@ export function HomePage() {
                 <Box mt={4}>
                   <Text fontSize="13px" color={colors.textSecondary} style={{ fontFamily: 'var(--font-body)' }}>
                     Call us anytime:{' '}
-                    <ChakraLink href="tel:03330152519" color={colors.accent} _hover={{ opacity: 0.8 }} onClick={() => trackCallClick('home_guarantee')}>0333 015 2519</ChakraLink>
+                    <ChakraLink href="tel:01312877618" color={colors.accent} _hover={{ opacity: 0.8 }} onClick={() => trackCallClick('home_guarantee')}>0131 287 7618</ChakraLink>
                   </Text>
                 </Box>
               </Flex>
@@ -1557,7 +1557,7 @@ export function HomePage() {
                     </Text>
                     <SimpleGrid columns={{ base: 1, md: 2 }} gap="16px">
                       {[
-                        { step: '1. Book Online or Call', text: 'Book in under 3 minutes via our website or call 0333 015 2519. Select your tyre size, location, and preferred time — or request an emergency callout.' },
+                        { step: '1. Book Online or Call', text: 'Book in under 3 minutes via our website or call 0131 287 7618. Select your tyre size, location, and preferred time — or request an emergency callout.' },
                         { step: '2. Fitter Dispatched', text: 'A certified mobile fitter is assigned with the correct tyres already in stock. You receive live tracking and ETA via email.' },
                         { step: '3. Professional Fitting On-Site', text: 'The fitter arrives with professional equipment: hydraulic jack, torque wrench, balancing machine. Fitting takes 30–45 minutes per tyre.' },
                         { step: '4. Payment & Warranty', text: 'Pay by card when the job is complete. All tyres come with manufacturer warranty and our satisfaction guarantee.' },

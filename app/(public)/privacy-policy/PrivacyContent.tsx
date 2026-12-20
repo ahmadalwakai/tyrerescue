@@ -7,7 +7,8 @@ import { Footer } from '@/components/ui/Footer';
 import { colorTokens } from '@/lib/design-tokens';
 import { anim } from '@/lib/animations';
 import { Animated } from '@/components/ui/Animated';
-import { BUSINESS_PHONE_DISPLAY, LEGAL_ENTITY, WORKSHOP_ADDRESS_LABEL } from '@/lib/config/business-contact';
+import { BONLINE_LEGACY_LINE_DISPLAY, BUSINESS_PHONE_DISPLAY, LEGAL_ENTITY, WORKSHOP_ADDRESS_LABEL } from '@/lib/config/business-contact';
+import { WEBSITE_CALL_SKIP_ATTR } from '@/lib/analytics/website-calls';
 
 const colors = {
   bg: colorTokens.bg,
@@ -18,10 +19,10 @@ const colors = {
 };
 
 /** Change whenever the policy text changes. */
-export const PRIVACY_POLICY_UPDATED = '19 December 2026';
+export const PRIVACY_POLICY_UPDATED = '20 December 2026';
 
 const SUPPORT_EMAIL = 'support@tyrerescue.uk';
-const PHONE_LINE_DISPLAY = '0131 287 7618';
+const PHONE_LINE_DISPLAY: string = BUSINESS_PHONE_DISPLAY;
 
 function P({ children }: { children: ReactNode }) {
   return (
@@ -77,7 +78,9 @@ export function PrivacyContent() {
     <Box minH="100vh" display="flex" flexDirection="column" bg={colors.bg}>
       <Nav />
       <Box as="main" flex={1} py={{ base: 16, md: 24 }}>
-        <Container maxW="4xl">
+        {/* A legal text says which number is ours: the Google Ads number swap leaves it alone
+            (lib/analytics/website-calls.ts). The footer below still follows the swap. */}
+        <Container maxW="4xl" {...{ [WEBSITE_CALL_SKIP_ATTR]: '' }}>
           <Heading
             as="h1"
             fontSize={{ base: '32px', md: '48px' }}
@@ -157,10 +160,11 @@ export function PrivacyContent() {
 
           <Section id="phone-calls" title="Phone calls and recordings">
             <P>
-              Calls to and from our phone line, {PHONE_LINE_DISPLAY}, run through Vonage. At the start of every call you
+              Calls to and from our phone number, {PHONE_LINE_DISPLAY}, run through Vonage. At the start of every call you
               hear &quot;Calls may be recorded for training and monitoring purposes&quot;, and when we call you from it,
-              you hear a similar notice when you answer. Calls to our main number, {BUSINESS_PHONE_DISPLAY}, are handled
-              by bOnline, which tells our system the caller&apos;s number and the time of the call.
+              you hear a similar notice when you answer. Calls to our old number, {BONLINE_LEGACY_LINE_DISPLAY}, while it
+              is still in use, are handled by bOnline, which tells our system the caller&apos;s number and the time of
+              the call.
             </P>
             <List
               items={[
@@ -231,8 +235,8 @@ export function PrivacyContent() {
               Our WhatsApp Business number, {PHONE_LINE_DISPLAY}, runs through Vonage. When you message it we receive
               your WhatsApp profile name, your number and everything you send: text, photos, videos, voice notes,
               documents, contact cards and locations. We keep the messages and a copy of the files you send, because
-              Vonage deletes its copy after two days. If you message 07423 262955 instead, you are chatting with our
-              team directly in WhatsApp. WhatsApp itself is run by Meta under its own privacy policy.
+              Vonage deletes its copy after two days. If you message our old WhatsApp number instead, you are chatting
+              with our team directly in WhatsApp. WhatsApp itself is run by Meta under its own privacy policy.
             </P>
           </Section>
 
@@ -273,7 +277,7 @@ export function PrivacyContent() {
               items={[
                 'our team and our fitters, to carry out your booking;',
                 'Vonage: our phone line, call recordings, voicemail transcripts and WhatsApp;',
-                'bOnline: our main number, ' + BUSINESS_PHONE_DISPLAY + ';',
+                'bOnline: our old number, ' + BONLINE_LEGACY_LINE_DISPLAY + ', while it is still in use;',
                 'Voodoo SMS: the text messages we send you;',
                 'ZeptoMail, with Resend as a backup: our emails;',
                 'Stripe: card payments;',
