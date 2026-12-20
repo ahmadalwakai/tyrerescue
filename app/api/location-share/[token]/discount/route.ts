@@ -144,7 +144,7 @@ export async function POST(
       sendAdminOpsPushInBackground({
         // The price alert: its sound, and builds before 1.0.29 open it as a price to confirm.
         kind: 'price_needs_confirm',
-        ...proposalPush(booking.customerName, proposal, proposalTyreLabels(saved)),
+        ...proposalPush(booking.customerName, proposal, proposalTyreLabels(saved, booking.serviceType)),
         data: { quickBookingId: booking.id, proposedAt: proposal.proposedAt },
       });
       return NextResponse.json({ ok: true, pending: true });

@@ -166,13 +166,24 @@ export function priceDeclined(breakdown: unknown): boolean {
 }
 
 /** "1 x 205/55 R16 Budget" for each tyre on the quote. */
-export function proposalTyreLabels(breakdown: unknown): string[] {
-  return extractQuickBookTyreLineSelections({ priceBreakdown: breakdown }).flatMap((line) => {
+export function proposalTyreLabels(breakdown: unknown, serviceType?: string | null): string[] {
+  const tyres = extractQuickBookTyreLineSelections({ priceBreakdown: breakdown }).flatMap((line) => {
     const size = line.sizeDisplay ?? line.normalizedSize ?? line.requestedSize;
     if (!size) return [];
     return [`${line.quantity} x ${displayTyreSize(size)}${line.brand ? ` ${line.brand}` : ''}`];
   });
+  if (tyres.length > 0) return tyres;
+  // A job without a tyre is named by its service, so staff know what they confirm
+  // (a customer can choose a puncture repair on the link: customer-service.ts).
+  const service = serviceType ? NO_TYRE_JOB_LABELS[serviceType] : undefined;
+  return service ? [service] : [];
 }
+
+const NO_TYRE_JOB_LABELS: Record<string, string> = {
+  repair: 'puncture repair',
+  assess: 'assessment',
+  locking_nut: 'locking wheel nut removal',
+};
 
 function pounds(pence: number): string {
   return `£${(pence / 100).toFixed(2)}`;

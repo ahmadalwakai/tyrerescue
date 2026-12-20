@@ -6,6 +6,8 @@ import { useParams } from 'next/navigation';
 import { TyreSizeStep, type TyreSizeOutcome } from './TyreSizeStep';
 import { PriceStep, readPriceStart, type PriceStart } from './PriceStep';
 import { JourneyBar, JourneyStyles, LocatingScene, SuccessTick, type JourneyStage } from './Journey';
+import { ServiceChoice } from './ServiceChoice';
+import type { CustomerService } from '@/lib/location-share/customer-service';
 import { FloatingWhatsAppButton } from '@/components/booking/CustomerBookingExtras';
 
 type PageStatus =
@@ -33,6 +35,7 @@ interface LocationShareGetResponse {
   status?: TokenStatus;
   customerName?: string;
   needsSize?: unknown;
+  chooseService?: unknown;
   tyreStep?: unknown;
   priceStep?: unknown;
   error?: unknown;
@@ -154,6 +157,9 @@ export default function LocatePage() {
   const [priceIntro, setPriceIntro] = useState('');
   const [paymentCancelled, setPaymentCancelled] = useState(false);
   const [needsSize, setNeedsSize] = useState(true);
+  // "A new tyre or a puncture repair?", asked before the location and sent with it.
+  const [chooseService, setChooseService] = useState(false);
+  const [service, setService] = useState<CustomerService | null>(null);
   const [priceStage, setPriceStage] = useState<JourneyStage>('price');
   const [bookingRef, setBookingRef] = useState<string | null>(null);
   const shareInFlight = useRef(false);
@@ -219,6 +225,7 @@ export default function LocatePage() {
         if (data?.status === 'expired') { setStatus('EXPIRED'); return; }
         setCustomerName(typeof data?.customerName === 'string' ? data.customerName : '');
         setNeedsSize(data?.needsSize !== false);
+        setChooseService(data?.chooseService === true);
         if (data?.status === 'already_shared') {
           const step = readTyreStep(data);
           const price = readPriceStart(data?.priceStep);
@@ -242,6 +249,9 @@ export default function LocatePage() {
     if (token) void checkToken();
   }, [showPrice, token]);
 
+  // The customer's choice goes with the location, whichever way it is sent.
+  const chosenService = chooseService ? service : null;
+
   const submitLocation = useCallback(async (lat: number, lng: number, address?: string) => {
     setStatus('SENDING_LOCATION');
     try {
@@ -249,7 +259,9 @@ export default function LocatePage() {
       const res = await fetch(`/api/location-share/${token}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ lat, lng, ...(address?.trim() ? { address: address.trim() } : {}) }),
+        body: JSON.stringify({
+          lat, lng, ...(address?.trim() ? { address: address.trim() } : {}), ...(chosenService ? { service: chosenService } : {}),
+        }),
       });
       await handleLocationResponse(res, 'We could not share your location.');
     } catch {
@@ -258,10 +270,11 @@ export default function LocatePage() {
     } finally {
       shareInFlight.current = false;
     }
-  }, [handleLocationResponse, token]);
+  }, [chosenService, handleLocationResponse, token]);
 
   const handleShare = useCallback(async () => {
     if (shareInFlight.current || isShareInProgress(status)) return;
+    if (chooseService && !service) return;
     if (!navigator.geolocation) {
       setErrorMsg('Your browser does not support location sharing. Please enter your address manually.');
       setStatus('FAILED');
@@ -297,7 +310,7 @@ export default function LocatePage() {
       },
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
     );
-  }, [status, submitLocation]);
+  }, [status, submitLocation, chooseService, service]);
 
   const handleManualSubmit = useCallback(async () => {
     if (!manualAddress.trim() || shareInFlight.current) return;
@@ -321,7 +334,7 @@ export default function LocatePage() {
       const res = await fetch(`/api/location-share/${token}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ lat: 55.8642, lng: -4.2518, address: manualAddress }),
+        body: JSON.stringify({ lat: 55.8642, lng: -4.2518, address: manualAddress, ...(chosenService ? { service: chosenService } : {}) }),
       });
       await handleLocationResponse(res, 'We could not share your address.');
     } catch {
@@ -330,7 +343,7 @@ export default function LocatePage() {
     } finally {
       shareInFlight.current = false;
     }
-  }, [handleLocationResponse, manualAddress, submitLocation, token]);
+  }, [chosenService, handleLocationResponse, manualAddress, submitLocation, token]);
 
   const sharing = isShareInProgress(status);
   const progressCopy = sharing ? PROGRESS_COPY[status] : null;
@@ -384,8 +397,11 @@ export default function LocatePage() {
               Hi{customerName ? ` ${customerName}` : ''}!
             </Text>
             <Text color="#A1A1AA" fontSize="sm">
-              Book in a few minutes: share your location{needsSize ? ', send your tyre size' : ''} and get your price.
+              {chooseService
+                ? 'Book in a few minutes: tell us what you need, share your location, send your tyre size and get your price.'
+                : `Book in a few minutes: share your location${needsSize ? ', send your tyre size' : ''} and get your price.`}
             </Text>
+            {chooseService ? <ServiceChoice value={service} onChange={setService} disabled={sharing} /> : null}
             <Button
               w="100%"
               h="56px"
@@ -396,12 +412,14 @@ export default function LocatePage() {
               borderRadius="12px"
               _hover={{ bg: '#EA580C' }}
               onClick={handleShare}
-              disabled={sharing}
+              disabled={sharing || (chooseService && !service)}
             >
               Share My Location
             </Button>
             <Text color="#71717A" fontSize="xs">
-              Please keep this page open for a few seconds.
+              {chooseService && !service
+                ? 'Choose tyre replacement or puncture repair first.'
+                : 'Please keep this page open for a few seconds.'}
             </Text>
           </VStack>
         )}

@@ -1,4 +1,4 @@
-import { beforeEach, afterEach, expect, it, vi } from 'vitest';
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({
   booking: {} as Record<string, unknown>,
@@ -215,7 +215,7 @@ it('asks a returning customer for the tyre size until it has been given', async 
 
 it('greets by first name, never by a placeholder, and says whether the size step is drawn', async () => {
   state.booking.customerName = 'Sam Driver';
-  expect(await (await read()).json()).toEqual({ status: 'pending', customerName: 'Sam', needsSize: true });
+  expect(await (await read()).json()).toEqual({ status: 'pending', customerName: 'Sam', needsSize: true, chooseService: true });
   state.booking.customerName = 'Walk-in customer';
   expect(await (await read()).json()).toMatchObject({ customerName: 'there' });
   state.booking.customerName = '07700 900123';
@@ -234,4 +234,68 @@ it('takes a retry whose first try was saved on to the tyre size', async () => {
   expect(await (await submit()).json()).toMatchObject({ code: 'ALREADY_SHARED' });
   expect(state.patches).toHaveLength(0);
   expect(state.opsPush).not.toHaveBeenCalled();
+});
+
+describe('the customer chooses a new tyre or a puncture repair', () => {
+  it('asks on a fitting or a repair, never on a job staff chose without a tyre', async () => {
+    expect(await (await read()).json()).toMatchObject({ status: 'pending', chooseService: true });
+    state.booking.serviceType = 'repair';
+    expect(await (await read()).json()).toMatchObject({ chooseService: true });
+    state.booking.serviceType = null;
+    expect(await (await read()).json()).toMatchObject({ chooseService: true });
+    for (const serviceType of ['assess', 'locking_nut']) {
+      state.booking.serviceType = serviceType;
+      expect(await (await read()).json()).toMatchObject({ chooseService: false });
+    }
+  });
+
+  it('turns a fitting into a puncture repair: priced, saved and told to staff as one', async () => {
+    state.booking.customerName = 'Sam';
+    const response = await share({ address: '12 High Street, Glasgow G1 1AA', service: 'repair' });
+    expect(response.status).toBe(200);
+    expect(state.pricing.mock.calls[0][0]).toMatchObject({ serviceType: 'repair' });
+    expect(state.patches[0]).toMatchObject({ serviceType: 'repair', locationLinkUsed: true });
+    expect(state.opsPush.mock.calls[0][0].body)
+      .toBe('Sam shared their location near G1 1AA and chose a puncture repair. Open Assisted Chat to continue.');
+    // A repair still asks for the size, for the fitter.
+    expect((await response.json()).tyreStep).toEqual({ ask: true, quoteSizes: ['205/55 R16'] });
+  });
+
+  it('turns a repair into a tyre replacement', async () => {
+    state.booking.serviceType = 'repair';
+    expect((await share({ service: 'fit' })).status).toBe(200);
+    expect(state.pricing.mock.calls[0][0]).toMatchObject({ serviceType: 'fit' });
+    expect(state.patches[0]).toMatchObject({ serviceType: 'fit' });
+    expect(state.opsPush.mock.calls[0][0].body).toContain(' and chose a new tyre.');
+  });
+
+  it('writes no service when the choice is the quote\'s own, and still tells staff what was chosen', async () => {
+    state.booking.customerName = 'Sam';
+    expect((await share({ service: 'fit' })).status).toBe(200);
+    expect(state.pricing.mock.calls[0][0]).toMatchObject({ serviceType: 'fit' });
+    expect(state.patches[0]).not.toHaveProperty('serviceType');
+    expect(state.opsPush.mock.calls[0][0].body).toBe('Sam shared their location and chose a new tyre. Open Assisted Chat to continue.');
+  });
+
+  it('keeps a job staff chose without a tyre, whatever the page sends', async () => {
+    state.booking.serviceType = 'locking_nut';
+    state.booking.customerName = 'Sam';
+    expect((await share({ service: 'repair' })).status).toBe(200);
+    expect(state.pricing.mock.calls[0][0]).toMatchObject({ serviceType: 'locking_nut' });
+    expect(state.patches[0]).not.toHaveProperty('serviceType');
+    expect(state.opsPush.mock.calls[0][0].body).toBe('Sam shared their location. Open Assisted Chat to continue.');
+  });
+
+  it('refuses a service the page does not offer, and saves nothing', async () => {
+    expect((await share({ service: 'assess' })).status).toBe(400);
+    expect((await share({ service: 'locking_nut' })).status).toBe(400);
+    expect(state.patches).toHaveLength(0);
+    expect(state.opsPush).not.toHaveBeenCalled();
+  });
+
+  it('does not change the service of a link already used', async () => {
+    state.booking.locationLinkUsed = true;
+    expect((await share({ service: 'repair' })).status).toBe(409);
+    expect(state.patches).toHaveLength(0);
+  });
 });

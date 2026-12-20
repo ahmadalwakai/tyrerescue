@@ -311,7 +311,7 @@ export async function POST(
           .where(eq(quickBookings.id, booking.id));
         sendAdminOpsPushInBackground({
           kind: 'price_needs_confirm',
-          ...priceConfirmPush(booking.customerName, check.totalPence, proposalTyreLabels(savedBreakdown)),
+          ...priceConfirmPush(booking.customerName, check.totalPence, proposalTyreLabels(savedBreakdown, booking.serviceType)),
           data: { quickBookingId: booking.id, proposedAt: proposal.proposedAt },
         });
         await markCustomerPageSeen(booking.id, savedBreakdown, now);

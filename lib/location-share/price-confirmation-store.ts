@@ -129,9 +129,9 @@ async function claimWaitingPrices(now: Date, due: Date, mark: 'remindedAt' | 'ov
       -- ISO times written by toISOString: compared as plain text.
       AND COALESCE(price_breakdown -> ${PROPOSAL} ->> 'proposedAt', '') COLLATE "C" <= ${due.toISOString()}
       AND COALESCE(price_breakdown -> ${PROPOSAL} ->> 'proposedAt', '') COLLATE "C" > ${stale}
-    RETURNING id, customer_name, price_breakdown
+    RETURNING id, customer_name, service_type, price_breakdown
   `);
-  return rows<Pick<PendingRow, 'id' | 'customer_name' | 'price_breakdown'>>(result);
+  return rows<Pick<PendingRow, 'id' | 'customer_name' | 'service_type' | 'price_breakdown'>>(result);
 }
 
 /**
@@ -143,12 +143,12 @@ async function claimWaitingPrices(now: Date, due: Date, mark: 'remindedAt' | 'ov
 export async function remindPendingPriceConfirmations(now: Date = new Date()): Promise<{ reminded: number; overdue: number }> {
   let reminded = 0;
   let overdue = 0;
-  const send = async (row: Pick<PendingRow, 'id' | 'customer_name' | 'price_breakdown'>, stage: 'reminder' | 'overdue') => {
+  const send = async (row: Pick<PendingRow, 'id' | 'customer_name' | 'service_type' | 'price_breakdown'>, stage: 'reminder' | 'overdue') => {
     const proposal = readPriceProposal(row.price_breakdown);
     if (!proposal) return false;
     await sendAdminOpsPush({
       kind: 'price_confirm_reminder',
-      ...proposalPush(row.customer_name, proposal, proposalTyreLabels(row.price_breakdown), stage),
+      ...proposalPush(row.customer_name, proposal, proposalTyreLabels(row.price_breakdown, row.service_type), stage),
       data: { quickBookingId: row.id, proposedAt: proposal.proposedAt },
     });
     return true;

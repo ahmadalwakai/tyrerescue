@@ -30,11 +30,20 @@ import { customerPricePageState } from '@/lib/location-share/customer-price-stat
 import { normalizePostcode, validateUkPostcode } from '@/lib/postcode';
 import { customerJobNeedsTyreSize, customerTyreStep, withCustomerTyreReport } from '@/lib/location-share/customer-tyre-size';
 import { greetingName } from '@/lib/quick-book-message-templates';
+import {
+  appliedCustomerService,
+  CUSTOMER_SERVICES,
+  customerCanChooseService,
+  customerServicePhrase,
+  type CustomerService,
+} from '@/lib/location-share/customer-service';
 
 const submitSchema = z.object({
   lat: z.number().min(-90).max(90),
   lng: z.number().min(-180).max(180),
   address: z.string().max(300).optional(),
+  // A new tyre or a puncture repair, chosen on the page before sharing (customer-service.ts).
+  service: z.enum(CUSTOMER_SERVICES).optional(),
 });
 
 const PRICING_CONTEXTS = new Set<PricingContext>([
@@ -98,12 +107,18 @@ function postcodeIn(text: string | null | undefined): string | null {
  * admin typed, which can be far from where the customer is now, so it is
  * labelled as the quote's and never as "near".
  */
-function locationSharedBody(customerName: string | null, sharedPostcode: string | null, quotePostcode: string | null): string {
+function locationSharedBody(
+  customerName: string | null,
+  sharedPostcode: string | null,
+  quotePostcode: string | null,
+  chosen: CustomerService | null = null,
+): string {
   const who = customerName?.trim() || 'The customer';
   const where = sharedPostcode
     ? ` near ${sharedPostcode}`
     : quotePostcode ? ` (quote postcode ${quotePostcode})` : '';
-  return `${who} shared their location${where}. Open Assisted Chat to continue.`;
+  const what = chosen ? ` and chose ${customerServicePhrase(chosen)}` : '';
+  return `${who} shared their location${where}${what}. Open Assisted Chat to continue.`;
 }
 
 function getStoredDurationMinutes(breakdown: Record<string, unknown> | null): number | null {
@@ -175,6 +190,8 @@ export async function GET(
     status: 'pending',
     customerName,
     needsSize,
+    // The page asks "a new tyre or a puncture repair?" before the location.
+    chooseService: customerCanChooseService(booking.serviceType),
   });
 }
 
@@ -281,7 +298,9 @@ export async function POST(
       let priceBreakdown: Record<string, unknown> | null = booking.priceBreakdown as Record<string, unknown> | null;
 
       const distanceMiles = pricingDistanceMiles ?? (distanceKm != null ? distanceKm * 0.621371 : 5);
-      const serviceType = (booking.serviceType ?? 'fit') as QuickBookServiceType;
+      // The customer's choice becomes the quote's service before it is priced.
+      const chosenService = appliedCustomerService(booking.serviceType, parsed.data.service);
+      const serviceType = (chosenService ?? booking.serviceType ?? 'fit') as QuickBookServiceType;
       const isServiceOnly = serviceType === 'assess' || serviceType === 'locking_nut';
       const pricingContext = resolveQuickBookPricingContext(schedule, resolvePricingContext(booking, priceBreakdown));
       const adminDistanceLimitMiles = getStoredAdminDistanceLimitMiles(priceBreakdown);
@@ -409,6 +428,7 @@ export async function POST(
           locationLng: String(parsed.data.lng),
           locationAddress: parsed.data.address ?? null,
           locationLinkUsed: true,
+          ...(chosenService && chosenService !== booking.serviceType ? { serviceType: chosenService } : {}),
           distanceKm: distanceKm != null ? String(distanceKm) : null,
           basePrice: basePrice != null ? basePrice.toFixed(2) : booking.basePrice,
           totalPrice: totalPrice != null ? totalPrice.toFixed(2) : booking.totalPrice,
@@ -423,7 +443,7 @@ export async function POST(
       sendAdminOpsPushInBackground({
         kind: 'location_shared',
         title: 'Customer location received',
-        body: locationSharedBody(booking.customerName, postcodeIn(parsed.data.address), postcodeIn(booking.locationPostcode)),
+        body: locationSharedBody(booking.customerName, postcodeIn(parsed.data.address), postcodeIn(booking.locationPostcode), chosenService),
         data: { quickBookingId: booking.id },
       });
 
@@ -431,6 +451,7 @@ export async function POST(
       // straight to the price for a job without a tyre.
       const saved = {
         ...booking,
+        serviceType,
         priceBreakdown: savedBreakdown,
         locationLinkUsed: true,
         locationLat: String(parsed.data.lat),

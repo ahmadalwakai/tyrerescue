@@ -22,6 +22,7 @@ import {
   priceDeclined,
   priceReadySms,
   proposalOverdue,
+  proposalTyreLabels,
   proposalStale,
   readPriceProposal,
   withPriceProposal,
@@ -88,6 +89,14 @@ describe('the price waiting for staff', () => {
     expect(priceConfirmPush('Sam', 5000, [], 'overdue')).toEqual({
       title: 'Call the customer', body: 'Sam was told we will call: £50.00. Call them, or confirm the price.',
     });
+    // A job without a tyre is named by its service, so staff know a repair from a fitting.
+    expect(proposalTyreLabels({ tyreLines: [] }, 'repair')).toEqual(['puncture repair']);
+    expect(priceConfirmPush('Sam', 7900, proposalTyreLabels({}, 'repair'))).toEqual({
+      title: 'Confirm the price', body: 'Sam: £79.00 for puncture repair. Open to confirm or change it.',
+    });
+    expect(proposalTyreLabels({}, 'locking_nut')).toEqual(['locking wheel nut removal']);
+    expect(proposalTyreLabels({}, 'fit')).toEqual([]);
+    expect(proposalTyreLabels({})).toEqual([]);
     expect(priceReadySms(22_786, 'https://www.tyrerescue.uk/locate/abc'))
       .toBe('Tyre Rescue: your price is ready, £227.86. Tap to book and pay: https://www.tyrerescue.uk/locate/abc');
   });
