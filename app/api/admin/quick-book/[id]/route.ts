@@ -241,6 +241,13 @@ export async function PATCH(
     if (paidQuote) return NextResponse.json({ error: 'A paid quote cannot be rescheduled from this draft.', code: 'PAID_QUOTE_LOCKED' }, { status: 409 });
   }
 
+  const hasTyreLinesField = hasField('tyreLines') || hasField('items');
+  const incomingTyreLines = hasField('tyreLines')
+    ? data.tyreLines ?? []
+    : hasField('items')
+    ? data.items ?? []
+    : null;
+
   // The customer chose the service on their link, and Assisted Chat does not
   // know: its draft sends the service it had when the link was sent. An edit
   // that would undo the choice is refused until one says staff meant it, and
@@ -256,6 +263,8 @@ export async function PATCH(
     // The tyres the quote is for: its tyre lines, or its count for a repair, which keeps none.
     tyres: extractQuickBookTyreLineSelections({ priceBreakdown: existing.priceBreakdown })
       .reduce((sum, line) => sum + line.quantity, 0) || existing.tyreCount,
+    // The tyres the edited draft lists, each with its own count in Tyre.
+    cards: incomingTyreLines?.length ?? null,
   });
   if (!serviceCheck.ok) {
     if (serviceCheck.record) {
@@ -281,12 +290,6 @@ export async function PATCH(
       { status: 400 },
     );
   }
-  const hasTyreLinesField = hasField('tyreLines') || hasField('items');
-  const incomingTyreLines = hasField('tyreLines')
-    ? data.tyreLines ?? []
-    : hasField('items')
-    ? data.items ?? []
-    : null;
 
   if (data.customerName !== undefined) updateData.customerName = data.customerName;
   if (data.customerPhone !== undefined) updateData.customerPhone = data.customerPhone;

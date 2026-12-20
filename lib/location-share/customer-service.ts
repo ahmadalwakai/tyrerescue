@@ -146,12 +146,23 @@ export function customerForStaff(customerName: string | null | undefined): strin
  * What staff do in Assisted Chat to price the job the customer chose, in the
  * app's own words. Choosing the service in Tyre keeps the draft's tyres, whose
  * number was counted for the other job, so the number on the quote is given.
- * Quick entry sets a replacement unless its text says repair.
+ * Each tyre in Tyre has its own Quantity (Tyres to repair), and the quote adds
+ * them up: a draft with more than one tyre is told to remove the extra ones
+ * and make the rest add up. Quick entry sets a replacement unless its text
+ * says repair. A staff alert is clipped at 320 characters
+ * (lib/notifications/admin-ops-push.ts), so the steps are kept short.
  */
-function staffSteps(chosen: CustomerService, tyres: number): string {
+function staffSteps(chosen: CustomerService, tyres: number, cards: number): string {
+  const count = `${tyres} ${tyres === 1 ? 'tyre' : 'tyres'}`;
+  const thenPrice = 'press Get Price or Refresh Price on the main screen.';
+  if (cards > 1) {
+    return chosen === 'repair'
+      ? `In Tyre, select Tyre repair, remove extra tyres and make Tyres to repair add up to ${tyres}, then ${thenPrice} Quick entry needs the word repair.`
+      : `In Tyre, select Replacement tyre, remove extra tyres and make the Quantity add up to ${tyres}, then ${thenPrice}`;
+  }
   return chosen === 'repair'
-    ? `In Tyre, select Tyre repair and set Tyres to repair to ${tyres}, then press Get Price or Refresh Price on the main screen. Quick entry needs the word repair.`
-    : `In Tyre, select Replacement tyre and check the Quantity (the customer's quote has ${tyres} ${tyres === 1 ? 'tyre' : 'tyres'}), then press Get Price or Refresh Price on the main screen.`;
+    ? `In Tyre, select Tyre repair and set Tyres to repair to ${tyres}, then ${thenPrice} Quick entry needs the word repair.`
+    : `In Tyre, select Replacement tyre and check the Quantity (the customer's quote has ${count}), then ${thenPrice}`;
 }
 
 /** Whether a time stamp is within the last gapMs. One dated after now (a clock moved back) is not. */
@@ -187,6 +198,8 @@ export function checkStaffServiceChange(input: {
   actor?: string | null;
   /** How many tyres the quote is for now. */
   tyres?: number | null;
+  /** How many tyres the edited draft lists in Tyre, each with its own count. */
+  cards?: number | null;
 }): StaffServiceCheck {
   const choice = readCustomerServiceChoice(input.breakdown);
   if (!choice || input.override) return { ok: true };
@@ -195,7 +208,11 @@ export function checkStaffServiceChange(input: {
   if (input.current !== choice.service) return { ok: true };
   const chosen = STAFF_SERVICE_LABELS[choice.service];
   const requested = STAFF_SERVICE_LABELS[input.requested] ?? input.requested;
-  const steps = staffSteps(choice.service, Math.max(1, Math.trunc(input.tyres ?? 1) || 1));
+  const steps = staffSteps(
+    choice.service,
+    Math.max(1, Math.trunc(input.tyres ?? 1) || 1),
+    Math.trunc(input.cards ?? 0) || 0,
+  );
   const alert = {
     title: `Customer chose ${chosen}`,
     body: `${customerForStaff(input.customerName)} chose ${chosen} on their link, so the change to ${requested} was not saved. ${steps}`,
@@ -234,14 +251,18 @@ export function serviceKeptOverLateChoice(
   return applied && applied !== current ? current : null;
 }
 
-/** The staff alert for a choice that came after the location was shared. */
+/** The staff alert for a choice that came after the location was shared, or after the booking was made. */
 export function lateServiceChoicePush(
   customerName: string | null | undefined,
   chosen: CustomerService,
   kept: CustomerService,
+  booked = false,
 ): { title: string; body: string } {
+  const who = customerForStaff(customerName);
   return {
     title: `Customer asked for ${customerServicePhrase(chosen)}`,
-    body: `${customerForStaff(customerName)} asked for ${customerServicePhrase(chosen)} after sharing their location, but the quote is still for ${customerServicePhrase(kept)}. Call them to check.`,
+    body: booked
+      ? `${who} asked for ${customerServicePhrase(chosen)} on their link, but the booking is already made for ${customerServicePhrase(kept)}. Call them to check.`
+      : `${who} asked for ${customerServicePhrase(chosen)} after sharing their location, but the quote is still for ${customerServicePhrase(kept)}. Call them to check.`,
   };
 }

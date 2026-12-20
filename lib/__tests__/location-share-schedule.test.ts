@@ -223,7 +223,7 @@ it('asks a returning customer for the tyre size until it has been given', async 
   state.booking.customerName = 'Sam';
   state.booking.locationLinkUsed = true;
   expect(await (await read()).json()).toEqual({
-    status: 'already_shared', customerName: 'Sam', needsSize: true, tyreStep: { ask: true, quoteSizes: ['205/55 R16'] },
+    status: 'already_shared', customerName: 'Sam', needsSize: true, tyreStep: { ask: true, quoteSizes: ['205/55 R16'] }, service: 'fit',
   });
   state.booking.priceBreakdown = { ...timing, customerTyreReport: { answer: 'confirm', sizes: ['205/55/R16'], at: '2026-07-21T08:59:00.000Z' } };
   // Once answered, a used link says nothing about the customer or the quote.
@@ -367,6 +367,52 @@ describe('the customer chooses a new tyre or a puncture repair', () => {
       body: 'Sam asked for a puncture repair after sharing their location, but the quote is still for a new tyre. Call them to check.',
       data: { quickBookingId: 'quick-1' },
     });
+  });
+
+  it('gives the job a used link is for with its steps, so a page whose choice was not applied says so', async () => {
+    state.booking.locationLinkUsed = true;
+    state.booking.customerName = 'Sam';
+    expect(await (await read()).json()).toMatchObject({ status: 'already_shared', tyreStep: { ask: true }, service: 'fit' });
+    // The price step of a repair whose location and size were given.
+    Object.assign(state.booking, { serviceType: 'repair', locationLat: '55.86', locationLng: '-4.25',
+      priceBreakdown: { ...timing, customerTyreReport: { answer: 'size', sizes: ['205/55/R16'], at: '2026-07-21T08:59:00.000Z' } } });
+    expect(await (await read()).json()).toMatchObject({ status: 'already_shared', priceStep: { state: 'offer' }, service: 'repair' });
+    // Not on a job the customer was not asked to choose.
+    state.booking.serviceType = 'locking_nut';
+    const lockingNut = await (await read()).json();
+    expect(lockingNut).toMatchObject({ status: 'already_shared', priceStep: { state: 'offer' } });
+    expect(lockingNut).not.toHaveProperty('service');
+  });
+
+  it('does not change the service of a booking already made, says what it is for, and tells staff', async () => {
+    state.booking.customerName = 'Sam';
+    for (const booked of [{ bookingId: 'confirmed-booking' }, { bookingId: null, status: 'dispatched' }]) {
+      Object.assign(state.booking, booked);
+      const response = await share({ service: 'repair' });
+      expect(response.status).toBe(409);
+      expect(await response.json()).toEqual({ error: 'This booking has already been created.', code: 'ALREADY_BOOKED', bookedService: 'fit' });
+    }
+    expect(state.patches).toHaveLength(0);
+    expect(state.expireQuotes).not.toHaveBeenCalled();
+    expect(state.opsPush).toHaveBeenCalledTimes(2);
+    expect(state.opsPush).toHaveBeenCalledWith({
+      kind: 'customer_service_choice',
+      title: 'Customer asked for a puncture repair',
+      body: 'Sam asked for a puncture repair on their link, but the booking is already made for a new tyre. Call them to check.',
+      data: { quickBookingId: 'quick-1' },
+    });
+  });
+
+  it('says nothing more on a booking already made when the choice is the same, or none', async () => {
+    state.booking.bookingId = 'confirmed-booking';
+    for (const body of [{ service: 'fit' }, {}]) {
+      const response = await share(body);
+      expect(response.status).toBe(409);
+      expect(await response.json()).toEqual({ error: 'This booking has already been created.', code: 'ALREADY_BOOKED' });
+    }
+    state.booking.serviceType = 'assess';
+    expect(await (await share({ service: 'repair' })).json()).not.toHaveProperty('bookedService');
+    expect(state.opsPush).not.toHaveBeenCalled();
   });
 
   it('says nothing more on a link already used when the choice is the same, or none', async () => {

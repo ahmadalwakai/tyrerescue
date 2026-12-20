@@ -22,6 +22,7 @@ type PageStatus =
   | 'EXPIRED'
   | 'INVALID'
   | 'ALREADY_SHARED'
+  | 'BOOKED'
   | 'FAILED'
   | 'DENIED'
   | 'TYRE_SIZE'
@@ -39,6 +40,7 @@ interface LocationShareGetResponse {
   chooseService?: unknown;
   tyreStep?: unknown;
   priceStep?: unknown;
+  service?: unknown;
   error?: unknown;
 }
 
@@ -60,6 +62,12 @@ interface TyreStep {
 function readBookedService(payload: unknown): CustomerService | null {
   const booked = asRecord(payload)?.bookedService;
   return booked === 'fit' || booked === 'repair' ? booked : null;
+}
+
+/** The job a used link is for, which its answer gives with the steps. */
+function readLinkService(payload: unknown): CustomerService | null {
+  const service = asRecord(payload)?.service;
+  return service === 'fit' || service === 'repair' ? service : null;
 }
 
 function readTyreStep(payload: unknown): TyreStep | null {
@@ -107,7 +115,7 @@ const PROGRESS_COPY: Record<ShareProgressStatus, { title: string; detail: string
 
 /** Where the note on what the booking is for stays: the steps after the location. */
 const BOOKED_NOTE_STATUSES: readonly PageStatus[] = [
-  'ALREADY_SHARED', 'TYRE_SIZE', 'SIZE_DONE', 'SIZE_UNKNOWN', 'SIZE_CLOSED', 'PRICE',
+  'ALREADY_SHARED', 'BOOKED', 'TYRE_SIZE', 'SIZE_DONE', 'SIZE_UNKNOWN', 'SIZE_CLOSED', 'PRICE',
 ];
 
 function isShareInProgress(status: PageStatus): status is ShareProgressStatus {
@@ -131,6 +139,8 @@ function stageFor(status: PageStatus, priceStage: JourneyStage): JourneyStage | 
       return 'price';
     case 'PRICE':
       return priceStage;
+    case 'BOOKED':
+      return 'done';
     default:
       return 'location';
   }
@@ -179,6 +189,8 @@ export default function LocatePage() {
   const [loadFailed, setLoadFailed] = useState(false);
   // What the booking is for when a later choice from this page was not applied.
   const [bookedService, setBookedService] = useState<CustomerService | null>(null);
+  // The job a used link is for, from reading it again.
+  const [linkService, setLinkService] = useState<CustomerService | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [priceStage, setPriceStage] = useState<JourneyStage>('price');
   const [bookingRef, setBookingRef] = useState<string | null>(null);
@@ -200,7 +212,15 @@ export default function LocatePage() {
   // answered "already shared", and carries on the same way.
   const handleLocationResponse = useCallback(async (res: Response, fallbackError: string) => {
     const data = await readJson(res);
-    const alreadyShared = res.status === 409 && asRecord(data)?.code === 'ALREADY_SHARED';
+    const code = res.status === 409 ? asRecord(data)?.code : undefined;
+    // The booking was made already: there is nothing to share, and a choice
+    // sent now was not applied.
+    if (code === 'ALREADY_BOOKED') {
+      setBookedService(readBookedService(data));
+      setStatus('BOOKED');
+      return;
+    }
+    const alreadyShared = code === 'ALREADY_SHARED';
     if (!res.ok && !alreadyShared) {
       setErrorMsg(errorMessageFromPayload(data, fallbackError));
       setStatus('FAILED');
@@ -240,13 +260,22 @@ export default function LocatePage() {
         const res = await fetch(`/api/location-share/${token}`);
         const data = (await readJson(res)) as LocationShareGetResponse | null;
         if (!res.ok) {
-          setStatus('INVALID');
+          // Only a link that is not there is invalid. The server failing to
+          // read it is a failure the customer can try again.
+          if (res.status === 400 || res.status === 404) {
+            setStatus('INVALID');
+            return;
+          }
+          setErrorMsg('We could not load this location request. Please try again.');
+          setLoadFailed(true);
+          setStatus('FAILED');
           return;
         }
         if (data?.status === 'expired') { setStatus('EXPIRED'); return; }
         setCustomerName(typeof data?.customerName === 'string' ? data.customerName : '');
         setNeedsSize(data?.needsSize !== false);
         setChooseService(data?.chooseService === true);
+        setLinkService(data?.status === 'already_shared' ? readLinkService(data) : null);
         if (data?.status === 'already_shared') {
           const step = readTyreStep(data);
           const price = readPriceStart(data?.priceStep);
@@ -273,6 +302,9 @@ export default function LocatePage() {
 
   // The customer's choice goes with the location, whichever way it is sent.
   const chosenService = chooseService ? service : null;
+  // What the booking is for when a choice made on this page was not applied:
+  // the server answered so, or the link read again is for the other job.
+  const noteService = bookedService ?? (service && linkService && linkService !== service ? linkService : null);
 
   const submitLocation = useCallback(async (lat: number, lng: number, address?: string) => {
     setStatus('SENDING_LOCATION');
@@ -404,11 +436,11 @@ export default function LocatePage() {
 
         {stage ? <JourneyBar current={stage} includeSize={needsSize} /> : null}
 
-        {bookedService && BOOKED_NOTE_STATUSES.includes(status) ? (
+        {noteService && BOOKED_NOTE_STATUSES.includes(status) ? (
           <Box role="status" mb={5} p={3} borderRadius="10px" border="1px solid #3F3F46" bg="#18181B">
             <Text color="#FAFAFA" fontSize="sm">
-              Your booking is for {customerServicePhrase(bookedService)}
-              {service && service !== bookedService ? `, not ${customerServicePhrase(service)}` : ''}. To change it, please call us on{' '}
+              Your booking is for {customerServicePhrase(noteService)}
+              {service && service !== noteService ? `, not ${customerServicePhrase(service)}` : ''}. To change it, please call us on{' '}
               <Link href={`tel:${BUSINESS_PHONE_TEL}`} color="#F97316">{BUSINESS_PHONE_DISPLAY}</Link>.
             </Text>
           </Box>
@@ -584,6 +616,15 @@ export default function LocatePage() {
             <Text color="#FAFAFA" fontSize="lg">Already shared</Text>
             <Text color="#A1A1AA" fontSize="sm">
               Your location has already been received. We&apos;re on it!
+            </Text>
+          </VStack>
+        )}
+
+        {status === 'BOOKED' && (
+          <VStack gap={4}>
+            <Text color="#FAFAFA" fontSize="lg">Already booked</Text>
+            <Text color="#A1A1AA" fontSize="sm">
+              Your booking has already been made. We&apos;re on it!
             </Text>
           </VStack>
         )}

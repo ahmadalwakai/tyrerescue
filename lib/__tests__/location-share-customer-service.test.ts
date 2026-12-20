@@ -14,8 +14,8 @@ import {
 
 const now = new Date('2026-12-20T12:00:00.000Z');
 const chosen = { service: 'repair', at: '2026-12-20T11:30:00.000Z' };
-const check = (breakdown: unknown, current: string | null, requested: string | undefined, override = false, at = now, customerName?: string | null, actor: string | null = 'admin-1', tyres: number | null = 1) =>
-  checkStaffServiceChange({ breakdown, current, requested, override, now: at, customerName, actor, tyres });
+const check = (breakdown: unknown, current: string | null, requested: string | undefined, override = false, at = now, customerName?: string | null, actor: string | null = 'admin-1', tyres: number | null = 1, cards: number | null = null) =>
+  checkStaffServiceChange({ breakdown, current, requested, override, now: at, customerName, actor, tyres, cards });
 const ago = (ms: number) => new Date(now.getTime() - ms).toISOString();
 
 describe("the customer's service choice on the quote", () => {
@@ -86,6 +86,23 @@ describe('a staff edit of the service', () => {
     expect(check(quote, 'repair', 'fit', false, now, null, 'admin-1', 0)).toMatchObject({ message: expect.stringContaining('set Tyres to repair to 1,') });
   });
 
+  it('counts a draft with more than one tyre as a total, and says to remove the extra ones', () => {
+    const several = 'In Tyre, select Tyre repair, remove extra tyres and make Tyres to repair add up to 1, then press Get Price or Refresh Price on the main screen. Quick entry needs the word repair.';
+    expect(check(quote, 'repair', 'fit', false, now, 'Sam', 'admin-1', 1, 2)).toMatchObject({
+      ok: false,
+      message: `The customer chose Tyre repair on their link, so nothing was changed. ${several} ${otherJob}`,
+      broadcast: { body: `Sam chose Tyre repair on their link, so the change to Replacement tyre was not saved. ${several}` },
+    });
+    const newTyre = { customerService: { service: 'fit', at: chosen.at } };
+    expect(check(newTyre, 'fit', 'repair', false, now, null, 'admin-1', 2, 3)).toMatchObject({
+      message: `The customer chose Replacement tyre on their link, so nothing was changed. In Tyre, select Replacement tyre, remove extra tyres and make the Quantity add up to 2, then press Get Price or Refresh Price on the main screen. ${otherJob}`,
+    });
+    // One tyre in the draft, none, or a count that cannot be read: the one field is named.
+    for (const cards of [1, 0, null, Number.NaN]) {
+      expect(check(quote, 'repair', 'fit', false, now, null, 'admin-1', 1, cards)).toMatchObject({ message: `The customer chose Tyre repair on their link, so nothing was changed. ${repairSteps} ${otherJob}` });
+    }
+  });
+
   it('never names a placeholder or a phone number as the customer', () => {
     for (const name of ['Walk-in customer', '07700 900123', '  ', null]) {
       expect(check(quote, 'repair', 'fit', false, now, name)).toMatchObject({ broadcast: { body: expect.stringMatching(/^The customer chose Tyre repair/) } });
@@ -99,6 +116,12 @@ describe('a staff edit of the service', () => {
     if (longest.ok) return;
     expect([...longest.broadcast!.body].length).toBeLessThanOrEqual(320);
     expect(longest.broadcast!.body.endsWith('Quick entry needs the word repair.')).toBe(true);
+    // A draft with several tyres too.
+    const several = check(quote, 'repair', 'assess', false, now, 'Alexandra-Catherine Montgomery-Fitzwilliam', 'admin-1', 10, 3);
+    expect(several).toMatchObject({ ok: false });
+    if (several.ok) return;
+    expect([...several.broadcast!.body].length).toBeLessThanOrEqual(320);
+    expect(several.broadcast!.body.endsWith('Quick entry needs the word repair.')).toBe(true);
   });
 
   it('is refused however often it is sent: every phone once in ten minutes, and the admin who sent it in between', () => {
@@ -172,6 +195,12 @@ describe('a choice sent after the location was shared', () => {
       body: 'Sam asked for a puncture repair after sharing their location, but the quote is still for a new tyre. Call them to check.',
     });
     expect(lateServiceChoicePush('Walk-in customer', 'fit', 'repair').body).toMatch(/^The customer asked for a new tyre after sharing/);
+    // A choice sent once the booking was made.
+    expect(lateServiceChoicePush('Sam', 'repair', 'fit', true)).toEqual({
+      title: 'Customer asked for a puncture repair',
+      body: 'Sam asked for a puncture repair on their link, but the booking is already made for a new tyre. Call them to check.',
+    });
+    expect(lateServiceChoicePush('07700 900123', 'fit', 'repair', true).body).toMatch(/^The customer asked for a new tyre on their link/);
   });
 });
 

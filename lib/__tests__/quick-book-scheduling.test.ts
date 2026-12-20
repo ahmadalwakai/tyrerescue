@@ -469,6 +469,26 @@ describe('the service the customer chose on their location link', () => {
     expect((await refusedFit.json()).error).toContain("check the Quantity (the customer's quote has 2 tyres)");
   });
 
+  it('counts a draft with more than one tyre as a total, telling staff to remove the extra ones', async () => {
+    // A front and a rear tyre still in the draft, for a repair the link priced as one.
+    await seedChosen();
+    const frontAndRear = [{ id: 'front', size: '205/55R16', quantity: 1 }, { id: 'rear', size: '225/45R17', quantity: 1 }];
+    const refused = await PATCH(request('PATCH', { ...staleDraft, tyreCount: 2, tyreLines: frontAndRear }), context);
+    expect(refused.status).toBe(400);
+    const several = 'In Tyre, select Tyre repair, remove extra tyres and make Tyres to repair add up to 1, then press Get Price or Refresh Price on the main screen. Quick entry needs the word repair.';
+    expect((await refused.json()).error).toBe(`The customer chose Tyre repair on their link, so nothing was changed. ${several} ${otherJob}`);
+    expect(state.opsPush).toHaveBeenCalledWith({ ...alert, body: `Isolated caller chose Tyre repair on their link, so the change to Replacement tyre was not saved. ${several}` });
+    // The same from a draft that sends its tyres as items.
+    const refusedItems = await PATCH(request('PATCH', { ...staleDraft, items: frontAndRear }), context);
+    expect((await refusedItems.json()).error).toContain('remove extra tyres and make Tyres to repair add up to 1,');
+    await pg.exec('TRUNCATE quick_bookings');
+    // A new tyre the customer chose, and a draft with two repairs.
+    await seedChosen({ service: 'fit', at: chosen.at }, { serviceType: 'fit' },
+      { tyreLines: [{ id: 'front', productId: 'tyre-product-1', unitPrice: 80, quantity: 1, sizeDisplay: '205/55R16' }] });
+    const refusedFit = await PATCH(request('PATCH', { ...staleDraft, serviceType: 'repair', tyreLines: frontAndRear }), context);
+    expect((await refusedFit.json()).error).toContain('In Tyre, select Replacement tyre, remove extra tyres and make the Quantity add up to 1, then press Get Price');
+  });
+
   it('saves the repairs staff set once they choose the repair, the number given or another', async () => {
     // Two new tyres the customer turned into a repair: the link priced one.
     await seedChosen();
@@ -524,29 +544,38 @@ describe('the saved quotes of a job the customer changed on their link', () => {
   const otherQuickId = '20000000-0000-4000-8000-000000000002';
   const before = new Date('2026-05-31T08:00:00Z');
 
-  it('are expired while open, and no other quote is touched', async () => {
+  it('are expired while open or confirmed for cash, with the confirmation cleared, and no other quote is touched', async () => {
     await seedQuick();
     await state.db.insert(schema.quickBookings).values({ id: otherQuickId, adminId, customerName: 'Other caller', customerPhone: '07700900456', locationLat: '55.8', locationLng: '-4.2', locationAddress: 'Other road', serviceType: 'fit', priceBreakdown: priceResult().breakdown });
     const statuses = ['DRAFT', 'QUOTED', 'PAYMENT_PENDING', 'CONFIRMED_BY_PHONE', 'PAID', 'CANCELLED', 'EXPIRED'] as const;
+    const expiresAt = new Date('2026-06-04T00:00:00Z');
+    const confirmedAt = new Date('2026-05-31T07:00:00Z');
+    const confirmation = { confirmedAt, selectedPaymentOption: 'CASH_ON_ARRIVAL' as const, confirmationMethod: 'PHONE' as const };
     for (const quoteStatus of statuses) {
-      await state.db.insert(schema.adminQuoteDrafts).values({ quoteRef: `J-${quoteStatus}`, quickBookingId: quickId, quoteStatus, priceAmount: 12000, expiresAt: new Date('2026-06-04'), updatedAt: before });
+      await state.db.insert(schema.adminQuoteDrafts).values({ quoteRef: `J-${quoteStatus}`, quickBookingId: quickId, quoteStatus, priceAmount: 12000, expiresAt, updatedAt: before, ...confirmation });
     }
-    await state.db.insert(schema.adminQuoteDrafts).values({ quoteRef: 'OTHER-JOB', quickBookingId: otherQuickId, quoteStatus: 'QUOTED', priceAmount: 9000, expiresAt: new Date('2026-06-04'), updatedAt: before });
-    await state.db.insert(schema.adminQuoteDrafts).values({ quoteRef: 'NO-JOB', quoteStatus: 'QUOTED', priceAmount: 9000, expiresAt: new Date('2026-06-04'), updatedAt: before });
+    await state.db.insert(schema.adminQuoteDrafts).values({ quoteRef: 'OTHER-JOB', quickBookingId: otherQuickId, quoteStatus: 'CONFIRMED_BY_PHONE', priceAmount: 9000, expiresAt, updatedAt: before, ...confirmation });
+    await state.db.insert(schema.adminQuoteDrafts).values({ quoteRef: 'NO-JOB', quoteStatus: 'QUOTED', priceAmount: 9000, expiresAt, updatedAt: before });
 
     const now = new Date('2026-06-01T08:00:00Z');
-    expect(await expireSavedQuotesForNewJob(quickId, now)).toBe(3);
-    const rows = await state.db.select({ ref: schema.adminQuoteDrafts.quoteRef, status: schema.adminQuoteDrafts.quoteStatus, updatedAt: schema.adminQuoteDrafts.updatedAt }).from(schema.adminQuoteDrafts);
-    expect(Object.fromEntries(rows.map((row) => [row.ref, [row.status, row.updatedAt.toISOString()]]))).toEqual({
-      'J-DRAFT': ['EXPIRED', now.toISOString()],
-      'J-QUOTED': ['EXPIRED', now.toISOString()],
-      'J-PAYMENT_PENDING': ['EXPIRED', now.toISOString()],
-      'J-CONFIRMED_BY_PHONE': ['CONFIRMED_BY_PHONE', before.toISOString()],
-      'J-PAID': ['PAID', before.toISOString()],
-      'J-CANCELLED': ['CANCELLED', before.toISOString()],
-      'J-EXPIRED': ['EXPIRED', before.toISOString()],
-      'OTHER-JOB': ['QUOTED', before.toISOString()],
-      'NO-JOB': ['QUOTED', before.toISOString()],
+    expect(await expireSavedQuotesForNewJob(quickId, now)).toBe(4);
+    const rows = await state.db.select().from(schema.adminQuoteDrafts);
+    // Status, updatedAt, expiresAt, then the confirmation: when, how paid, how confirmed.
+    const expired = ['EXPIRED', now.toISOString(), now.toISOString(), null, null, null];
+    const kept = (status: string) => [status, before.toISOString(), expiresAt.toISOString(), confirmedAt.toISOString(), 'CASH_ON_ARRIVAL', 'PHONE'];
+    expect(Object.fromEntries(rows.map((row) => [row.quoteRef, [
+      row.quoteStatus, row.updatedAt.toISOString(), row.expiresAt?.toISOString() ?? null,
+      row.confirmedAt?.toISOString() ?? null, row.selectedPaymentOption ?? null, row.confirmationMethod ?? null,
+    ]]))).toEqual({
+      'J-DRAFT': expired,
+      'J-QUOTED': expired,
+      'J-PAYMENT_PENDING': expired,
+      'J-CONFIRMED_BY_PHONE': expired,
+      'J-PAID': kept('PAID'),
+      'J-CANCELLED': kept('CANCELLED'),
+      'J-EXPIRED': kept('EXPIRED'),
+      'OTHER-JOB': kept('CONFIRMED_BY_PHONE'),
+      'NO-JOB': ['QUOTED', before.toISOString(), expiresAt.toISOString(), null, null, null],
     });
     // Nothing more to expire.
     expect(await expireSavedQuotesForNewJob(quickId, now)).toBe(0);

@@ -180,11 +180,14 @@ export async function GET(
   const customerName = greetingName(booking.customerName);
   const needsSize = customerJobNeedsTyreSize(booking.serviceType);
   if (booking.locationLinkUsed) {
+    // The job the link is for goes with the steps: a page whose choice was not
+    // applied (its share failed after another page's) says what it is booked for.
+    const service = customerCanChooseService(booking.serviceType) ? { service: booking.serviceType ?? 'fit' } : {};
     const tyreStep = customerTyreStep(booking);
-    if (tyreStep.ask) return NextResponse.json({ status: 'already_shared', customerName, needsSize, tyreStep });
+    if (tyreStep.ask) return NextResponse.json({ status: 'already_shared', customerName, needsSize, tyreStep, ...service });
     const priceStep = await customerPricePageState(booking);
     return NextResponse.json(priceStep
-      ? { status: 'already_shared', customerName, needsSize, priceStep }
+      ? { status: 'already_shared', customerName, needsSize, priceStep, ...service }
       : { status: 'already_shared' });
   }
 
@@ -245,7 +248,26 @@ export async function POST(
     return await withStripePaymentLock(`quick-book:${initialBooking.id}`, async () => {
       const [booking] = await db.select().from(quickBookings).where(eq(quickBookings.id, initialBooking.id)).limit(1);
       if (!booking || booking.locationLinkToken !== token) return NextResponse.json({ error: 'Invalid link' }, { status: 404 });
-      if (booking.bookingId || booking.status === 'dispatched') return NextResponse.json({ error: 'This booking has already been created.' }, { status: 409 });
+      if (booking.bookingId || booking.status === 'dispatched') {
+        // The booking is made, so a choice sent now is not applied either: the
+        // page says what the booking is for, and staff are told.
+        const bookedService = serviceKeptOverLateChoice(booking.serviceType, parsed.data.service);
+        if (bookedService && parsed.data.service) {
+          sendAdminOpsPushInBackground({
+            kind: 'customer_service_choice',
+            ...lateServiceChoicePush(booking.customerName, parsed.data.service, bookedService, true),
+            data: { quickBookingId: booking.id },
+          });
+        }
+        return NextResponse.json(
+          {
+            error: 'This booking has already been created.',
+            code: 'ALREADY_BOOKED',
+            ...(bookedService ? { bookedService } : {}),
+          },
+          { status: 409 },
+        );
+      }
       if (booking.locationLinkUsed) {
         // A retry after a lost response lands here, before the appointment is
         // checked again: the location is saved, and the page goes on to the tyre size.
