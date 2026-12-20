@@ -182,6 +182,17 @@ describe('scheduled admin quotes', () => {
     expect(refreshed.confirmationWhatsAppMessages.FULL_PAYMENT).toContain('£95.00');
   });
 
+  it('confirmation refuses a quote expired before its time, as when the customer changed the job, and changes nothing', async () => {
+    // As lib/location-share/expire-saved-quotes.ts leaves it.
+    state.quote = { ...quote(), quoteStatus: 'EXPIRED' };
+    const response = await confirmQuote(new Request('https://example.test/confirm', {
+      method: 'POST', body: JSON.stringify({ selectedPaymentOption: 'CASH_ON_ARRIVAL', ...timing }),
+    }), { params: Promise.resolve({ id: quoteId }) });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ nextAction: 'RECALCULATE_REQUIRED' });
+    expect(state.updates).toHaveLength(0);
+  });
+
   it('confirmation returns scheduled timing and uses the same quick-book lock as date edits', async () => {
     const response = await confirmQuote(new Request('https://example.test/api/admin/quotes/' + quoteId + '/confirm', {
       method: 'POST', body: JSON.stringify({ selectedPaymentOption: 'CASH_ON_ARRIVAL', ...timing }),

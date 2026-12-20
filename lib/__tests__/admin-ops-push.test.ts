@@ -65,6 +65,16 @@ describe('operational alerts to the staff iPhones', () => {
     expect(state.send.mock.calls[1][0].sound).toBeNull();
   });
 
+  it("goes only to the admins named, and to every staff iPhone otherwise", async () => {
+    state.send.mockResolvedValue(accepted);
+
+    await sendAdminOpsPush({ kind: 'customer_service_choice', title: 't', body: 'b', recipientUserIds: ['admin-1'] });
+    expect(state.send.mock.calls[0][0]).toMatchObject({ recipientUserIds: ['admin-1'], platforms: ['ios'] });
+
+    await sendAdminOpsPush({ kind: 'customer_service_choice', title: 't', body: 'b' });
+    expect('recipientUserIds' in state.send.mock.calls[1][0]).toBe(false);
+  });
+
   it('keeps extra data but never lets it replace the kind', async () => {
     state.send.mockResolvedValue(accepted);
 

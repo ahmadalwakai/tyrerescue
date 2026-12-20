@@ -77,6 +77,19 @@ it("saves the size a puncture repair customer types on a quote without one, as n
   expect(Object.keys(state.patches[1])).toEqual(['priceBreakdown']);
 });
 
+it("saves a repair customer's size over one on the quote that cannot be read", async () => {
+  state.booking!.serviceType = 'repair';
+  state.booking!.tyreSize = '205/55';
+  expect((await answer({ answer: 'size', size: '2055516' })).status).toBe(200);
+  expect(state.patches[0]).toMatchObject({ tyreSize: '205/55/R16' });
+  expect(Object.keys(state.patches[0]).sort()).toEqual(['priceBreakdown', 'tyreSize']);
+  // The app's draft keeps its own size, so staff still add it there.
+  expect(state.opsPush.mock.calls[0][0]).toMatchObject({
+    title: 'Customer tyre size received',
+    body: 'Sam: 205/55 R16. Add it to the quote in Assisted Chat.',
+  });
+});
+
 it("leaves a size already on a repair quote to staff, and a fitting's size to the price step", async () => {
   state.booking!.serviceType = 'repair';
   state.booking!.tyreSize = '195/65R15';

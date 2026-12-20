@@ -34,11 +34,15 @@ import {
   appliedCustomerService,
   CUSTOMER_SERVICES,
   customerCanChooseService,
+  customerForStaff,
   customerServicePhrase,
   keepsAdjustmentThroughServiceChange,
+  lateServiceChoicePush,
   recordCustomerServiceChoice,
+  serviceKeptOverLateChoice,
   type CustomerService,
 } from '@/lib/location-share/customer-service';
+import { expireSavedQuotesForNewJob } from '@/lib/location-share/expire-saved-quotes';
 
 const submitSchema = z.object({
   lat: z.number().min(-90).max(90),
@@ -115,7 +119,7 @@ function locationSharedBody(
   quotePostcode: string | null,
   chosen: CustomerService | null = null,
 ): string {
-  const who = customerName?.trim() || 'The customer';
+  const who = customerForStaff(customerName);
   const where = sharedPostcode
     ? ` near ${sharedPostcode}`
     : quotePostcode ? ` (quote postcode ${quotePostcode})` : '';
@@ -245,8 +249,23 @@ export async function POST(
       if (booking.locationLinkUsed) {
         // A retry after a lost response lands here, before the appointment is
         // checked again: the location is saved, and the page goes on to the tyre size.
+        // So does a second page left open on the choice: a different choice
+        // is not applied, the page says what the booking is for, and staff are told.
+        const bookedService = serviceKeptOverLateChoice(booking.serviceType, parsed.data.service);
+        if (bookedService && parsed.data.service) {
+          sendAdminOpsPushInBackground({
+            kind: 'customer_service_choice',
+            ...lateServiceChoicePush(booking.customerName, parsed.data.service, bookedService),
+            data: { quickBookingId: booking.id },
+          });
+        }
         return NextResponse.json(
-          { error: 'Location already shared', code: 'ALREADY_SHARED', tyreStep: customerTyreStep(booking) },
+          {
+            error: 'Location already shared',
+            code: 'ALREADY_SHARED',
+            tyreStep: customerTyreStep(booking),
+            ...(bookedService ? { bookedService } : {}),
+          },
           { status: 409 },
         );
       }
@@ -305,9 +324,11 @@ export async function POST(
       const serviceType = (chosenService ?? booking.serviceType ?? 'fit') as QuickBookServiceType;
       const isServiceOnly = serviceType === 'assess' || serviceType === 'locking_nut';
       const serviceChanged = chosenService != null && chosenService !== booking.serviceType;
-      // A quote for new tyres that the customer turns into a puncture repair is
-      // priced as one repair: its tyre lines and quantity were for the tyres.
-      const repairFromChoice = serviceChanged && chosenService === 'repair';
+      // A quote the customer turns into the other job is priced for one tyre:
+      // its tyre lines and quantity were counted for the job staff quoted (new
+      // tyres, or punctures), and the page offers a new tyre or a repair.
+      // Staff who need more set them in Assisted Chat.
+      const oneTyre = serviceChanged;
       // A price staff set by hand was for the other job (a locking wheel nut charge stays).
       const adjustmentAmount = Number(booking.adminAdjustmentAmount ?? 0);
       const dropAdjustment = serviceChanged && adjustmentAmount !== 0
@@ -343,14 +364,14 @@ export async function POST(
         // A draft already priced with tyre lines keeps them: a shared location
         // changes the distance, not the tyres. Pricing from the size and count
         // alone dropped every line after the first.
-        const storedLines = isServiceOnly || repairFromChoice
+        const storedLines = isServiceOnly || oneTyre
           ? []
           : extractQuickBookTyreLineSelections({ priceBreakdown: booking.priceBreakdown });
 
         const priced = await calculateQuickBookPricing({
           serviceType,
           tyreSize: isServiceOnly ? null : booking.tyreSize ?? null,
-          tyreCount: isServiceOnly || repairFromChoice ? 1 : booking.tyreCount ?? 1,
+          tyreCount: isServiceOnly || oneTyre ? 1 : booking.tyreCount ?? 1,
           distanceMiles,
           ...(storedLines.length > 0
             ? {
@@ -405,9 +426,9 @@ export async function POST(
         if (priceBreakdown) {
           priceBreakdown = {
             ...priceBreakdown,
-            // The new tyres of a quote the customer turned into a repair are not
-            // kept: paying (finalize) would count a repair for each of them.
-            ...(repairFromChoice ? { tyreLines: [] } : {}),
+            // The tyres of the job the customer changed are not kept: paying
+            // (finalize) would count each of them for the new job.
+            ...(oneTyre ? { tyreLines: [] } : {}),
             ...schedule,
             pricingContext,
             ...(adminDistanceLimitMiles != null ? { adminDistanceLimitMiles } : {}),
@@ -438,6 +459,9 @@ export async function POST(
       const savedBreakdown = chosenService
         ? recordCustomerServiceChoice(keptBreakdown, chosenService, new Date())
         : keptBreakdown;
+      // A quote saved for the other job is not confirmed or texted as it is.
+      // Before the change is saved: a failure here leaves the job unchanged.
+      if (serviceChanged) await expireSavedQuotesForNewJob(booking.id, new Date());
       await db
         .update(quickBookings)
         .set({
@@ -447,7 +471,7 @@ export async function POST(
           locationLinkUsed: true,
           ...(chosenService && serviceChanged ? { serviceType: chosenService } : {}),
           // Saved with the price, so paying (finalize) works it out from the same inputs.
-          ...(repairFromChoice ? { tyreCount: 1 } : {}),
+          ...(oneTyre ? { tyreCount: 1 } : {}),
           ...(dropAdjustment ? { adminAdjustmentAmount: '0.00', adminAdjustmentReason: null } : {}),
           distanceKm: distanceKm != null ? String(distanceKm) : null,
           basePrice: basePrice != null ? basePrice.toFixed(2) : booking.basePrice,
@@ -472,7 +496,7 @@ export async function POST(
       const saved = {
         ...booking,
         serviceType,
-        ...(repairFromChoice ? { tyreCount: 1 } : {}),
+        ...(oneTyre ? { tyreCount: 1 } : {}),
         priceBreakdown: savedBreakdown,
         locationLinkUsed: true,
         locationLat: String(parsed.data.lat),

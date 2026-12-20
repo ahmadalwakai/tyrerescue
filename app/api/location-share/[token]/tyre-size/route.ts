@@ -130,10 +130,11 @@ export async function POST(
       const savedBreakdown = recordCustomerTyreReport(booking.priceBreakdown, report);
       // A puncture repair is priced without a tyre, so no later step writes a size
       // onto the quote. The size the customer typed is saved when the quote has
-      // none, for the booking and the fitter, in the catalogue's form the price
-      // step writes for a new tyre. A size already on the quote stays: staff
-      // decide which is right, and the alert tells them the customer's differs.
-      const repairSize = booking.serviceType === 'repair' && typed?.ok && !booking.tyreSize?.trim() ? typed.size : null;
+      // none that can be read ("205/55" is not one), for the booking and the
+      // fitter, in the catalogue's form the price step writes for a new tyre. A
+      // size already on the quote stays: staff decide which is right, and the
+      // alert tells them the customer's differs.
+      const repairSize = booking.serviceType === 'repair' && typed?.ok && quoteSizes.length === 0 ? typed.size : null;
       await db
         .update(quickBookings)
         .set({ priceBreakdown: savedBreakdown, ...(repairSize ? { tyreSize: repairSize } : {}) })

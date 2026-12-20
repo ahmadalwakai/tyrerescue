@@ -13,8 +13,10 @@ const state = vi.hoisted(() => ({
   saved: vi.fn(),
   failUpdate: false,
   storedLines: [] as unknown[],
+  expireQuotes: vi.fn(),
 }));
 vi.mock('@/lib/notifications/admin-ops-push', () => ({ sendAdminOpsPushInBackground: (...args: unknown[]) => state.opsPush(...args) }));
+vi.mock('@/lib/location-share/expire-saved-quotes', () => ({ expireSavedQuotesForNewJob: (...args: unknown[]) => state.expireQuotes(...args) }));
 vi.mock('@/lib/db', () => ({ db: {
   select: () => ({ from: () => ({ where: () => ({ limit: async () => [state.booking] }) }) }),
   update: () => ({ set: (patch: Record<string, unknown>) => ({ where: async () => {
@@ -69,6 +71,7 @@ beforeEach(() => {
   state.saved.mockReset();
   state.failUpdate = false;
   state.storedLines = [];
+  state.expireQuotes.mockReset().mockResolvedValue(0);
 });
 afterEach(() => vi.useRealTimers());
 
@@ -145,6 +148,18 @@ it('labels the postcode as the quote\'s when the share came from GPS, and copes 
   state.booking.locationPostcode = 'g311pd';
   expect((await share({})).status).toBe(200);
   expect(state.opsPush.mock.calls[0][0].body).toBe('The customer shared their location (quote postcode G31 1PD). Open Assisted Chat to continue.');
+});
+
+it('never names a placeholder or a phone number as the customer', async () => {
+  for (const name of ['Walk-in customer', '07700 900123']) {
+    state.booking.customerName = name;
+    state.booking.locationLinkUsed = false;
+    expect((await share({})).status).toBe(200);
+  }
+  expect(state.opsPush.mock.calls.map(([push]) => push.body)).toEqual([
+    'The customer shared their location. Open Assisted Chat to continue.',
+    'The customer shared their location. Open Assisted Chat to continue.',
+  ]);
 });
 
 it('leaves the place out when neither the address nor the quote has a postcode', async () => {
@@ -271,6 +286,49 @@ describe('the customer chooses a new tyre or a puncture repair', () => {
     expect(state.opsPush.mock.calls[0][0].body).toContain(' and chose a new tyre.');
   });
 
+  it('prices a repair of several tyres that the customer turns into a replacement as one new tyre', async () => {
+    // Front and rear repairs are saved as two on the quote, with the front size only.
+    state.booking.serviceType = 'repair';
+    state.booking.tyreCount = 2;
+    expect((await share({ service: 'fit' })).status).toBe(200);
+    const input = state.pricing.mock.calls[0][0];
+    expect(input).toMatchObject({ serviceType: 'fit', tyreSize: '205/55R16', tyreCount: 1, resolveTyreFromSize: true });
+    expect(input).not.toHaveProperty('tyreLines');
+    expect(state.patches[0]).toMatchObject({ serviceType: 'fit', tyreCount: 1 });
+    // And when it cannot be priced, the price step works from one tyre too.
+    state.booking.locationLinkUsed = false;
+    state.pricing.mockRejectedValue(new Error('pricing unavailable'));
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect((await share({ service: 'fit' })).status).toBe(200);
+    expect(state.patches[1]).toMatchObject({ serviceType: 'fit', tyreCount: 1 });
+    expect(state.patches[1].priceBreakdown).toMatchObject({ tyreLines: [] });
+  });
+
+  it("expires the quotes saved for the other job, before the change is saved", async () => {
+    expect((await share({ service: 'repair' })).status).toBe(200);
+    expect(state.expireQuotes).toHaveBeenCalledOnce();
+    expect(state.expireQuotes).toHaveBeenCalledWith('quick-1', new Date('2026-07-21T09:00:00Z'));
+    expect(state.expireQuotes.mock.invocationCallOrder[0]).toBeLessThan(state.saved.mock.invocationCallOrder[0]);
+  });
+
+  it('leaves saved quotes alone when the job stays as quoted', async () => {
+    expect((await share({ service: 'fit' })).status).toBe(200);
+    state.booking.locationLinkUsed = false;
+    expect((await submit()).status).toBe(200);
+    state.booking.locationLinkUsed = false;
+    state.booking.serviceType = 'locking_nut';
+    expect((await share({ service: 'repair' })).status).toBe(200);
+    expect(state.expireQuotes).not.toHaveBeenCalled();
+  });
+
+  it('saves nothing when the saved quotes cannot be expired', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    state.expireQuotes.mockRejectedValue(new Error('database unavailable'));
+    expect((await share({ service: 'repair' })).status).toBe(503);
+    expect(state.patches).toHaveLength(0);
+    expect(state.opsPush).not.toHaveBeenCalled();
+  });
+
   it('writes no service when the choice is the quote\'s own, and still tells staff what was chosen', async () => {
     state.booking.customerName = 'Sam';
     expect((await share({ service: 'fit' })).status).toBe(200);
@@ -295,10 +353,32 @@ describe('the customer chooses a new tyre or a puncture repair', () => {
     expect(state.opsPush).not.toHaveBeenCalled();
   });
 
-  it('does not change the service of a link already used', async () => {
+  it('does not change the service of a link already used, says what it is booked for, and tells staff', async () => {
     state.booking.locationLinkUsed = true;
-    expect((await share({ service: 'repair' })).status).toBe(409);
+    state.booking.customerName = 'Sam';
+    const response = await share({ service: 'repair' });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: 'ALREADY_SHARED', bookedService: 'fit', tyreStep: { ask: true } });
     expect(state.patches).toHaveLength(0);
+    expect(state.expireQuotes).not.toHaveBeenCalled();
+    expect(state.opsPush).toHaveBeenCalledWith({
+      kind: 'customer_service_choice',
+      title: 'Customer asked for a puncture repair',
+      body: 'Sam asked for a puncture repair after sharing their location, but the quote is still for a new tyre. Call them to check.',
+      data: { quickBookingId: 'quick-1' },
+    });
+  });
+
+  it('says nothing more on a link already used when the choice is the same, or none', async () => {
+    state.booking.locationLinkUsed = true;
+    for (const body of [{ service: 'fit' }, {}]) {
+      const response = await share(body);
+      expect(response.status).toBe(409);
+      expect(await response.json()).not.toHaveProperty('bookedService');
+    }
+    state.booking.serviceType = 'assess';
+    expect(await (await share({ service: 'repair' })).json()).not.toHaveProperty('bookedService');
+    expect(state.opsPush).not.toHaveBeenCalled();
   });
 
   it('keeps the choice on the quote, so a staff edit cannot undo it unnoticed', async () => {

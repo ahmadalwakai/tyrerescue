@@ -56,6 +56,7 @@ import { POST as create } from '../../app/api/admin/quick-book/route';
 import { GET as read, PATCH } from '../../app/api/admin/quick-book/[id]/route';
 import { GET as recover, POST as finalize } from '../../app/api/admin/quick-book/[id]/finalize/route';
 import { readQuickBookSchedule, resolveQuickBookSchedule, validateQuickBookSchedule } from '../quick-book-schedule';
+import { expireSavedQuotesForNewJob } from '../location-share/expire-saved-quotes';
 
 const pg = new PGlite();
 const adminId = '10000000-0000-4000-8000-000000000001';
@@ -370,17 +371,25 @@ describe('scheduled quick booking route lifecycle', () => {
 
 describe('the service the customer chose on their location link', () => {
   const chosen = { service: 'repair', at: '2026-06-01T07:50:00.000Z' };
-  async function seedChosen(customerService: object | null = chosen) {
-    await state.db.insert(schema.quickBookings).values({ id: quickId, adminId, customerName: 'Isolated caller', customerPhone: '07700900123', locationLat: '55.8', locationLng: '-4.2', locationAddress: 'Isolated road', serviceType: 'repair', tyreSize: '205/55/R16', tyreCount: 1,
-      priceBreakdown: { ...priceResult().breakdown, pricingContext: 'emergency_mobile_fitting', bookingType: 'emergency', scheduledAt: null, ...(customerService ? { customerService } : {}) } });
+  async function seedChosen(customerService: object | null = chosen, columns: object = {}, breakdown: object = {}) {
+    await state.db.insert(schema.quickBookings).values({ id: quickId, adminId, customerName: 'Isolated caller', customerPhone: '07700900123', locationLat: '55.8', locationLng: '-4.2', locationAddress: 'Isolated road', serviceType: 'repair', tyreSize: '205/55/R16', tyreCount: 1, ...columns,
+      priceBreakdown: { ...priceResult().breakdown, pricingContext: 'emergency_mobile_fitting', bookingType: 'emergency', scheduledAt: null, ...breakdown, ...(customerService ? { customerService } : {}) } });
   }
   const stored = async () => (await state.db.select().from(schema.quickBookings).where(eq(schema.quickBookings.id, quickId)))[0];
   // What Assisted Chat sends: its draft still holds the service it had when the link went out.
   const staleDraft = { serviceType: 'fit', tyreSize: '205/55/R16', tyreCount: 1, pricingContext: 'emergency_mobile_fitting' };
+  const otherAdmin = '10000000-0000-4000-8000-000000000002';
 
-  const steps = 'Select Tyre repair in Tyre, then Get Price. If the job really is different, start a new quote and send a new link.';
+  const steps = 'In Tyre, select Tyre repair and set Tyres to repair to 1, then press Get Price or Refresh Price on the main screen. Quick entry needs the word repair.';
+  const otherJob = 'If the job really is different, start a new quote and send a new link.';
+  const alert = {
+    kind: 'customer_service_choice',
+    title: 'Customer chose Tyre repair',
+    body: `Isolated caller chose Tyre repair on their link, so the change to Replacement tyre was not saved. ${steps}`,
+    data: { quickBookingId: quickId },
+  };
 
-  it('refuses an edit that would undo the choice, tells staff what the customer chose, and alerts their iPhones', async () => {
+  it('refuses an edit that would undo the choice, says what to do in the app, and alerts every staff iPhone', async () => {
     await seedChosen();
     const before = await stored();
     const refused = await PATCH(request('PATCH', staleDraft), context);
@@ -388,51 +397,102 @@ describe('the service the customer chose on their location link', () => {
     expect(await refused.json()).toEqual({
       code: 'CUSTOMER_CHOSE_SERVICE',
       customerService: 'repair',
-      error: `The customer chose Tyre repair on their link, so nothing was changed. ${steps}`,
+      error: `The customer chose Tyre repair on their link, so nothing was changed. ${steps} ${otherJob}`,
     });
     expect(state.pricing).not.toHaveBeenCalled();
     expect(state.opsPush).toHaveBeenCalledTimes(1);
-    expect(state.opsPush).toHaveBeenCalledWith({
-      kind: 'customer_service_choice',
-      title: 'Customer chose Tyre repair',
-      body: `Isolated caller chose Tyre repair on their link, so the change to Replacement tyre was not saved. ${steps}`,
-      data: { quickBookingId: quickId },
-    });
+    expect(state.opsPush).toHaveBeenCalledWith(alert);
     const row = await stored();
     expect(row.serviceType).toBe('repair');
     expect(row.updatedAt).toEqual(before.updatedAt);
-    // Only the alert is kept; the rest of the quote is as it was.
+    // Only who was alerted is kept; the rest of the quote is as it was.
     expect(row.priceBreakdown).toEqual({ ...priceResult().breakdown, pricingContext: 'emergency_mobile_fitting', bookingType: 'emergency', scheduledAt: null,
-      customerService: { ...chosen, warned: { service: 'fit', at: '2026-06-01T08:00:00.000Z' } } });
+      customerService: { ...chosen, warned: { service: 'fit', at: '2026-06-01T08:00:00.000Z' }, told: { user: adminId, at: '2026-06-01T08:00:00.000Z' } } });
   });
 
-  it('keeps refusing the same edit sent again, and rings the phones at most once in ten minutes', async () => {
+  it('keeps refusing the same edit: every phone once in ten minutes, and the admin who sent it in between, once in thirty seconds', async () => {
     await seedChosen();
-    expect((await PATCH(request('PATCH', staleDraft), context)).status).toBe(400);
-    vi.setSystemTime(new Date('2026-06-01T08:09:59Z'));
-    expect((await PATCH(request('PATCH', staleDraft), context)).status).toBe(400);
+    const patchAt = async (time: string, body: object = staleDraft) => {
+      vi.setSystemTime(new Date(time));
+      return (await PATCH(request('PATCH', body), context)).status;
+    };
+    expect(await patchAt('2026-06-01T08:00:00Z')).toBe(400);
     expect(state.opsPush).toHaveBeenCalledTimes(1);
-    expect((await stored()).serviceType).toBe('repair');
-    vi.setSystemTime(new Date('2026-06-01T08:10:00Z'));
-    expect((await PATCH(request('PATCH', staleDraft), context)).status).toBe(400);
+    // A moment later: refused again, and nobody rung.
+    expect(await patchAt('2026-06-01T08:00:29Z')).toBe(400);
+    expect(state.opsPush).toHaveBeenCalledTimes(1);
+    // Then the admin's own phone.
+    expect(await patchAt('2026-06-01T08:00:30Z')).toBe(400);
     expect(state.opsPush).toHaveBeenCalledTimes(2);
-    expect((await stored()).priceBreakdown).toMatchObject({ customerService: { ...chosen, warned: { service: 'fit', at: '2026-06-01T08:10:00.000Z' } } });
-    // Another service is another edit, alerted at once.
-    expect((await PATCH(request('PATCH', { ...staleDraft, serviceType: 'locking_nut' }), context)).status).toBe(400);
+    expect(state.opsPush).toHaveBeenLastCalledWith({ ...alert, recipientUserIds: [adminId] });
+    expect((await stored()).priceBreakdown).toMatchObject({ customerService: { ...chosen,
+      warned: { service: 'fit', at: '2026-06-01T08:00:00.000Z' }, told: { user: adminId, at: '2026-06-01T08:00:30.000Z' } } });
+    expect(await patchAt('2026-06-01T08:09:59Z')).toBe(400);
     expect(state.opsPush).toHaveBeenCalledTimes(3);
+    expect(state.opsPush).toHaveBeenLastCalledWith({ ...alert, recipientUserIds: [adminId] });
+    // Ten minutes on, every phone again.
+    expect(await patchAt('2026-06-01T08:10:00Z')).toBe(400);
+    expect(state.opsPush).toHaveBeenCalledTimes(4);
+    expect(state.opsPush).toHaveBeenLastCalledWith(alert);
+    expect((await stored()).priceBreakdown).toMatchObject({ customerService: { ...chosen,
+      warned: { service: 'fit', at: '2026-06-01T08:10:00.000Z' }, told: { user: adminId, at: '2026-06-01T08:10:00.000Z' } } });
+    // Another service is another edit, alerted at once.
+    expect(await patchAt('2026-06-01T08:10:00Z', { ...staleDraft, serviceType: 'locking_nut' })).toBe(400);
+    expect(state.opsPush).toHaveBeenCalledTimes(5);
+    expect(state.opsPush.mock.lastCall?.[0]).toMatchObject({ body: expect.stringContaining('so the change to Locking wheel nut removal was not saved') });
+    expect(state.opsPush.mock.lastCall?.[0]).not.toHaveProperty('recipientUserIds');
     expect((await stored()).serviceType).toBe('repair');
     expect(state.pricing).not.toHaveBeenCalled();
   });
 
+  it('tells another admin who sends the same edit on their own phone at once', async () => {
+    await seedChosen();
+    expect((await PATCH(request('PATCH', staleDraft), context)).status).toBe(400);
+    state.auth.mockResolvedValue({ user: { id: otherAdmin } });
+    vi.setSystemTime(new Date('2026-06-01T08:00:05Z'));
+    expect((await PATCH(request('PATCH', staleDraft), context)).status).toBe(400);
+    expect(state.opsPush).toHaveBeenCalledTimes(2);
+    expect(state.opsPush).toHaveBeenLastCalledWith({ ...alert, recipientUserIds: [otherAdmin] });
+  });
+
+  it("names the number of tyres on the customer's quote", async () => {
+    // A repair of two tyres.
+    await seedChosen(chosen, { tyreCount: 2 });
+    const refused = await PATCH(request('PATCH', { ...staleDraft, tyreCount: 2 }), context);
+    expect((await refused.json()).error).toContain('set Tyres to repair to 2, then press Get Price');
+    await pg.exec('TRUNCATE quick_bookings');
+    // New tyres the customer chose: the quote's tyre lines count.
+    await seedChosen({ service: 'fit', at: chosen.at }, { serviceType: 'fit' },
+      { tyreLines: [{ id: 'front', productId: 'tyre-product-1', unitPrice: 80, quantity: 2, sizeDisplay: '205/55R16' }] });
+    const refusedFit = await PATCH(request('PATCH', { ...staleDraft, serviceType: 'repair' }), context);
+    expect(refusedFit.status).toBe(400);
+    expect((await refusedFit.json()).error).toContain("check the Quantity (the customer's quote has 2 tyres)");
+  });
+
+  it('saves the repairs staff set once they choose the repair, the number given or another', async () => {
+    // Two new tyres the customer turned into a repair: the link priced one.
+    await seedChosen();
+    const twoNewTyres = [{ id: 'front', size: '205/55R16', quantity: 2 }];
+    const refused = await PATCH(request('PATCH', { ...staleDraft, tyreCount: 2, tyreLines: twoNewTyres }), context);
+    expect((await refused.json()).error).toContain('set Tyres to repair to 1,');
+    const followed = await PATCH(request('PATCH', { ...staleDraft, serviceType: 'repair', tyreLines: [{ ...twoNewTyres[0], quantity: 1 }] }), context);
+    expect(followed.status).toBe(200);
+    expect(await stored()).toMatchObject({ serviceType: 'repair', tyreCount: 1 });
+    // The number is staff's to set: the server does not force it.
+    expect((await PATCH(request('PATCH', { ...staleDraft, serviceType: 'repair', tyreLines: twoNewTyres }), context)).status).toBe(200);
+    expect(state.pricing.mock.lastCall?.[0]).toMatchObject({ serviceType: 'repair', tyreLines: [{ quantity: 2 }] });
+    expect(await stored()).toMatchObject({ serviceType: 'repair', tyreCount: 2 });
+  });
+
   it('answers an edit from another workspace with that, and alerts nothing', async () => {
-    await state.db.insert(schema.quickBookings).values({ id: quickId, adminId, customerName: 'Isolated caller', customerPhone: '07700900123', locationLat: '55.8', locationLng: '-4.2', locationAddress: 'Isolated road', serviceType: 'repair', tyreSize: '205/55/R16', tyreCount: 1,
-      priceBreakdown: { ...priceResult().breakdown, pricingContext: 'emergency_mobile_fitting', bookingType: 'emergency', scheduledAt: null, workspaceSourceApp: 'fitmytyre', customerService: chosen } });
+    await seedChosen(chosen, {}, { workspaceSourceApp: 'fitmytyre' });
     const changed = await PATCH(request('PATCH', staleDraft, 'duke_street_tyres'), context);
     expect(changed.status).toBe(409);
     expect((await changed.json()).code).toBe('WORKSPACE_CHANGED');
     expect(state.opsPush).not.toHaveBeenCalled();
     expect((await stored()).priceBreakdown).toMatchObject({ customerService: chosen });
     expect((await stored()).priceBreakdown).not.toHaveProperty('customerService.warned');
+    expect((await stored()).priceBreakdown).not.toHaveProperty('customerService.told');
   });
 
   it("lets through an edit that keeps the customer's service, one without a service, and an override", async () => {
@@ -443,6 +503,7 @@ describe('the service the customer chose on their location link', () => {
     expect((await stored()).priceBreakdown).toMatchObject({ customerService: chosen });
     expect((await PATCH(request('PATCH', { ...staleDraft, overrideCustomerService: true }), context)).status).toBe(200);
     expect((await stored()).serviceType).toBe('fit');
+    expect(state.opsPush).not.toHaveBeenCalled();
   });
 
   it('changes the service as before on a quote without a choice', async () => {
@@ -456,6 +517,39 @@ describe('the service the customer chose on their location link', () => {
     const finalized = await finalize(request('POST', { paymentMethod: 'cash' }), context);
     expect(finalized.status).toBe(200);
     expect((await stored()).priceBreakdown).toMatchObject({ customerService: chosen });
+  });
+});
+
+describe('the saved quotes of a job the customer changed on their link', () => {
+  const otherQuickId = '20000000-0000-4000-8000-000000000002';
+  const before = new Date('2026-05-31T08:00:00Z');
+
+  it('are expired while open, and no other quote is touched', async () => {
+    await seedQuick();
+    await state.db.insert(schema.quickBookings).values({ id: otherQuickId, adminId, customerName: 'Other caller', customerPhone: '07700900456', locationLat: '55.8', locationLng: '-4.2', locationAddress: 'Other road', serviceType: 'fit', priceBreakdown: priceResult().breakdown });
+    const statuses = ['DRAFT', 'QUOTED', 'PAYMENT_PENDING', 'CONFIRMED_BY_PHONE', 'PAID', 'CANCELLED', 'EXPIRED'] as const;
+    for (const quoteStatus of statuses) {
+      await state.db.insert(schema.adminQuoteDrafts).values({ quoteRef: `J-${quoteStatus}`, quickBookingId: quickId, quoteStatus, priceAmount: 12000, expiresAt: new Date('2026-06-04'), updatedAt: before });
+    }
+    await state.db.insert(schema.adminQuoteDrafts).values({ quoteRef: 'OTHER-JOB', quickBookingId: otherQuickId, quoteStatus: 'QUOTED', priceAmount: 9000, expiresAt: new Date('2026-06-04'), updatedAt: before });
+    await state.db.insert(schema.adminQuoteDrafts).values({ quoteRef: 'NO-JOB', quoteStatus: 'QUOTED', priceAmount: 9000, expiresAt: new Date('2026-06-04'), updatedAt: before });
+
+    const now = new Date('2026-06-01T08:00:00Z');
+    expect(await expireSavedQuotesForNewJob(quickId, now)).toBe(3);
+    const rows = await state.db.select({ ref: schema.adminQuoteDrafts.quoteRef, status: schema.adminQuoteDrafts.quoteStatus, updatedAt: schema.adminQuoteDrafts.updatedAt }).from(schema.adminQuoteDrafts);
+    expect(Object.fromEntries(rows.map((row) => [row.ref, [row.status, row.updatedAt.toISOString()]]))).toEqual({
+      'J-DRAFT': ['EXPIRED', now.toISOString()],
+      'J-QUOTED': ['EXPIRED', now.toISOString()],
+      'J-PAYMENT_PENDING': ['EXPIRED', now.toISOString()],
+      'J-CONFIRMED_BY_PHONE': ['CONFIRMED_BY_PHONE', before.toISOString()],
+      'J-PAID': ['PAID', before.toISOString()],
+      'J-CANCELLED': ['CANCELLED', before.toISOString()],
+      'J-EXPIRED': ['EXPIRED', before.toISOString()],
+      'OTHER-JOB': ['QUOTED', before.toISOString()],
+      'NO-JOB': ['QUOTED', before.toISOString()],
+    });
+    // Nothing more to expire.
+    expect(await expireSavedQuotesForNewJob(quickId, now)).toBe(0);
   });
 });
 

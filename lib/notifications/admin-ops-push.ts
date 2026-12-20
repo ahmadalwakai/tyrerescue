@@ -56,6 +56,8 @@ export interface AdminOpsPushInput {
   silent?: boolean;
   /** Extra values for the push data. Strings only. */
   data?: Record<string, string>;
+  /** Only these admins' phones; every staff iPhone when left out. */
+  recipientUserIds?: string[];
 }
 
 /** Best effort: never throws. Reports what the relay accepted. */
@@ -69,6 +71,7 @@ export async function sendAdminOpsPush(input: AdminOpsPushInput): Promise<ExpoPu
       channelId: 'booking_updates',
       ttl: OPS_PUSH_TTL_SECONDS,
       ...(input.silent ? { sound: null } : KIND_SOUNDS[input.kind] ? { sound: KIND_SOUNDS[input.kind] } : {}),
+      ...(input.recipientUserIds ? { recipientUserIds: input.recipientUserIds } : {}),
     });
     // The relay is silent when no phone is signed in. An alert that reached
     // nobody must at least leave a line in the logs.

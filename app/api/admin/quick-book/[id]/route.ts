@@ -169,8 +169,10 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
+  let actorId: string | null;
   try {
-    await requireAdminMobile(request);
+    const auth = await requireAdminMobile(request);
+    actorId = typeof auth?.user?.id === 'string' ? auth.user.id : null;
   } catch {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
@@ -250,18 +252,27 @@ export async function PATCH(
     override: data.overrideCustomerService === true,
     now: new Date(),
     customerName: existing.customerName,
+    actor: actorId,
+    // The tyres the quote is for: its tyre lines, or its count for a repair, which keeps none.
+    tyres: extractQuickBookTyreLineSelections({ priceBreakdown: existing.priceBreakdown })
+      .reduce((sum, line) => sum + line.quantity, 0) || existing.tyreCount,
   });
   if (!serviceCheck.ok) {
-    if (serviceCheck.alert) {
+    if (serviceCheck.record) {
       // Kept so the same edit sent again does not ring the phones again. Nothing
       // else on the quote changes, and updatedAt is left alone.
       await db.execute(sql`
         UPDATE quick_bookings
-        SET price_breakdown = jsonb_set(price_breakdown, ${`{${CUSTOMER_SERVICE_KEY},warned}`}::text[], ${JSON.stringify(serviceCheck.warned)}::jsonb)
+        SET price_breakdown = jsonb_set(price_breakdown, ${`{${CUSTOMER_SERVICE_KEY}}`}::text[], ${JSON.stringify(serviceCheck.record)}::jsonb)
         WHERE id = ${id}::uuid
       `);
-      // Get Price in the released app shows the refusal only inside its closed breakdown.
-      sendAdminOpsPushInBackground({ kind: 'customer_service_choice', ...serviceCheck.alert, data: { quickBookingId: id } });
+    }
+    // Get Price in the released app shows the refusal only inside its closed breakdown.
+    if (serviceCheck.broadcast) {
+      sendAdminOpsPushInBackground({ kind: 'customer_service_choice', ...serviceCheck.broadcast, data: { quickBookingId: id } });
+    } else if (serviceCheck.direct) {
+      const { user, ...alert } = serviceCheck.direct;
+      sendAdminOpsPushInBackground({ kind: 'customer_service_choice', ...alert, data: { quickBookingId: id }, recipientUserIds: [user] });
     }
     // 400, not 409: Quick entry in the released app adds "Pick another slot
     // under Booking time." to a 409, which would send staff to move the appointment.

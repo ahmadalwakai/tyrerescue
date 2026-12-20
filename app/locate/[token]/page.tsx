@@ -7,8 +7,9 @@ import { TyreSizeStep, type TyreSizeOutcome } from './TyreSizeStep';
 import { PriceStep, readPriceStart, type PriceStart } from './PriceStep';
 import { JourneyBar, JourneyStyles, LocatingScene, SuccessTick, type JourneyStage } from './Journey';
 import { ServiceChoice } from './ServiceChoice';
-import type { CustomerService } from '@/lib/location-share/customer-service';
+import { customerServicePhrase, type CustomerService } from '@/lib/location-share/customer-service';
 import { FloatingWhatsAppButton } from '@/components/booking/CustomerBookingExtras';
+import { BUSINESS_PHONE_DISPLAY, BUSINESS_PHONE_TEL } from '@/lib/config/business-contact';
 
 type PageStatus =
   | 'LOADING'
@@ -50,6 +51,15 @@ function offersPrice(payload: unknown): boolean {
 /** The server asks for the tyre size after the location when the job needs it. */
 interface TyreStep {
   quoteSizes: string[];
+}
+
+/**
+ * What a link already used is booked for, when the choice this page sent
+ * would have changed it: a second page left open on the choice.
+ */
+function readBookedService(payload: unknown): CustomerService | null {
+  const booked = asRecord(payload)?.bookedService;
+  return booked === 'fit' || booked === 'repair' ? booked : null;
 }
 
 function readTyreStep(payload: unknown): TyreStep | null {
@@ -94,6 +104,11 @@ const PROGRESS_COPY: Record<ShareProgressStatus, { title: string; detail: string
     detail: 'Please keep this page open until we confirm it was received.',
   },
 };
+
+/** Where the note on what the booking is for stays: the steps after the location. */
+const BOOKED_NOTE_STATUSES: readonly PageStatus[] = [
+  'ALREADY_SHARED', 'TYRE_SIZE', 'SIZE_DONE', 'SIZE_UNKNOWN', 'SIZE_CLOSED', 'PRICE',
+];
 
 function isShareInProgress(status: PageStatus): status is ShareProgressStatus {
   return (IN_PROGRESS_STATUSES as readonly PageStatus[]).includes(status);
@@ -160,9 +175,10 @@ export default function LocatePage() {
   // "A new tyre or a puncture repair?", asked before the location and sent with it.
   const [chooseService, setChooseService] = useState(false);
   const [service, setService] = useState<CustomerService | null>(null);
-  // The link itself could not be read: "Try again" reads it again rather than
-  // going on without knowing what to ask.
+  // The link itself could not be read.
   const [loadFailed, setLoadFailed] = useState(false);
+  // What the booking is for when a later choice from this page was not applied.
+  const [bookedService, setBookedService] = useState<CustomerService | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [priceStage, setPriceStage] = useState<JourneyStage>('price');
   const [bookingRef, setBookingRef] = useState<string | null>(null);
@@ -190,6 +206,7 @@ export default function LocatePage() {
       setStatus('FAILED');
       return;
     }
+    setBookedService(alreadyShared ? readBookedService(data) : null);
     const step = readTyreStep(data);
     if (step) {
       setTyreStep(step);
@@ -386,6 +403,16 @@ export default function LocatePage() {
         </Box>
 
         {stage ? <JourneyBar current={stage} includeSize={needsSize} /> : null}
+
+        {bookedService && BOOKED_NOTE_STATUSES.includes(status) ? (
+          <Box role="status" mb={5} p={3} borderRadius="10px" border="1px solid #3F3F46" bg="#18181B">
+            <Text color="#FAFAFA" fontSize="sm">
+              Your booking is for {customerServicePhrase(bookedService)}
+              {service && service !== bookedService ? `, not ${customerServicePhrase(service)}` : ''}. To change it, please call us on{' '}
+              <Link href={`tel:${BUSINESS_PHONE_TEL}`} color="#F97316">{BUSINESS_PHONE_DISPLAY}</Link>.
+            </Text>
+          </Box>
+        ) : null}
 
         <Box key={viewKey} className="tr-stage">
 
@@ -589,14 +616,13 @@ export default function LocatePage() {
               variant="ghost"
               color="#F97316"
               onClick={() => {
+                // The link is read again first. A share whose answer was lost on
+                // the way back may have been saved: the page then goes on from
+                // it, and the choice cannot be changed behind it.
                 setErrorMsg('');
-                if (loadFailed) {
-                  setLoadFailed(false);
-                  setStatus('LOADING');
-                  setLoadAttempt((attempt) => attempt + 1);
-                  return;
-                }
-                setStatus('PENDING');
+                setLoadFailed(false);
+                setStatus('LOADING');
+                setLoadAttempt((attempt) => attempt + 1);
               }}
             >
               Try again
