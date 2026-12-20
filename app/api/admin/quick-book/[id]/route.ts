@@ -2,12 +2,13 @@ import { NextResponse } from 'next/server';
 import { QuickBookWorkspaceError, resolveQuickBookWorkspace, withQuickBookWorkspace } from '@/lib/quick-book-workspace';
 import { withCustomerTyreReport } from '@/lib/location-share/customer-tyre-size';
 import { keepCustomerLinkThroughReprice } from '@/lib/location-share/staff-reprice';
+import { CUSTOMER_SERVICE_KEY, checkStaffServiceChange, withCustomerServiceChoice } from '@/lib/location-share/customer-service';
 import { QuickBookScheduleError, readQuickBookSchedule, resolveQuickBookSchedule, resolveQuickBookPricingContext, validateQuickBookSchedule, withQuickBookSchedule } from '@/lib/quick-book-schedule';
 import { requireAdminMobile } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { quickBookings, adminQuoteDrafts } from '@/lib/db/schema';
 import { drizzle } from 'drizzle-orm/neon-serverless';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { normalizeTyreSize } from '@/lib/inventory/tyre-size';
 import {
@@ -64,6 +65,8 @@ const updateSchema = z.object({
   locationPostcode: z.string().nullable().optional(),
   distanceKm: z.number().nullable().optional(),
   serviceType: z.enum(['fit', 'repair', 'assess', 'locking_nut']).optional(),
+  // Staff change the service knowing the customer chose another on their link.
+  overrideCustomerService: z.boolean().optional(),
   tyreSize: z.string().max(20).nullable().optional(),
   tyreCount: z.number().int().min(1).max(10).optional(),
   tyreLines: z.array(tyreLineSchema).optional(),
@@ -206,6 +209,27 @@ export async function PATCH(
   // its finalized quick-book row; let the app recover the actual booking.
   if (existing.bookingId) {
     return NextResponse.json({ error: 'Already finalized', bookingId: existing.bookingId }, { status: 409 });
+  }
+
+  // The customer chose the service on their link, and Assisted Chat does not
+  // know: its draft sends the service it had when the link was sent. The first
+  // edit that would undo the choice is refused, and staff are told what the
+  // customer chose (lib/location-share/customer-service.ts).
+  const serviceCheck = checkStaffServiceChange({
+    breakdown: existing.priceBreakdown,
+    current: existing.serviceType,
+    requested: parsed.data.serviceType,
+    override: parsed.data.overrideCustomerService === true,
+    now: new Date(),
+  });
+  if (!serviceCheck.ok) {
+    // Only this key is written: the same change made again soon goes through.
+    await db.execute(sql`
+      UPDATE quick_bookings
+      SET price_breakdown = jsonb_set(price_breakdown, ${`{${CUSTOMER_SERVICE_KEY},warned}`}::text[], ${JSON.stringify(serviceCheck.warned)}::jsonb)
+      WHERE id = ${id}::uuid
+    `);
+    return NextResponse.json({ error: serviceCheck.message, code: 'CUSTOMER_CHOSE_SERVICE' }, { status: 409 });
   }
 
   const data = parsed.data;
@@ -548,10 +572,10 @@ export async function PATCH(
     );
   }
 
-  // The customer's answer from the location link is kept through a reprice.
-  updateData.priceBreakdown = withCustomerTyreReport(withQuickBookWorkspace(withQuickBookSchedule(
+  // The customer's answers from the location link (tyre size, service) are kept through a reprice.
+  updateData.priceBreakdown = withCustomerServiceChoice(withCustomerTyreReport(withQuickBookWorkspace(withQuickBookSchedule(
     (updateData.priceBreakdown ?? existingBreakdown ?? {}) as Record<string, unknown>, schedule,
-  ), workspace), existingBreakdown);
+  ), workspace), existingBreakdown), existingBreakdown);
   if (shouldRecalculate) {
     // So is the link's price, when it came out the same for the same job
     // (lib/location-share/staff-reprice.ts). Another time, service or place

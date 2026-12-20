@@ -160,6 +160,10 @@ export default function LocatePage() {
   // "A new tyre or a puncture repair?", asked before the location and sent with it.
   const [chooseService, setChooseService] = useState(false);
   const [service, setService] = useState<CustomerService | null>(null);
+  // The link itself could not be read: "Try again" reads it again rather than
+  // going on without knowing what to ask.
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [priceStage, setPriceStage] = useState<JourneyStage>('price');
   const [bookingRef, setBookingRef] = useState<string | null>(null);
   const shareInFlight = useRef(false);
@@ -243,11 +247,12 @@ export default function LocatePage() {
         setStatus('PENDING');
       } catch {
         setErrorMsg('We could not load this location request. Please try again.');
+        setLoadFailed(true);
         setStatus('FAILED');
       }
     }
     if (token) void checkToken();
-  }, [showPrice, token]);
+  }, [loadAttempt, showPrice, token]);
 
   // The customer's choice goes with the location, whichever way it is sent.
   const chosenService = chooseService ? service : null;
@@ -567,16 +572,26 @@ export default function LocatePage() {
 
         {status === 'FAILED' && (
           <VStack gap={4}>
-            <Text color="#FAFAFA" fontSize="lg">We could not share your location.</Text>
+            <Text color="#FAFAFA" fontSize="lg">
+              {loadFailed ? 'We could not open this request.' : 'We could not share your location.'}
+            </Text>
             <Text color="red.300" fontSize="sm">{errorMsg || 'We could not share your location.'}</Text>
             <Text color="#A1A1AA" fontSize="sm">
-              You can try again. This can take longer indoors or when GPS signal is weak.
+              {loadFailed
+                ? 'Please check your connection and try again.'
+                : 'You can try again. This can take longer indoors or when GPS signal is weak.'}
             </Text>
             <Button
               variant="ghost"
               color="#F97316"
               onClick={() => {
                 setErrorMsg('');
+                if (loadFailed) {
+                  setLoadFailed(false);
+                  setStatus('LOADING');
+                  setLoadAttempt((attempt) => attempt + 1);
+                  return;
+                }
                 setStatus('PENDING');
               }}
             >

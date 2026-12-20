@@ -95,6 +95,10 @@ describe('the price waiting for staff', () => {
       title: 'Confirm the price', body: 'Sam: £79.00 for puncture repair. Open to confirm or change it.',
     });
     expect(proposalTyreLabels({}, 'locking_nut')).toEqual(['locking wheel nut removal']);
+    // A repair for more than one puncture says how many.
+    const repairs = (quantity: number) => ({ lineItems: [{ label: `Puncture Repair × ${quantity}`, quantity, amount: 30 * quantity, type: 'service', code: 'LABOUR_REPAIR' }] });
+    expect(proposalTyreLabels(repairs(2), 'repair')).toEqual(['2 x puncture repair']);
+    expect(proposalTyreLabels(repairs(1), 'repair')).toEqual(['puncture repair']);
     expect(proposalTyreLabels({}, 'fit')).toEqual([]);
     expect(proposalTyreLabels({})).toEqual([]);
     expect(priceReadySms(22_786, 'https://www.tyrerescue.uk/locate/abc'))

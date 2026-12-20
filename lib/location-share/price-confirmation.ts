@@ -176,7 +176,17 @@ export function proposalTyreLabels(breakdown: unknown, serviceType?: string | nu
   // A job without a tyre is named by its service, so staff know what they confirm
   // (a customer can choose a puncture repair on the link: customer-service.ts).
   const service = serviceType ? NO_TYRE_JOB_LABELS[serviceType] : undefined;
-  return service ? [service] : [];
+  if (!service) return [];
+  const repairs = serviceType === 'repair' ? repairQuantity(breakdown) : 1;
+  return [repairs > 1 ? `${repairs} x ${service}` : service];
+}
+
+/** How many punctures the quote's price is for (its repair line), 1 when it does not say. */
+function repairQuantity(breakdown: unknown): number {
+  const items = asRecord(breakdown)?.lineItems;
+  if (!Array.isArray(items)) return 1;
+  const quantity = items.map(asRecord).find((item) => item?.code === 'LABOUR_REPAIR')?.quantity;
+  return typeof quantity === 'number' && Number.isSafeInteger(quantity) && quantity > 0 ? quantity : 1;
 }
 
 const NO_TYRE_JOB_LABELS: Record<string, string> = {

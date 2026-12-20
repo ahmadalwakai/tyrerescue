@@ -35,6 +35,8 @@ import {
   CUSTOMER_SERVICES,
   customerCanChooseService,
   customerServicePhrase,
+  keepsAdjustmentThroughServiceChange,
+  recordCustomerServiceChoice,
   type CustomerService,
 } from '@/lib/location-share/customer-service';
 
@@ -302,6 +304,14 @@ export async function POST(
       const chosenService = appliedCustomerService(booking.serviceType, parsed.data.service);
       const serviceType = (chosenService ?? booking.serviceType ?? 'fit') as QuickBookServiceType;
       const isServiceOnly = serviceType === 'assess' || serviceType === 'locking_nut';
+      const serviceChanged = chosenService != null && chosenService !== booking.serviceType;
+      // A quote for new tyres that the customer turns into a puncture repair is
+      // priced as one repair: its tyre lines and quantity were for the tyres.
+      const repairFromChoice = serviceChanged && chosenService === 'repair';
+      // A price staff set by hand was for the other job (a locking wheel nut charge stays).
+      const adjustmentAmount = Number(booking.adminAdjustmentAmount ?? 0);
+      const dropAdjustment = serviceChanged && adjustmentAmount !== 0
+        && !keepsAdjustmentThroughServiceChange(booking.adminAdjustmentReason);
       const pricingContext = resolveQuickBookPricingContext(schedule, resolvePricingContext(booking, priceBreakdown));
       const adminDistanceLimitMiles = getStoredAdminDistanceLimitMiles(priceBreakdown);
       if (durationMinutes == null) {
@@ -333,14 +343,14 @@ export async function POST(
         // A draft already priced with tyre lines keeps them: a shared location
         // changes the distance, not the tyres. Pricing from the size and count
         // alone dropped every line after the first.
-        const storedLines = isServiceOnly
+        const storedLines = isServiceOnly || repairFromChoice
           ? []
           : extractQuickBookTyreLineSelections({ priceBreakdown: booking.priceBreakdown });
 
         const priced = await calculateQuickBookPricing({
           serviceType,
           tyreSize: isServiceOnly ? null : booking.tyreSize ?? null,
-          tyreCount: isServiceOnly ? 1 : booking.tyreCount ?? 1,
+          tyreCount: isServiceOnly || repairFromChoice ? 1 : booking.tyreCount ?? 1,
           distanceMiles,
           ...(storedLines.length > 0
             ? {
@@ -353,8 +363,8 @@ export async function POST(
                 resolveTyreFromSize: !isServiceOnly && !tyreSnapshot && Boolean(booking.tyreSize?.trim()),
               }),
           requireTyreForFit: false, // Don't fail if tyre not found - keep existing pricing
-          adminAdjustmentAmount: Number(booking.adminAdjustmentAmount ?? 0),
-          adminAdjustmentReason: booking.adminAdjustmentReason,
+          adminAdjustmentAmount: dropAdjustment ? 0 : adjustmentAmount,
+          adminAdjustmentReason: dropAdjustment ? null : booking.adminAdjustmentReason,
           adminDistanceLimitMiles,
           pricingContext,
           durationMinutes: schedule.bookingType === 'scheduled' ? null : pricingDurationMinutes,
@@ -417,10 +427,14 @@ export async function POST(
         }
       }
 
-      const savedBreakdown = withCustomerTyreReport(
+      const keptBreakdown = withCustomerTyreReport(
         withQuickBookWorkspace(priceBreakdown ?? {}, readQuickBookWorkspace(booking.priceBreakdown)),
         booking.priceBreakdown,
       );
+      // The choice is kept on the quote, so a staff edit cannot undo it unnoticed.
+      const savedBreakdown = chosenService
+        ? recordCustomerServiceChoice(keptBreakdown, chosenService, new Date())
+        : keptBreakdown;
       await db
         .update(quickBookings)
         .set({
@@ -428,7 +442,10 @@ export async function POST(
           locationLng: String(parsed.data.lng),
           locationAddress: parsed.data.address ?? null,
           locationLinkUsed: true,
-          ...(chosenService && chosenService !== booking.serviceType ? { serviceType: chosenService } : {}),
+          ...(chosenService && serviceChanged ? { serviceType: chosenService } : {}),
+          // Saved with the price, so paying (finalize) works it out from the same inputs.
+          ...(repairFromChoice ? { tyreCount: 1 } : {}),
+          ...(dropAdjustment ? { adminAdjustmentAmount: '0.00', adminAdjustmentReason: null } : {}),
           distanceKm: distanceKm != null ? String(distanceKm) : null,
           basePrice: basePrice != null ? basePrice.toFixed(2) : booking.basePrice,
           totalPrice: totalPrice != null ? totalPrice.toFixed(2) : booking.totalPrice,
@@ -452,6 +469,7 @@ export async function POST(
       const saved = {
         ...booking,
         serviceType,
+        ...(repairFromChoice ? { tyreCount: 1 } : {}),
         priceBreakdown: savedBreakdown,
         locationLinkUsed: true,
         locationLat: String(parsed.data.lat),

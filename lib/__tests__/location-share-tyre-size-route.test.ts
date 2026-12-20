@@ -65,6 +65,26 @@ it('keeps a typed size on the quote and tells staff, without touching the tyres 
   });
 });
 
+it("saves a puncture repair's size on the quote, as no later step does", async () => {
+  state.booking!.serviceType = 'repair';
+  state.booking!.tyreSize = '195/65R15';
+  expect((await answer({ answer: 'size', size: '2055516' })).status).toBe(200);
+  expect(state.patches[0]).toMatchObject({ tyreSize: '205/55/R16' });
+  // Nothing else: not the price, not updatedAt.
+  expect(Object.keys(state.patches[0]).sort()).toEqual(['priceBreakdown', 'tyreSize']);
+});
+
+it("leaves a repair's size alone when the customer confirms it, and a fitting's size to the price step", async () => {
+  state.booking!.serviceType = 'repair';
+  state.booking!.tyreSize = '205/55R16';
+  expect((await answer({ answer: 'confirm' })).status).toBe(200);
+  expect(Object.keys(state.patches[0])).toEqual(['priceBreakdown']);
+  state.booking!.serviceType = 'fit';
+  state.booking!.priceBreakdown = { total: 120 };
+  expect((await answer({ answer: 'size', size: '225/45 R17' })).status).toBe(200);
+  expect(Object.keys(state.patches[1])).toEqual(['priceBreakdown']);
+});
+
 it('confirms the size already on the quote', async () => {
   state.booking!.tyreSize = '205/55R16';
   expect((await answer({ answer: 'confirm' })).status).toBe(200);

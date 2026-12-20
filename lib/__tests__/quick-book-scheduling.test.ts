@@ -366,3 +366,73 @@ describe('scheduled quick booking route lifecycle', () => {
     expect(() => resolveQuickBookSchedule({ pricingContext: 'scheduled_mobile_fitting' })).toThrow(/available date and time/);
   });
 });
+
+describe('the service the customer chose on their location link', () => {
+  const chosen = { service: 'repair', at: '2026-06-01T07:50:00.000Z' };
+  async function seedChosen(customerService: object | null = chosen) {
+    await state.db.insert(schema.quickBookings).values({ id: quickId, adminId, customerName: 'Isolated caller', customerPhone: '07700900123', locationLat: '55.8', locationLng: '-4.2', locationAddress: 'Isolated road', serviceType: 'repair', tyreSize: '205/55/R16', tyreCount: 1,
+      priceBreakdown: { ...priceResult().breakdown, pricingContext: 'emergency_mobile_fitting', bookingType: 'emergency', scheduledAt: null, ...(customerService ? { customerService } : {}) } });
+  }
+  const stored = async () => (await state.db.select().from(schema.quickBookings).where(eq(schema.quickBookings.id, quickId)))[0];
+  // What Assisted Chat sends: its draft still holds the service it had when the link went out.
+  const staleDraft = { serviceType: 'fit', tyreSize: '205/55/R16', tyreCount: 1, pricingContext: 'emergency_mobile_fitting' };
+
+  it('refuses the first edit that would undo the choice, and tells staff what the customer chose', async () => {
+    await seedChosen();
+    const refused = await PATCH(request('PATCH', staleDraft), context);
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({
+      code: 'CUSTOMER_CHOSE_SERVICE',
+      error: 'The customer chose Tyre repair on their link. Select Tyre repair as the service and try again. To change the job to Replacement tyre anyway, try again within 10 minutes.',
+    });
+    expect(state.pricing).not.toHaveBeenCalled();
+    const row = await stored();
+    expect(row.serviceType).toBe('repair');
+    // Only the warning is written; the rest of the quote is as it was.
+    expect(row.priceBreakdown).toEqual({ ...priceResult().breakdown, pricingContext: 'emergency_mobile_fitting', bookingType: 'emergency', scheduledAt: null,
+      customerService: { ...chosen, warned: { service: 'fit', at: '2026-06-01T08:00:00.000Z' } } });
+  });
+
+  it('lets the same change through when staff make it again soon after', async () => {
+    await seedChosen();
+    expect((await PATCH(request('PATCH', staleDraft), context)).status).toBe(409);
+    vi.setSystemTime(new Date('2026-06-01T08:09:00Z'));
+    expect((await PATCH(request('PATCH', staleDraft), context)).status).toBe(200);
+    const row = await stored();
+    expect(row.serviceType).toBe('fit');
+    // The choice stays on the quote as a record, and nothing more is refused.
+    expect(row.priceBreakdown).toMatchObject({ customerService: { service: 'repair' } });
+    vi.setSystemTime(new Date('2026-06-01T09:00:00Z'));
+    expect((await PATCH(request('PATCH', staleDraft), context)).status).toBe(200);
+  });
+
+  it('asks again once ten minutes have passed, or for a different service', async () => {
+    await seedChosen({ ...chosen, warned: { service: 'fit', at: '2026-06-01T07:49:59.000Z' } });
+    expect((await PATCH(request('PATCH', staleDraft), context)).status).toBe(409);
+    expect((await PATCH(request('PATCH', { ...staleDraft, serviceType: 'locking_nut' }), context)).status).toBe(409);
+    expect((await stored()).serviceType).toBe('repair');
+  });
+
+  it("lets through an edit that keeps the customer's service, one without a service, and an override", async () => {
+    await seedChosen();
+    expect((await PATCH(request('PATCH', { ...staleDraft, serviceType: 'repair' }), context)).status).toBe(200);
+    expect((await PATCH(request('PATCH', { adminAdjustmentAmount: 5 }), context)).status).toBe(200);
+    // Kept through the reprices.
+    expect((await stored()).priceBreakdown).toMatchObject({ customerService: chosen });
+    expect((await PATCH(request('PATCH', { ...staleDraft, overrideCustomerService: true }), context)).status).toBe(200);
+    expect((await stored()).serviceType).toBe('fit');
+  });
+
+  it('changes the service as before on a quote without a choice', async () => {
+    await seedChosen(null);
+    expect((await PATCH(request('PATCH', staleDraft), context)).status).toBe(200);
+    expect((await stored()).serviceType).toBe('fit');
+  });
+
+  it('keeps the choice on the quote when it is booked', async () => {
+    await seedChosen();
+    const finalized = await finalize(request('POST', { paymentMethod: 'cash' }), context);
+    expect(finalized.status).toBe(200);
+    expect((await stored()).priceBreakdown).toMatchObject({ customerService: chosen });
+  });
+});

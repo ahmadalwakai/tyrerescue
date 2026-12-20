@@ -1,5 +1,6 @@
 import { QuickBookWorkspaceError, resolveQuickBookWorkspace, withQuickBookWorkspace } from '@/lib/quick-book-workspace';
 import { withCustomerTyreReport } from '@/lib/location-share/customer-tyre-size';
+import { withCustomerServiceChoice } from '@/lib/location-share/customer-service';
 import { buildCustomerBookingTrackingUrl } from '@/lib/customer-booking-access';
 import { getAppOrigin, getOutboundUrl } from '@/lib/config/site';
 import { db } from '@/lib/db';
@@ -382,8 +383,8 @@ export async function finalizeQuickBookingLocked(options: QuickBookFinalizeOptio
     }
   }
 
-  // The customer's tyre answer stays on the quote: a cancelled finalize reopens it.
-  const breakdown = withCustomerTyreReport(withQuickBookWorkspace({
+  // The customer's answers stay on the quote: a cancelled finalize reopens it.
+  const breakdown = withCustomerServiceChoice(withCustomerTyreReport(withQuickBookWorkspace({
     ...priced.breakdown,
     ...schedule,
     pricingContext,
@@ -396,7 +397,7 @@ export async function finalizeQuickBookingLocked(options: QuickBookFinalizeOptio
     garageDistanceMiles: resolvedGarageDistanceMiles,
     pricingDistanceSource: resolvedPricingDistanceSource,
     distanceFloorApplied: resolvedDistanceFloorApplied,
-  }, workspace), qb.priceBreakdown);
+  }, workspace), qb.priceBreakdown), qb.priceBreakdown);
   const tyreSummaryLines = priced.tyreLineSelections.length > 0
     ? priced.tyreLineSelections.map((line) => {
         const size = line.sizeDisplay ?? line.normalizedSize ?? line.requestedSize ?? 'Tyre';

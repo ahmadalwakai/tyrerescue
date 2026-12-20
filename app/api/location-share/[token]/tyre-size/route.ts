@@ -125,12 +125,20 @@ export async function POST(
           : { answer: 'confirm', sizes: quoteSizes, at: now.toISOString() }
         : { answer: 'unknown', sizes: [], at: now.toISOString() };
 
-      // updatedAt is left alone: the answer does not change the quote, and a
+      // updatedAt is left alone: the answer does not change the price, and a
       // newer updatedAt marks a saved scheduled quote for review (lib/admin-quotes.ts).
       const savedBreakdown = recordCustomerTyreReport(booking.priceBreakdown, report);
+      // A puncture repair is priced without a tyre, so no later step writes the
+      // customer's size onto the quote: it is saved here, for the booking and the
+      // fitter, in the catalogue's form the price step writes for a new tyre.
+      const repairSize = booking.serviceType === 'repair' && report.sizes.length === 1 ? report.sizes[0] : null;
+      const quoteSize = booking.tyreSize ? parseTyreSizeInput(booking.tyreSize) : null;
       await db
         .update(quickBookings)
-        .set({ priceBreakdown: savedBreakdown })
+        .set({
+          priceBreakdown: savedBreakdown,
+          ...(repairSize && !(quoteSize?.ok && quoteSize.size === repairSize) ? { tyreSize: repairSize } : {}),
+        })
         .where(eq(quickBookings.id, booking.id));
 
       sendAdminOpsPushInBackground({

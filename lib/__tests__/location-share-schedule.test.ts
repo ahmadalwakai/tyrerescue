@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   opsPush: vi.fn(),
   saved: vi.fn(),
   failUpdate: false,
+  storedLines: [] as unknown[],
 }));
 vi.mock('@/lib/notifications/admin-ops-push', () => ({ sendAdminOpsPushInBackground: (...args: unknown[]) => state.opsPush(...args) }));
 vi.mock('@/lib/db', () => ({ db: {
@@ -33,7 +34,7 @@ vi.mock('@/lib/availability', async (importOriginal) => {
 });
 vi.mock('@/lib/quick-book-pricing', () => ({
   calculateQuickBookPricing: (...args: unknown[]) => state.pricing(...args), extractQuickBookTyreSnapshot: () => null,
-  extractQuickBookTyreLineSelections: () => [], tyreLineInputsFromSelections: () => [],
+  extractQuickBookTyreLineSelections: () => state.storedLines, tyreLineInputsFromSelections: (lines: unknown[]) => lines,
 }));
 vi.mock('@/lib/quick-book-distance', () => ({
   resolveQuickBookDistance: (...args: unknown[]) => state.driverDistance(...args), distanceResultToKm: () => 8,
@@ -67,6 +68,7 @@ beforeEach(() => {
   state.opsPush.mockReset();
   state.saved.mockReset();
   state.failUpdate = false;
+  state.storedLines = [];
 });
 afterEach(() => vi.useRealTimers());
 
@@ -297,5 +299,64 @@ describe('the customer chooses a new tyre or a puncture repair', () => {
     state.booking.locationLinkUsed = true;
     expect((await share({ service: 'repair' })).status).toBe(409);
     expect(state.patches).toHaveLength(0);
+  });
+
+  it('keeps the choice on the quote, so a staff edit cannot undo it unnoticed', async () => {
+    expect((await share({ service: 'repair' })).status).toBe(200);
+    expect(state.patches[0].priceBreakdown).toMatchObject({ customerService: { service: 'repair', at: '2026-07-21T09:00:00.000Z' } });
+  });
+
+  it("keeps the choice when it is the quote's own service, and none when nothing was chosen", async () => {
+    expect((await share({ service: 'fit' })).status).toBe(200);
+    expect(state.patches[0].priceBreakdown).toMatchObject({ customerService: { service: 'fit', at: '2026-07-21T09:00:00.000Z' } });
+    state.booking.locationLinkUsed = false;
+    expect((await submit()).status).toBe(200);
+    expect(state.patches[1].priceBreakdown).not.toHaveProperty('customerService');
+    state.booking.serviceType = 'locking_nut';
+    expect((await share({ service: 'repair' })).status).toBe(200);
+    expect(state.patches[2].priceBreakdown).not.toHaveProperty('customerService');
+  });
+
+  const twoTyres = [{ id: 'tyre-1', productId: 'tyre-product-1', quantity: 2, service: 'fit', normalizedSize: '205/55/R16' }];
+
+  it('prices a fitting for two tyres that the customer turns into a repair as one repair', async () => {
+    state.storedLines = twoTyres;
+    state.booking.tyreCount = 2;
+    expect((await share({ service: 'repair' })).status).toBe(200);
+    const input = state.pricing.mock.calls[0][0];
+    expect(input).toMatchObject({ serviceType: 'repair', tyreCount: 1 });
+    expect(input).not.toHaveProperty('tyreLines');
+    expect(input).not.toHaveProperty('selectedTyreSnapshots');
+    // Saved with the price, so paying (finalize) counts one repair too.
+    expect(state.patches[0]).toMatchObject({ serviceType: 'repair', tyreCount: 1 });
+  });
+
+  it('keeps the tyres of a fitting the customer keeps', async () => {
+    state.storedLines = twoTyres;
+    state.booking.tyreCount = 2;
+    expect((await share({ service: 'fit' })).status).toBe(200);
+    expect(state.pricing.mock.calls[0][0]).toMatchObject({ serviceType: 'fit', tyreCount: 2, tyreLines: twoTyres, resolveTyreFromSize: false });
+    expect(state.patches[0]).not.toHaveProperty('tyreCount');
+  });
+
+  it('drops a price staff set by hand for the other job', async () => {
+    state.booking.adminAdjustmentAmount = '25.00';
+    state.booking.adminAdjustmentReason = 'Manual admin price override';
+    expect((await share({ service: 'repair' })).status).toBe(200);
+    expect(state.pricing.mock.calls[0][0]).toMatchObject({ adminAdjustmentAmount: 0, adminAdjustmentReason: null });
+    expect(state.patches[0]).toMatchObject({ adminAdjustmentAmount: '0.00', adminAdjustmentReason: null });
+  });
+
+  it('keeps a locking wheel nut charge through the change, and a hand-set price when the job stays', async () => {
+    state.booking.adminAdjustmentAmount = '25.00';
+    state.booking.adminAdjustmentReason = 'Locking wheel nut removal';
+    expect((await share({ service: 'repair' })).status).toBe(200);
+    expect(state.pricing.mock.calls[0][0]).toMatchObject({ adminAdjustmentAmount: 25, adminAdjustmentReason: 'Locking wheel nut removal' });
+    expect(state.patches[0]).not.toHaveProperty('adminAdjustmentAmount');
+    state.booking.locationLinkUsed = false;
+    state.booking.adminAdjustmentReason = 'Manual admin price override';
+    expect((await share({ service: 'fit' })).status).toBe(200);
+    expect(state.pricing.mock.calls[1][0]).toMatchObject({ adminAdjustmentAmount: 25, adminAdjustmentReason: 'Manual admin price override' });
+    expect(state.patches[1]).not.toHaveProperty('adminAdjustmentAmount');
   });
 });
