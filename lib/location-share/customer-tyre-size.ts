@@ -5,9 +5,9 @@
  * type it, confirm the size already on the quote, or say they cannot find it.
  * The answer is kept on the quote and the staff iPhones are told.
  *
- * Saving the answer changes nothing else on the quote, except the size of a
- * puncture repair, which no later step would write (the repair is priced
- * without a tyre). Two things use it:
+ * Saving the answer changes nothing else on the quote, except the size a
+ * puncture repair customer types when the quote has none, which no later step
+ * would write (the repair is priced without a tyre). Two things use it:
  * Assisted Chat fills the size into the admin's draft, and the customer's own
  * "Get price" on the link (lib/location-share/customer-price.ts) chooses the
  * tyre for it. A customer who pays is charged the price they were shown, and

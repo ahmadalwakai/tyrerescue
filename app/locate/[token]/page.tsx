@@ -418,10 +418,11 @@ export default function LocatePage() {
               _hover={{ bg: '#EA580C' }}
               onClick={handleShare}
               disabled={sharing || (chooseService && !service)}
+              aria-describedby="locate-share-hint"
             >
               Share My Location
             </Button>
-            <Text color="#71717A" fontSize="xs">
+            <Text id="locate-share-hint" color="#A1A1AA" fontSize="xs">
               {chooseService && !service
                 ? 'Choose tyre replacement or puncture repair first.'
                 : 'Please keep this page open for a few seconds.'}
@@ -572,15 +573,18 @@ export default function LocatePage() {
 
         {status === 'FAILED' && (
           <VStack gap={4}>
-            <Text color="#FAFAFA" fontSize="lg">
-              {loadFailed ? 'We could not open this request.' : 'We could not share your location.'}
-            </Text>
-            <Text color="red.300" fontSize="sm">{errorMsg || 'We could not share your location.'}</Text>
-            <Text color="#A1A1AA" fontSize="sm">
-              {loadFailed
-                ? 'Please check your connection and try again.'
-                : 'You can try again. This can take longer indoors or when GPS signal is weak.'}
-            </Text>
+            {/* Read out when it appears: it replaces the progress, which was. */}
+            <VStack gap={4} role="alert">
+              <Text color="#FAFAFA" fontSize="lg">
+                {loadFailed ? 'We could not open this request.' : 'We could not share your location.'}
+              </Text>
+              <Text color="red.300" fontSize="sm">{errorMsg || 'We could not share your location.'}</Text>
+              <Text color="#A1A1AA" fontSize="sm">
+                {loadFailed
+                  ? 'Please check your connection and try again.'
+                  : 'You can try again. This can take longer indoors or when GPS signal is weak.'}
+              </Text>
+            </VStack>
             <Button
               variant="ghost"
               color="#F97316"

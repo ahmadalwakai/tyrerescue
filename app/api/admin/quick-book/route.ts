@@ -15,6 +15,7 @@ import {
   QuickBookPricingError,
   type QuickBookTyreLineInput,
 } from '@/lib/quick-book-pricing';
+import { quoteTyreCount } from '@/lib/quick-book-tyre-count';
 import type { PricingContext } from '@/lib/pricing-engine';
 import { getWeatherPricingContext, type WeatherPricingContext } from '@/lib/weather';
 import { distanceResultToKm, resolveQuickBookDistance } from '@/lib/quick-book-distance';
@@ -208,7 +209,7 @@ export async function POST(request: Request) {
       }));
   const primaryTyreLine = tyreLines[0] ?? null;
   const primaryTyreSize = isServiceOnly ? null : primaryTyreLine?.size ?? data.tyreSize?.trim() ?? null;
-  const primaryTyreCount = isServiceOnly ? 1 : primaryTyreLine?.quantity ?? data.tyreCount;
+  const primaryTyreCount = quoteTyreCount(data.serviceType, tyreLines, data.tyreCount);
 
   // تطبيق سياسة البريد الإلكتروني — الافتراضي walk_in_customer لا يتطلب بريدًا
   const emailMode: CustomerEmailMode = data.customerEmailMode ?? 'walk_in_customer';

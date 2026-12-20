@@ -4,14 +4,14 @@ import {
   keepsAdjustmentThroughServiceChange,
   readCustomerServiceChoice,
   recordCustomerServiceChoice,
-  SERVICE_WARNING_REPEAT_MS,
+  SERVICE_ALERT_GAP_MS,
   withCustomerServiceChoice,
 } from '@/lib/location-share/customer-service';
 
 const now = new Date('2026-12-20T12:00:00.000Z');
 const chosen = { service: 'repair', at: '2026-12-20T11:30:00.000Z' };
-const check = (breakdown: unknown, current: string | null, requested: string | undefined, override = false, at = now) =>
-  checkStaffServiceChange({ breakdown, current, requested, override, now: at });
+const check = (breakdown: unknown, current: string | null, requested: string | undefined, override = false, at = now, customerName?: string | null) =>
+  checkStaffServiceChange({ breakdown, current, requested, override, now: at, customerName });
 
 describe("the customer's service choice on the quote", () => {
   it('is recorded, read back and carried onto a rebuilt breakdown', () => {
@@ -35,33 +35,46 @@ describe("the customer's service choice on the quote", () => {
 describe('a staff edit of the service', () => {
   const quote = { customerService: chosen };
 
-  it('is refused the first time it would undo the choice, naming the services as the app lists them', () => {
-    expect(check(quote, 'repair', 'fit')).toEqual({
+  const steps = 'Select Tyre repair in Tyre, then Get Price. If the job really is different, start a new quote and send a new link.';
+
+  it('is refused while it would undo the choice, naming the services as the app lists them, and alerts staff', () => {
+    expect(check(quote, 'repair', 'fit', false, now, ' Sam Jones ')).toEqual({
       ok: false,
+      chosen: 'repair',
+      message: `The customer chose Tyre repair on their link, so nothing was changed. ${steps}`,
+      alert: {
+        title: 'Customer chose Tyre repair',
+        body: `Sam Jones chose Tyre repair on their link, so the change to Replacement tyre was not saved. ${steps}`,
+      },
       warned: { service: 'fit', at: '2026-12-20T12:00:00.000Z' },
-      message: 'The customer chose Tyre repair on their link. Select Tyre repair as the service and try again. To change the job to Replacement tyre anyway, try again within 10 minutes.',
     });
-    expect(check({ customerService: { service: 'fit', at: chosen.at } }, 'fit', 'locking_nut')).toMatchObject({
+    expect(check({ customerService: { service: 'fit', at: chosen.at } }, 'fit', 'locking_nut', false, now, null)).toMatchObject({
       ok: false,
-      message: expect.stringMatching(/^The customer chose Replacement tyre on their link\. Select Replacement tyre .* to Locking wheel nut removal anyway/),
+      chosen: 'fit',
+      message: expect.stringMatching(/^The customer chose Replacement tyre on their link, so nothing was changed\. Select Replacement tyre in Tyre, then Get Price\./),
+      alert: {
+        title: 'Customer chose Replacement tyre',
+        body: expect.stringMatching(/^The customer chose Replacement tyre on their link, so the change to Locking wheel nut removal was not saved\./),
+      },
     });
   });
 
-  it('goes through when made again within ten minutes of the warning, for the same service', () => {
+  it('is refused however often it is sent, and alerts once in ten minutes for the same edit', () => {
     const warnedAt = (msAgo: number) => ({ customerService: { ...chosen, warned: { service: 'fit', at: new Date(now.getTime() - msAgo).toISOString() } } });
-    expect(check(warnedAt(0), 'repair', 'fit')).toEqual({ ok: true });
-    expect(check(warnedAt(SERVICE_WARNING_REPEAT_MS), 'repair', 'fit')).toEqual({ ok: true });
-    expect(check(warnedAt(SERVICE_WARNING_REPEAT_MS + 1), 'repair', 'fit')).toMatchObject({ ok: false });
-    expect(check(warnedAt(60_000), 'repair', 'assess')).toMatchObject({ ok: false, warned: { service: 'assess' } });
+    expect(check(warnedAt(0), 'repair', 'fit')).toMatchObject({ ok: false, alert: null });
+    expect(check(warnedAt(SERVICE_ALERT_GAP_MS - 1), 'repair', 'fit')).toMatchObject({ ok: false, alert: null });
+    expect(check(warnedAt(SERVICE_ALERT_GAP_MS), 'repair', 'fit')).toMatchObject({ ok: false, alert: { title: 'Customer chose Tyre repair' } });
+    // Another service is another edit.
+    expect(check(warnedAt(60_000), 'repair', 'assess')).toMatchObject({ ok: false, alert: { title: 'Customer chose Tyre repair' }, warned: { service: 'assess' } });
     // A warning dated after now (a clock moved back) is not counted.
-    expect(check(warnedAt(-60_000), 'repair', 'fit')).toMatchObject({ ok: false });
+    expect(check(warnedAt(-60_000), 'repair', 'fit')).toMatchObject({ ok: false, alert: { title: 'Customer chose Tyre repair' } });
   });
 
   it('goes through when it keeps the service, sends none, overrides, or the quote no longer holds the choice', () => {
     expect(check(quote, 'repair', 'repair')).toEqual({ ok: true });
     expect(check(quote, 'repair', undefined)).toEqual({ ok: true });
     expect(check(quote, 'repair', 'fit', true)).toEqual({ ok: true });
-    // Staff already changed it after being told; going back or on is theirs.
+    // Staff overrode it already; going back or on is theirs.
     expect(check(quote, 'fit', 'locking_nut')).toEqual({ ok: true });
     expect(check(quote, 'fit', 'repair')).toEqual({ ok: true });
   });

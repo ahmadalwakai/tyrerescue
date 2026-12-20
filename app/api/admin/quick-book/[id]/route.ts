@@ -3,6 +3,8 @@ import { QuickBookWorkspaceError, resolveQuickBookWorkspace, withQuickBookWorksp
 import { withCustomerTyreReport } from '@/lib/location-share/customer-tyre-size';
 import { keepCustomerLinkThroughReprice } from '@/lib/location-share/staff-reprice';
 import { CUSTOMER_SERVICE_KEY, checkStaffServiceChange, withCustomerServiceChoice } from '@/lib/location-share/customer-service';
+import { sendAdminOpsPushInBackground } from '@/lib/notifications/admin-ops-push';
+import { quoteTyreCount } from '@/lib/quick-book-tyre-count';
 import { QuickBookScheduleError, readQuickBookSchedule, resolveQuickBookSchedule, resolveQuickBookPricingContext, validateQuickBookSchedule, withQuickBookSchedule } from '@/lib/quick-book-schedule';
 import { requireAdminMobile } from '@/lib/auth';
 import { db } from '@/lib/db';
@@ -211,27 +213,6 @@ export async function PATCH(
     return NextResponse.json({ error: 'Already finalized', bookingId: existing.bookingId }, { status: 409 });
   }
 
-  // The customer chose the service on their link, and Assisted Chat does not
-  // know: its draft sends the service it had when the link was sent. The first
-  // edit that would undo the choice is refused, and staff are told what the
-  // customer chose (lib/location-share/customer-service.ts).
-  const serviceCheck = checkStaffServiceChange({
-    breakdown: existing.priceBreakdown,
-    current: existing.serviceType,
-    requested: parsed.data.serviceType,
-    override: parsed.data.overrideCustomerService === true,
-    now: new Date(),
-  });
-  if (!serviceCheck.ok) {
-    // Only this key is written: the same change made again soon goes through.
-    await db.execute(sql`
-      UPDATE quick_bookings
-      SET price_breakdown = jsonb_set(price_breakdown, ${`{${CUSTOMER_SERVICE_KEY},warned}`}::text[], ${JSON.stringify(serviceCheck.warned)}::jsonb)
-      WHERE id = ${id}::uuid
-    `);
-    return NextResponse.json({ error: serviceCheck.message, code: 'CUSTOMER_CHOSE_SERVICE' }, { status: 409 });
-  }
-
   const data = parsed.data;
   const vehicleSnapshot = normalizeVehicleSnapshot(data.vehicle);
   const updateData: Record<string, unknown> = { updatedAt: new Date() };
@@ -256,6 +237,38 @@ export async function PATCH(
     const [paidQuote] = await db.select({ id: adminQuoteDrafts.id }).from(adminQuoteDrafts)
       .where(and(eq(adminQuoteDrafts.quickBookingId, id), eq(adminQuoteDrafts.quoteStatus, 'PAID'))).limit(1);
     if (paidQuote) return NextResponse.json({ error: 'A paid quote cannot be rescheduled from this draft.', code: 'PAID_QUOTE_LOCKED' }, { status: 409 });
+  }
+
+  // The customer chose the service on their link, and Assisted Chat does not
+  // know: its draft sends the service it had when the link was sent. An edit
+  // that would undo the choice is refused until one says staff meant it, and
+  // staff are told what the customer chose (lib/location-share/customer-service.ts).
+  const serviceCheck = checkStaffServiceChange({
+    breakdown: existing.priceBreakdown,
+    current: existing.serviceType,
+    requested: data.serviceType,
+    override: data.overrideCustomerService === true,
+    now: new Date(),
+    customerName: existing.customerName,
+  });
+  if (!serviceCheck.ok) {
+    if (serviceCheck.alert) {
+      // Kept so the same edit sent again does not ring the phones again. Nothing
+      // else on the quote changes, and updatedAt is left alone.
+      await db.execute(sql`
+        UPDATE quick_bookings
+        SET price_breakdown = jsonb_set(price_breakdown, ${`{${CUSTOMER_SERVICE_KEY},warned}`}::text[], ${JSON.stringify(serviceCheck.warned)}::jsonb)
+        WHERE id = ${id}::uuid
+      `);
+      // Get Price in the released app shows the refusal only inside its closed breakdown.
+      sendAdminOpsPushInBackground({ kind: 'customer_service_choice', ...serviceCheck.alert, data: { quickBookingId: id } });
+    }
+    // 400, not 409: Quick entry in the released app adds "Pick another slot
+    // under Booking time." to a 409, which would send staff to move the appointment.
+    return NextResponse.json(
+      { error: serviceCheck.message, code: 'CUSTOMER_CHOSE_SERVICE', customerService: serviceCheck.chosen },
+      { status: 400 },
+    );
   }
   const hasTyreLinesField = hasField('tyreLines') || hasField('items');
   const incomingTyreLines = hasField('tyreLines')
@@ -345,7 +358,7 @@ export async function PATCH(
     : [];
   const primaryTyreLine = mergedTyreLines[0] ?? null;
   const primaryTyreSize = isServiceOnly ? null : primaryTyreLine?.size ?? mergedTyreSize;
-  const primaryTyreCount = isServiceOnly ? 1 : primaryTyreLine?.quantity ?? mergedTyreCount;
+  const primaryTyreCount = quoteTyreCount(mergedServiceType, mergedTyreLines, mergedTyreCount);
 
   if (hasTyreLinesField || sizeChanged || quantityChanged || (isServiceOnly && hasField('serviceType'))) {
     updateData.tyreSize = primaryTyreSize;

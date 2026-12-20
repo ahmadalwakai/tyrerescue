@@ -331,6 +331,19 @@ describe('the customer chooses a new tyre or a puncture repair', () => {
     expect(state.patches[0]).toMatchObject({ serviceType: 'repair', tyreCount: 1 });
   });
 
+  it('drops the new tyres when the repair cannot be priced, so paying counts one repair', async () => {
+    state.booking.priceBreakdown = { ...timing, pricingContext: 'scheduled_mobile_fitting', total: 100, tyreLines: twoTyres };
+    state.booking.tyreCount = 2;
+    state.pricing.mockRejectedValue(new Error('pricing unavailable'));
+    expect((await share({ service: 'repair' })).status).toBe(200);
+    expect(state.patches[0]).toMatchObject({ serviceType: 'repair', tyreCount: 1 });
+    expect(state.patches[0].priceBreakdown).toMatchObject({ tyreLines: [], customerService: { service: 'repair' } });
+    // A fitting the customer keeps keeps its tyres.
+    state.booking.locationLinkUsed = false;
+    expect((await share({ service: 'fit' })).status).toBe(200);
+    expect(state.patches[1].priceBreakdown).toMatchObject({ tyreLines: twoTyres });
+  });
+
   it('keeps the tyres of a fitting the customer keeps', async () => {
     state.storedLines = twoTyres;
     state.booking.tyreCount = 2;

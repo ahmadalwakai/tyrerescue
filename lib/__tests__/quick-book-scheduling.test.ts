@@ -8,7 +8,7 @@ import * as schema from '../db/schema';
 
 const state = vi.hoisted(() => ({
   db: null as unknown as PgliteDatabase<typeof schema>, activeTx: null as unknown as PgliteDatabase<typeof schema> | null,
-  auth: vi.fn(), pricing: vi.fn(), checkout: vi.fn(), retire: vi.fn(), push: vi.fn(), tracking: vi.fn(), weather: vi.fn(),
+  auth: vi.fn(), pricing: vi.fn(), checkout: vi.fn(), retire: vi.fn(), push: vi.fn(), tracking: vi.fn(), weather: vi.fn(), opsPush: vi.fn(),
   beforeTransaction: null as (() => Promise<void>) | null, slotLocks: 0,
   afterExecute: null as ((text: string, result: unknown) => Promise<void>) | null,
 }));
@@ -46,6 +46,7 @@ vi.mock('@/lib/driver-distance-candidates', () => ({ loadAvailableDriverDistance
 vi.mock('@/lib/weather', () => ({ getWeatherPricingContext: state.weather }));
 vi.mock('@/lib/notifications', () => ({ createAdminNotification: vi.fn(async () => undefined) }));
 vi.mock('@/lib/notifications/urgent-booking-push', () => ({ sendUrgentBookingTopicPush: state.push }));
+vi.mock('@/lib/notifications/admin-ops-push', () => ({ sendAdminOpsPushInBackground: state.opsPush, sendAdminOpsPush: vi.fn(async () => ({ accepted: 0, failed: 0 })) }));
 vi.mock('@/lib/tracking-session', () => ({ ensureTrackingSession: state.tracking }));
 vi.mock('@/lib/inventory/stock-service', () => ({ commitReservationsForBooking: vi.fn(async () => ({ success: true })) }));
 vi.mock('@/lib/payments/payment-summary', () => ({ recordPaymentEvent: vi.fn(async () => undefined) }));
@@ -377,40 +378,61 @@ describe('the service the customer chose on their location link', () => {
   // What Assisted Chat sends: its draft still holds the service it had when the link went out.
   const staleDraft = { serviceType: 'fit', tyreSize: '205/55/R16', tyreCount: 1, pricingContext: 'emergency_mobile_fitting' };
 
-  it('refuses the first edit that would undo the choice, and tells staff what the customer chose', async () => {
+  const steps = 'Select Tyre repair in Tyre, then Get Price. If the job really is different, start a new quote and send a new link.';
+
+  it('refuses an edit that would undo the choice, tells staff what the customer chose, and alerts their iPhones', async () => {
     await seedChosen();
+    const before = await stored();
     const refused = await PATCH(request('PATCH', staleDraft), context);
-    expect(refused.status).toBe(409);
+    expect(refused.status).toBe(400);
     expect(await refused.json()).toEqual({
       code: 'CUSTOMER_CHOSE_SERVICE',
-      error: 'The customer chose Tyre repair on their link. Select Tyre repair as the service and try again. To change the job to Replacement tyre anyway, try again within 10 minutes.',
+      customerService: 'repair',
+      error: `The customer chose Tyre repair on their link, so nothing was changed. ${steps}`,
     });
     expect(state.pricing).not.toHaveBeenCalled();
+    expect(state.opsPush).toHaveBeenCalledTimes(1);
+    expect(state.opsPush).toHaveBeenCalledWith({
+      kind: 'customer_service_choice',
+      title: 'Customer chose Tyre repair',
+      body: `Isolated caller chose Tyre repair on their link, so the change to Replacement tyre was not saved. ${steps}`,
+      data: { quickBookingId: quickId },
+    });
     const row = await stored();
     expect(row.serviceType).toBe('repair');
-    // Only the warning is written; the rest of the quote is as it was.
+    expect(row.updatedAt).toEqual(before.updatedAt);
+    // Only the alert is kept; the rest of the quote is as it was.
     expect(row.priceBreakdown).toEqual({ ...priceResult().breakdown, pricingContext: 'emergency_mobile_fitting', bookingType: 'emergency', scheduledAt: null,
       customerService: { ...chosen, warned: { service: 'fit', at: '2026-06-01T08:00:00.000Z' } } });
   });
 
-  it('lets the same change through when staff make it again soon after', async () => {
+  it('keeps refusing the same edit sent again, and rings the phones at most once in ten minutes', async () => {
     await seedChosen();
-    expect((await PATCH(request('PATCH', staleDraft), context)).status).toBe(409);
-    vi.setSystemTime(new Date('2026-06-01T08:09:00Z'));
-    expect((await PATCH(request('PATCH', staleDraft), context)).status).toBe(200);
-    const row = await stored();
-    expect(row.serviceType).toBe('fit');
-    // The choice stays on the quote as a record, and nothing more is refused.
-    expect(row.priceBreakdown).toMatchObject({ customerService: { service: 'repair' } });
-    vi.setSystemTime(new Date('2026-06-01T09:00:00Z'));
-    expect((await PATCH(request('PATCH', staleDraft), context)).status).toBe(200);
+    expect((await PATCH(request('PATCH', staleDraft), context)).status).toBe(400);
+    vi.setSystemTime(new Date('2026-06-01T08:09:59Z'));
+    expect((await PATCH(request('PATCH', staleDraft), context)).status).toBe(400);
+    expect(state.opsPush).toHaveBeenCalledTimes(1);
+    expect((await stored()).serviceType).toBe('repair');
+    vi.setSystemTime(new Date('2026-06-01T08:10:00Z'));
+    expect((await PATCH(request('PATCH', staleDraft), context)).status).toBe(400);
+    expect(state.opsPush).toHaveBeenCalledTimes(2);
+    expect((await stored()).priceBreakdown).toMatchObject({ customerService: { ...chosen, warned: { service: 'fit', at: '2026-06-01T08:10:00.000Z' } } });
+    // Another service is another edit, alerted at once.
+    expect((await PATCH(request('PATCH', { ...staleDraft, serviceType: 'locking_nut' }), context)).status).toBe(400);
+    expect(state.opsPush).toHaveBeenCalledTimes(3);
+    expect((await stored()).serviceType).toBe('repair');
+    expect(state.pricing).not.toHaveBeenCalled();
   });
 
-  it('asks again once ten minutes have passed, or for a different service', async () => {
-    await seedChosen({ ...chosen, warned: { service: 'fit', at: '2026-06-01T07:49:59.000Z' } });
-    expect((await PATCH(request('PATCH', staleDraft), context)).status).toBe(409);
-    expect((await PATCH(request('PATCH', { ...staleDraft, serviceType: 'locking_nut' }), context)).status).toBe(409);
-    expect((await stored()).serviceType).toBe('repair');
+  it('answers an edit from another workspace with that, and alerts nothing', async () => {
+    await state.db.insert(schema.quickBookings).values({ id: quickId, adminId, customerName: 'Isolated caller', customerPhone: '07700900123', locationLat: '55.8', locationLng: '-4.2', locationAddress: 'Isolated road', serviceType: 'repair', tyreSize: '205/55/R16', tyreCount: 1,
+      priceBreakdown: { ...priceResult().breakdown, pricingContext: 'emergency_mobile_fitting', bookingType: 'emergency', scheduledAt: null, workspaceSourceApp: 'fitmytyre', customerService: chosen } });
+    const changed = await PATCH(request('PATCH', staleDraft, 'duke_street_tyres'), context);
+    expect(changed.status).toBe(409);
+    expect((await changed.json()).code).toBe('WORKSPACE_CHANGED');
+    expect(state.opsPush).not.toHaveBeenCalled();
+    expect((await stored()).priceBreakdown).toMatchObject({ customerService: chosen });
+    expect((await stored()).priceBreakdown).not.toHaveProperty('customerService.warned');
   });
 
   it("lets through an edit that keeps the customer's service, one without a service, and an override", async () => {
@@ -434,5 +456,27 @@ describe('the service the customer chose on their location link', () => {
     const finalized = await finalize(request('POST', { paymentMethod: 'cash' }), context);
     expect(finalized.status).toBe(200);
     expect((await stored()).priceBreakdown).toMatchObject({ customerService: chosen });
+  });
+});
+
+describe('a puncture repair on more than one tyre', () => {
+  const frontAndRear = [{ id: 'front', size: '205/55R16', quantity: 1 }, { id: 'rear', size: '225/45R17', quantity: 1 }];
+  const stored = async () => (await state.db.select().from(schema.quickBookings).where(eq(schema.quickBookings.id, quickId)))[0];
+
+  it('is saved with every repair counted, so paying prices the same repairs', async () => {
+    await state.db.insert(schema.quickBookings).values({ id: quickId, adminId, customerName: 'Isolated caller', customerPhone: '07700900123', locationLat: '55.8', locationLng: '-4.2', locationAddress: 'Isolated road', serviceType: 'repair', tyreSize: '205/55/R16', tyreCount: 1,
+      priceBreakdown: { ...priceResult().breakdown, pricingContext: 'emergency_mobile_fitting', bookingType: 'emergency', scheduledAt: null } });
+    const patched = await PATCH(request('PATCH', { serviceType: 'repair', tyreLines: frontAndRear, pricingContext: 'emergency_mobile_fitting' }), context);
+    expect(patched.status).toBe(200);
+    expect(state.pricing.mock.calls[0][0]).toMatchObject({ serviceType: 'repair', tyreLines: [{ quantity: 1 }, { quantity: 1 }] });
+    expect((await stored()).tyreCount).toBe(2);
+  });
+
+  it('is created the same way, and a new tyre keeps its first line\'s count', async () => {
+    expect((await create(request('POST', { ...baseBody, ...schedule, serviceType: 'repair', tyreLines: frontAndRear }))).status).toBe(201);
+    expect((await state.db.select().from(schema.quickBookings))[0].tyreCount).toBe(2);
+    await pg.exec('TRUNCATE quick_bookings');
+    expect((await create(request('POST', { ...baseBody, ...schedule, serviceType: 'fit', tyreLines: [{ ...frontAndRear[0], quantity: 2 }, frontAndRear[1]] }))).status).toBe(201);
+    expect((await state.db.select().from(schema.quickBookings))[0].tyreCount).toBe(2);
   });
 });

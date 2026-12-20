@@ -13,8 +13,9 @@
  * The choice is also kept on the quote's price breakdown. Assisted Chat does
  * not know of it: its draft keeps the service it had when the link was sent
  * and sends that with every price, quote and dispatch, which would undo the
- * customer's choice without anyone noticing. Such an edit is refused once and
- * staff are told what the customer chose (checkStaffServiceChange).
+ * customer's choice without anyone noticing. Such an edit is refused, and
+ * staff are told what the customer chose, unless it says staff meant it
+ * (checkStaffServiceChange).
  */
 
 export const CUSTOMER_SERVICES = ['fit', 'repair'] as const;
@@ -53,13 +54,13 @@ export function keepsAdjustmentThroughServiceChange(reason: string | null | unde
 /** Where the choice is kept on the quote's price breakdown. */
 export const CUSTOMER_SERVICE_KEY = 'customerService';
 
-/** Staff who were told of the customer's choice can make the same change again for this long. */
-export const SERVICE_WARNING_REPEAT_MS = 10 * 60 * 1000;
+/** A refused edit rings the staff iPhones at most once in this time, for the same quote and service. */
+export const SERVICE_ALERT_GAP_MS = 10 * 60 * 1000;
 
 export interface CustomerServiceChoice {
   service: CustomerService;
   at: string;
-  /** The service staff were last told about: an admin edit asked for it and was refused. */
+  /** The last refused edit the staff iPhones were alerted to: the service it asked for, and when. */
   warned?: { service: string; at: string };
 }
 
@@ -106,16 +107,29 @@ const STAFF_SERVICE_LABELS: Record<string, string> = {
 
 export type StaffServiceCheck =
   | { ok: true }
-  | { ok: false; warned: { service: string; at: string }; message: string };
+  | {
+      ok: false;
+      /** The service the customer chose. */
+      chosen: CustomerService;
+      /** The answer to the refused edit, which the app shows. */
+      message: string;
+      /** The staff iPhone alert, or null when this same edit was alerted a moment ago. */
+      alert: { title: string; body: string } | null;
+      /** Kept on the quote when the alert is sent. */
+      warned: { service: string; at: string };
+    };
 
 /**
  * Whether an admin edit may change the quote's service.
  *
- * Refused: the first edit that would change it away from the service the
- * customer chose on their link, while the quote still holds that choice. Staff
- * are told what the customer chose. The same change made again within ten
- * minutes goes through: staff were told and meant it. So does one that says
- * it overrides the customer's choice (a version of the app that shows it).
+ * Refused: an edit that would change it away from the service the customer
+ * chose on their link, while the quote still holds that choice, unless it says
+ * it overrides the choice (from a version of Assisted Chat that shows the
+ * choice and asks staff first). A released version knows nothing of the
+ * choice, so its edits are refused however often they are sent: sending the
+ * same edit again is not consent, because its refusal may never have been on
+ * screen (Get Price shows it only inside the closed breakdown). So staff are
+ * also told on their iPhones, at most once in ten minutes for the same edit.
  */
 export function checkStaffServiceChange(input: {
   breakdown: unknown;
@@ -123,23 +137,31 @@ export function checkStaffServiceChange(input: {
   requested: string | undefined;
   override: boolean;
   now: Date;
+  customerName?: string | null;
 }): StaffServiceCheck {
   const choice = readCustomerServiceChoice(input.breakdown);
   if (!choice || input.override) return { ok: true };
   if (input.requested === undefined || input.requested === input.current) return { ok: true };
-  // Staff changed it already, after being told: the customer's choice no longer stands on the quote.
+  // Staff overrode the choice already: it no longer stands on the quote.
   if (input.current !== choice.service) return { ok: true };
-  const warned = choice.warned;
-  if (warned && warned.service === input.requested) {
-    const age = input.now.getTime() - Date.parse(warned.at);
-    if (age >= 0 && age <= SERVICE_WARNING_REPEAT_MS) return { ok: true };
-  }
   const chosen = STAFF_SERVICE_LABELS[choice.service];
   const requested = STAFF_SERVICE_LABELS[input.requested] ?? input.requested;
+  const warned = choice.warned;
+  const sinceAlert = warned && warned.service === input.requested
+    ? input.now.getTime() - Date.parse(warned.at)
+    : Number.NaN;
+  // A warning dated after now (a clock moved back) does not count.
+  const alertedJustNow = sinceAlert >= 0 && sinceAlert < SERVICE_ALERT_GAP_MS;
+  const steps = `Select ${chosen} in Tyre, then Get Price. If the job really is different, start a new quote and send a new link.`;
+  const who = input.customerName?.trim() || 'The customer';
   return {
     ok: false,
+    chosen: choice.service,
+    message: `The customer chose ${chosen} on their link, so nothing was changed. ${steps}`,
+    alert: alertedJustNow ? null : {
+      title: `Customer chose ${chosen}`,
+      body: `${who} chose ${chosen} on their link, so the change to ${requested} was not saved. ${steps}`,
+    },
     warned: { service: input.requested, at: input.now.toISOString() },
-    message: `The customer chose ${chosen} on their link. Select ${chosen} as the service and try again. `
-      + `To change the job to ${requested} anyway, try again within 10 minutes.`,
   };
 }

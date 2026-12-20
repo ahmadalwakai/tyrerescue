@@ -405,6 +405,9 @@ export async function POST(
         if (priceBreakdown) {
           priceBreakdown = {
             ...priceBreakdown,
+            // The new tyres of a quote the customer turned into a repair are not
+            // kept: paying (finalize) would count a repair for each of them.
+            ...(repairFromChoice ? { tyreLines: [] } : {}),
             ...schedule,
             pricingContext,
             ...(adminDistanceLimitMiles != null ? { adminDistanceLimitMiles } : {}),

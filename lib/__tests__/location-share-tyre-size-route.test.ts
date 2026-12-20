@@ -65,24 +65,41 @@ it('keeps a typed size on the quote and tells staff, without touching the tyres 
   });
 });
 
-it("saves a puncture repair's size on the quote, as no later step does", async () => {
+it("saves the size a puncture repair customer types on a quote without one, as no later step does", async () => {
   state.booking!.serviceType = 'repair';
-  state.booking!.tyreSize = '195/65R15';
   expect((await answer({ answer: 'size', size: '2055516' })).status).toBe(200);
   expect(state.patches[0]).toMatchObject({ tyreSize: '205/55/R16' });
   // Nothing else: not the price, not updatedAt.
   expect(Object.keys(state.patches[0]).sort()).toEqual(['priceBreakdown', 'tyreSize']);
+  // A "Yes" to a size the page showed before staff took it off the quote does not put it back.
+  state.booking!.priceBreakdown = { total: 120 };
+  expect((await answer({ answer: 'confirm', sizes: ['195/65R15'] })).status).toBe(200);
+  expect(Object.keys(state.patches[1])).toEqual(['priceBreakdown']);
 });
 
-it("leaves a repair's size alone when the customer confirms it, and a fitting's size to the price step", async () => {
+it("leaves a size already on a repair quote to staff, and a fitting's size to the price step", async () => {
   state.booking!.serviceType = 'repair';
-  state.booking!.tyreSize = '205/55R16';
-  expect((await answer({ answer: 'confirm' })).status).toBe(200);
+  state.booking!.tyreSize = '195/65R15';
+  expect((await answer({ answer: 'size', size: '2055516' })).status).toBe(200);
   expect(Object.keys(state.patches[0])).toEqual(['priceBreakdown']);
+  // The alert is true to the quote: it still has the staff's size.
+  expect(state.opsPush.mock.calls[0][0]).toMatchObject({
+    title: 'Customer tyre size differs',
+    body: 'Sam says 205/55 R16, but the quote has 195/65 R15. Check it before sending the price.',
+  });
+  // A "Yes" to a size the page showed before staff changed it does not put it back.
+  state.booking!.priceBreakdown = { total: 120 };
+  expect((await answer({ answer: 'confirm', sizes: ['205/55R16'] })).status).toBe(200);
+  expect(Object.keys(state.patches[1])).toEqual(['priceBreakdown']);
+  // Nor one confirmed as it is.
+  state.booking!.priceBreakdown = { total: 120 };
+  expect((await answer({ answer: 'confirm' })).status).toBe(200);
+  expect(Object.keys(state.patches[2])).toEqual(['priceBreakdown']);
   state.booking!.serviceType = 'fit';
+  state.booking!.tyreSize = null;
   state.booking!.priceBreakdown = { total: 120 };
   expect((await answer({ answer: 'size', size: '225/45 R17' })).status).toBe(200);
-  expect(Object.keys(state.patches[1])).toEqual(['priceBreakdown']);
+  expect(Object.keys(state.patches[3])).toEqual(['priceBreakdown']);
 });
 
 it('confirms the size already on the quote', async () => {

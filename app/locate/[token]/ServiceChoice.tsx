@@ -6,6 +6,7 @@
  * the quote's service (lib/location-share/customer-service.ts).
  */
 
+import { useRef, type KeyboardEvent } from 'react';
 import { Box, Text } from '@chakra-ui/react';
 import type { CustomerService } from '@/lib/location-share/customer-service';
 
@@ -33,13 +34,28 @@ export function ServiceChoice({
   onChange: (service: CustomerService) => void;
   disabled?: boolean;
 }) {
+  const options = useRef<Array<HTMLElement | null>>([]);
+  // One Tab stop for the group, as native radio buttons have: the chosen
+  // option, or the first. The arrow keys move between them and choose.
+  const tabStop = Math.max(0, OPTIONS.findIndex((option) => option.value === value));
+  const handleKeyDown = (index: number) => (event: KeyboardEvent<HTMLElement>) => {
+    if (disabled) return;
+    const step = event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1
+      : event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? -1
+      : 0;
+    if (!step) return;
+    event.preventDefault();
+    const next = (index + step + OPTIONS.length) % OPTIONS.length;
+    onChange(OPTIONS[next].value);
+    options.current[next]?.focus();
+  };
   return (
     <Box w="100%" textAlign="left">
       <Text id="locate-service-label" color="#FAFAFA" fontSize="md" fontWeight="700" mb={3} textAlign="center">
         What do you need?
       </Text>
       <Box role="radiogroup" aria-labelledby="locate-service-label" display="flex" flexDirection="column" gap={3}>
-        {OPTIONS.map((option) => {
+        {OPTIONS.map((option, index) => {
           const selected = value === option.value;
           return (
             <Box
@@ -48,6 +64,11 @@ export function ServiceChoice({
               role="radio"
               aria-checked={selected}
               aria-disabled={disabled || undefined}
+              ref={(element: HTMLElement | null) => {
+                options.current[index] = element;
+              }}
+              tabIndex={index === tabStop ? 0 : -1}
+              onKeyDown={handleKeyDown(index)}
               onClick={() => {
                 if (!disabled) onChange(option.value);
               }}
