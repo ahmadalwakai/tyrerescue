@@ -377,10 +377,11 @@ describe('the service the customer chose on their location link', () => {
   }
   const stored = async () => (await state.db.select().from(schema.quickBookings).where(eq(schema.quickBookings.id, quickId)))[0];
   // What Assisted Chat sends: its draft still holds the service it had when the link went out.
+  // Its tyres are left out, so how many Tyre lists is not known.
   const staleDraft = { serviceType: 'fit', tyreSize: '205/55/R16', tyreCount: 1, pricingContext: 'emergency_mobile_fitting' };
   const otherAdmin = '10000000-0000-4000-8000-000000000002';
 
-  const steps = 'In Tyre, select Tyre repair and set Tyres to repair to 1, then press Get Price or Refresh Price on the main screen. Quick entry needs the word repair.';
+  const steps = 'In Tyre, select Tyre repair, keep one tyre and set Tyres to repair to 1, then press Get Price or Refresh Price on the main screen. Quick entry needs the word repair.';
   const otherJob = 'If the job really is different, start a new quote and send a new link.';
   const alert = {
     kind: 'customer_service_choice',
@@ -456,20 +457,50 @@ describe('the service the customer chose on their location link', () => {
   });
 
   it("names the number of tyres on the customer's quote", async () => {
-    // A repair of two tyres.
+    // A repair of two tyres, from a draft with its one tyre.
     await seedChosen(chosen, { tyreCount: 2 });
-    const refused = await PATCH(request('PATCH', { ...staleDraft, tyreCount: 2 }), context);
+    const refused = await PATCH(request('PATCH', { ...staleDraft, tyreCount: 2, tyreLines: [{ id: 'front', size: '205/55R16', quantity: 2 }] }), context);
     expect((await refused.json()).error).toContain('set Tyres to repair to 2, then press Get Price');
+    // A draft that sends no tyres keeps up to that many.
+    const refusedBare = await PATCH(request('PATCH', { ...staleDraft, tyreCount: 2 }), context);
+    expect((await refusedBare.json()).error).toContain('keep up to 2 tyres and make Tyres to repair add up to 2, then press Get Price');
     await pg.exec('TRUNCATE quick_bookings');
     // New tyres the customer chose: the quote's tyre lines count.
     await seedChosen({ service: 'fit', at: chosen.at }, { serviceType: 'fit' },
       { tyreLines: [{ id: 'front', productId: 'tyre-product-1', unitPrice: 80, quantity: 2, sizeDisplay: '205/55R16' }] });
-    const refusedFit = await PATCH(request('PATCH', { ...staleDraft, serviceType: 'repair' }), context);
+    const refusedFit = await PATCH(request('PATCH', { ...staleDraft, serviceType: 'repair', tyreLines: [{ id: 'front', size: '205/55R16', quantity: 2 }] }), context);
     expect(refusedFit.status).toBe(400);
     expect((await refusedFit.json()).error).toContain("check the Quantity (the customer's quote has 2 tyres)");
   });
 
-  it('counts a draft with more than one tyre as a total, telling staff to remove the extra ones', async () => {
+  it('names no tyre to remove when the draft has several, but no more than the quote', async () => {
+    // Four new tyres the customer kept: a front and a rear pair.
+    const pairs = [
+      { id: 'front', productId: 'tyre-product-1', unitPrice: 80, quantity: 2, sizeDisplay: '205/55R16' },
+      { id: 'rear', productId: 'tyre-product-2', unitPrice: 90, quantity: 2, sizeDisplay: '225/45R17' },
+    ];
+    await seedChosen({ service: 'fit', at: chosen.at }, { serviceType: 'fit', tyreCount: 4 }, { tyreLines: pairs });
+    const draftPairs = [{ id: 'front', size: '205/55R16', quantity: 2 }, { id: 'rear', size: '225/45R17', quantity: 2 }];
+    const refused = await PATCH(request('PATCH', { ...staleDraft, serviceType: 'repair', tyreCount: 4, tyreLines: draftPairs, items: draftPairs }), context);
+    expect(refused.status).toBe(400);
+    const addUp = 'In Tyre, select Replacement tyre and make the Quantity add up to 4, then press Get Price or Refresh Price on the main screen.';
+    expect((await refused.json()).error).toBe(`The customer chose Replacement tyre on their link, so nothing was changed. ${addUp} ${otherJob}`);
+    expect(state.opsPush).toHaveBeenCalledWith({ ...alert, title: 'Customer chose Replacement tyre',
+      body: `Isolated caller chose Replacement tyre on their link, so the change to Tyre repair was not saved. ${addUp}` });
+    expect((await stored()).serviceType).toBe('fit');
+  });
+
+  it('gives a service-only draft, which sends no tyres, steps that hold for any number', async () => {
+    await seedChosen();
+    // What the app sends for Unknown / inspection, though Tyre keeps the draft's tyres.
+    const refused = await PATCH(request('PATCH', { ...staleDraft, serviceType: 'assess', tyreLines: [], items: [] }), context);
+    expect(refused.status).toBe(400);
+    expect((await refused.json()).error).toBe(`The customer chose Tyre repair on their link, so nothing was changed. ${steps} ${otherJob}`);
+    expect(state.opsPush).toHaveBeenCalledWith({ ...alert, body: `Isolated caller chose Tyre repair on their link, so the change to Unknown / inspection required was not saved. ${steps}` });
+    expect((await stored()).serviceType).toBe('repair');
+  });
+
+  it('counts a draft with more tyres than the quote as a total, telling staff to remove the extra ones', async () => {
     // A front and a rear tyre still in the draft, for a repair the link priced as one.
     await seedChosen();
     const frontAndRear = [{ id: 'front', size: '205/55R16', quantity: 1 }, { id: 'rear', size: '225/45R17', quantity: 1 }];

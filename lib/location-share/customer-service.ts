@@ -146,22 +146,34 @@ export function customerForStaff(customerName: string | null | undefined): strin
  * What staff do in Assisted Chat to price the job the customer chose, in the
  * app's own words. Choosing the service in Tyre keeps the draft's tyres, whose
  * number was counted for the other job, so the number on the quote is given.
- * Each tyre in Tyre has its own Quantity (Tyres to repair), and the quote adds
- * them up: a draft with more than one tyre is told to remove the extra ones
- * and make the rest add up. Quick entry sets a replacement unless its text
- * says repair. A staff alert is clipped at 320 characters
- * (lib/notifications/admin-ops-push.ts), so the steps are kept short.
+ * Each tyre in Tyre has its own Quantity (Tyres to repair), at least 1, and the
+ * quote adds them up. So a draft with more tyres than the quote is told to
+ * remove the extra ones, and one with several but no more to make them add up.
+ * When how many the draft has is not known (cards null), the steps hold for
+ * any number. Quick entry sets a replacement unless its text says repair. A
+ * staff alert is clipped at 320 characters (lib/notifications/admin-ops-push.ts),
+ * so the steps are kept short.
  */
-function staffSteps(chosen: CustomerService, tyres: number, cards: number): string {
+function staffSteps(chosen: CustomerService, tyres: number, cards: number | null): string {
   const count = `${tyres} ${tyres === 1 ? 'tyre' : 'tyres'}`;
   const thenPrice = 'press Get Price or Refresh Price on the main screen.';
-  if (cards > 1) {
-    return chosen === 'repair'
-      ? `In Tyre, select Tyre repair, remove extra tyres and make Tyres to repair add up to ${tyres}, then ${thenPrice} Quick entry needs the word repair.`
-      : `In Tyre, select Replacement tyre, remove extra tyres and make the Quantity add up to ${tyres}, then ${thenPrice}`;
+  const repair = chosen === 'repair';
+  const select = repair ? 'Tyre repair' : 'Replacement tyre';
+  const field = repair ? 'Tyres to repair' : 'the Quantity';
+  const quickEntry = repair ? ' Quick entry needs the word repair.' : '';
+  if (cards === null) {
+    return tyres === 1
+      ? `In Tyre, select ${select}, keep one tyre and set ${field} to 1, then ${thenPrice}${quickEntry}`
+      : `In Tyre, select ${select}, keep up to ${tyres} tyres and make ${field} add up to ${tyres}, then ${thenPrice}${quickEntry}`;
   }
-  return chosen === 'repair'
-    ? `In Tyre, select Tyre repair and set Tyres to repair to ${tyres}, then ${thenPrice} Quick entry needs the word repair.`
+  if (cards > tyres) {
+    return `In Tyre, select ${select}, remove extra tyres and make ${field} add up to ${tyres}, then ${thenPrice}${quickEntry}`;
+  }
+  if (cards > 1) {
+    return `In Tyre, select ${select} and make ${field} add up to ${tyres}, then ${thenPrice}${quickEntry}`;
+  }
+  return repair
+    ? `In Tyre, select Tyre repair and set Tyres to repair to ${tyres}, then ${thenPrice}${quickEntry}`
     : `In Tyre, select Replacement tyre and check the Quantity (the customer's quote has ${count}), then ${thenPrice}`;
 }
 
@@ -198,7 +210,7 @@ export function checkStaffServiceChange(input: {
   actor?: string | null;
   /** How many tyres the quote is for now. */
   tyres?: number | null;
-  /** How many tyres the edited draft lists in Tyre, each with its own count. */
+  /** How many tyres the edited draft lists in Tyre, each with its own count; null when not known. */
   cards?: number | null;
 }): StaffServiceCheck {
   const choice = readCustomerServiceChoice(input.breakdown);
@@ -208,11 +220,13 @@ export function checkStaffServiceChange(input: {
   if (input.current !== choice.service) return { ok: true };
   const chosen = STAFF_SERVICE_LABELS[choice.service];
   const requested = STAFF_SERVICE_LABELS[input.requested] ?? input.requested;
-  const steps = staffSteps(
-    choice.service,
-    Math.max(1, Math.trunc(input.tyres ?? 1) || 1),
-    Math.trunc(input.cards ?? 0) || 0,
-  );
+  // A service-only draft sends no tyres, though it keeps them, and Tyre shows
+  // them again once a service is chosen there: how many is not known.
+  const serviceOnly = input.requested === 'assess' || input.requested === 'locking_nut';
+  const cards = serviceOnly || input.cards == null || !Number.isFinite(input.cards)
+    ? null
+    : Math.max(0, Math.trunc(input.cards));
+  const steps = staffSteps(choice.service, Math.max(1, Math.trunc(input.tyres ?? 1) || 1), cards);
   const alert = {
     title: `Customer chose ${chosen}`,
     body: `${customerForStaff(input.customerName)} chose ${chosen} on their link, so the change to ${requested} was not saved. ${steps}`,

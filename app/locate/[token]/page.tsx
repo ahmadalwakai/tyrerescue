@@ -128,6 +128,9 @@ function stageFor(status: PageStatus, priceStage: JourneyStage): JourneyStage | 
     case 'LOADING':
     case 'EXPIRED':
     case 'INVALID':
+    // A booking made before the location came: where it stands, its payment
+    // perhaps still due, is not known here.
+    case 'BOOKED':
       return null;
     case 'TYRE_SIZE':
       return 'size';
@@ -139,8 +142,6 @@ function stageFor(status: PageStatus, priceStage: JourneyStage): JourneyStage | 
       return 'price';
     case 'PRICE':
       return priceStage;
-    case 'BOOKED':
-      return 'done';
     default:
       return 'location';
   }
@@ -624,7 +625,9 @@ export default function LocatePage() {
           <VStack gap={4}>
             <Text color="#FAFAFA" fontSize="lg">Already booked</Text>
             <Text color="#A1A1AA" fontSize="sm">
-              Your booking has already been made. We&apos;re on it!
+              Your booking was already made, so the location you just shared was not added to it. If you need us
+              somewhere else, please call us on{' '}
+              <Link href={`tel:${BUSINESS_PHONE_TEL}`} color="#F97316">{BUSINESS_PHONE_DISPLAY}</Link>.
             </Text>
           </VStack>
         )}

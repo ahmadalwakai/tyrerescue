@@ -249,8 +249,9 @@ export async function POST(
       const [booking] = await db.select().from(quickBookings).where(eq(quickBookings.id, initialBooking.id)).limit(1);
       if (!booking || booking.locationLinkToken !== token) return NextResponse.json({ error: 'Invalid link' }, { status: 404 });
       if (booking.bookingId || booking.status === 'dispatched') {
-        // The booking is made, so a choice sent now is not applied either: the
-        // page says what the booking is for, and staff are told.
+        // The booking is made, so nothing sent now is saved, the location
+        // included. A different choice is not applied either: the page says
+        // what the booking is for, and staff are told of it.
         const bookedService = serviceKeptOverLateChoice(booking.serviceType, parsed.data.service);
         if (bookedService && parsed.data.service) {
           sendAdminOpsPushInBackground({

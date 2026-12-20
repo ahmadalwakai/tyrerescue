@@ -14,7 +14,8 @@ import {
 
 const now = new Date('2026-12-20T12:00:00.000Z');
 const chosen = { service: 'repair', at: '2026-12-20T11:30:00.000Z' };
-const check = (breakdown: unknown, current: string | null, requested: string | undefined, override = false, at = now, customerName?: string | null, actor: string | null = 'admin-1', tyres: number | null = 1, cards: number | null = null) =>
+// The released app sends Tyre 1 at least with a replacement or a repair, so one tyre is the draft's own.
+const check = (breakdown: unknown, current: string | null, requested: string | undefined, override = false, at = now, customerName?: string | null, actor: string | null = 'admin-1', tyres: number | null = 1, cards: number | null = 1) =>
   checkStaffServiceChange({ breakdown, current, requested, override, now: at, customerName, actor, tyres, cards });
 const ago = (ms: number) => new Date(now.getTime() - ms).toISOString();
 
@@ -71,13 +72,13 @@ describe('a staff edit of the service', () => {
       message: expect.stringContaining('set Tyres to repair to 2, then press Get Price'),
     });
     const newTyre = { customerService: { service: 'fit', at: chosen.at } };
-    expect(check(newTyre, 'fit', 'locking_nut', false, now, null, 'admin-1', 1)).toMatchObject({
+    expect(check(newTyre, 'fit', 'repair', false, now, null, 'admin-1', 1)).toMatchObject({
       ok: false,
       chosen: 'fit',
       message: `The customer chose Replacement tyre on their link, so nothing was changed. In Tyre, select Replacement tyre and check the Quantity (the customer's quote has 1 tyre), then press Get Price or Refresh Price on the main screen. ${otherJob}`,
       broadcast: {
         title: 'Customer chose Replacement tyre',
-        body: expect.stringMatching(/^The customer chose Replacement tyre on their link, so the change to Locking wheel nut removal was not saved\. In Tyre, select Replacement tyre/),
+        body: expect.stringMatching(/^The customer chose Replacement tyre on their link, so the change to Tyre repair was not saved\. In Tyre, select Replacement tyre/),
       },
     });
     expect(check(newTyre, 'fit', 'repair', false, now, null, 'admin-1', 3)).toMatchObject({ message: expect.stringContaining("(the customer's quote has 3 tyres)") });
@@ -86,7 +87,7 @@ describe('a staff edit of the service', () => {
     expect(check(quote, 'repair', 'fit', false, now, null, 'admin-1', 0)).toMatchObject({ message: expect.stringContaining('set Tyres to repair to 1,') });
   });
 
-  it('counts a draft with more than one tyre as a total, and says to remove the extra ones', () => {
+  it('counts a draft with more tyres than the quote as a total, and says to remove the extra ones', () => {
     const several = 'In Tyre, select Tyre repair, remove extra tyres and make Tyres to repair add up to 1, then press Get Price or Refresh Price on the main screen. Quick entry needs the word repair.';
     expect(check(quote, 'repair', 'fit', false, now, 'Sam', 'admin-1', 1, 2)).toMatchObject({
       ok: false,
@@ -97,10 +98,61 @@ describe('a staff edit of the service', () => {
     expect(check(newTyre, 'fit', 'repair', false, now, null, 'admin-1', 2, 3)).toMatchObject({
       message: `The customer chose Replacement tyre on their link, so nothing was changed. In Tyre, select Replacement tyre, remove extra tyres and make the Quantity add up to 2, then press Get Price or Refresh Price on the main screen. ${otherJob}`,
     });
-    // One tyre in the draft, none, or a count that cannot be read: the one field is named.
-    for (const cards of [1, 0, null, Number.NaN]) {
+    // One tyre in the draft, or none: the one field is named.
+    for (const cards of [1, 0]) {
       expect(check(quote, 'repair', 'fit', false, now, null, 'admin-1', 1, cards)).toMatchObject({ message: `The customer chose Tyre repair on their link, so nothing was changed. ${repairSteps} ${otherJob}` });
     }
+  });
+
+  it('says to make several tyres add up, removing none, when the draft has no more than the quote', () => {
+    const newTyre = { customerService: { service: 'fit', at: chosen.at } };
+    // A front and a rear, two each, for the four new tyres on the customer's quote.
+    expect(check(newTyre, 'fit', 'repair', false, now, 'Sam', 'admin-1', 4, 2)).toMatchObject({
+      ok: false,
+      message: `The customer chose Replacement tyre on their link, so nothing was changed. In Tyre, select Replacement tyre and make the Quantity add up to 4, then press Get Price or Refresh Price on the main screen. ${otherJob}`,
+      broadcast: { body: 'Sam chose Replacement tyre on their link, so the change to Tyre repair was not saved. In Tyre, select Replacement tyre and make the Quantity add up to 4, then press Get Price or Refresh Price on the main screen.' },
+    });
+    expect(check(quote, 'repair', 'fit', false, now, null, 'admin-1', 2, 2)).toMatchObject({
+      message: `The customer chose Tyre repair on their link, so nothing was changed. In Tyre, select Tyre repair and make Tyres to repair add up to 2, then press Get Price or Refresh Price on the main screen. Quick entry needs the word repair. ${otherJob}`,
+    });
+    for (const [tyres, cards] of [[4, 2], [4, 3], [4, 4], [3, 2], [2, 2]]) {
+      for (const [breakdown, current, requested, field] of [[newTyre, 'fit', 'repair', 'the Quantity'], [quote, 'repair', 'fit', 'Tyres to repair']] as const) {
+        const refused = check(breakdown, current, requested, false, now, null, 'admin-1', tyres, cards);
+        expect(refused).toMatchObject({ ok: false, message: expect.stringContaining(`and make ${field} add up to ${tyres}, then`) });
+        if (refused.ok) continue;
+        expect(refused.message).not.toContain('remove');
+        expect(refused.broadcast!.body).not.toContain('remove');
+      }
+    }
+    // One more than the quote: the extra goes.
+    expect(check(newTyre, 'fit', 'repair', false, now, null, 'admin-1', 4, 5)).toMatchObject({ message: expect.stringContaining('remove extra tyres and make the Quantity add up to 4, then') });
+  });
+
+  it("gives steps that hold for any number of tyres when the draft's are not known, as a service-only draft's", () => {
+    const keepOne = 'In Tyre, select Tyre repair, keep one tyre and set Tyres to repair to 1, then press Get Price or Refresh Price on the main screen. Quick entry needs the word repair.';
+    // A service-only draft sends no tyres, though Tyre shows them again: what it sends is not counted.
+    for (const requested of ['assess', 'locking_nut']) {
+      for (const cards of [0, 1, 3]) {
+        expect(check(quote, 'repair', requested, false, now, 'Sam', 'admin-1', 1, cards)).toMatchObject({
+          ok: false,
+          message: `The customer chose Tyre repair on their link, so nothing was changed. ${keepOne} ${otherJob}`,
+          broadcast: { body: `Sam chose Tyre repair on their link, so the change to ${requested === 'assess' ? 'Unknown / inspection required' : 'Locking wheel nut removal'} was not saved. ${keepOne}` },
+        });
+      }
+    }
+    // A count that cannot be read, from any draft.
+    for (const cards of [null, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(check(quote, 'repair', 'fit', false, now, null, 'admin-1', 1, cards)).toMatchObject({ message: expect.stringContaining(keepOne) });
+    }
+    expect(checkStaffServiceChange({ breakdown: quote, current: 'repair', requested: 'fit', override: false, now, tyres: 1 })).toMatchObject({ message: expect.stringContaining(keepOne) });
+    // A quote for several: up to that many are kept.
+    const newTyre = { customerService: { service: 'fit', at: chosen.at } };
+    expect(check(newTyre, 'fit', 'assess', false, now, null, 'admin-1', 4, 0)).toMatchObject({
+      message: `The customer chose Replacement tyre on their link, so nothing was changed. In Tyre, select Replacement tyre, keep up to 4 tyres and make the Quantity add up to 4, then press Get Price or Refresh Price on the main screen. ${otherJob}`,
+    });
+    expect(check(newTyre, 'fit', 'locking_nut', false, now, null, 'admin-1', 1, 0)).toMatchObject({
+      message: expect.stringContaining('In Tyre, select Replacement tyre, keep one tyre and set the Quantity to 1, then press Get Price'),
+    });
   });
 
   it('never names a placeholder or a phone number as the customer', () => {
@@ -110,18 +162,30 @@ describe('a staff edit of the service', () => {
     expect(customerForStaff('A1 Taxis')).toBe('A1 Taxis');
   });
 
-  it('fits a lock screen even with the longest names', () => {
-    const longest = check(quote, 'repair', 'assess', false, now, 'Alexandra-Catherine Montgomery-Fitzwilliam', 'admin-1', 10);
-    expect(longest).toMatchObject({ ok: false });
-    if (longest.ok) return;
-    expect([...longest.broadcast!.body].length).toBeLessThanOrEqual(320);
-    expect(longest.broadcast!.body.endsWith('Quick entry needs the word repair.')).toBe(true);
-    // A draft with several tyres too.
-    const several = check(quote, 'repair', 'assess', false, now, 'Alexandra-Catherine Montgomery-Fitzwilliam', 'admin-1', 10, 3);
-    expect(several).toMatchObject({ ok: false });
-    if (several.ok) return;
-    expect([...several.broadcast!.body].length).toBeLessThanOrEqual(320);
-    expect(several.broadcast!.body.endsWith('Quick entry needs the word repair.')).toBe(true);
+  it('fits a lock screen even with the longest names, whatever the steps', () => {
+    const name = 'Alexandra-Catherine Montgomery-Fitzwilliam';
+    const newTyre = { customerService: { service: 'fit', at: chosen.at } };
+    const bodies: string[] = [];
+    for (const [breakdown, current] of [[quote, 'repair'], [newTyre, 'fit']] as const) {
+      for (const requested of ['fit', 'repair', 'assess', 'locking_nut'].filter((service) => service !== current)) {
+        // Ten at most in each tyre of Tyre, and four tyres.
+        for (const tyres of [1, 10, 40]) {
+          for (const cards of [null, 0, 1, 2, 3, 11, 41]) {
+            const refused = check(breakdown, current, requested, false, now, name, 'admin-1', tyres, cards);
+            expect(refused).toMatchObject({ ok: false });
+            if (refused.ok) continue;
+            expect([...refused.broadcast!.body].length).toBeLessThanOrEqual(320);
+            if (current === 'repair') expect(refused.broadcast!.body.endsWith('Quick entry needs the word repair.')).toBe(true);
+            bodies.push(refused.broadcast!.body);
+          }
+        }
+      }
+    }
+    // Every wording was measured, the longest numbers in each.
+    for (const steps of ['keep one tyre', 'keep up to 40 tyres', 'remove extra tyres and make Tyres to repair add up to 40',
+      'and make the Quantity add up to 40', 'set Tyres to repair to 40', "check the Quantity (the customer's quote has 40 tyres)"]) {
+      expect(bodies.some((body) => body.includes(steps))).toBe(true);
+    }
   });
 
   it('is refused however often it is sent: every phone once in ten minutes, and the admin who sent it in between', () => {
