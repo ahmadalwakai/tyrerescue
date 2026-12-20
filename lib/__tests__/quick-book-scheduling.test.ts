@@ -376,8 +376,9 @@ describe('the service the customer chose on their location link', () => {
       priceBreakdown: { ...priceResult().breakdown, pricingContext: 'emergency_mobile_fitting', bookingType: 'emergency', scheduledAt: null, ...breakdown, ...(customerService ? { customerService } : {}) } });
   }
   const stored = async () => (await state.db.select().from(schema.quickBookings).where(eq(schema.quickBookings.id, quickId)))[0];
-  // What Assisted Chat sends: its draft still holds the service it had when the link went out.
-  // Its tyres are left out, so how many Tyre lists is not known.
+  // Assisted Chat's draft still holds the service it had when the link went out. These
+  // requests leave out the tyres the app sends with it, so how many Tyre lists is not
+  // known; the app's own one-tyre request is in 'names the number of tyres'.
   const staleDraft = { serviceType: 'fit', tyreSize: '205/55/R16', tyreCount: 1, pricingContext: 'emergency_mobile_fitting' };
   const otherAdmin = '10000000-0000-4000-8000-000000000002';
 

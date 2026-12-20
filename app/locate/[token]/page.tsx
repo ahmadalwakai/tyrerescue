@@ -622,7 +622,9 @@ export default function LocatePage() {
         )}
 
         {status === 'BOOKED' && (
-          <VStack gap={4}>
+          // Read out when it appears, as a failure is: it replaces the progress,
+          // and the location the customer sent was not kept.
+          <VStack gap={4} role="alert">
             <Text color="#FAFAFA" fontSize="lg">Already booked</Text>
             <Text color="#A1A1AA" fontSize="sm">
               Your booking was already made, so the location you just shared was not added to it. If you need us
