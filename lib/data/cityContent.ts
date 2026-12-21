@@ -352,7 +352,7 @@ export const cityContent: Record<string, CityContent> = {
       `Oban is the Gateway to the Isles and our coverage hub for the PA20–PA80 postcode area, covering all of Argyll and Bute: Dunoon, Rothesay on the Isle of Bute, Lochgilphead, Inveraray, Campbeltown at the tip of the Kintyre peninsula, and island communities on Mull, Islay and Jura. Our average response time in Oban town is ${RESPONSE_TIMES.highlands.label}. The A85 from Crianlarich, the A83 Kintyre road and the A816 south from Oban to Lochgilphead are our primary routes.`,
     uniqueBody:
       'Argyll and Bute is one of Scotland\'s most scenically varied regions, stretching from the Cowal Peninsula facing the Clyde Estuary to the remote shores of Kintyre and the Hebridean islands. The single-track roads across the Kintyre Peninsula, the forest roads around Lochgilphead and the seasonal tourist influx on the A83 and A816 all generate tyre damage from gravel surfaces, cattle grids and roadside debris. Island coverage for Mull (PA64–PA75), Islay (PA42–PA49) and Bute (PA20) requires ferry travel and is pre-booked, with a fitter reaching you within 24 hours. We stock tyres for motorhomes, campervans, 4x4s and the full range of passenger vehicles common in the touring market.',
-    neighborCities: ['glasgow', 'inverurie', 'stirling'],
+    neighborCities: ['glasgow', 'fort-william', 'stirling'],
   },
   wick: {
     name: 'Wick',

@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
-import { desc, sql } from 'drizzle-orm';
+import { and, desc, sql } from 'drizzle-orm';
 import { db, seoSnapshots, pageAnalysis } from '@/lib/db';
 import { getMobileAdminUser, unauthorizedResponse } from '@/app/api/mobile/admin/_lib';
+import { onCrawlList } from '@/lib/seo/crawl-pages';
 
 export async function GET(request: Request) {
   const user = await getMobileAdminUser(request);
@@ -9,11 +10,11 @@ export async function GET(request: Request) {
 
   const [snapshots, recentPages, issueRows] = await Promise.all([
     db.select().from(seoSnapshots).orderBy(desc(seoSnapshots.date)).limit(30),
-    db.select().from(pageAnalysis).orderBy(desc(pageAnalysis.lastCrawled)).limit(50),
+    db.select().from(pageAnalysis).where(onCrawlList()).orderBy(desc(pageAnalysis.lastCrawled)).limit(50),
     db
       .select({ count: sql<number>`count(*)::int` })
       .from(pageAnalysis)
-      .where(sql`${pageAnalysis.issues} IS NOT NULL`),
+      .where(and(sql`${pageAnalysis.issues} IS NOT NULL`, onCrawlList())),
   ]);
 
   const latest = snapshots[0] || null;

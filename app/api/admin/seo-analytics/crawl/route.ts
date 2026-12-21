@@ -3,14 +3,7 @@ import { requireAdmin } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { sql } from 'drizzle-orm';
 import * as cheerio from 'cheerio';
-
-const PAGES_TO_CRAWL = [
-  '/', '/emergency', '/book', '/tyres', '/tracking', '/contact',
-  '/blog', '/faq', '/privacy-policy', '/terms-of-service',
-  '/mobile-tyre-fitting/glasgow', '/mobile-tyre-fitting/edinburgh',
-  '/emergency-tyre-fitting/glasgow', '/puncture-repair/glasgow',
-  '/services/glasgow', '/services/edinburgh',
-];
+import { SEO_CRAWL_PATHS } from '@/lib/seo/crawl-pages';
 
 export async function POST() {
   try {
@@ -21,7 +14,7 @@ export async function POST() {
 
   const results: { path: string; status: number; issues: number; loadTimeMs: number; error?: string }[] = [];
 
-  for (const path of PAGES_TO_CRAWL) {
+  for (const path of SEO_CRAWL_PATHS) {
     try {
       const url = `https://www.tyrerescue.uk${path}`;
       const start = Date.now();

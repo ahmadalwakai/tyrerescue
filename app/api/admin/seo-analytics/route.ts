@@ -6,6 +6,7 @@ import { sql, desc } from 'drizzle-orm';
 import { services, serviceCities, getAreasForCity } from '@/lib/areas';
 import { articles } from '@/lib/blog/articles';
 import { cities } from '@/lib/cities';
+import { onCrawlList } from '@/lib/seo/crawl-pages';
 
 /* ── Types ── */
 interface CWVData {
@@ -162,6 +163,7 @@ export async function GET() {
 
     // D) Page crawl data
     const pages = await db.select().from(pageAnalysis)
+      .where(onCrawlList())
       .orderBy(desc(pageAnalysis.lastCrawled))
       .limit(50);
 
@@ -181,7 +183,7 @@ export async function GET() {
       withOg: sql<number>`count(*) FILTER (WHERE has_open_graph = true)::int`,
       withTwitter: sql<number>`count(*) FILTER (WHERE has_twitter_card = true)::int`,
       withCanonical: sql<number>`count(*) FILTER (WHERE has_canonical = true)::int`,
-    }).from(pageAnalysis);
+    }).from(pageAnalysis).where(onCrawlList());
 
     const schemaStats = schemaStatsQuery[0] ?? { total: 0, withJsonLd: 0, withOg: 0, withTwitter: 0, withCanonical: 0 };
 

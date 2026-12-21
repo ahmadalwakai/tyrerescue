@@ -302,8 +302,8 @@ export const EMERGENCY_LANDING_PAGES = [
     intent: 'Comparison content support',
   },
   {
-    path: '/services/glasgow',
-    title: 'Glasgow Services',
+    path: '/mobile-tyre-fitting/glasgow',
+    title: 'Mobile Tyre Fitting Glasgow',
     service: 'mobile-tyre-fitting',
     citySlug: 'glasgow',
     intent: 'Glasgow service coverage',
