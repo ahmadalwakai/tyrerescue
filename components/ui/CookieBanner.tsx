@@ -3,12 +3,21 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Box, Flex, Text, VStack } from '@chakra-ui/react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { colorTokens as c } from '@/lib/design-tokens';
 import {
   getStoredConsent,
   saveStoredConsent,
   type ConsentData,
 } from '@/lib/analytics/consent';
+
+/**
+ * Pages that do not ask about cookies. On a phone the bar covered a customer's
+ * location link: the puncture repair choice and the share button were under it.
+ * Until it is answered nothing optional is allowed, and the booking's success
+ * page asks.
+ */
+const HIDDEN_PREFIXES = ['/locate/'];
 
 export function getConsent(): ConsentData | null {
   return getStoredConsent();
@@ -50,6 +59,7 @@ function Toggle({ on, onToggle }: { on: boolean; onToggle: () => void }) {
 }
 
 export function CookieBanner() {
+  const pathname = usePathname();
   const [show, setShow] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [customerPromptOpen, setCustomerPromptOpen] = useState(false);
@@ -115,7 +125,7 @@ export function CookieBanner() {
     setExpanded(false);
   }, []);
 
-  if (!show || customerPromptOpen) return null;
+  if (!show || customerPromptOpen || HIDDEN_PREFIXES.some((p) => pathname.startsWith(p))) return null;
 
   const btnBase: React.CSSProperties = {
     fontFamily: 'var(--font-body)',

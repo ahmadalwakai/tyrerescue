@@ -251,6 +251,18 @@ describe('consent wiring', () => {
     expect(layoutSource).toContain('GOOGLE_CONSENT_DEFAULT');
   });
 
+  it('keeps the cookie bar off the location link, where it covered a choice and the share button', () => {
+    const bannerSource = readSource('components/ui/CookieBanner.tsx');
+
+    expect(bannerSource).toContain("const HIDDEN_PREFIXES = ['/locate/'];");
+    expect(bannerSource).toContain(
+      'if (!show || customerPromptOpen || HIDDEN_PREFIXES.some((p) => pathname.startsWith(p))) return null;',
+    );
+    // A customer who pays there is asked on the success page, which counts the booking once they agree.
+    expect(readSource('app/api/location-share/[token]/pay/route.ts')).toContain('/success/');
+    expect(readSource('app/(public)/success/[ref]/SuccessContent.tsx')).toContain('cookie-consent-updated');
+  });
+
   it('guards provider async completions and cleans website-call state on consent or route changes', () => {
     const providerSource = readSource('components/ui/AnalyticsProvider.tsx');
 
