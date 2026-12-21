@@ -268,7 +268,7 @@ describe('a reply that says it is an AI', () => {
   const chat = [{ type: 'text' as const, text: 'chat' }];
   /** Claude's answers in order, and what it was sent for each. */
   function brainSaying(...said: string[]) {
-    const bodies: Array<{ messages: Array<{ role: string; content: unknown }> }> = [];
+    const bodies: Array<{ tool_choice: { type: string }; messages: Array<{ role: string; content: unknown }> }> = [];
     const fetcher = (async (_url: string, init: RequestInit) => {
       bodies.push(JSON.parse(String(init.body)));
       return claudeMessage([{ type: 'text', text: said.shift()! }], 'end_turn');
@@ -286,6 +286,44 @@ describe('a reply that says it is an AI', () => {
       { role: 'assistant', content: [{ type: 'text', text: live }] },
       { role: 'user', content: WHATSAPP_AI_CHECK },
     ]);
+    // The second look only writes: nothing is looked up, sent or passed to the team a second time.
+    expect(bodies.map((body) => body.tool_choice.type)).toEqual(['auto', 'none']);
+    // The whole complaint is checked for, and a question still waiting for its answer is not dodged.
+    expect(WHATSAPP_AI_CHECK).toContain("that you have no name or aren't Paul, or that the team can see the chat");
+    expect(WHATSAPP_AI_CHECK).toContain('no message of yours in the chat since they asked has told them plainly');
+    expect(WHATSAPP_AI_CHECK).toContain("If it doesn't, write the same message again.");
+    vi.restoreAllMocks();
+  });
+
+  it('goes as first written when the second look fails, so no customer is left without it', async () => {
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const honest = "I'm Tyre Rescue's AI assistant. I can get one of the team to reply here if you'd rather.";
+    const failures: Array<() => Response> = [
+      () => new Response(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'no' } }), { status: 400, headers: { 'Content-Type': 'application/json' } }),
+      () => claudeMessage([{ type: 'text', text: 'No.' }], 'refusal'),
+      () => claudeMessage([{ type: 'thinking', thinking: '', signature: 's' }], 'end_turn'),
+      () => claudeMessage([{ type: 'text', text: "I'm Tyre Rescue's" }], 'max_tokens'),
+      () => claudeMessage([{ type: 'text', text: WHATSAPP_NO_REPLY }], 'end_turn'),
+    ];
+    for (const failure of failures) {
+      let calls = 0;
+      const fetcher = (async () => { calls += 1; return calls === 1 ? claudeMessage([{ type: 'text', text: honest }], 'end_turn') : failure(); }) as unknown as typeof fetch;
+      expect(await claudeWhatsAppBrain({ ANTHROPIC_API_KEY: 'k' }, { fetch: fetcher })!(chat, tools)).toBe(honest);
+      expect(calls).toBe(2);
+    }
+    // The whole answer's deadline passing while it is read again.
+    const deadline = new AbortController();
+    let calls = 0;
+    const late = (async () => {
+      calls += 1;
+      if (calls === 1) return claudeMessage([{ type: 'text', text: honest }], 'end_turn');
+      deadline.abort();
+      throw new DOMException('Aborted', 'AbortError');
+    }) as unknown as typeof fetch;
+    expect(await claudeWhatsAppBrain({ ANTHROPIC_API_KEY: 'k' }, { fetch: late })!(chat, tools, deadline.signal)).toBe(honest);
+    // A first answer that fails is still a failure: there is nothing to fall back on.
+    const never = (async () => claudeMessage([{ type: 'text', text: 'No.' }], 'refusal')) as unknown as typeof fetch;
+    await expect(claudeWhatsAppBrain({ ANTHROPIC_API_KEY: 'k' }, { fetch: never })!(chat, tools)).rejects.toThrow('declined');
     vi.restoreAllMocks();
   });
 
@@ -295,7 +333,7 @@ describe('a reply that says it is an AI', () => {
     const { brain, bodies } = brainSaying(honest, honest);
     expect(await brain(chat, tools)).toBe(honest);
     expect(bodies).toHaveLength(2);
-    expect(WHATSAPP_AI_CHECK).toContain("If they asked whether they're talking to a person or a bot, that was right: write the same message again.");
+    expect(WHATSAPP_AI_CHECK).toContain('that was right: write the same message again.');
     vi.restoreAllMocks();
   });
 
@@ -327,10 +365,18 @@ describe('a reply that says it is an AI', () => {
     for (const said of [
       "I'm Tyre Rescue's AI assistant", "I'm an A.I.", "I'm the assistant here", "I'm a bot", 'This is an automated reply', "I'm not a person", "I'm not a real person",
       'Soy un asistente virtual', 'Je suis un assistant IA', 'Ich bin ein KI-Assistent', 'Jestem asystentem AI', 'Sunt un asistent AI', 'أنا مساعد بالذكاء الاصطناعي',
+      // The rest of the owner's complaint: no name, not Paul, and who else reads the chat.
+      "I'm not actually Paul, I don't have a name", 'I do go by Paul here, and the team can see this chat too', "Paul isn't my real name", 'The team reads every message',
+      "I'm not actually a person", "I'm not really a person, I'm software", "I'm a virtual receptionist", "I'm a computer program", "I'm a language model",
+      "I'm Claude, made by Anthropic", 'This is an automatic reply', "I'll get a human to reply here", 'A real person will reply shortly',
+      'Я бот', 'yapay zeka asistanı', '人工智能助手', 'میں مصنوعی ذہانت کا اسسٹنٹ ہوں', 'أنا مساعد ذكي', 'مساعد آلي', 'الذكاء الإصطناعي',
     ]) expect(SAYS_AI.test(said), said).toBe(true);
     for (const said of [
       "Hi, I'm Paul from Tyre Rescue. What's happened?", 'Happy to assist with that', 'Roadside assistance', 'We cover Airdrie and AIRDRIE round the clock',
       'Someone from the team will reply here', 'The fitter checks it in person', 'Ai nevoie de o anvelopă nouă?', 'Chiamo ai numeri che hai', 'Robbie, both tyres?', WHATSAPP_NO_REPLY,
+      'Is your car an automatic?', 'Can I take your name for the booking?', "What's the name on the booking?", "I can't see the photo, can you send it again?",
+      "Don't worry, Paul here from Tyre Rescue", 'Paul here, what size are they?', 'asistență rutieră', 'بدك مساعدة بالدولاب؟', 'كيف فيني ساعدك؟',
+      WHATSAPP_NO_PRICE_OR_TIME, WHATSAPP_NO_PRICE_OR_TIME_NO_LINK,
     ]) expect(SAYS_AI.test(said), said).toBe(false);
   });
 });
