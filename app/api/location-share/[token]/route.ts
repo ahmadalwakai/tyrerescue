@@ -40,6 +40,7 @@ import {
   lateServiceChoicePush,
   recordCustomerServiceChoice,
   serviceKeptOverLateChoice,
+  withCustomerServiceChoice,
   type CustomerService,
 } from '@/lib/location-share/customer-service';
 import { expireSavedQuotesForNewJob } from '@/lib/location-share/expire-saved-quotes';
@@ -184,7 +185,12 @@ export async function GET(
     // applied (its share failed after another page's) says what it is booked for.
     const service = customerCanChooseService(booking.serviceType) ? { service: booking.serviceType ?? 'fit' } : {};
     const tyreStep = customerTyreStep(booking);
-    if (tyreStep.ask) return NextResponse.json({ status: 'already_shared', customerName, needsSize, tyreStep, ...service });
+    // A repair customer who could not find the size is past that step: the
+    // repair is priced without it, and the price staff confirm is texted with
+    // this link.
+    if (tyreStep.ask && !customerPriceStep(booking).offer) {
+      return NextResponse.json({ status: 'already_shared', customerName, needsSize, tyreStep, ...service });
+    }
     const priceStep = await customerPricePageState(booking);
     return NextResponse.json(priceStep
       ? { status: 'already_shared', customerName, needsSize, priceStep, ...service }
@@ -478,10 +484,12 @@ export async function POST(
         withQuickBookWorkspace(priceBreakdown ?? {}, readQuickBookWorkspace(booking.priceBreakdown)),
         booking.priceBreakdown,
       );
-      // The choice is kept on the quote, so a staff edit cannot undo it unnoticed.
-      const savedBreakdown = chosenService
+      // A choice that changes the job is kept on the quote, so a staff edit
+      // cannot undo it unnoticed. A customer who keeps the job staff quoted
+      // leaves nothing to undo: staff can change it as before.
+      const savedBreakdown = chosenService && serviceChanged
         ? recordCustomerServiceChoice(keptBreakdown, chosenService, new Date())
-        : keptBreakdown;
+        : withCustomerServiceChoice(keptBreakdown, booking.priceBreakdown);
       // A quote saved for the other job is not confirmed or texted as it is.
       // Before the change is saved: a failure here leaves the job unchanged.
       if (serviceChanged) await expireSavedQuotesForNewJob(booking.id, new Date());

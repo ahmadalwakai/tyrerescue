@@ -99,8 +99,10 @@ export async function POST(
 
       const now = new Date();
       // A second "I can't find it" changes nothing and must not ring the staff phones again.
+      // A repair, priced without the size, goes on to the price as after the first answer.
       if (parsed.data.answer === 'unknown' && readCustomerTyreReport(booking.priceBreakdown)?.answer === 'unknown') {
-        return NextResponse.json({ success: true, answer: 'unknown' });
+        const { offer } = customerPriceStep(booking, now);
+        return NextResponse.json({ success: true, answer: 'unknown', ...(offer ? { priceStep: { offer } } : {}) });
       }
       const step = customerTyreStep(booking, now);
       if (!step.ask) {

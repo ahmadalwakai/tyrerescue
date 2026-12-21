@@ -198,6 +198,17 @@ it('asks staff to call when the customer cannot find it, and still takes the siz
   expect(state.patches[1].priceBreakdown).toMatchObject({ customerTyreReport: { answer: 'size', sizes: ['205/55/R16'] } });
 });
 
+it('goes on to the price each time a repair customer cannot find it, as a repair is priced without the size', async () => {
+  Object.assign(state.booking!, { serviceType: 'repair', locationLat: '55.86', locationLng: '-4.25' });
+  const toPrice = { success: true, answer: 'unknown', priceStep: { offer: true } };
+  expect(await (await answer({ answer: 'unknown' })).json()).toEqual(toPrice);
+  state.booking!.priceBreakdown = state.patches[0].priceBreakdown;
+  // Again, from a page left open on the size: nothing is saved, no phone rings, and it still goes on.
+  expect(await (await answer({ answer: 'unknown' })).json()).toEqual(toPrice);
+  expect(state.patches).toHaveLength(1);
+  expect(state.opsPush).toHaveBeenCalledTimes(1);
+});
+
 it('takes one size per link', async () => {
   state.booking!.priceBreakdown = { customerTyreReport: { answer: 'size', sizes: ['205/55/R16'], at: '2026-12-14T15:00:00.000Z' } };
   const response = await answer({ answer: 'size', size: '225/45 R17' });

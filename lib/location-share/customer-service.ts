@@ -10,12 +10,13 @@
  * Only these two are offered, and only on a quote that is one of them: an
  * assessment or a locking wheel nut job was chosen by staff and is kept.
  *
- * The choice is also kept on the quote's price breakdown. Assisted Chat does
- * not know of it: its draft keeps the service it had when the link was sent
- * and sends that with every price, quote and dispatch, which would undo the
- * customer's choice without anyone noticing. Such an edit is refused, and
- * staff are told what the customer chose and what to do, unless it says staff
- * meant it (checkStaffServiceChange).
+ * A choice that changes the job is also kept on the quote's price breakdown.
+ * Assisted Chat does not know of it: its draft keeps the service it had when
+ * the link was sent and sends that with every price, quote and dispatch, which
+ * would undo the customer's choice without anyone noticing. Such an edit is
+ * refused, and staff are told what the customer chose and what to do, unless
+ * it says staff meant it (checkStaffServiceChange). A customer who keeps the
+ * job staff quoted leaves nothing to undo, so staff can still change it.
  */
 
 import { isPlaceholderCustomerName } from '@/lib/customer-greeting';

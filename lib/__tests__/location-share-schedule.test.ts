@@ -230,6 +230,27 @@ it('asks a returning customer for the tyre size until it has been given', async 
   expect(await (await read()).json()).toEqual({ status: 'already_shared' });
 });
 
+it('shows a repair customer who could not find the size their price, and does not ask again', async () => {
+  // A repair is priced without the size. Staff confirmed the price and texted this same link.
+  Object.assign(state.booking, {
+    customerName: 'Sam', locationLinkUsed: true, serviceType: 'repair', locationLat: '55.86', locationLng: '-4.25',
+    priceBreakdown: {
+      total: 94.8, subtotal: 79, vatAmount: 15.8,
+      customerTyreReport: { answer: 'unknown', sizes: [], at: '2026-07-21T08:40:00.000Z' },
+      customerQuote: { totalPence: 9480, quotedAt: '2026-07-21T08:50:00.000Z', expiresAt: '2026-07-21T09:50:00.000Z', etaMinutes: null },
+    },
+  });
+  const repair = await (await read()).json();
+  expect(repair).toMatchObject({ status: 'already_shared', service: 'repair', priceStep: { state: 'offer', price: { totalPence: 9480 } } });
+  expect(repair).not.toHaveProperty('tyreStep');
+  // A new tyre cannot be priced without the size, so it is still asked for.
+  state.booking.serviceType = 'fit';
+  expect(await (await read()).json()).toMatchObject({ tyreStep: { ask: true } });
+  // So is a repair customer who has not answered yet.
+  Object.assign(state.booking, { serviceType: 'repair', priceBreakdown: { total: 94.8 } });
+  expect(await (await read()).json()).toMatchObject({ tyreStep: { ask: true } });
+});
+
 it('greets by first name, never by a placeholder, and says whether the size step is drawn', async () => {
   state.booking.customerName = 'Sam Driver';
   expect(await (await read()).json()).toEqual({ status: 'pending', customerName: 'Sam', needsSize: true, chooseService: true });
@@ -432,15 +453,28 @@ describe('the customer chooses a new tyre or a puncture repair', () => {
     expect(state.patches[0].priceBreakdown).toMatchObject({ customerService: { service: 'repair', at: '2026-07-21T09:00:00.000Z' } });
   });
 
-  it("keeps the choice when it is the quote's own service, and none when nothing was chosen", async () => {
+  it('leaves staff free to change the job when the customer keeps the one they quoted, or chooses nothing', async () => {
+    // Nothing to undo: the app's draft is for the same job, so an edit that changes it is meant.
     expect((await share({ service: 'fit' })).status).toBe(200);
-    expect(state.patches[0].priceBreakdown).toMatchObject({ customerService: { service: 'fit', at: '2026-07-21T09:00:00.000Z' } });
+    expect(state.patches[0].priceBreakdown).not.toHaveProperty('customerService');
     state.booking.locationLinkUsed = false;
     expect((await submit()).status).toBe(200);
     expect(state.patches[1].priceBreakdown).not.toHaveProperty('customerService');
     state.booking.serviceType = 'locking_nut';
     expect((await share({ service: 'repair' })).status).toBe(200);
     expect(state.patches[2].priceBreakdown).not.toHaveProperty('customerService');
+  });
+
+  it('keeps an earlier change when the link is sent again and the customer stays with it, or chooses nothing', async () => {
+    const customerService = { service: 'repair', at: '2026-07-21T08:30:00.000Z' };
+    Object.assign(state.booking, { serviceType: 'repair', priceBreakdown: { ...timing, customerService } });
+    for (const body of [{ service: 'repair' }, {}]) {
+      expect((await share(body)).status).toBe(200);
+      expect(state.patches.at(-1)!.priceBreakdown).toMatchObject({ customerService });
+    }
+    // Changed again: the new choice stands.
+    expect((await share({ service: 'fit' })).status).toBe(200);
+    expect(state.patches.at(-1)!.priceBreakdown).toMatchObject({ customerService: { service: 'fit', at: '2026-07-21T09:00:00.000Z' } });
   });
 
   const twoTyres = [{ id: 'tyre-1', productId: 'tyre-product-1', quantity: 2, service: 'fit', normalizedSize: '205/55/R16' }];
