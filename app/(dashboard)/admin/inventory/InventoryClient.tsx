@@ -180,7 +180,7 @@ export function InventoryClient() {
           Importing stock
         </Text>
         <Text fontSize="12px" color={c.muted} mt={2} style={{ fontFamily: 'var(--font-body)' }}>
-          Import a stock file from the Stock screen in the Assisted Chat app. It matches each row by size, season and brand, and leaves tyres that are not in the file as they are.
+          Import stock from the Stock screen in the Assisted Chat app: press CSV and pick a CSV file, not Excel, with the columns size, brand, pattern, season, price and stock. Fill in the brand and the season on every row. It matches each row by size, season and brand, and leaves tyres that are not in the file as they are.
         </Text>
       </Box>
 

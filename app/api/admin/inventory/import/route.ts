@@ -17,7 +17,7 @@ export async function POST() {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
   return NextResponse.json(
-    { error: 'This import is switched off. Import stock files from the Stock screen in the Assisted Chat app.' },
+    { error: 'This import is switched off. Import a CSV file from the Stock screen in the Assisted Chat app.' },
     { status: 410 },
   );
 }

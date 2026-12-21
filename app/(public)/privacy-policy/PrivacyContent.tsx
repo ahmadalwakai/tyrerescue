@@ -19,7 +19,7 @@ const colors = {
 };
 
 /** Change whenever the policy text changes. */
-export const PRIVACY_POLICY_UPDATED = '20 December 2026';
+export const PRIVACY_POLICY_UPDATED = '21 December 2026';
 
 const SUPPORT_EMAIL = 'support@tyrerescue.uk';
 const PHONE_LINE_DISPLAY: string = BUSINESS_PHONE_DISPLAY;
@@ -197,8 +197,8 @@ export function PrivacyContent() {
             <P>
               When our team switches it on, our AI receptionist answers calls to {PHONE_LINE_DISPLAY} in place of a
               person. On WhatsApp it replies to your messages until someone from our team joins the chat. On a call it says straight away that it is the AI
-              receptionist, and on WhatsApp it tells you early in the chat that it is an AI assistant. You can ask for a
-              person at any time.
+              receptionist. On WhatsApp it uses the name Paul, and tells you it is an AI assistant if you ask. You can ask
+              for a person at any time.
             </P>
             <List
               items={[

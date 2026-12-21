@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 
 const db = vi.hoisted(() => ({ rows: [] as Array<Record<string, unknown>>, queue: [] as Array<Array<Record<string, unknown>>>, fail: false }));
@@ -154,6 +155,12 @@ describe('its instructions', () => {
     expect(WHATSAPP_SYSTEM_PROMPT).toContain("Don't add that you're an AI assistant");
     expect(WHATSAPP_SYSTEM_PROMPT).toContain("never write a link or web address yourself");
     expect(WHATSAPP_SYSTEM_PROMPT).toContain('If they write in another language, reply in theirs');
+  });
+
+  it('match what the privacy policy tells customers about its name', () => {
+    const policy = readFileSync('app/(public)/privacy-policy/PrivacyContent.tsx', 'utf8').replace(/\s+/g, ' ');
+    expect(policy).toContain('On WhatsApp it uses the name Paul, and tells you it is an AI assistant if you ask.');
+    expect(policy).not.toMatch(/tells you early/);
   });
 });
 
