@@ -316,10 +316,10 @@ const textOf = (blocks: ReadonlyArray<ReplyBlock>) => blocks.filter((block) => b
  * only costs that second look, and the check says to leave such a reply as it is.
  */
 export const SAYS_AI = new RegExp([
-  // Capitals only: "ai" is an everyday word in Romanian and Italian. "I'm an ai" is English either way.
-  String.raw`(?<![\p{L}\p{N}])(?:A\.?I\.?|KI|IA|LLM|GPT)(?![\p{L}\p{N}])|(?<!\p{L})[Aa]n [Aa][Ii](?![\p{L}\p{N}])`,
+  // Capitals only: "ai" is an everyday word in Romanian and Italian ("un an ai garanție"). "I'm an ai" is English.
+  String.raw`(?<![\p{L}\p{N}])(?:A\.?I\.?|KI|IA|LLM|GPT)(?![\p{L}\p{N}])|(?<!\p{L})(?:[Ii](?:['’]?m| am)|[Aa]s|[Bb]y|[Tt]o|[Ww]ith) an [Aa][Ii](?![\p{L}\p{N}])`,
   String.raw`(?<!\p{L})(?:[Cc]hat ?)?[Bb]ot(?:s|em|ul)?(?!\p{L})|[Rr]obot|Claude|Anthropic|ChatGPT|[Ll]anguage model|[Cc]omputer program|[Ss]oftware`,
-  String.raw`(?<!\p{L})I['’]?m (?:just |only )?a (?:machine|computer|program)(?!\p{L})|to a (?:machine|computer)(?!\p{L})|[Aa]uto[- ]?repl|[Dd]igital (?:helper|receptionist|agent)`,
+  String.raw`(?<!\p{L})I(?:['’]?m| am) (?:just |only )?a (?:machine|computer|program)(?!\p{L})|(?:talking|speaking|chatting) to a (?:machine|computer|program)(?!\p{L})|[Aa]uto[- ]?repl(?:y|ies|ied)|[Dd]igital (?:helper|receptionist|agent)`,
   String.raw`[Aa]rtificial|[Aa]rtificiel|[Aa]rtificiale|[Kk]ünstlich|[Ss]ztuczn|[Yy]apay|[Vv]irtual|[Vv]irtuel|[Ww]irtualn`,
   // Not a car that is "an automatic".
   String.raw`[Aa]utomated|[Aa]utomatic(?:ally)? (?:repl|respon|messag|answer|system)|[Aa]utomatisch|[Aa]utomatique|[Aa]utomatyczn|(?:[Rr]espuesta|[Rr]isposta|[Rr]esposta|[Rr]ăspuns|[Mm]ensaje|[Mm]esaj) autom[aá]t`,
@@ -328,15 +328,17 @@ export const SAYS_AI = new RegExp([
   String.raw`(?<!\p{L})[Hh]umans?(?!\p{L})|(?:[Nn]ot|n['’]t) (?:\p{L}+ ){0,3}(?:person|Paul)(?!\p{L})|[Rr]eal person`,
   // "I don't have a name", "Paul isn't my real name", "Paul is just a name I use", "there's no real Paul".
   String.raw`(?:[Rr]eal|[Aa]ctual) name|(?:n['’]t|[Nn]ot|[Nn]o) (?:\p{L}+ ){0,3}name(?!\p{L})`,
-  String.raw`(?:just|only) (?:a|the|my) name|(?:just|only) what I go by|goe?s? by Paul(?!\p{L})|[Nn]o (?:real |actual )?Paul(?!\p{L})`,
+  String.raw`(?:just|only) (?:a|the|my) name|(?:just|only) what I go by|goe?s? by Paul(?!\p{L})|made-up name|name I(?: was|['’]ve been| have been) given|[Nn]o (?:real |actual )?Paul(?!\p{L})`,
   // "The team can see this chat", "the team reads your messages", "the team has access to this chat".
   String.raw`(?:sees?|reads?|views?|monitors?|watch(?:es|ing)?) (?:this|the|our|your|these|every|all)(?: whole)? (?:chat|conversation|messages?)(?!\p{L})`,
   String.raw`(?:sees?|reads?) (?:everything (?:you|here)|what you (?:write|send|say|type))|access to (?:this|the|our|your|these) (?:chat|conversation|messages?)|visible to the team|reading along|step in at any time|keeps? an eye on (?:this|the|your) (?:chat|conversation)`,
+  String.raw`(?:team|staff|office) (?:can |also |is able to ){0,2}(?:see|read)s? (?:this|everything|it all)(?!\p{L})|(?:chat|conversation|messages?) (?:is|are|can be) (?:also )?(?:monitored|seen|read|visible)(?!\p{L})`,
   // "Not a person" where the words for it are not English.
   String.raw`(?<!\p{L})[Nn]o soy (?:\p{L}+ ){0,2}(?:persona|humano|humana)|[Nn]ie jestem (?:\p{L}+ ){0,2}(?:człowiekiem|osobą)|(?<!\p{L})[Kk]eine? (?:\p{L}+ )?(?:Mensch|Person)(?!\p{L})`,
   String.raw`(?<!\p{L})pas (?:\p{L}+ ){0,2}(?:personne|humaine?)(?!\p{L})|[Nn]u sunt (?:\p{L}+ ){0,2}(?:persoană|om|uman)(?!\p{L})|[Nn]on sono (?:\p{L}+ ){0,2}(?:persona|umano|umana)`,
   String.raw`[Nn]ão sou (?:\p{L}+ ){0,2}(?:pessoa|humano|humana)|не человек|insan değil|انسان نہیں|انسان نیستم|इंसान नहीं|不是(?:真人|人类|人(?!\p{L}))`,
-  String.raw`[اإ]صطناعي|روبوت|افتراضي|آلي|ذكاء|(?<!\p{L})(?:ال|بال|لل|وال)?(?:بوت|ذكي|مساعد)(?!\p{L})|مصنوعی|اسسٹنٹ|روبوٹ|(?<!\p{L})ربات(?!\p{L})|دستیار|أنا (?:مجرد )?برنامج`,
+  // With the article or a one-letter prefix, but not inside another word (a car's bonnet ends in the letters of "bot").
+  String.raw`[اإ]صطناعي|روبوت|افتراضي|آلي|ذكاء|(?<!\p{L})(?:[وفبكل]|ال|وال|بال|لل|هال)?مساعد(?:ك|كم)?(?!\p{L})|(?<!\p{L})(?:[وفبل]|ال|وال|بال|لل|هال)?بوت(?!\p{L})|(?<!\p{L})(?:ال|وال)?ذكي(?!\p{L})|مصنوعی|اسسٹنٹ|روبوٹ|(?<!\p{L})ربات|دستیار|أنا (?:مجرد )?برنامج`,
   String.raw`(?<!\p{L})(?:لست|مش|مو|ماني) (?:\p{L}+ ){0,2}(?:[إا]نسان|شخص|بشر)|(?:ليس لدي|ما عندي|ما [إا]لي|بلا) اسم(?!\p{L})|(?:ليس|مش|مو) بول(?!\p{L})`,
   String.raw`(?:يرى|يشوف|بيشوف|يقرأ|بيقرأ|بيقرا) (?:\p{L}+ ){0,2}(?:المحادثة|الرسائل|الشات)`,
   String.raw`एआई|कृत्रिम|रोबोट|बॉट|人工智能|机器人|智能|助手|ИИ|(?<!\p{L})бот(?!\p{L})|робот|ассистент|помощник|искусственн|виртуальн`,

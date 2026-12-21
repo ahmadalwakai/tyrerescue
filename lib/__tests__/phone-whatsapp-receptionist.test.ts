@@ -290,9 +290,11 @@ describe('a reply that says it is an AI', () => {
     expect(bodies.map((body) => body.tool_choice.type)).toEqual(['auto', 'none']);
     // The whole complaint is checked for, and a question still waiting for its answer is not dodged.
     expect(WHATSAPP_AI_CHECK).toContain("that you have no name or aren't Paul, or that the team can see the chat");
-    expect(WHATSAPP_AI_CHECK).toContain('no message of yours in the chat has told them plainly since they last asked');
-    // What the customer asked outright is answered, whichever of the two it was; the rest comes out.
-    expect(WHATSAPP_AI_CHECK).toContain("(whether they're talking to a person or a bot, say, or who can see this chat)");
+    expect(WHATSAPP_AI_CHECK).toContain('not answered plainly by a message of yours in the chat since they last asked it');
+    // Three questions keep their answers when the customer asks them outright, and no other question does.
+    expect(WHATSAPP_AI_CHECK).toContain("whether they're talking to a person or a bot, whether Paul is your real name, or who can see this chat. Each of the three keeps its own answer and nothing more.");
+    // Handing over to the team is never what comes out.
+    expect(WHATSAPP_AI_CHECK).toContain('If it tells them someone from the team will reply here, that stays.');
     expect(WHATSAPP_AI_CHECK).toContain('Otherwise write it again as Paul with the rest of it left out');
     expect(WHATSAPP_AI_CHECK).toContain("If it doesn't, write the same message again.");
     vi.restoreAllMocks();
@@ -359,6 +361,37 @@ describe('a reply that says it is an AI', () => {
     vi.restoreAllMocks();
   });
 
+  it('gives the second look twenty seconds, then sends the reply as first written', async () => {
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.useFakeTimers();
+    try {
+      const honest = "I'm Tyre Rescue's AI assistant. I can get one of the team to reply here if you'd rather.";
+      const limits: Array<string | null> = [];
+      const fetcher = ((_url: string, init: RequestInit) => {
+        limits.push(new Headers(init.headers).get('x-stainless-timeout'));
+        if (limits.length === 1) return Promise.resolve(claudeMessage([{ type: 'text', text: honest }], 'end_turn'));
+        // Never answers: only the limit ends it.
+        return new Promise<Response>((_resolve, reject) => {
+          init.signal!.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+        });
+      }) as unknown as typeof fetch;
+      let sent: string | null = null;
+      const answer = claudeWhatsAppBrain({ ANTHROPIC_API_KEY: 'k' }, { fetch: fetcher })!(chat, tools).then((said) => { sent = said; });
+      await vi.advanceTimersByTimeAsync(19_900);
+      expect(sent).toBeNull();
+      await vi.advanceTimersByTimeAsync(200);
+      await answer;
+      expect(sent).toBe(honest);
+      // The reply's own call may take 55 s; the second look gets 20 s and one try.
+      expect(limits).toEqual(['55', '20']);
+      expect(warned.mock.calls.map((call) => JSON.parse(String(call[1])))).toEqual([{ why: 'too slow' }]);
+    } finally {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
+  });
+
   it('still goes to a customer who asked: it is read again once, never cut or held back', async () => {
     vi.spyOn(console, 'info').mockImplementation(() => undefined);
     const honest = "I'm Tyre Rescue's AI assistant. I can get one of the team to reply here if you'd rather.";
@@ -408,6 +441,9 @@ describe('a reply that says it is an AI', () => {
       "I'm a machine", "You're talking to a machine", 'This is an auto-reply', "I'm an Ai", "i'm an ai", "I'm ChatGPT", "I'm the digital receptionist",
       'Jestem botem', 'Nie jestem człowiekiem', 'No soy una persona', 'Es una respuesta automática', 'Ich bin kein Mensch', 'Je ne suis pas une personne', 'Nu sunt o persoană', 'Răspuns automat',
       'أنا لست إنساناً', 'أنا مش إنسان', 'أنا المساعد', 'أنا برنامج', 'ليس لدي اسم', 'اسمي ليس بول', 'الفريق يرى هذه المحادثة', 'میں انسان نہیں ہوں', '我不是真人', 'Я не человек', 'Ben insan değilim',
+      'The team can see this too.', 'The team can see everything.', 'The team reads this too.', 'This chat is monitored by the team.', 'This chat can be seen by the team.',
+      'This chat is visible to our team.', 'Your messages are seen by the team.', 'I am a machine.', 'I am just a program.', 'Paul is a made-up name', 'Paul is the name I was given',
+      'أعمل كمساعد لدى Tyre Rescue', 'أنا مساعدك', 'أنا المساعد والبوت', 'هالبوت', 'من رباتم',
     ]) expect(SAYS_AI.test(said), said).toBe(true);
     for (const said of [
       "Hi, I'm Paul from Tyre Rescue. What's happened?", 'Happy to assist with that', 'Roadside assistance', 'We cover Airdrie and AIRDRIE round the clock',
@@ -418,6 +454,8 @@ describe('a reply that says it is an AI', () => {
       'I can see what you mean.', 'The fitter sees the damage when they get there.', 'No bother, Paul.', 'No problem, Paul.', 'The balancing machine is at the garage.',
       'I can see your location, thanks.', 'Can you see the size on the tyre?', 'The fitter reads the size off the sidewall.', 'I can see your booking.', 'Did you see the link?',
       'I only need the first half of the postcode.', 'Is it a manual or an automatic?', 'cambio automático', 'افتح كبوت السيارة', 'عربات النقل', 'ما عندي اسمك لسا', 'رح يرد عليك شخص من الفريق',
+      'Someone from the team will reply here as soon as they can.', "I'll ask the team to ring you.", 'The team will be in touch.', 'كبوت السيارة مفتوح', 'بدي مساعدة',
+      'Un an ai garanție la anvelope.', 'The wheel goes on to a machine to be balanced.', "auto replacement isn't something we do",
     ]) expect(SAYS_AI.test(said), said).toBe(false);
   });
 });
