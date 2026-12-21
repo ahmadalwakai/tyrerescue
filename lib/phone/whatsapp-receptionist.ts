@@ -300,6 +300,12 @@ function takesFallbacks(model: string): boolean {
 
 const ANSWER_NOW = 'Now write your message to the customer, using what you found. No more tools.';
 
+/** The second look is a short rewrite of a reply that is already finished: it is not kept waiting long for it. */
+const SECOND_LOOK_TIMEOUT_MS = 20_000;
+
+type ReplyBlock = { type: string; id?: string; name?: string; input?: unknown; text?: string };
+const textOf = (blocks: ReadonlyArray<ReplyBlock>) => blocks.filter((block) => block.type === 'text').map((block) => block.text ?? '').join('').trim();
+
 /**
  * A reply that says it comes from an AI, has no name or is not Paul, or that
  * the team reads the chat, in the languages customers write in most. The owner
@@ -310,19 +316,29 @@ const ANSWER_NOW = 'Now write your message to the customer, using what you found
  * only costs that second look, and the check says to leave such a reply as it is.
  */
 export const SAYS_AI = new RegExp([
-  // Capitals only: "ai" is an everyday word in Romanian and Italian.
-  String.raw`(?<![\p{L}\p{N}])(?:A\.?I\.?|KI|IA|LLM|GPT)(?![\p{L}\p{N}])`,
-  String.raw`(?<!\p{L})(?:[Cc]hat ?)?[Bb]ots?(?!\p{L})|[Rr]obot|Claude|Anthropic|[Ll]anguage model|[Cc]omputer program|[Ss]oftware`,
+  // Capitals only: "ai" is an everyday word in Romanian and Italian. "I'm an ai" is English either way.
+  String.raw`(?<![\p{L}\p{N}])(?:A\.?I\.?|KI|IA|LLM|GPT)(?![\p{L}\p{N}])|(?<!\p{L})[Aa]n [Aa][Ii](?![\p{L}\p{N}])`,
+  String.raw`(?<!\p{L})(?:[Cc]hat ?)?[Bb]ot(?:s|em|ul)?(?!\p{L})|[Rr]obot|Claude|Anthropic|ChatGPT|[Ll]anguage model|[Cc]omputer program|[Ss]oftware`,
+  String.raw`(?<!\p{L})I['’]?m (?:just |only )?a (?:machine|computer|program)(?!\p{L})|to a (?:machine|computer)(?!\p{L})|[Aa]uto[- ]?repl|[Dd]igital (?:helper|receptionist|agent)`,
   String.raw`[Aa]rtificial|[Aa]rtificiel|[Aa]rtificiale|[Kk]ünstlich|[Ss]ztuczn|[Yy]apay|[Vv]irtual|[Vv]irtuel|[Ww]irtualn`,
   // Not a car that is "an automatic".
-  String.raw`[Aa]utomated|[Aa]utomatic(?:ally)? (?:repl|respon|messag|answer|system)|[Aa]utomatisch|[Aa]utomatique|[Aa]utomatyczn`,
+  String.raw`[Aa]utomated|[Aa]utomatic(?:ally)? (?:repl|respon|messag|answer|system)|[Aa]utomatisch|[Aa]utomatique|[Aa]utomatyczn|(?:[Rr]espuesta|[Rr]isposta|[Rr]esposta|[Rr]ăspuns|[Mm]ensaje|[Mm]esaj) autom[aá]t`,
   // Not "assistance".
   String.raw`(?<!\p{L})[Aa](?:ssistant|ssistent|sistent|systent|sistan(?!ce|ță))`,
   String.raw`(?<!\p{L})[Hh]umans?(?!\p{L})|(?:[Nn]ot|n['’]t) (?:\p{L}+ ){0,3}(?:person|Paul)(?!\p{L})|[Rr]eal person`,
-  // "I don't have a name", "Paul isn't my real name", "the team can see this chat".
+  // "I don't have a name", "Paul isn't my real name", "Paul is just a name I use", "there's no real Paul".
   String.raw`(?:[Rr]eal|[Aa]ctual) name|(?:n['’]t|[Nn]ot|[Nn]o) (?:\p{L}+ ){0,3}name(?!\p{L})`,
-  String.raw`(?:sees?|reads?) (?:this|the|our|every|all) (?:chat|conversation|messages?)(?!\p{L})`,
-  String.raw`[اإ]صطناعي|روبوت|افتراضي|آلي|ذكاء|(?:بوت|ذكي|مساعد)(?!\p{L})|مصنوعی|اسسٹنٹ|روبوٹ|ربات|دستیار`,
+  String.raw`(?:just|only) (?:a|the|my) name|(?:just|only) what I go by|goe?s? by Paul(?!\p{L})|[Nn]o (?:real |actual )?Paul(?!\p{L})`,
+  // "The team can see this chat", "the team reads your messages", "the team has access to this chat".
+  String.raw`(?:sees?|reads?|views?|monitors?|watch(?:es|ing)?) (?:this|the|our|your|these|every|all)(?: whole)? (?:chat|conversation|messages?)(?!\p{L})`,
+  String.raw`(?:sees?|reads?) (?:everything (?:you|here)|what you (?:write|send|say|type))|access to (?:this|the|our|your|these) (?:chat|conversation|messages?)|visible to the team|reading along|step in at any time|keeps? an eye on (?:this|the|your) (?:chat|conversation)`,
+  // "Not a person" where the words for it are not English.
+  String.raw`(?<!\p{L})[Nn]o soy (?:\p{L}+ ){0,2}(?:persona|humano|humana)|[Nn]ie jestem (?:\p{L}+ ){0,2}(?:człowiekiem|osobą)|(?<!\p{L})[Kk]eine? (?:\p{L}+ )?(?:Mensch|Person)(?!\p{L})`,
+  String.raw`(?<!\p{L})pas (?:\p{L}+ ){0,2}(?:personne|humaine?)(?!\p{L})|[Nn]u sunt (?:\p{L}+ ){0,2}(?:persoană|om|uman)(?!\p{L})|[Nn]on sono (?:\p{L}+ ){0,2}(?:persona|umano|umana)`,
+  String.raw`[Nn]ão sou (?:\p{L}+ ){0,2}(?:pessoa|humano|humana)|не человек|insan değil|انسان نہیں|انسان نیستم|इंसान नहीं|不是(?:真人|人类|人(?!\p{L}))`,
+  String.raw`[اإ]صطناعي|روبوت|افتراضي|آلي|ذكاء|(?<!\p{L})(?:ال|بال|لل|وال)?(?:بوت|ذكي|مساعد)(?!\p{L})|مصنوعی|اسسٹنٹ|روبوٹ|(?<!\p{L})ربات(?!\p{L})|دستیار|أنا (?:مجرد )?برنامج`,
+  String.raw`(?<!\p{L})(?:لست|مش|مو|ماني) (?:\p{L}+ ){0,2}(?:[إا]نسان|شخص|بشر)|(?:ليس لدي|ما عندي|ما [إا]لي|بلا) اسم(?!\p{L})|(?:ليس|مش|مو) بول(?!\p{L})`,
+  String.raw`(?:يرى|يشوف|بيشوف|يقرأ|بيقرأ|بيقرا) (?:\p{L}+ ){0,2}(?:المحادثة|الرسائل|الشات)`,
   String.raw`एआई|कृत्रिम|रोबोट|बॉट|人工智能|机器人|智能|助手|ИИ|(?<!\p{L})бот(?!\p{L})|робот|ассистент|помощник|искусственн|виртуальн`,
 ].join('|'), 'u');
 
@@ -336,60 +352,72 @@ export function claudeWhatsAppBrain(
   return async (content, tools, signal) => {
     // One retry at most: the whole answer has a deadline (ANSWER_DEADLINE_MS).
     client ??= new Anthropic({ apiKey: env.ANTHROPIC_API_KEY!.trim(), maxRetries: 1, ...(options.fetch ? { fetch: options.fetch } : {}) });
+    const claude = client;
+    const request = {
+      model,
+      ...(takesFallbacks(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
+      system: [{ type: 'text' as const, text: WHATSAPP_SYSTEM_PROMPT, cache_control: { type: 'ephemeral' as const } }],
+      tools: TOOLS,
+      output_config: { effort: 'medium' as const },
+      // Room to think (it always does) and still write: a long chat with photos can use a lot.
+      max_tokens: 8_000,
+    };
     const messages: Anthropic.Beta.Messages.BetaMessageParam[] = [{ role: 'user', content }];
-    // A reply being read once more (SAYS_AI). It is a finished message: if the second look fails, it goes as it is.
-    let draft: string | null = null;
-    const keepDraft = (why: string) => {
-      console.info('[whatsapp] receptionist second look failed', JSON.stringify({ why }));
-      return draft!;
+    // Token counts only: what the customer wrote stays out of the logs.
+    const logReply = (round: number | 'again', message: Anthropic.Beta.Messages.BetaMessage) => console.info('[whatsapp] receptionist reply', JSON.stringify({
+      round, stop: message.stop_reason, model: message.model,
+      input: message.usage.input_tokens, cached: message.usage.cache_read_input_tokens ?? 0, output: message.usage.output_tokens,
+    }));
+    /**
+     * A finished reply read once more (SAYS_AI). It only writes: nothing is looked up, sent or
+     * passed on twice. The reply is a whole message already, so whatever goes wrong here it goes
+     * as it was first written, and it is not kept waiting long: one short try, no retry.
+     */
+    const readAgain = async (draft: string, written: Anthropic.Beta.Messages.BetaContentBlockParam[]): Promise<string> => {
+      console.info('[whatsapp] receptionist reply read again', JSON.stringify({ reason: 'says it is an AI' }));
+      const asFirstWritten = (why: string, status?: number) => {
+        console.warn('[whatsapp] receptionist second look failed', JSON.stringify({ why, ...(status ? { status } : {}) }));
+        return draft;
+      };
+      try {
+        const message = await claude.beta.messages.create({
+          ...request,
+          tool_choice: { type: 'none' },
+          messages: [...messages, { role: 'assistant', content: written }, { role: 'user', content: WHATSAPP_AI_CHECK }],
+        }, { timeout: SECOND_LOOK_TIMEOUT_MS, maxRetries: 0, ...(signal ? { signal } : {}) });
+        logReply('again', message);
+        if (message.stop_reason === 'refusal') return asFirstWritten('declined');
+        const said = textOf(message.content);
+        // Only a whole message replaces the reply: never half of one, never a tool call, and never silence.
+        if (!said) return asFirstWritten('no words');
+        if (message.stop_reason !== 'end_turn' || said.startsWith(WHATSAPP_NO_REPLY)) return asFirstWritten('not a whole message');
+        console.info('[whatsapp] receptionist second look', JSON.stringify({ changed: said !== draft }));
+        return said;
+      } catch (error) {
+        return asFirstWritten(
+          signal?.aborted ? 'deadline' : error instanceof Anthropic.APIConnectionTimeoutError ? 'too slow' : 'error',
+          error instanceof Anthropic.APIError && typeof error.status === 'number' ? error.status : undefined,
+        );
+      }
     };
     for (let round = 1; ; round += 1) {
       const last = round > MAX_TOOL_ROUNDS;
-      const message = await client.beta.messages.create({
-        model,
-        ...(takesFallbacks(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
-        system: [{ type: 'text' as const, text: WHATSAPP_SYSTEM_PROMPT, cache_control: { type: 'ephemeral' as const } }],
-        tools: TOOLS,
-        // The second look only writes: nothing is looked up, sent or passed on twice.
-        tool_choice: last || draft !== null ? { type: 'none' } : { type: 'auto' },
-        output_config: { effort: 'medium' as const },
-        // Room to think (it always does) and still write: a long chat with photos can use a lot.
-        max_tokens: 8_000,
+      const message = await claude.beta.messages.create({
+        ...request,
+        tool_choice: last ? { type: 'none' } : { type: 'auto' },
         messages,
       // Long enough to use that room; the whole answer's deadline (signal) still bounds it.
-      }, { timeout: 55_000, ...(signal ? { signal } : {}) }).catch((error: unknown) => {
-        if (draft === null) throw error;
-        return null;
-      });
-      if (!message) return keepDraft(signal?.aborted ? 'deadline' : 'error');
-      // Token counts only: what the customer wrote stays out of the logs.
-      console.info('[whatsapp] receptionist reply', JSON.stringify({
-        round, stop: message.stop_reason, model: message.model,
-        input: message.usage.input_tokens, cached: message.usage.cache_read_input_tokens ?? 0, output: message.usage.output_tokens,
-      }));
-      if (message.stop_reason === 'refusal') {
-        if (draft !== null) return keepDraft('declined');
-        throw new Error('declined');
-      }
-      const blocks = message.content as ReadonlyArray<{ type: string; id?: string; name?: string; input?: unknown; text?: string }>;
-      const asked = blocks.filter((block) => block.type === 'tool_use');
-      if (asked.length === 0 || message.stop_reason !== 'tool_use' || last || draft !== null) {
-        const said = blocks.filter((block) => block.type === 'text').map((block) => block.text ?? '').join('').trim();
-        if (draft !== null) {
-          // Only a whole message replaces the draft: never half of one, and never silence.
-          if (!said || message.stop_reason !== 'end_turn' || said.startsWith(WHATSAPP_NO_REPLY)) return keepDraft(said ? 'not a whole message' : 'no words');
-          return said;
-        }
+      }, { timeout: 55_000, ...(signal ? { signal } : {}) });
+      // An empty answer (a gateway's 204, say) is a failure like any other, so the team is told.
+      if (!message) throw new Error('no words');
+      logReply(round, message);
+      if (message.stop_reason === 'refusal') throw new Error('declined');
+      const asked = (message.content as ReadonlyArray<ReplyBlock>).filter((block) => block.type === 'tool_use');
+      if (asked.length === 0 || message.stop_reason !== 'tool_use' || last) {
+        const said = textOf(message.content);
         if (!said) throw new Error(message.stop_reason === 'max_tokens' ? 'cut off' : 'no words');
-        if (asked.length === 0 && SAYS_AI.test(said)) {
-          draft = said;
-          console.info('[whatsapp] receptionist reply read again', JSON.stringify({ reason: 'says it is an AI' }));
-          messages.push(
-            { role: 'assistant', content: message.content as Anthropic.Beta.Messages.BetaContentBlockParam[] },
-            { role: 'user', content: WHATSAPP_AI_CHECK },
-          );
-          continue;
-        }
+        // Not with a tool call left unanswered in it: the chat could not be sent on as it is.
+        if (asked.length === 0 && SAYS_AI.test(said)) return readAgain(said, message.content as Anthropic.Beta.Messages.BetaContentBlockParam[]);
         return said;
       }
       const results = await Promise.all(asked.map(async (block) => ({

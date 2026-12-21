@@ -290,13 +290,17 @@ describe('a reply that says it is an AI', () => {
     expect(bodies.map((body) => body.tool_choice.type)).toEqual(['auto', 'none']);
     // The whole complaint is checked for, and a question still waiting for its answer is not dodged.
     expect(WHATSAPP_AI_CHECK).toContain("that you have no name or aren't Paul, or that the team can see the chat");
-    expect(WHATSAPP_AI_CHECK).toContain('no message of yours in the chat since they asked has told them plainly');
+    expect(WHATSAPP_AI_CHECK).toContain('no message of yours in the chat has told them plainly since they last asked');
+    // What the customer asked outright is answered, whichever of the two it was; the rest comes out.
+    expect(WHATSAPP_AI_CHECK).toContain("(whether they're talking to a person or a bot, say, or who can see this chat)");
+    expect(WHATSAPP_AI_CHECK).toContain('Otherwise write it again as Paul with the rest of it left out');
     expect(WHATSAPP_AI_CHECK).toContain("If it doesn't, write the same message again.");
     vi.restoreAllMocks();
   });
 
   it('goes as first written when the second look fails, so no customer is left without it', async () => {
     vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const honest = "I'm Tyre Rescue's AI assistant. I can get one of the team to reply here if you'd rather.";
     const failures: Array<() => Response> = [
       () => new Response(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'no' } }), { status: 400, headers: { 'Content-Type': 'application/json' } }),
@@ -304,6 +308,9 @@ describe('a reply that says it is an AI', () => {
       () => claudeMessage([{ type: 'thinking', thinking: '', signature: 's' }], 'end_turn'),
       () => claudeMessage([{ type: 'text', text: "I'm Tyre Rescue's" }], 'max_tokens'),
       () => claudeMessage([{ type: 'text', text: WHATSAPP_NO_REPLY }], 'end_turn'),
+      // An answer with nothing in it, or with a body that is not a message at all.
+      () => new Response(null, { status: 204 }),
+      () => new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } }),
     ];
     for (const failure of failures) {
       let calls = 0;
@@ -324,6 +331,31 @@ describe('a reply that says it is an AI', () => {
     // A first answer that fails is still a failure: there is nothing to fall back on.
     const never = (async () => claudeMessage([{ type: 'text', text: 'No.' }], 'refusal')) as unknown as typeof fetch;
     await expect(claudeWhatsAppBrain({ ANTHROPIC_API_KEY: 'k' }, { fetch: never })!(chat, tools)).rejects.toThrow('declined');
+    // So is a first answer with nothing in it: it must not end as a quiet nothing that nobody hears of.
+    const empty = (async () => new Response(null, { status: 204 })) as unknown as typeof fetch;
+    await expect(claudeWhatsAppBrain({ ANTHROPIC_API_KEY: 'k' }, { fetch: empty })!(chat, tools)).rejects.toThrow('no words');
+    // Every failed second look is logged as a warning, with why and never with the message.
+    expect(warned.mock.calls.map((call) => JSON.parse(String(call[1])).why)).toEqual(['error', 'declined', 'no words', 'not a whole message', 'not a whole message', 'error', 'error', 'deadline']);
+    expect(JSON.parse(String(warned.mock.calls[0][1]))).toEqual({ why: 'error', status: 400 });
+    expect(JSON.stringify(warned.mock.calls)).not.toContain('Tyre Rescue');
+    vi.restoreAllMocks();
+  });
+
+  it('never runs a tool on the second look, and does not retry it while a finished reply waits', async () => {
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const honest = "I'm Tyre Rescue's AI assistant. I can get one of the team to reply here if you'd rather.";
+    const asks = () => claudeMessage([{ type: 'text', text: 'Let me check.' }, { type: 'tool_use', id: 't1', name: 'customer_bookings', input: {} }], 'tool_use');
+    const busy = () => new Response(JSON.stringify({ type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }), { status: 529, headers: { 'Content-Type': 'application/json' } });
+    for (const second of [asks, busy]) {
+      const bookings = vi.fn(async () => 'none');
+      let calls = 0;
+      const fetcher = (async () => { calls += 1; return calls === 1 ? claudeMessage([{ type: 'text', text: honest }], 'end_turn') : second(); }) as unknown as typeof fetch;
+      expect(await claudeWhatsAppBrain({ ANTHROPIC_API_KEY: 'k' }, { fetch: fetcher })!(chat, { ...tools, bookings })).toBe(honest);
+      // One request for it, whatever comes back: a busy server is retried on the way to a reply, not on this.
+      expect(calls).toBe(2);
+      expect(bookings).not.toHaveBeenCalled();
+    }
     vi.restoreAllMocks();
   });
 
@@ -333,7 +365,7 @@ describe('a reply that says it is an AI', () => {
     const { brain, bodies } = brainSaying(honest, honest);
     expect(await brain(chat, tools)).toBe(honest);
     expect(bodies).toHaveLength(2);
-    expect(WHATSAPP_AI_CHECK).toContain('that was right: write the same message again.');
+    expect(WHATSAPP_AI_CHECK).toContain('If that covers all of it, it was right: write the same message again.');
     vi.restoreAllMocks();
   });
 
@@ -370,6 +402,12 @@ describe('a reply that says it is an AI', () => {
       "I'm not actually a person", "I'm not really a person, I'm software", "I'm a virtual receptionist", "I'm a computer program", "I'm a language model",
       "I'm Claude, made by Anthropic", 'This is an automatic reply', "I'll get a human to reply here", 'A real person will reply shortly',
       'Я бот', 'yapay zeka asistanı', '人工智能助手', 'میں مصنوعی ذہانت کا اسسٹنٹ ہوں', 'أنا مساعد ذكي', 'مساعد آلي', 'الذكاء الإصطناعي',
+      // Said another way, and in the other languages customers write in.
+      'The team can see your messages too', 'The team can see these messages', 'The team has access to this chat', 'the team monitors this chat', 'everything here is visible to the team',
+      'The team sees every message in their app and can step in at any time', 'Paul is just a name I use', "Paul's only a name", "There's no real Paul", 'I do go by Paul here',
+      "I'm a machine", "You're talking to a machine", 'This is an auto-reply', "I'm an Ai", "i'm an ai", "I'm ChatGPT", "I'm the digital receptionist",
+      'Jestem botem', 'Nie jestem człowiekiem', 'No soy una persona', 'Es una respuesta automática', 'Ich bin kein Mensch', 'Je ne suis pas une personne', 'Nu sunt o persoană', 'Răspuns automat',
+      'أنا لست إنساناً', 'أنا مش إنسان', 'أنا المساعد', 'أنا برنامج', 'ليس لدي اسم', 'اسمي ليس بول', 'الفريق يرى هذه المحادثة', 'میں انسان نہیں ہوں', '我不是真人', 'Я не человек', 'Ben insan değilim',
     ]) expect(SAYS_AI.test(said), said).toBe(true);
     for (const said of [
       "Hi, I'm Paul from Tyre Rescue. What's happened?", 'Happy to assist with that', 'Roadside assistance', 'We cover Airdrie and AIRDRIE round the clock',
@@ -377,6 +415,9 @@ describe('a reply that says it is an AI', () => {
       'Is your car an automatic?', 'Can I take your name for the booking?', "What's the name on the booking?", "I can't see the photo, can you send it again?",
       "Don't worry, Paul here from Tyre Rescue", 'Paul here, what size are they?', 'asistență rutieră', 'بدك مساعدة بالدولاب؟', 'كيف فيني ساعدك؟',
       WHATSAPP_NO_PRICE_OR_TIME, WHATSAPP_NO_PRICE_OR_TIME_NO_LINK,
+      'I can see what you mean.', 'The fitter sees the damage when they get there.', 'No bother, Paul.', 'No problem, Paul.', 'The balancing machine is at the garage.',
+      'I can see your location, thanks.', 'Can you see the size on the tyre?', 'The fitter reads the size off the sidewall.', 'I can see your booking.', 'Did you see the link?',
+      'I only need the first half of the postcode.', 'Is it a manual or an automatic?', 'cambio automático', 'افتح كبوت السيارة', 'عربات النقل', 'ما عندي اسمك لسا', 'رح يرد عليك شخص من الفريق',
     ]) expect(SAYS_AI.test(said), said).toBe(false);
   });
 });
@@ -495,6 +536,28 @@ describe('answering a chat', () => {
     expect(box.sent).toEqual(['Right, I am sending you a link now, just tap it.', 'Hi Jane, Tyre Rescue here. Tap this link: https://x/locate/abc']);
     expect(box.links).toEqual([{ contact: CONTACT, name: 'Jane Smith', notes: 'AI receptionist: Flat, M8 Baillieston', tyreSize: '205/55 R16', tyreCount: 1 }]);
     expect(box.pushes).toEqual([expect.objectContaining({ title: 'WhatsApp: booking link sent to Jane Smith', data: { contact: CONTACT } })]);
+  });
+
+  it('reads a flagged reply again in the real Claude loop, and the booking link still goes once', async () => {
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const last = msg({ body: 'Flat on the M8 near Baillieston, 205/55 R16' });
+    const choices: string[] = [];
+    const fetcher = (async (_url: string, init: RequestInit) => {
+      choices.push((JSON.parse(String(init.body)).tool_choice as { type: string }).type);
+      if (choices.length === 1) {
+        return claudeMessage([{ type: 'tool_use', id: 't1', name: 'send_booking_link', input: { name: null, tyre_size: '205/55 R16', tyre_count: 1, problem: 'Flat, M8 Baillieston' } }], 'tool_use');
+      }
+      const said = choices.length === 2 ? "I'm Tyre Rescue's AI assistant. I am sending you a link now, just tap it." : 'Right, I am sending you a link now, just tap it.';
+      return claudeMessage([{ type: 'text', text: said }], 'end_turn');
+    }) as unknown as typeof fetch;
+    const box = setup([last], { brain: claudeWhatsAppBrain({ ANTHROPIC_API_KEY: 'k' }, { fetch: fetcher })! });
+    expect(await answerWhatsApp(box.deps, CONTACT, last.id)).toBe('replied');
+    // The link is made on the way to the reply; the second look only writes.
+    expect(choices).toEqual(['auto', 'auto', 'none']);
+    expect(box.sent).toEqual(['Right, I am sending you a link now, just tap it.', 'Hi Jane, Tyre Rescue here. Tap this link: https://x/locate/abc']);
+    expect(box.links).toHaveLength(1);
+    expect(box.pushes).toEqual([expect.objectContaining({ title: 'WhatsApp: booking link sent to Jane Smith' })]);
+    vi.restoreAllMocks();
   });
 
   it('tells the team when someone is needed, when Claude fails, and when its message does not go', async () => {
