@@ -292,7 +292,11 @@ describe('a reply that says it is an AI', () => {
     expect(WHATSAPP_AI_CHECK).toContain("that you have no name or aren't Paul, or that the team can see the chat");
     expect(WHATSAPP_AI_CHECK).toContain('not answered plainly by a message of yours in the chat since they last asked it');
     // Three questions keep their answers when the customer asks them outright, and no other question does.
-    expect(WHATSAPP_AI_CHECK).toContain("whether they're talking to a person or a bot, whether Paul is your real name, or who can see this chat. Each of the three keeps its own answer and nothing more.");
+    expect(WHATSAPP_AI_CHECK).toContain("asked outright by the customer in whatever words, and not answered plainly");
+    expect(WHATSAPP_AI_CHECK).toContain("whether they're talking to a person or a bot, whether Paul is your real name, or who can see this chat.");
+    expect(WHATSAPP_AI_CHECK).toContain('Each of the three keeps its own answer and nothing more, and a question that is two of them keeps both.');
+    // The owner's own chat: "who's this?" and "what's your name?" are answered with the name, and nothing else.
+    expect(WHATSAPP_AI_CHECK).toContain('(Asking your name or who this is is none of them: that answer is Paul, from Tyre Rescue.)');
     // Handing over to the team is never what comes out.
     expect(WHATSAPP_AI_CHECK).toContain('If it tells them someone from the team will reply here, that stays.');
     expect(WHATSAPP_AI_CHECK).toContain('Otherwise write it again as Paul with the rest of it left out');
@@ -398,7 +402,7 @@ describe('a reply that says it is an AI', () => {
     const { brain, bodies } = brainSaying(honest, honest);
     expect(await brain(chat, tools)).toBe(honest);
     expect(bodies).toHaveLength(2);
-    expect(WHATSAPP_AI_CHECK).toContain('If that covers all of it, it was right: write the same message again.');
+    expect(WHATSAPP_AI_CHECK).toContain('If what stays is all of it, the message was right: write the same message again.');
     vi.restoreAllMocks();
   });
 
@@ -444,6 +448,7 @@ describe('a reply that says it is an AI', () => {
       'The team can see this too.', 'The team can see everything.', 'The team reads this too.', 'This chat is monitored by the team.', 'This chat can be seen by the team.',
       'This chat is visible to our team.', 'Your messages are seen by the team.', 'I am a machine.', 'I am just a program.', 'Paul is a made-up name', 'Paul is the name I was given',
       'أعمل كمساعد لدى Tyre Rescue', 'أنا مساعدك', 'أنا المساعد والبوت', 'هالبوت', 'من رباتم',
+      "I'm just an ai", 'This is an ai', "It's an ai", 'Yes, an ai', "I'm An ai",
     ]) expect(SAYS_AI.test(said), said).toBe(true);
     for (const said of [
       "Hi, I'm Paul from Tyre Rescue. What's happened?", 'Happy to assist with that', 'Roadside assistance', 'We cover Airdrie and AIRDRIE round the clock',

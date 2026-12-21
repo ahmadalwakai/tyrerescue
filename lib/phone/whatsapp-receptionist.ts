@@ -317,7 +317,7 @@ const textOf = (blocks: ReadonlyArray<ReplyBlock>) => blocks.filter((block) => b
  */
 export const SAYS_AI = new RegExp([
   // Capitals only: "ai" is an everyday word in Romanian and Italian ("un an ai garanție"). "I'm an ai" is English.
-  String.raw`(?<![\p{L}\p{N}])(?:A\.?I\.?|KI|IA|LLM|GPT)(?![\p{L}\p{N}])|(?<!\p{L})(?:[Ii](?:['’]?m| am)|[Aa]s|[Bb]y|[Tt]o|[Ww]ith) an [Aa][Ii](?![\p{L}\p{N}])`,
+  String.raw`(?<![\p{L}\p{N}])(?:A\.?I\.?|KI|IA|LLM|GPT)(?![\p{L}\p{N}])|(?:(?<!\p{L})(?:[Ii](?:['’]?m| am)(?: just| only| actually| really)?|[Ii]s|[Aa]s|[Bb]y|[Tt]o|[Ww]ith|[Ff]rom|[Rr]eached|[Yy]es,?)|['’]s) [Aa]n [Aa][Ii](?![\p{L}\p{N}])`,
   String.raw`(?<!\p{L})(?:[Cc]hat ?)?[Bb]ot(?:s|em|ul)?(?!\p{L})|[Rr]obot|Claude|Anthropic|ChatGPT|[Ll]anguage model|[Cc]omputer program|[Ss]oftware`,
   String.raw`(?<!\p{L})I(?:['’]?m| am) (?:just |only )?a (?:machine|computer|program)(?!\p{L})|(?:talking|speaking|chatting) to a (?:machine|computer|program)(?!\p{L})|[Aa]uto[- ]?repl(?:y|ies|ied)|[Dd]igital (?:helper|receptionist|agent)`,
   String.raw`[Aa]rtificial|[Aa]rtificiel|[Aa]rtificiale|[Kk]ünstlich|[Ss]ztuczn|[Yy]apay|[Vv]irtual|[Vv]irtuel|[Ww]irtualn`,
