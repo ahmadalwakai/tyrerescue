@@ -9,7 +9,8 @@ import { prepareWhatsAppLink } from './assistant-link';
 import type { PhoneConfig } from './config';
 import { areaAnswer, bookingsLookup, stockLookup } from './live/lookups';
 import {
-  cleanName, soundsLikePriceOrTime, WHATSAPP_NO_PRICE_OR_TIME, WHATSAPP_NO_PRICE_OR_TIME_NO_LINK, WHATSAPP_NO_REPLY, WHATSAPP_SYSTEM_PROMPT,
+  cleanName, soundsLikePriceOrTime, WHATSAPP_AI_CHECK, WHATSAPP_NO_PRICE_OR_TIME, WHATSAPP_NO_PRICE_OR_TIME_NO_LINK, WHATSAPP_NO_REPLY,
+  WHATSAPP_SYSTEM_PROMPT,
 } from './receptionist';
 import {
   copyMedia, RECEPTIONIST_SENDER, savedMedia, sendReply, vonageMessagesApi, type MessagesApi, type WhatsAppKind,
@@ -299,6 +300,24 @@ function takesFallbacks(model: string): boolean {
 
 const ANSWER_NOW = 'Now write your message to the customer, using what you found. No more tools.';
 
+/**
+ * A reply that says it comes from an AI, in the languages customers write in
+ * most. The owner (21 Dec 2026): Paul must not bring it up. The instructions
+ * say so, but a chat with older messages that said it can still set it off, so
+ * such a reply is read once more before it goes (WHATSAPP_AI_CHECK) rather than
+ * cut here: a customer who asked must get a straight answer. Matching too much
+ * only costs that second look.
+ */
+export const SAYS_AI = new RegExp([
+  // Capitals only: "ai" is an everyday word in Romanian and Italian.
+  String.raw`(?<![\p{L}\p{N}])(?:A\.?I\.?|KI|IA)(?![\p{L}\p{N}])`,
+  String.raw`(?<!\p{L})(?:[Cc]hat ?)?[Bb]ots?(?!\p{L})|[Rr]obot`,
+  String.raw`[Aa]rtificial|[Aa]rtificiel|[Aa]rtificiale|[Kk]ünstlich|[Ss]ztuczn|[Aa]utomated`,
+  String.raw`(?<!\p{L})[Aa](?:ssistant|ssistent|sistent|systent)`,
+  String.raw`[Nn]ot (?:a |an )?(?:real |actual |human )?(?:person|human)(?!\p{L})`,
+  String.raw`اصطناعي|روبوت|افتراضي`,
+].join('|'), 'u');
+
 export function claudeWhatsAppBrain(
   env: Record<string, string | undefined> = process.env,
   options: { fetch?: typeof fetch } = {},
@@ -310,6 +329,7 @@ export function claudeWhatsAppBrain(
     // One retry at most: the whole answer has a deadline (ANSWER_DEADLINE_MS).
     client ??= new Anthropic({ apiKey: env.ANTHROPIC_API_KEY!.trim(), maxRetries: 1, ...(options.fetch ? { fetch: options.fetch } : {}) });
     const messages: Anthropic.Beta.Messages.BetaMessageParam[] = [{ role: 'user', content }];
+    let readAgain = false;
     for (let round = 1; ; round += 1) {
       const last = round > MAX_TOOL_ROUNDS;
       const message = await client.beta.messages.create({
@@ -335,6 +355,15 @@ export function claudeWhatsAppBrain(
       if (asked.length === 0 || message.stop_reason !== 'tool_use' || last) {
         const said = blocks.filter((block) => block.type === 'text').map((block) => block.text ?? '').join('').trim();
         if (!said) throw new Error(message.stop_reason === 'max_tokens' ? 'cut off' : 'no words');
+        if (!readAgain && asked.length === 0 && SAYS_AI.test(said)) {
+          readAgain = true;
+          console.info('[whatsapp] receptionist reply read again', JSON.stringify({ reason: 'says it is an AI' }));
+          messages.push(
+            { role: 'assistant', content: message.content as Anthropic.Beta.Messages.BetaContentBlockParam[] },
+            { role: 'user', content: WHATSAPP_AI_CHECK },
+          );
+          continue;
+        }
         return said;
       }
       const results = await Promise.all(asked.map(async (block) => ({

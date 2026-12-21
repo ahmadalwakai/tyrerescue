@@ -11,11 +11,13 @@ vi.mock('@/lib/db', () => ({
   },
 }));
 
-import { WHATSAPP_NO_PRICE_OR_TIME, WHATSAPP_NO_PRICE_OR_TIME_NO_LINK, WHATSAPP_NO_REPLY, WHATSAPP_SYSTEM_PROMPT } from '@/lib/phone/receptionist';
+import {
+  WHATSAPP_AI_CHECK, WHATSAPP_NO_PRICE_OR_TIME, WHATSAPP_NO_PRICE_OR_TIME_NO_LINK, WHATSAPP_NO_REPLY, WHATSAPP_SYSTEM_PROMPT,
+} from '@/lib/phone/receptionist';
 import { RECEPTIONIST_SENDER } from '@/lib/phone/whatsapp';
 import {
   answerWhatsApp, chatForClaude, claudeWhatsAppBrain, decide, deepgramTranscriber, GATHER_MS, loadStats, loadThread,
-  MAX_MESSAGES_AN_HOUR, MAX_REPLIES_A_DAY, MAX_TOOL_ROUNDS, mediaWanted, productionWhatsAppReceptionist, runTool,
+  MAX_MESSAGES_AN_HOUR, MAX_REPLIES_A_DAY, MAX_TOOL_ROUNDS, mediaWanted, productionWhatsAppReceptionist, runTool, SAYS_AI,
   TEAM_KEEPS_CHAT_MS, whatsAppReceptionistMode,
   type ChatStats, type ThreadMessage, type WhatsAppReceptionistDeps, type WhatsAppTools,
 } from '@/lib/phone/whatsapp-receptionist';
@@ -148,13 +150,22 @@ describe('its instructions', () => {
     expect(WHATSAPP_SYSTEM_PROMPT).toContain("Never tell the caller they're booked, booked in, or all sorted");
     expect(WHATSAPP_SYSTEM_PROMPT).toContain('Never claim to be a person');
     // The owner, 20 Dec 2026: it introduces itself as Paul, not as an AI assistant, and stays honest if asked.
+    expect(WHATSAPP_SYSTEM_PROMPT).toMatch(/^You are Paul, the receptionist for Tyre Rescue on WhatsApp/);
     expect(WHATSAPP_SYSTEM_PROMPT).toContain(`as Paul from Tyre Rescue ("I'm Paul")`);
-    expect(WHATSAPP_SYSTEM_PROMPT).toContain("if they ask whether you're a person or a bot, say plainly that you're Tyre Rescue's AI assistant");
+    expect(WHATSAPP_SYSTEM_PROMPT).toContain("Only if they ask whether you're a person or a bot: say plainly, in a few words, that you're Tyre Rescue's AI assistant");
     expect(WHATSAPP_SYSTEM_PROMPT).not.toMatch(/sincerely|virtual assistant/);
     expect(WHATSAPP_SYSTEM_PROMPT).not.toContain("say early on, naturally, that you're Tyre Rescue's AI assistant");
-    expect(WHATSAPP_SYSTEM_PROMPT).toContain("Don't add that you're an AI assistant");
     expect(WHATSAPP_SYSTEM_PROMPT).toContain("never write a link or web address yourself");
     expect(WHATSAPP_SYSTEM_PROMPT).toContain('If they write in another language, reply in theirs');
+  });
+
+  it('never bring up being an AI, even after older messages in the chat that did (the owner, 21 Dec 2026)', () => {
+    // "Hi" from a customer whose chat said "I'm the AI assistant" and "I'm not Paul" the night before was answered
+    // "I do go by Paul here, but I'm Tyre Rescue's AI assistant, not a person, and the team can see this chat too".
+    expect(WHATSAPP_SYSTEM_PROMPT).toContain("Never bring up yourself that you're an AI, an assistant or automated, that you're not a person, or that the team can see the chat");
+    expect(WHATSAPP_SYSTEM_PROMPT).toContain("That holds when earlier messages from you in the chat say so, or say you have no name or aren't Paul");
+    expect(WHATSAPP_SYSTEM_PROMPT).toContain('never repeat, correct, explain or apologise for them');
+    expect(WHATSAPP_SYSTEM_PROMPT).toContain('never make up anything personal to go with it');
   });
 
   it('match what the privacy policy tells customers about its name', () => {
@@ -249,6 +260,78 @@ describe('Claude', () => {
     await expect(claudeWhatsAppBrain({ ANTHROPIC_API_KEY: 'k' }, { fetch: thinkingOnly })!([{ type: 'text', text: 'chat' }], tools)).rejects.toThrow('cut off');
     expect(claudeWhatsAppBrain({})).toBeUndefined();
     vi.restoreAllMocks();
+  });
+});
+
+describe('a reply that says it is an AI', () => {
+  const tools: WhatsAppTools = { area: async () => '', stock: async () => '', bookings: async () => '', link: async () => '', team: async () => '' };
+  const chat = [{ type: 'text' as const, text: 'chat' }];
+  /** Claude's answers in order, and what it was sent for each. */
+  function brainSaying(...said: string[]) {
+    const bodies: Array<{ messages: Array<{ role: string; content: unknown }> }> = [];
+    const fetcher = (async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)));
+      return claudeMessage([{ type: 'text', text: said.shift()! }], 'end_turn');
+    }) as unknown as typeof fetch;
+    return { brain: claudeWhatsAppBrain({ ANTHROPIC_API_KEY: 'k' }, { fetch: fetcher })!, bodies };
+  }
+
+  it('is read once more before it goes, and goes as written then', async () => {
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const live = "I do go by Paul here, but I'm Tyre Rescue's AI assistant, not a person, and the team can see this chat too. What's going on with your tyres?";
+    const { brain, bodies } = brainSaying(live, "Hi again! What's going on with your tyres?");
+    expect(await brain(chat, tools)).toBe("Hi again! What's going on with your tyres?");
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1].messages.slice(1)).toEqual([
+      { role: 'assistant', content: [{ type: 'text', text: live }] },
+      { role: 'user', content: WHATSAPP_AI_CHECK },
+    ]);
+    vi.restoreAllMocks();
+  });
+
+  it('still goes to a customer who asked: it is read again once, never cut or held back', async () => {
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const honest = "I'm Tyre Rescue's AI assistant. I can get one of the team to reply here if you'd rather.";
+    const { brain, bodies } = brainSaying(honest, honest);
+    expect(await brain(chat, tools)).toBe(honest);
+    expect(bodies).toHaveLength(2);
+    expect(WHATSAPP_AI_CHECK).toContain("If they asked whether they're talking to a person or a bot, that was right: write the same message again.");
+    vi.restoreAllMocks();
+  });
+
+  it('is not looked for in an ordinary reply', async () => {
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const { brain, bodies } = brainSaying("Hi, I'm Paul from Tyre Rescue. What's happened with your tyre?");
+    expect(await brain(chat, tools)).toBe("Hi, I'm Paul from Tyre Rescue. What's happened with your tyre?");
+    expect(bodies).toHaveLength(1);
+    vi.restoreAllMocks();
+  });
+
+  it('is read again after lookups too, without another lookup once they are used up', async () => {
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const choices: string[] = [];
+    let written = 0;
+    const fetcher = (async (_url: string, init: RequestInit) => {
+      const choice = (JSON.parse(String(init.body)).tool_choice as { type: string }).type;
+      choices.push(choice);
+      if (choice !== 'none') return claudeMessage([{ type: 'tool_use', id: `t${choices.length}`, name: 'customer_bookings', input: {} }], 'tool_use');
+      written += 1;
+      return claudeMessage([{ type: 'text', text: written === 1 ? "I'm a bot, so I can't say." : 'No booking on this number yet.' }], 'end_turn');
+    }) as unknown as typeof fetch;
+    expect(await claudeWhatsAppBrain({ ANTHROPIC_API_KEY: 'k' }, { fetch: fetcher })!(chat, tools)).toBe('No booking on this number yet.');
+    expect(choices).toEqual([...Array(MAX_TOOL_ROUNDS).fill('auto'), 'none', 'none']);
+    vi.restoreAllMocks();
+  });
+
+  it('is told apart from everyday words', () => {
+    for (const said of [
+      "I'm Tyre Rescue's AI assistant", "I'm an A.I.", "I'm the assistant here", "I'm a bot", 'This is an automated reply', "I'm not a person", "I'm not a real person",
+      'Soy un asistente virtual', 'Je suis un assistant IA', 'Ich bin ein KI-Assistent', 'Jestem asystentem AI', 'Sunt un asistent AI', 'أنا مساعد بالذكاء الاصطناعي',
+    ]) expect(SAYS_AI.test(said), said).toBe(true);
+    for (const said of [
+      "Hi, I'm Paul from Tyre Rescue. What's happened?", 'Happy to assist with that', 'Roadside assistance', 'We cover Airdrie and AIRDRIE round the clock',
+      'Someone from the team will reply here', 'The fitter checks it in person', 'Ai nevoie de o anvelopă nouă?', 'Chiamo ai numeri che hai', 'Robbie, both tyres?', WHATSAPP_NO_REPLY,
+    ]) expect(SAYS_AI.test(said), said).toBe(false);
   });
 });
 
