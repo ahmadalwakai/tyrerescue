@@ -214,17 +214,13 @@ describe('the sizes on the stock sheet', () => {
 // ── A box edited by hand ──
 
 describe('a size box edited by hand', () => {
-  it('clears the flag a C chip set, whichever number is retyped', () => {
+  it('keeps the C through width and profile fixes, and drops it when the rim is retyped', () => {
     const picked = tyreSizeFromLabel('195/75/R16C')!;
     expect(picked.commercial).toBe(true);
 
-    expect(editTyreSizeBox(picked, 'width', '205')).toStrictEqual({ width: '205', aspect: '75', rim: '16' });
-    expect(editTyreSizeBox(picked, 'aspect', '65')).toStrictEqual({ width: '195', aspect: '65', rim: '16' });
+    expect(editTyreSizeBox(picked, 'width', '205')).toStrictEqual({ width: '205', aspect: '75', rim: '16', commercial: true });
+    expect(editTyreSizeBox(picked, 'aspect', '65')).toStrictEqual({ width: '195', aspect: '65', rim: '16', commercial: true });
     expect(editTyreSizeBox(picked, 'rim', '15')).toStrictEqual({ width: '195', aspect: '75', rim: '15' });
-  });
-
-  it('clears the flag even when the number typed is the one already there', () => {
-    expect(editTyreSizeBox(VAN, 'width', '195')).toStrictEqual({ width: '195', aspect: '75', rim: '16' });
   });
 
   it('clears the flag when the C is deleted from the rim box', () => {
@@ -266,7 +262,7 @@ describe('a size box edited by hand', () => {
     const after = editTyreSizeBox(before, 'aspect', '70');
     expect(before).toStrictEqual(VAN);
     expect(after).not.toBe(before);
-    expect(after).toStrictEqual({ width: '195', aspect: '70', rim: '16' });
+    expect(after).toStrictEqual({ width: '195', aspect: '70', rim: '16', commercial: true });
   });
 
   it('a car size picked after a van size carries no flag', () => {

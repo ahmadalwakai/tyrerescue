@@ -858,11 +858,13 @@ export function StepPricing({
       breakdown: null,
       quoteExpiresAt: null,
       ...(isRepairIntent ? { selectedTyres: [], fulfillmentOption: null } : {}),
+      // An emergency tyre was picked for the customer and may have sold since: pick again.
+      ...(state.bookingType === 'emergency' ? { selectedTyres: [] } : {}),
     });
     // A second request beside one still running would leave a second stock hold.
     // When that one ends it shows its quote, or its error with Retry again.
     if (!requestRunningRef.current) setRetryCount((count) => count + 1);
-  }, [isRepairIntent, updateState]);
+  }, [isRepairIntent, state.bookingType, updateState]);
 
   // A scheduled job can be fitted at the shop, which has no travel fee. The
   // customer changes the fitting place here and the recovery effect prices it

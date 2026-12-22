@@ -278,15 +278,16 @@ export function tyreSizeFromLabel(label: string): TyreSize | null {
 /**
  * A size box edited by hand: digits only, as many as the box holds.
  *
- * A hand edit drops the van flag, so a C picked with one size is never carried
- * over to numbers the customer then types. The rim box is the exception while
- * a C still follows its number, which is how a van tyre is marked and how the
- * box shows one (see tyreSizeBoxText).
+ * The van flag belongs to the rim box, which shows it as the C after its number
+ * (see tyreSizeBoxText). Correcting the width or the profile keeps it, so a van
+ * is never quoted a car tyre because of a fixed typo. Editing the rim keeps it
+ * only while a C still follows the number.
  */
 export function editTyreSizeBox(size: TyreSize, box: TyreSizeBox, typed: string): TyreSize {
   const next: TyreSize = { width: size.width, aspect: size.aspect, rim: size.rim };
   next[box] = typed.replace(/\D/g, '').slice(0, TYRE_SIZE_BOX_DIGITS[box]);
-  return box === 'rim' && /\d\s*C/i.test(typed) ? { ...next, commercial: true } : next;
+  const isVan = box === 'rim' ? /\d\s*C/i.test(typed) : size.commercial === true;
+  return isVan ? { ...next, commercial: true } : next;
 }
 
 /** What a size box shows. The rim box carries the C of a van size. */

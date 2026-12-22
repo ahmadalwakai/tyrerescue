@@ -89,7 +89,7 @@ export function StepTyreSelection({
       try {
         const { width, aspect, rim } = state.tyreSize;
         const res = await fetch(
-          `${API.TYRES}?width=${width}&aspect=${aspect}&rim=${rim}`
+          `${API.TYRES}?width=${width}&aspect=${aspect}&rim=${rim}${state.tyreSize.commercial === true ? '&limit=100' : ''}`
         );
         const data = await res.json();
 

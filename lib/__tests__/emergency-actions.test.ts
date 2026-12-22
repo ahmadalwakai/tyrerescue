@@ -202,7 +202,7 @@ describe('EmergencyActions', () => {
 
   it('names both links for a screen reader and hides the icons from it', () => {
     const $ = renderActions({ source: 'emergency_hero' });
-    expect($(`a[href="${EMERGENCY_BOOKING_HREF}"]`).attr('aria-label')).toBe('Book emergency tyre help online');
+    expect($(`a[href="${EMERGENCY_BOOKING_HREF}"]`).attr('aria-label')).toBeUndefined();
     // The call link is named by its text, which call tracking can swap. A label would keep the old number.
     expect($(`a[href="${EMERGENCY_PHONE_HREF}"]`).attr('aria-label')).toBeUndefined();
     expect($(`a[href="${EMERGENCY_PHONE_HREF}"]`).text()).toContain(EMERGENCY_PHONE_DISPLAY);
@@ -336,7 +336,7 @@ describe('StickyMobileEmergencyBar', () => {
     expect(hrefs($)).toEqual([EMERGENCY_BOOKING_HREF, EMERGENCY_PHONE_HREF]);
 
     const book = $(`a[href="${EMERGENCY_BOOKING_HREF}"]`);
-    expect(book.attr('aria-label')).toBe('Book emergency tyre help online');
+    expect(book.attr('aria-label')).toBeUndefined();
     expect(book.text()).toBe('Book online');
 
     const call = `a[href="${EMERGENCY_PHONE_HREF}"]`;

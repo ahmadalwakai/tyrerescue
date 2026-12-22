@@ -117,7 +117,6 @@ export function EmergencyActions({
       className={`${styles.action} ${role('book')}`}
       href={bookHref}
       onClick={() => trackEmergencyBookingClick(bookSource ?? source)}
-      aria-label="Book emergency tyre help online"
     >
       <span className={styles.iconBox}>
         <CalendarCheckIcon />

@@ -23,7 +23,7 @@ const GLASGOW = RESPONSE_TIMES.glasgow;
 
 const HERO_BADGE = `${availabilityTag(GLASGOW)} in ${GLASGOW.areaLabel}`;
 
-const HERO_LEAD = `We come to you in ${GLASGOW.areaLabel} and fit a new tyre on the spot.`;
+const HERO_LEAD = `We come to you in ${GLASGOW.areaLabel} and fit a new tyre on the spot, subject to stock.`;
 
 const TRUST_ITEMS = [
   'Fitted where you are',

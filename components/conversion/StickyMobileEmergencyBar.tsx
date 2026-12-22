@@ -78,7 +78,6 @@ export function StickyMobileEmergencyBar({
       className={`${styles.button} ${role('book')}`}
       href={bookHref}
       onClick={() => trackEmergencyBookingClick(source)}
-      aria-label="Book emergency tyre help online"
     >
       <CalendarIcon />
       <span className={styles.label}>Book online</span>

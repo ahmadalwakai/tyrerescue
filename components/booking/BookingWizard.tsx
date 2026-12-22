@@ -200,7 +200,12 @@ export function planDraftResume({
 
   // The customer's own answers win over the link's defaults (its service type).
   const state: WizardState = { ...initialWizardState, ...entryState, ...draft.state };
-  const atLinkStep: DraftResumePlan = { state, step: entryStep ?? null };
+  // Going back to the link's step drops the old quote and its tyre: that tyre
+  // may have sold since, and an emergency customer has no list to swap it in.
+  const atLinkStep: DraftResumePlan = {
+    state: { ...state, selectedTyres: [], quoteId: null, breakdown: null, quoteExpiresAt: null },
+    step: entryStep ?? null,
+  };
 
   // An older draft keeps its answers but starts again where the link opens,
   // so the availability check and the price are worked out afresh.
