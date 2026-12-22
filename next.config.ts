@@ -6,7 +6,8 @@ const nextConfig: NextConfig = {
   },
   // Google's text-to-speech client (the phone receptionist's voice) loads its gRPC
   // definitions from files at run time: Node requires it as it is, unbundled.
-  serverExternalPackages: ['@google-cloud/text-to-speech'],
+  // The passkey (WebAuthn) verifier is security code: it runs from node_modules exactly as the tests run it, not rebundled.
+  serverExternalPackages: ['@google-cloud/text-to-speech', '@simplewebauthn/server'],
   // Allow the Expo web dev apps (assisted-chat, driver-app, customer app) to call the Next.js
   // dev server cross-origin. This only applies in development; production CORS
   // is handled by the proxy function.

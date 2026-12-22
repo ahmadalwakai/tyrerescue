@@ -13,6 +13,7 @@ import {
   timestamp,
   decimal,
   integer,
+  bigint,
   date,
   time,
   jsonb,
@@ -147,6 +148,45 @@ export const driverDeviceSessions = pgTable('driver_device_sessions', {
   /** users.staff_session_version this session was issued under; any later move ends it. */
   staffSessionVersion: integer('staff_session_version').notNull().default(0),
 }, (table) => [index('driver_device_sessions_user_idx').on(table.userId)]);
+
+// Passkeys (Face ID / Touch ID) of the Assisted Chat admin app, migration 0049.
+// A passkey signs in only while its staff_session_version equals the user's,
+// so a password change, reset or suspension ends it without touching this table.
+export const adminPasskeys = pgTable('admin_passkeys', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  /** base64url text, like the COSE public key below. */
+  credentialId: varchar('credential_id', { length: 1024 }).notNull().unique(),
+  publicKey: text('public_key').notNull(),
+  /** Read as a JS number: the WebAuthn library refuses any other counter. */
+  signCount: bigint('sign_count', { mode: 'number' }).notNull().default(0),
+  aaguid: varchar('aaguid', { length: 36 }),
+  backupEligible: boolean('backup_eligible').notNull().default(false),
+  backedUp: boolean('backed_up').notNull().default(false),
+  name: varchar('name', { length: 80 }).notNull(),
+  /** users.staff_session_version this passkey was created under. */
+  staffSessionVersion: integer('staff_session_version').notNull(),
+  createdSessionId: uuid('created_session_id').references(() => adminDeviceSessions.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+}, (table) => [index('admin_passkeys_user_idx').on(table.userId)]);
+
+// Single-use WebAuthn challenges, five minutes each. A sign-in challenge belongs
+// to nobody yet; a registration challenge is bound to the admin and the device
+// session that asked for it.
+export const adminPasskeyChallenges = pgTable('admin_passkey_challenges', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  purpose: varchar('purpose', { length: 16 }).notNull(),
+  /** A registration row holds "<challenge>.<generation>": the staff_session_version it was issued under. */
+  challenge: varchar('challenge', { length: 64 }).notNull().unique(),
+  userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),
+  deviceSessionId: uuid('device_session_id').references(() => adminDeviceSessions.id, { onDelete: 'cascade' }),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index('admin_passkey_challenges_expires_idx').on(table.expiresAt),
+  check('admin_passkey_challenges_purpose_check', sql`${table.purpose} IN ('register', 'login')`),
+]);
 
 // OAuth accounts table (for Google sign-in etc.)
 export const accounts = pgTable('accounts', {

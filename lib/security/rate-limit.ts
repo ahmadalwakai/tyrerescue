@@ -79,7 +79,8 @@ const REDIS_LIMIT_TIMEOUT_MS = 5_000;
 // Keys whose prefix indicates an auth or sensitive operation. When Redis
 // falls back for these, shared cross-instance enforcement is lost — log at
 // ERROR so monitoring alerts fire rather than just emitting a warning.
-const SENSITIVE_KEY_PREFIXES = ['login:', 'register:', 'forgotPassword:', 'sms:', 'proxy-auth:', 'accountClaim:', 'accountClaimBooking:', 'bookingAccountLink:', 'bookingAccountLinkBooking:'];
+const SENSITIVE_KEY_PREFIXES = ['login:', 'register:', 'forgotPassword:', 'sms:', 'proxy-auth:', 'accountClaim:', 'accountClaimBooking:', 'bookingAccountLink:', 'bookingAccountLinkBooking:',
+  'admin-passkey-options:', 'admin-passkey-login:', 'admin-passkey-manage:'];
 
 function isSensitiveKey(key: string): boolean {
   return SENSITIVE_KEY_PREFIXES.some((p) => key.startsWith(p));
@@ -251,6 +252,12 @@ export const RATE_LIMITS = {
   accountClaim:     { limit: 10, windowMs: 15 * 60_000 },
   // A link sent to a typed address needs the booking's phone: tries per booking.
   accountClaimBooking: { limit: 10, windowMs: 24 * 60 * 60_000 },
+  // Passkey sign-in for the admin app, in its own buckets so it never spends
+  // the password sign-in allowance of an office behind one IP. Options and
+  // login are per IP (each options call stores a challenge); manage is per admin.
+  adminPasskeyOptions: { limit: 30, windowMs: 15 * 60_000 },
+  adminPasskeyLogin:   { limit: 8,  windowMs: 15 * 60_000 },
+  adminPasskeyManage:  { limit: 20, windowMs: 15 * 60_000 },
 
   // ---- admin internals ----
   adminAddAdminPin: { limit: 5,  windowMs: 10 * 60_000 },
