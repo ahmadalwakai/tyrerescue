@@ -5,6 +5,7 @@ import { Nav } from '@/components/ui/Nav';
 import { Footer } from '@/components/ui/Footer';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { RESPONSE_TIMES, ROUND_THE_CLOCK_AREA } from '@/lib/seo/response-time';
+import { EMERGENCY_BOOKING_HREF } from '@/lib/booking/emergency-link';
 import { PUBLIC_PRICES as P, gbp } from '@/lib/pricing';
 import {
   getServiceSchema,
@@ -130,7 +131,9 @@ export default function PunctureRepairPage() {
             <div style={s.ctaRow}>
               <a href="tel:01312877618" style={s.ctaPrimary}>Call 0131 287 7618</a>
               <Link href="/book" style={s.ctaSecondary}>Book Online</Link>
-              <Link href="/emergency" style={s.ctaSecondary}>Emergency Callout</Link>
+              {/* Straight into the booking as an emergency job. A plain anchor: the full page load
+                  keeps the ad click that Google passes along in the link. */}
+              <a href={EMERGENCY_BOOKING_HREF} style={s.ctaSecondary}>Emergency Callout</a>
             </div>
           </div>
         </header>

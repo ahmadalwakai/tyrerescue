@@ -1,13 +1,17 @@
 'use client';
 
-import { event, trackBookingStart, trackCallClick } from '@/lib/analytics/gtag';
+import { event, trackBookingStart, trackCallClick, trackWhatsAppClick } from '@/lib/analytics/gtag';
 
-type EmergencyConversionSource =
+export type EmergencyConversionSource =
   | 'emergency_hero'
   | 'emergency_sticky_mobile'
   | 'emergency_pricing'
   | 'emergency_local'
-  | 'emergency_footer';
+  | 'emergency_footer'
+  | `emergency_landing_${string}`
+  | `city_${string}`
+  | `area_${string}`
+  | `booking_${string}`;
 
 function safeTrack(callback: () => void): void {
   try {
@@ -30,6 +34,10 @@ export function trackEmergencyBookingClick(source: EmergencyConversionSource): v
       label: source,
     });
   });
+}
+
+export function trackEmergencyWhatsAppClick(source: EmergencyConversionSource): void {
+  safeTrack(() => trackWhatsAppClick(source));
 }
 
 export function trackEmergencyTrackingClick(source: EmergencyConversionSource): void {

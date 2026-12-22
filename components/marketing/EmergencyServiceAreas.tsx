@@ -2,7 +2,6 @@
 
 import { SimpleGrid, Box, Text, Link as ChakraLink } from '@chakra-ui/react';
 import { colorTokens } from '@/lib/design-tokens';
-import { anim } from '@/lib/animations';
 
 export type ServiceArea = {
   name: string;
@@ -12,7 +11,7 @@ export type ServiceArea = {
 export function EmergencyServiceAreas({ areas }: { areas: readonly ServiceArea[] }) {
   return (
     <SimpleGrid columns={{ base: 2, sm: 3, md: 5 }} gap="10px">
-      {areas.map((area, i) => {
+      {areas.map((area) => {
         const card = (
           <Box
             bg={colorTokens.card}
@@ -24,7 +23,6 @@ export function EmergencyServiceAreas({ areas }: { areas: readonly ServiceArea[]
             textAlign="center"
             transition="all 0.2s cubic-bezier(0.4,0,0.2,1)"
             _hover={area.href ? { borderColor: colorTokens.accent } : undefined}
-            style={anim.stagger('fadeUp', i, '0.3s', 0, 0.06)}
           >
             <Text
               fontSize="14px"

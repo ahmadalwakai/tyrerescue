@@ -16,6 +16,7 @@
   --foreground: #FAFAFA;
   --font-display: 'Bebas Neue', sans-serif;
   --font-body: 'Inter', sans-serif;
+  --tr-cookie-h: 0px;
 }
 
 @theme inline {
@@ -35,8 +36,9 @@ body {
 /* ─── Mobile sticky CTA bar — reserve space below content ─ */
 @media (max-width: 767px) {
   body {
-    /* sticky-cta-bar is ~60px tall (6px py + 48px button + 6px) plus iOS safe area */
-    padding-bottom: calc(60px + env(safe-area-inset-bottom, 0px));
+    /* sticky-cta-bar is ~60px tall (6px py + 48px button + 6px) plus iOS safe area.
+       While the cookie banner is up the bar sits on top of it, so its height is added. */
+    padding-bottom: calc(60px + env(safe-area-inset-bottom, 0px) + var(--tr-cookie-h, 0px));
   }
 }
 
@@ -48,6 +50,96 @@ body[data-customer-install-prompt-open="true"] .cookie-consent-banner {
   opacity: 0 !important;
   pointer-events: none !important;
   transform: translateY(120%) !important;
+}
+
+/* ─── Cookie banner ───────────────────────────────────── */
+/*
+  While the banner is on screen, components/ui/CookieBanner.tsx keeps
+  --tr-cookie-h on the html element equal to its height. The bars fixed to the
+  bottom of the page sit that far up, on top of the banner instead of under it.
+*/
+
+/* The opened preferences can be tall: they scroll inside the banner and never
+   run off the screen. Do not add overscroll-behavior: a finger that starts on
+   the banner must still scroll the page behind it. */
+.cookie-consent-banner {
+  max-height: 85vh;
+  overflow-y: auto;
+}
+
+@supports (max-height: 85dvh) {
+  .cookie-consent-banner { max-height: 85dvh; }
+}
+
+.cookie-consent-banner button:focus-visible,
+.cookie-consent-banner a:focus-visible {
+  outline: 2px solid #FAFAFA;
+  outline-offset: 2px;
+}
+
+/* The three first choices share one size, so refusing is as easy as accepting. */
+.cookie-consent-choice {
+  min-height: 48px;
+  padding: 10px 20px;
+}
+
+@media (max-width: 767px) {
+  /* One row of three equal columns. A grid, because as flex items the two
+     bordered buttons would come out 2px wider than the one without a border. */
+  .cookie-consent-banner .cookie-consent-choices {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .cookie-consent-choice {
+    min-width: 0;
+    min-height: 44px;
+    padding: 4px 6px;
+  }
+
+  /* Areas to tap that are taller than what is drawn: 52px for each of the three
+     buttons, and 48px for the switches and the text link. The link's area grows
+     upwards, over plain text. Where it meets a button, the button wins. */
+  .cookie-consent-choice,
+  .cookie-consent-link { position: relative; }
+
+  /* Kept on one line, so that its area is one box. */
+  .cookie-consent-link { white-space: nowrap; }
+
+  .cookie-consent-choice::before,
+  .cookie-consent-toggle::before,
+  .cookie-consent-link::before {
+    content: '';
+    position: absolute;
+  }
+
+  /* The button's own box and 4px above and below it. The area is measured from
+     inside the border, and the filled button has none. */
+  .cookie-consent-choice::before { inset: -5px -1px; }
+  .cookie-consent-choice-filled::before { inset: -4px 0; }
+  .cookie-consent-toggle::before { inset: -12px -6px; }
+  .cookie-consent-link::before { inset: -33px 0 -4px; }
+}
+
+/* ─── Unfinished-booking reminder ─────────────────────── */
+/* The card rises a little as it arrives. It is never transparent. */
+@keyframes bookingReminderRise {
+  from { transform: translateY(16px); }
+  to { transform: translateY(0); }
+}
+
+.booking-reminder-card { transition: bottom 0.2s ease; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .booking-reminder-card { animation: bookingReminderRise 0.35s cubic-bezier(0.16,1,0.3,1); }
+}
+
+/* The bottom layers follow the banner at once for people who asked for less motion. */
+@media (prefers-reduced-motion: reduce) {
+  .sticky-cta-bar,
+  .floating-action-stack,
+  .booking-reminder-card { transition: none !important; }
 }
 
 /* ─── Hero 3-step flow — sequential highlight loop ────── */

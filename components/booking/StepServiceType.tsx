@@ -89,12 +89,16 @@ export function StepServiceType({
   const selected = state.bookingType;
 
   const handleSelect = (type: BookingType) => {
+    // A cart belongs to the kind of booking it was filled in. An emergency quote picks its
+    // own budget tyre, and a tyre chosen for a time slot may not be one we fit on a callout.
+    const switchedType = state.bookingType !== null && state.bookingType !== type;
     updateState({
       bookingType: type,
       fittingLocation: type === 'emergency' ? null : state.fittingLocation,
       quoteId: null,
       breakdown: null,
       quoteExpiresAt: null,
+      ...(switchedType ? { selectedTyres: [] } : {}),
     });
   };
 
@@ -353,7 +357,7 @@ export function StepServiceType({
             // On phones the choice cards fill the screen; keep Continue in view
             // just above the sticky contact bar instead of below the fold.
             position={{ base: 'sticky', md: 'static' }}
-            bottom={{ base: 'calc(env(safe-area-inset-bottom, 0px) + 72px)', md: 'auto' }}
+            bottom={{ base: 'calc(env(safe-area-inset-bottom, 0px) + 72px + var(--tr-cookie-h, 0px))', md: 'auto' }}
             zIndex={{ base: 40, md: 'auto' }}
             boxShadow={{ base: '0 -6px 24px rgba(0,0,0,0.55)', md: 'none' }}
             bg={c.accent}

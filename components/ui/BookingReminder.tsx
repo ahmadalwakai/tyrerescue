@@ -4,7 +4,8 @@ import { useState, useEffect, useCallback } from 'react';
 import { usePathname } from 'next/navigation';
 import { Box, HStack, Text, Button, CloseButton } from '@chakra-ui/react';
 import { colorTokens as c } from '@/lib/design-tokens';
-import { BOOKING_DRAFT_KEY } from '@/components/booking/BookingWizard';
+import { BOOKING_DRAFT_KEY } from '@/lib/booking/draft-key';
+import { EMERGENCY_BOOKING_HREF } from '@/lib/booking/emergency-link';
 
 const SNOOZE_KEY = 'tyrerescue_reminder_snooze';
 const SNOOZE_DURATION_MS = 30 * 60 * 1000; // 30 minutes
@@ -12,6 +13,12 @@ const DISMISS_KEY = 'tyrerescue_reminder_dismissed';
 
 /** Pages where the reminder should NOT show (user is already booking) */
 const BOOKING_PATHS = ['/book', '/success'];
+
+/**
+ * The card's controls are 36px tall to look at; this makes each 48px tall to tap.
+ * The area is measured from inside their 1px border.
+ */
+const TAP_AREA = { content: '""', position: 'absolute', inset: '-7px -1px' } as const;
 
 interface DraftEnvelope {
   version: number;
@@ -36,10 +43,22 @@ function hasActiveDraft(): DraftEnvelope | null {
     if (parsed.state?.bookingId && parsed.state?.refNumber) return null;
     // Must have at least started (chosen a booking type)
     if (!parsed.state?.bookingType) return null;
+    // The emergency "Book online" link chooses the type itself and the wizard saves a draft as
+    // it opens. Such a draft has only been started once the customer has given an address.
+    if (parsed.state.bookingType === 'emergency' && !parsed.state.address) return null;
     return parsed;
   } catch {
     return null;
   }
+}
+
+/**
+ * Where "Continue booking" goes. An emergency draft reopens the wizard as an emergency job,
+ * which keeps what the customer already entered. Plain /book would send them back to the
+ * service chooser.
+ */
+export function continueBookingHref(draft: { state?: { bookingType?: string | null } } | null): string {
+  return draft?.state?.bookingType === 'emergency' ? EMERGENCY_BOOKING_HREF : '/book';
 }
 
 function isSnoozed(): boolean {
@@ -91,7 +110,7 @@ export function BookingReminder() {
   }, [pathname]);
 
   const handleContinue = useCallback(() => {
-    window.location.href = '/book';
+    window.location.href = continueBookingHref(hasActiveDraft());
   }, []);
 
   const handleSnooze = useCallback(() => {
@@ -115,9 +134,15 @@ export function BookingReminder() {
     : '';
 
   return (
+    // On phones the card sits above the Call bar (about 76px with its gap), and both sit
+    // above the cookie banner while that is on screen (--tr-cookie-h, 0px otherwise).
     <Box
+      className="booking-reminder-card"
       position="fixed"
-      bottom={{ base: '16px', md: '24px' }}
+      bottom={{
+        base: 'calc(env(safe-area-inset-bottom, 0px) + 76px + var(--tr-cookie-h, 0px))',
+        md: 'calc(24px + var(--tr-cookie-h, 0px))',
+      }}
       left={{ base: '16px', md: 'auto' }}
       right={{ base: '16px', md: '24px' }}
       maxW={{ base: 'full', md: '420px' }}
@@ -128,7 +153,6 @@ export function BookingReminder() {
       borderRadius="12px"
       p={4}
       boxShadow={`0 8px 32px rgba(0,0,0,0.5), 0 0 0 1px ${c.accent}40`}
-      style={{ animation: 'fadeUp 0.5s cubic-bezier(0.16,1,0.3,1) both' }}
     >
       <HStack justify="space-between" align="start" mb={2}>
         <Text
@@ -144,6 +168,7 @@ export function BookingReminder() {
           color={c.muted}
           onClick={handleDismiss}
           aria-label="Dismiss booking reminder"
+          _before={{ ...TAP_AREA, inset: '-7px' }}
         />
       </HStack>
 
@@ -165,6 +190,7 @@ export function BookingReminder() {
           fontFamily="var(--font-body)"
           fontSize="13px"
           fontWeight="600"
+          _before={TAP_AREA}
         >
           Continue booking
         </Button>
@@ -178,6 +204,7 @@ export function BookingReminder() {
           h="36px"
           fontFamily="var(--font-body)"
           fontSize="13px"
+          _before={TAP_AREA}
         >
           Remind me later
         </Button>

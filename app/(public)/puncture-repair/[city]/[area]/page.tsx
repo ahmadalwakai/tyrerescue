@@ -95,6 +95,7 @@ export default async function PunctureRepairLocalPage({ params }: PunctureRepair
           serviceLabel="Mobile puncture repair"
           headline={`Puncture repair in ${location}`}
           copy={`Puncture in ${location}? Tyre Rescue can repair safe punctures from \u00a325 or fit a replacement tyre if the damage is not legally repairable. Mobile help here ${availabilityPhrase(areaResponse)}, and across all of Scotland.`}
+          whatsappMessage={`Hi, I need a puncture repair in ${location}.`}
         />
         <EmergencyTrustBar />
         <EmergencyServiceCards />

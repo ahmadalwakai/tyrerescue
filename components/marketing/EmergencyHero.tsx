@@ -1,40 +1,34 @@
 'use client';
 
-import { Box, Container, Flex, Link as ChakraLink, SimpleGrid, Text } from '@chakra-ui/react';
-import { CallNowButton } from '@/components/conversion/CallNowButton';
-import { trackEmergencyBookingClick, trackEmergencyTrackingClick } from '@/lib/analytics/conversions';
+import { Box, Container, Flex, SimpleGrid, Text } from '@chakra-ui/react';
+import { EmergencyActions } from '@/components/conversion/EmergencyActions';
+import type { ServiceArea } from '@/lib/ads/emergencyCampaign';
+import { FALLBACK_WHATSAPP_MESSAGE } from '@/lib/contact/whatsapp-options';
 import { colorTokens } from '@/lib/design-tokens';
-import { RESPONSE_TIMES, ROUND_THE_CLOCK_AREA, availabilityTag, responseTimeForPlace } from '@/lib/seo/response-time';
 import {
-  EMERGENCY_PHONE_DISPLAY,
-  type ServiceArea,
-} from '@/lib/ads/emergencyCampaign';
+  NATIONAL_RESPONSE_SHORT,
+  RESPONSE_TIMES,
+  ROUND_THE_CLOCK_AREA,
+  availabilityTag,
+  responseTimeForPlace,
+} from '@/lib/seo/response-time';
 
 type EmergencyHeroProps = {
   readonly area?: ServiceArea;
   readonly serviceLabel?: string;
   readonly headline?: string;
+  /** Shown under the actions. The line above them is the response time for the place. */
   readonly copy?: string;
+  /** First message of the WhatsApp link. No personal data. */
+  readonly whatsappMessage?: string;
 };
 
-function ArrowIcon() {
-  return (
-    <svg
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.4"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M5 12h14" />
-      <path d="m12 5 7 7-7 7" />
-    </svg>
-  );
-}
+type HeroStat = {
+  readonly value: string;
+  readonly label: string;
+  /** A place name may run to two lines; a figure never breaks. */
+  readonly wraps?: boolean;
+};
 
 function LocationIcon() {
   return (
@@ -48,6 +42,7 @@ function LocationIcon() {
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
+      focusable="false"
     >
       <path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z" />
       <circle cx="12" cy="10" r="3" />
@@ -60,6 +55,7 @@ export function EmergencyHero({
   serviceLabel = 'Emergency tyre fitting',
   headline,
   copy,
+  whatsappMessage,
 }: EmergencyHeroProps) {
   const heroResponse = area
     ? responseTimeForPlace({ postcode: area.postcode, citySlug: area.citySlug })
@@ -69,13 +65,24 @@ export function EmergencyHero({
     (area
       ? `${serviceLabel} in ${area.areaName}, ${area.cityName}`
       : 'Emergency tyre fitting across all of Scotland');
+  const badge = area
+    ? `${area.areaName}: ${heroResponse.tagline}`
+    : 'All of Scotland — Glasgow to Shetland';
+  const intro = area
+    ? heroResponse.sentence
+    : `A fitter usually reaches you within ${NATIONAL_RESPONSE_SHORT}.`;
   const body =
     copy ??
     (area
       ? `Flat tyre near ${area.landmark}? Tyre Rescue sends a ${heroResponse.roundTheClock ? '24/7 ' : ''}mobile tyre fitter to ${area.areaName} with a ${heroResponse.adjective} emergency response, subject to live dispatch and tyre availability.`
-      : `Flat tyre, puncture, or roadside tyre failure? Tyre Rescue sends a mobile tyre fitter to your location anywhere in Scotland, usually within ${RESPONSE_TIMES.glasgow.label} around Glasgow and 24/7 in ${ROUND_THE_CLOCK_AREA}.`);
+      : `Flat tyre, puncture, or roadside tyre failure? Tyre Rescue sends a mobile tyre fitter to your location anywhere in Scotland, 24/7 in ${ROUND_THE_CLOCK_AREA}.`);
+  const firstMessage =
+    whatsappMessage ??
+    (area
+      ? `Hi, I need emergency tyre help in ${area.areaName}, ${area.cityName}.`
+      : FALLBACK_WHATSAPP_MESSAGE);
 
-  const stats = [
+  const stats: readonly HeroStat[] = [
     {
       value: heroResponse.short,
       label: area ? 'Emergency response' : 'Response around Glasgow',
@@ -83,8 +90,10 @@ export function EmergencyHero({
     heroResponse.roundTheClock
       ? { value: '24/7', label: 'Day and night' }
       : { value: availabilityTag(heroResponse), label: 'Call to confirm your time' },
-    { value: 'All Scotland', label: 'Glasgow to Shetland' },
-  ] as const;
+    area
+      ? { value: area.areaName, label: 'We come to you in', wraps: true }
+      : { value: 'All Scotland', label: 'Glasgow to Shetland' },
+  ];
 
   return (
     <Box
@@ -93,19 +102,22 @@ export function EmergencyHero({
       color={colorTokens.text}
       borderBottomWidth="1px"
       borderColor={colorTokens.border}
-      pt={{ base: '38px', md: '72px' }}
-      pb={{ base: '44px', md: '76px' }}
+      pt={{ base: '18px', sm: '38px', md: '72px' }}
+      pb={{ base: '36px', sm: '44px', md: '76px' }}
       px={{ base: 4, md: 8 }}
     >
       <Container maxW="1180px" px={0}>
-        <SimpleGrid columns={{ base: 1, lg: 2 }} gap={{ base: '34px', lg: '54px' }} alignItems="center">
+        <SimpleGrid columns={{ base: 1, lg: 2 }} gap={{ base: '26px', sm: '34px', lg: '54px' }} alignItems="center">
+          {/* The phone sizes in this column are a budget: on a 360px screen the badge, heading,
+              lead and both actions end within the first 470px of the page, 64px of which is the
+              site header. Under 480px wide, check that again after changing any of them. */}
           <Box>
             <Flex
               display="inline-flex"
               align="center"
               gap="8px"
-              px="12px"
-              py="7px"
+              px={{ base: '10px', sm: '12px' }}
+              py={{ base: '5px', sm: '7px' }}
               bg="rgba(20,184,166,0.12)"
               color="#7dd3fc"
               borderWidth="1px"
@@ -113,28 +125,48 @@ export function EmergencyHero({
               borderRadius="8px"
               fontSize="12px"
               fontWeight="800"
-              mb="18px"
+              mb={{ base: '10px', sm: '18px' }}
               style={{ fontFamily: 'var(--font-body)' }}
             >
               <LocationIcon />
-              All of Scotland — Glasgow to Shetland
+              {badge}
             </Flex>
 
             <Text
               as="h1"
-              fontSize={{ base: '42px', sm: '50px', md: '70px', lg: '82px' }}
+              fontSize={{ base: 'clamp(30px, 10vw, 36px)', sm: '50px', md: '70px', lg: '82px' }}
               lineHeight="0.96"
               fontWeight="900"
               color={colorTokens.text}
               maxW="780px"
+              textWrap="balance"
               style={{ fontFamily: 'var(--font-display)' }}
             >
               {title}
             </Text>
 
             <Text
-              mt="20px"
-              fontSize={{ base: '16px', md: '18px' }}
+              mt={{ base: '10px', sm: '20px' }}
+              fontSize={{ base: '15px', sm: '16px', md: '18px' }}
+              lineHeight={{ base: '1.5', sm: '1.7' }}
+              color={colorTokens.text}
+              maxW="660px"
+              textWrap="balance"
+              style={{ fontFamily: 'var(--font-body)' }}
+            >
+              {intro}
+            </Text>
+
+            <Box mt={{ base: '14px', sm: '28px' }} maxW="720px">
+              <EmergencyActions
+                source={area ? 'emergency_local' : 'emergency_hero'}
+                whatsappMessage={firstMessage}
+              />
+            </Box>
+
+            <Text
+              mt={{ base: '6px', md: '10px' }}
+              fontSize={{ base: '15px', md: '16px' }}
               lineHeight="1.7"
               color={colorTokens.muted}
               maxW="660px"
@@ -143,60 +175,8 @@ export function EmergencyHero({
               {body}
             </Text>
 
-            <Flex direction={{ base: 'column', sm: 'row' }} gap="12px" mt="28px" maxW="720px">
-              <CallNowButton source={area ? 'emergency_local' : 'emergency_hero'} />
-              <ChakraLink
-                href="/book"
-                onClick={() => trackEmergencyBookingClick(area ? 'emergency_local' : 'emergency_hero')}
-                display="inline-flex"
-                alignItems="center"
-                justifyContent="center"
-                gap="8px"
-                minH="54px"
-                px={{ base: '20px', md: '26px' }}
-                bg={colorTokens.card}
-                color={colorTokens.text}
-                borderWidth="1px"
-                borderColor={colorTokens.border}
-                borderRadius="8px"
-                fontSize={{ base: '17px', md: '18px' }}
-                fontWeight="800"
-                textDecoration="none"
-                _hover={{ textDecoration: 'none', borderColor: colorTokens.accent }}
-                _active={{ transform: 'scale(0.98)' }}
-                aria-label="Book emergency tyre fitting online"
-                style={{ fontFamily: 'var(--font-display)' }}
-              >
-                Book online
-                <ArrowIcon />
-              </ChakraLink>
-              <ChakraLink
-                href="/tracking"
-                onClick={() => trackEmergencyTrackingClick(area ? 'emergency_local' : 'emergency_hero')}
-                display="inline-flex"
-                alignItems="center"
-                justifyContent="center"
-                minH="54px"
-                px={{ base: '20px', md: '24px' }}
-                bg="transparent"
-                color={colorTokens.text}
-                borderWidth="1px"
-                borderColor={colorTokens.border}
-                borderRadius="8px"
-                fontSize={{ base: '16px', md: '17px' }}
-                fontWeight="700"
-                textDecoration="none"
-                _hover={{ textDecoration: 'none', color: colorTokens.accent, borderColor: colorTokens.accent }}
-                _active={{ transform: 'scale(0.98)' }}
-                aria-label="Track your tyre fitter"
-                style={{ fontFamily: 'var(--font-body)' }}
-              >
-                Track your fitter
-              </ChakraLink>
-            </Flex>
-
-            <Text mt="14px" fontSize="13px" color={colorTokens.muted} style={{ fontFamily: 'var(--font-body)' }}>
-              Call {EMERGENCY_PHONE_DISPLAY}. Availability and tyre size confirmed before dispatch.
+            <Text mt="10px" fontSize="13px" color={colorTokens.muted} style={{ fontFamily: 'var(--font-body)' }}>
+              Availability and tyre size confirmed before dispatch.
             </Text>
           </Box>
 
@@ -205,28 +185,39 @@ export function EmergencyHero({
             borderColor={colorTokens.border}
             borderRadius="8px"
             bg={colorTokens.surface}
-            p={{ base: '18px', md: '24px' }}
+            p={{ base: '12px', sm: '18px', md: '24px' }}
           >
             <SimpleGrid columns={1} gap="12px">
               {stats.map((stat) => (
                 <Flex
                   key={stat.label}
                   align="center"
-                  justify="space-between"
+                  gap="12px"
                   minH="82px"
                   borderWidth="1px"
                   borderColor={colorTokens.border}
                   borderRadius="8px"
                   bg={colorTokens.card}
-                  px={{ base: '16px', md: '20px' }}
+                  px={{ base: '12px', sm: '16px', md: '20px' }}
+                  py="8px"
                 >
-                  <Text fontSize="14px" color={colorTokens.muted} style={{ fontFamily: 'var(--font-body)' }}>
+                  <Text
+                    flex="1 1 84px"
+                    minW="84px"
+                    fontSize="14px"
+                    textWrap="balance"
+                    color={colorTokens.muted}
+                    style={{ fontFamily: 'var(--font-body)' }}
+                  >
                     {stat.label}
                   </Text>
                   <Text
-                    fontSize={{ base: '34px', md: '42px' }}
+                    minW={0}
+                    fontSize={{ base: 'clamp(25px, 8vw, 30px)', sm: '34px', md: '42px' }}
                     color={stat.value === '24/7' ? '#5eead4' : colorTokens.accent}
                     lineHeight="1"
+                    textAlign="right"
+                    whiteSpace={stat.wraps ? 'normal' : 'nowrap'}
                     style={{ fontFamily: 'var(--font-display)' }}
                   >
                     {stat.value}
@@ -234,14 +225,6 @@ export function EmergencyHero({
                 </Flex>
               ))}
             </SimpleGrid>
-            <Box mt="16px" borderWidth="1px" borderColor="rgba(125,211,252,0.28)" borderRadius="8px" p="16px" bg="rgba(20,184,166,0.08)">
-              <Text fontSize="14px" color={colorTokens.text} fontWeight="700" mb="6px" style={{ fontFamily: 'var(--font-body)' }}>
-                Built for emergency intent
-              </Text>
-              <Text fontSize="13px" color={colorTokens.muted} lineHeight="1.7" style={{ fontFamily: 'var(--font-body)' }}>
-                Flat tyre help, mobile tyre fitter near you, 24/7 roadside tyre help, puncture repair, and motorway tyre assistance.
-              </Text>
-            </Box>
           </Box>
         </SimpleGrid>
       </Container>

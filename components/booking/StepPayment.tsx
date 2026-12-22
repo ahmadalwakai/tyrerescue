@@ -19,8 +19,8 @@ import { loadStripe, type StripeElementsOptions } from '@stripe/stripe-js';
 import { formatPrice, PricingBreakdown } from '@/lib/pricing-engine';
 import { trackBookingConversion } from '@/lib/analytics/gtag';
 import { colorTokens as c } from '@/lib/design-tokens';
-import { anim } from '@/lib/animations';
 import type { SelectedTyre } from './types';
+import { BookingHelpLine } from './BookingHelpLine';
 
 // Load Stripe outside of component to avoid recreating on every render
 const stripePromise = loadStripe(
@@ -143,7 +143,7 @@ function CheckoutForm({
     <form onSubmit={handleSubmit}>
       <VStack gap={6} align="stretch">
         {/* Order Summary */}
-        <Box style={anim.slideInLeft('0.6s', '0.1s')}>
+        <Box>
           <Text fontWeight="600" fontSize="lg" mb={4}>
             Order Summary
           </Text>
@@ -166,7 +166,7 @@ function CheckoutForm({
         </Box>
 
         {/* Payment Element */}
-        <Box style={anim.slideInRight('0.6s', '0.1s')}>
+        <Box>
           <Text fontWeight="600" fontSize="lg" mb={4}>
             Payment Details
           </Text>
@@ -201,6 +201,10 @@ function CheckoutForm({
             <Text color="red.400" fontSize="sm">
               {errorMessage}
             </Text>
+            {/* The lead does not say whether money was taken: a failed confirmation can also be a lost connection, where the outcome is unknown. */}
+            <Box mt={2}>
+              <BookingHelpLine step="payment" lead="Payment not going through?" />
+            </Box>
           </Box>
         )}
 

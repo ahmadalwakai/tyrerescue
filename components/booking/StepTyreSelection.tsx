@@ -21,6 +21,7 @@ import {
 } from './types';
 import { formatPrice } from '@/lib/pricing-engine';
 import { CartSummary } from './CartSummary';
+import { isVanTyre } from './StepPricing';
 import { colorTokens as c, outlineButtonProps } from '@/lib/design-tokens';
 import { trackCallClick } from '@/lib/analytics/gtag';
 import { anim } from '@/lib/animations';
@@ -96,7 +97,9 @@ export function StepTyreSelection({
           throw new Error(data.error || 'Failed to load tyres');
         }
 
-        setTyres(data.tyres || []);
+        const listed: TyreProduct[] = data.tyres || [];
+        // A van (C) size lists van tyres only: a car tyre of the same numbers must not go on a van.
+        setTyres(state.tyreSize.commercial === true ? listed.filter((tyre) => isVanTyre(tyre)) : listed);
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Failed to load tyres';
         setError(message);
@@ -244,7 +247,7 @@ export function StepTyreSelection({
           Choose your tyres
         </Text>
         <Text color={c.muted}>
-          Size: {state.tyreSize.width}/{state.tyreSize.aspect}/R{state.tyreSize.rim}
+          Size: {state.tyreSize.width}/{state.tyreSize.aspect}/R{state.tyreSize.rim}{state.tyreSize.commercial === true ? 'C' : ''}
           {' '} &mdash; Select up to 4 tyres
         </Text>
         <Text color={c.muted} fontSize="sm" mt={1}>
@@ -474,7 +477,7 @@ export function StepTyreSelection({
           position="fixed"
           // Sits on top of the fixed Call / WhatsApp bar, like the Continue
           // button on the first step; at bottom 0 it is hidden behind it.
-          bottom="calc(env(safe-area-inset-bottom, 0px) + 72px)"
+          bottom="calc(env(safe-area-inset-bottom, 0px) + 72px + var(--tr-cookie-h, 0px))"
           left={0}
           right={0}
           zIndex={50}

@@ -1,85 +1,128 @@
 'use client';
 
-import { Box, Flex, Link as ChakraLink } from '@chakra-ui/react';
-import { colorTokens } from '@/lib/design-tokens';
-import { CallNowButton } from '@/components/conversion/CallNowButton';
-import { trackEmergencyBookingClick } from '@/lib/analytics/conversions';
+import {
+  trackEmergencyBookingClick,
+  trackEmergencyCallClick,
+  type EmergencyConversionSource,
+} from '@/lib/analytics/conversions';
+import { EMERGENCY_BOOKING_HREF } from '@/lib/booking/emergency-link';
+import { BUSINESS_PHONE_DISPLAY, BUSINESS_PHONE_TEL } from '@/lib/config/business-contact';
+import styles from './StickyMobileEmergencyBar.module.css';
+
+export type StickyMobileEmergencyBarProps = {
+  /** Analytics label of both buttons. */
+  readonly source?: EmergencyConversionSource;
+  /** Which action is orange and first. */
+  readonly lead?: 'book' | 'call';
+  readonly bookHref?: string;
+  readonly phoneDisplay?: string;
+  readonly phoneHref?: string;
+};
 
 function CalendarIcon() {
   return (
     <svg
-      width="19"
-      height="19"
+      className={styles.icon}
+      width="18"
+      height="18"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="2.4"
+      strokeWidth="2.2"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
+      focusable="false"
     >
-      <path d="M8 2v4" />
-      <path d="M16 2v4" />
-      <rect x="3" y="4" width="18" height="18" rx="2" />
-      <path d="M3 10h18" />
+      <rect x="3" y="4" width="18" height="17" rx="3" />
+      <path d="M8 2v4M16 2v4M3 10h18m-13 5 2 2 5-5" />
     </svg>
   );
 }
 
-export function StickyMobileEmergencyBar() {
+function PhoneIcon() {
   return (
-    <Box
-      display={{ base: 'block', md: 'none' }}
-      position="fixed"
-      left={0}
-      right={0}
-      bottom={0}
-      zIndex={60}
-      bg="rgba(9,9,11,0.94)"
-      borderTop="1px solid"
-      borderColor="rgba(63,63,70,0.7)"
-      boxShadow="0 -10px 28px rgba(0,0,0,0.45)"
-      style={{
-        backdropFilter: 'blur(18px)',
-        WebkitBackdropFilter: 'blur(18px)',
-        paddingBottom: 'env(safe-area-inset-bottom, 0px)',
-      }}
+    <svg
+      className={styles.icon}
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
     >
-      <Flex gap="10px" px="12px" py="10px">
-        <Box flex="1" minW={0}>
-          <CallNowButton
-            source="emergency_sticky_mobile"
-            label="Call now"
-            fullWidth
-          />
-        </Box>
-        <ChakraLink
-          href="/book"
-          onClick={() => trackEmergencyBookingClick('emergency_sticky_mobile')}
-          display="inline-flex"
-          alignItems="center"
-          justifyContent="center"
-          gap="8px"
-          flex="1"
-          minH="54px"
-          px="14px"
-          bg={colorTokens.card}
-          color={colorTokens.text}
-          borderWidth="1px"
-          borderColor={colorTokens.border}
-          borderRadius="8px"
-          fontSize="17px"
-          fontWeight="900"
-          textDecoration="none"
-          _hover={{ textDecoration: 'none', borderColor: colorTokens.accent }}
-          _active={{ transform: 'scale(0.98)' }}
-          aria-label="Book emergency tyre fitting online"
-          style={{ fontFamily: 'var(--font-display)' }}
-        >
-          <CalendarIcon />
-          Book
-        </ChakraLink>
-      </Flex>
-    </Box>
+      <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.8 19.8 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.94.35 1.86.7 2.75a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.33-1.27a2 2 0 0 1 2.11-.45c.89.35 1.81.57 2.75.7A2 2 0 0 1 22 16.92z" />
+      <path d="M15 3a6 6 0 0 1 6 6M15 7a2 2 0 0 1 2 2" />
+    </svg>
+  );
+}
+
+export function StickyMobileEmergencyBar({
+  source = 'emergency_sticky_mobile',
+  lead = 'book',
+  bookHref = EMERGENCY_BOOKING_HREF,
+  phoneDisplay = BUSINESS_PHONE_DISPLAY,
+  phoneHref = `tel:${BUSINESS_PHONE_TEL}`,
+}: StickyMobileEmergencyBarProps) {
+  const role = (action: 'book' | 'call') => (action === lead ? styles.lead : styles.second);
+
+  // A plain anchor, not the Next.js Link component: the full page load lets Google's
+  // url_passthrough carry the ad click into the booking, which a client-side route change
+  // would drop.
+  const book = (
+    <a
+      className={`${styles.button} ${role('book')}`}
+      href={bookHref}
+      onClick={() => trackEmergencyBookingClick(source)}
+      aria-label="Book emergency tyre help online"
+    >
+      <CalendarIcon />
+      <span className={styles.label}>Book online</span>
+    </a>
+  );
+
+  // The number keeps a span of its own: Google's call tracking only swaps digits in an
+  // element whose single child is that text. No aria-label: it would go on announcing the
+  // old number after a swap, so the link is named by the text inside it.
+  const call = (
+    <a
+      className={`${styles.button} ${styles.call} ${role('call')}`}
+      href={phoneHref}
+      onClick={() => trackEmergencyCallClick(source)}
+    >
+      <PhoneIcon />
+      <span className={styles.text}>
+        <span className={styles.label}>Call now</span>
+        <span className={styles.number}>{phoneDisplay}</span>
+      </span>
+    </a>
+  );
+
+  // sticky-cta-bar is the global class that hides bottom bars while the app-install prompt is open.
+  return (
+    <div
+      className={`${styles.bar} sticky-cta-bar`}
+      role="region"
+      aria-label="Emergency contact"
+      data-lead={lead}
+    >
+      <div className={styles.row}>
+        {lead === 'call' ? (
+          <>
+            {call}
+            {book}
+          </>
+        ) : (
+          <>
+            {book}
+            {call}
+          </>
+        )}
+      </div>
+    </div>
   );
 }

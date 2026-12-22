@@ -100,6 +100,10 @@ export function FloatingContactBar() {
   return (
     <>
       {/* ── Desktop floating dock ─────────────────────── */}
+      {/* --tr-cookie-h is the cookie banner's height while it is on screen (0px otherwise).
+          The dock and the phone bar are lifted by it, so the banner never covers Call and
+          WhatsApp. They are lifted with a transform: the banner arrives a second after the
+          page, and moving a fixed element by its bottom offset then counts as a layout shift. */}
       <Box
         position="fixed"
         bottom="24px"
@@ -107,6 +111,8 @@ export function FloatingContactBar() {
         zIndex={50}
         display={{ base: 'none', md: 'block' }}
         className="floating-action-stack"
+        transform="translateY(calc(var(--tr-cookie-h, 0px) * -1))"
+        transition="transform 0.2s ease"
       >
         <Flex direction="column" align="flex-end" gap="10px">
           {/* Scroll-to-top — secondary, above dock */}
@@ -240,7 +246,7 @@ export function FloatingContactBar() {
         style={{
           backdropFilter: 'blur(12px)',
           WebkitBackdropFilter: 'blur(12px)',
-          bottom: 'calc(env(safe-area-inset-bottom, 0px) + 76px)',
+          bottom: 'calc(env(safe-area-inset-bottom, 0px) + 76px + var(--tr-cookie-h, 0px))',
         }}
       >
         <ChevronUpIcon />
@@ -262,7 +268,7 @@ export function FloatingContactBar() {
           backdropFilter: 'blur(18px)',
           WebkitBackdropFilter: 'blur(18px)',
           paddingBottom: 'env(safe-area-inset-bottom, 0px)',
-          transform: typing ? 'translateY(120%)' : undefined,
+          transform: typing ? 'translateY(120%)' : 'translateY(calc(var(--tr-cookie-h, 0px) * -1))',
           pointerEvents: typing ? 'none' : undefined,
           transition: 'transform 0.2s ease',
         }}

@@ -6,10 +6,10 @@ import {
   EMERGENCY_PHONE_DISPLAY,
   EMERGENCY_PHONE_HREF,
 } from '@/lib/ads/emergencyCampaign';
-import { trackEmergencyCallClick } from '@/lib/analytics/conversions';
+import { trackEmergencyCallClick, type EmergencyConversionSource } from '@/lib/analytics/conversions';
 
 type CallNowButtonProps = {
-  readonly source: 'emergency_hero' | 'emergency_sticky_mobile' | 'emergency_pricing' | 'emergency_local' | 'emergency_footer';
+  readonly source: EmergencyConversionSource;
   readonly label?: string;
   readonly fullWidth?: boolean;
   readonly variant?: 'primary' | 'dark';
@@ -35,7 +35,7 @@ function PhoneIcon() {
 
 export function CallNowButton({
   source,
-  label = `Call ${EMERGENCY_PHONE_DISPLAY}`,
+  label,
   fullWidth = false,
   variant = 'primary',
 }: CallNowButtonProps) {
@@ -73,7 +73,14 @@ export function CallNowButton({
       style={{ fontFamily: 'var(--font-display)' }}
     >
       <PhoneIcon />
-      {label}
+      {/* The number keeps a span of its own: Google's call tracking only swaps digits in an
+          element whose single child is that text. The outer span keeps "Call" and the number
+          one flex item, a word space apart. */}
+      {label ?? (
+        <span>
+          Call <span>{EMERGENCY_PHONE_DISPLAY}</span>
+        </span>
+      )}
     </ChakraLink>
   );
 }

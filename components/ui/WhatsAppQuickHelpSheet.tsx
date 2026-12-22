@@ -13,6 +13,7 @@ import {
   type WhatsAppContextSource,
   type WhatsAppOption,
 } from '@/lib/contact/whatsapp-options';
+import { BOOKING_DRAFT_KEY } from '@/lib/booking/draft-key';
 
 interface WhatsAppQuickHelpSheetProps {
   open: boolean;
@@ -22,8 +23,6 @@ interface WhatsAppQuickHelpSheetProps {
   /** WhatsApp phone (digits only) — defaults to env / hardcoded site number. */
   whatsappPhone?: string;
 }
-
-const BOOKING_DRAFT_KEY = 'tyrerescue_booking_draft';
 
 interface DraftSnapshot {
   source: WhatsAppContextSource;

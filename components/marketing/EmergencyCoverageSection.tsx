@@ -52,8 +52,10 @@ export function EmergencyCoverageSection({
                 {cityHub && (
                   <ChakraLink
                     href={cityHub.href}
-                    display="inline-block"
-                    mt="10px"
+                    display="inline-flex"
+                    alignItems="center"
+                    minH="48px"
+                    mt="4px"
                     fontSize="14px"
                     fontWeight="700"
                     color={colorTokens.accent}
@@ -71,7 +73,7 @@ export function EmergencyCoverageSection({
 
           <Box>
             <Text color={colorTokens.text} fontSize="15px" fontWeight="800" mb="14px" style={{ fontFamily: 'var(--font-body)' }}>
-              Priority emergency landing areas
+              Areas we cover
             </Text>
             <Flex wrap="wrap" gap="10px">
               {visibleAreas.map((area) => (
@@ -80,7 +82,7 @@ export function EmergencyCoverageSection({
                   href={area.emergencyPath}
                   px="13px"
                   py="10px"
-                  minH="42px"
+                  minH="48px"
                   display="inline-flex"
                   alignItems="center"
                   bg={currentArea?.emergencyPath === area.emergencyPath ? colorTokens.accent : colorTokens.card}

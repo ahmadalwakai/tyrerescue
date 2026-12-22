@@ -10,23 +10,249 @@ import {
   Button,
   Spinner,
   Image,
+  Link as ChakraLink,
 } from '@chakra-ui/react';
 import {
   clampTyreQuantity,
+  editTyreSizeBox,
+  isSameTyreSize,
   resolveTyreDetailQuantity,
   tyreDetailsBlocker,
+  tyreSizeBoxText,
+  tyreSizeFromLabel,
+  tyreSizeText,
   usesTyreDetailQuantity,
   type ConditionAssessment,
+  type TyreSize,
+  type TyreSizeBox,
   type WizardState,
 } from './types';
+import { BookingHelpLine } from './BookingHelpLine';
 import { colorTokens as c, inputProps, outlineButtonProps } from '@/lib/design-tokens';
-import { trackCallClick } from '@/lib/analytics/gtag';
-import { anim } from '@/lib/animations';
+import { trackCallClick, trackWhatsAppClick } from '@/lib/analytics/gtag';
 import { API } from '@/lib/api-endpoints';
+import { BUSINESS_PHONE_DISPLAY, BUSINESS_PHONE_TEL } from '@/lib/config/business-contact';
+import { buildWhatsAppHref } from '@/lib/contact/whatsapp-options';
 
 interface SizeSuggestion {
   size: string;
   count: number;
+}
+
+// The first message of the WhatsApp chat the photo link opens. It carries no
+// customer details. A scheduled booking must not read as an emergency to staff.
+const TYRE_PHOTO_MESSAGE = {
+  emergency: 'Hi, I need an emergency tyre. I\u2019m sending a photo of my tyre size.',
+  scheduled: 'Hi, I\u2019m booking online. I\u2019m sending a photo of my tyre size.',
+} as const;
+
+const SIZE_GUIDE_ID = 'tyre-size-guide';
+
+const keyboardFocusRing = { outline: `2px solid ${c.accent}`, outlineOffset: '2px' } as const;
+
+function ChevronIcon({ open }: { open: boolean }) {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+      style={{ flex: '0 0 auto', transform: open ? 'rotate(180deg)' : undefined }}
+    >
+      <path d="m6 9 6 6 6-6" />
+    </svg>
+  );
+}
+
+/**
+ * A tyre sidewall marked 205/55 R16, with each number tied to the box it goes
+ * in. Text sizes are set in `style` because the site's reset (`* { font:
+ * inherit }`) beats the SVG font attributes.
+ */
+function SidewallDiagram() {
+  return (
+    <svg
+      viewBox="0 0 280 122"
+      role="img"
+      aria-label="The side of a tyre marked 205/55 R16 91V. 205 goes in Width, 55 goes in Aspect and 16 goes in Rim."
+      style={{ display: 'block', width: '100%', maxWidth: 320, height: 'auto' }}
+    >
+      <path d="M8 8h264" stroke={c.border} strokeWidth="8" strokeDasharray="14 6" />
+      <rect x="1" y="16" width="278" height="52" rx="8" fill={c.bg} stroke={c.border} />
+      <g textAnchor="middle" style={{ fontSize: 28, fontWeight: 700 }}>
+        <text x="42" y="50" fill={c.text}>205</text>
+        <text x="80" y="50" fill={c.muted}>/</text>
+        <text x="112" y="50" fill={c.text}>55</text>
+        <text x="160" y="50" fill={c.muted}>R</text>
+        <text x="191" y="50" fill={c.text}>16</text>
+        <text x="250" y="50" fill={c.muted} style={{ fontSize: 20, fontWeight: 400 }}>91V</text>
+      </g>
+      <g fill="none" stroke={c.accent} strokeWidth="2" strokeLinecap="round">
+        <path d="M18 58h48M42 58v32" />
+        <path d="M96 58h32M112 58v32" />
+        <path d="M175 58h32M191 58v32" />
+      </g>
+      <g fill={c.input.bg} stroke={c.border}>
+        <rect x="11" y="90" width="62" height="28" rx="6" />
+        <rect x="81" y="90" width="62" height="28" rx="6" />
+        <rect x="160" y="90" width="62" height="28" rx="6" />
+      </g>
+      <g textAnchor="middle" fill={c.text} style={{ fontSize: 15, fontWeight: 600 }}>
+        <text x="42" y="109">Width</text>
+        <text x="112" y="109">Aspect</text>
+        <text x="191" y="109">Rim</text>
+      </g>
+    </svg>
+  );
+}
+
+interface TyreSizeGuideProps {
+  open: boolean;
+  onToggle: () => void;
+}
+
+/** Where to find the size on the tyre: one line until it is asked for. */
+export function TyreSizeGuide({ open, onToggle }: TyreSizeGuideProps) {
+  return (
+    <>
+      <Box
+        as="button"
+        display="inline-flex"
+        alignItems="center"
+        gap={2}
+        minH="48px"
+        fontSize="14px"
+        fontWeight="600"
+        color={c.accent}
+        textAlign="left"
+        cursor="pointer"
+        borderRadius="4px"
+        _focusVisible={keyboardFocusRing}
+        aria-expanded={open}
+        aria-controls={SIZE_GUIDE_ID}
+        onClick={onToggle}
+      >
+        <Text as="span" textDecoration="underline" textUnderlineOffset="3px">
+          Where do I find my tyre size?
+        </Text>
+        <ChevronIcon open={open} />
+      </Box>
+      <div id={SIZE_GUIDE_ID} hidden={!open}>
+        <Box
+          mt={1}
+          mb={2}
+          p={3}
+          bg={c.surface}
+          border="1px solid"
+          borderColor={c.border}
+          borderRadius="md"
+        >
+          <Text fontSize="sm" color={c.text} mb={3}>
+            Look at the side of your tyre for a row of numbers like 205/55 R16.
+          </Text>
+          <SidewallDiagram />
+          <Text fontSize="sm" color={c.muted} mt={3}>
+            The first number goes in Width, the second in Aspect and the number after the R in Rim.
+            Leave out anything after that, such as 91V.
+          </Text>
+          <Text fontSize="sm" color={c.muted} mt={2}>
+            A van tyre has a C after the last number, as in 195/75 R16C. Type the C after the rim number.
+          </Text>
+        </Box>
+      </div>
+    </>
+  );
+}
+
+interface TyreSizeHelpProps {
+  /** An emergency booking says so in its WhatsApp message. */
+  emergency: boolean;
+}
+
+/** A way forward for someone who cannot read their size: phone, or send a photo. */
+export function TyreSizeHelp({ emergency }: TyreSizeHelpProps) {
+  return (
+    <>
+      <BookingHelpLine step="tyre_details" lead="Can't find your tyre size?" />
+      <Box>
+        <ChakraLink
+          unstyled
+          href={buildWhatsAppHref(emergency ? TYRE_PHOTO_MESSAGE.emergency : TYRE_PHOTO_MESSAGE.scheduled)}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={() => trackWhatsAppClick('booking_step_tyre_details_photo')}
+          display="inline-flex"
+          alignItems="center"
+          minH="48px"
+          fontSize="14px"
+          fontWeight="600"
+          lineHeight="1.5"
+          color={c.accent}
+          textDecoration="underline"
+          textUnderlineOffset="3px"
+          borderRadius="4px"
+          _focusVisible={keyboardFocusRing}
+        >
+          Send us a photo of your tyre on WhatsApp
+        </ChakraLink>
+      </Box>
+    </>
+  );
+}
+
+interface PopularSizeChipsProps {
+  sizes: SizeSuggestion[];
+  /** The size in the boxes now: its chip is shown as chosen. */
+  current: TyreSize;
+  onPick: (label: string) => void;
+}
+
+/** The most stocked sizes, one tap each. */
+export function PopularSizeChips({ sizes, current, onPick }: PopularSizeChipsProps) {
+  // Only the sizes the boxes can hold, so no chip is a dead end.
+  const chips = (Array.isArray(sizes) ? sizes : []).flatMap((stock) => {
+    const chipSize = tyreSizeFromLabel(stock.size);
+    return chipSize ? [{ label: stock.size, selected: isSameTyreSize(chipSize, current) }] : [];
+  });
+  if (chips.length === 0) return null;
+
+  return (
+    <Box mt={4}>
+      <Text fontSize="11px" color={c.muted} letterSpacing="0.1em" mb={2}>
+        POPULAR SIZES IN STOCK
+      </Text>
+      <HStack gap={2} flexWrap="wrap">
+        {chips.map((chip) => (
+          <Box
+            key={chip.label}
+            as="button"
+            px={3}
+            py="6px"
+            minH={{ base: '48px', md: '34px' }}
+            fontSize="13px"
+            fontFamily="Inter, sans-serif"
+            bg={c.surface}
+            border="1px solid"
+            borderColor={chip.selected ? c.accent : c.border}
+            borderRadius="4px"
+            color={chip.selected ? c.accent : c.text}
+            _hover={{ borderColor: c.accent, color: c.accent }}
+            transition="all 0.15s"
+            aria-pressed={chip.selected}
+            onClick={() => onPick(chip.label)}
+          >
+            {chip.label}
+          </Box>
+        ))}
+      </HStack>
+    </Box>
+  );
 }
 
 interface StepTyreDetailsProps {
@@ -52,9 +278,11 @@ export function StepTyreDetails({
   const [lookupLoading, setLookupLoading] = useState(false);
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [lookupDone, setLookupDone] = useState(false);
-  const [width, setWidth] = useState(state.tyreSize.width || '');
-  const [aspect, setAspect] = useState(state.tyreSize.aspect || '');
-  const [rim, setRim] = useState(state.tyreSize.rim || '');
+  const [size, setSize] = useState<TyreSize>(() => {
+    const saved = state.tyreSize;
+    const digits: TyreSize = { width: saved.width || '', aspect: saved.aspect || '', rim: saved.rim || '' };
+    return saved.commercial === true ? { ...digits, commercial: true } : digits;
+  });
   const [condition, setCondition] = useState<ConditionAssessment | null>(
     state.conditionAssessment
   );
@@ -72,7 +300,8 @@ export function StepTyreDetails({
   const [searchQuery, setSearchQuery] = useState('');
   const [suggestions, setSuggestions] = useState<SizeSuggestion[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
-  const [sizeConfirm, setSizeConfirm] = useState<string | null>(null);
+  const [sizeNotice, setSizeNotice] = useState<string | null>(null);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [popularSizes, setPopularSizes] = useState<SizeSuggestion[]>([]);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchRef = useRef<HTMLDivElement>(null);
@@ -125,7 +354,7 @@ export function StepTyreDetails({
   // Debounced search
   const handleSearchChange = useCallback((val: string) => {
     setSearchQuery(val);
-    setSizeConfirm(null);
+    setSizeNotice(null);
     if (debounceRef.current) clearTimeout(debounceRef.current);
     if (val.trim().length < 2) {
       setSuggestions([]);
@@ -145,25 +374,28 @@ export function StepTyreDetails({
     }, 500);
   }, []);
 
-  // Fill size from suggestion
-  const fillSize = useCallback((sizeStr: string) => {
-    // parse "205/55/R16"
-    const match = sizeStr.match(/^(\d+)\/(\d+)\/R(\d+)$/i);
-    if (match) {
-      setWidth(match[1]);
-      setAspect(match[2]);
-      setRim(match[3]);
-      setSizeConfirm(sizeStr);
+  // Fill the boxes from a suggestion or a popular size chip
+  const fillSize = useCallback((label: string) => {
+    const picked = tyreSizeFromLabel(label);
+    if (picked) {
+      setSize(picked);
+      setSizeNotice(`Size set to ${tyreSizeText(picked) ?? label}`);
+    } else {
+      // A size with no profile, such as 155/R13, has nothing for the Aspect box.
+      setSizeNotice(`${label} cannot be entered here. Call us or send us a photo of your tyre.`);
     }
     setSearchQuery('');
     setSuggestions([]);
     setShowSuggestions(false);
   }, []);
 
+  const editSizeBox = (box: TyreSizeBox, typed: string) => {
+    setSize((current) => editTyreSizeBox(current, box, typed));
+    setSizeNotice(null);
+  };
+
   // Real-time size display
-  const sizeDisplay = width && aspect && rim
-    ? `${width}/${aspect}/R${rim}`
-    : 'Enter tyre size above';
+  const sizeDisplay = tyreSizeText(size) ?? 'Enter tyre size above';
 
   // Handle photo upload
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -198,7 +430,7 @@ export function StepTyreDetails({
   };
 
   // Validate and continue
-  const continueBlocker = tyreDetailsBlocker({ width, aspect, rim }, condition);
+  const continueBlocker = tyreDetailsBlocker(size, condition);
   const canContinue = continueBlocker === null;
 
   const handleContinue = () => {
@@ -209,10 +441,9 @@ export function StepTyreDetails({
       condition,
       tyreQuantity,
     );
+    // A van size and the car size with the same numbers are different tyres.
     const tyreDetailsChanged =
-      state.tyreSize.width !== width ||
-      state.tyreSize.aspect !== aspect ||
-      state.tyreSize.rim !== rim ||
+      !isSameTyreSize(state.tyreSize, size) ||
       state.conditionAssessment !== condition;
     const quantityChanged = state.quantity !== nextQuantity;
     const shouldClearTyres = condition === 'repair' || tyreDetailsChanged || quantityChanged;
@@ -221,7 +452,7 @@ export function StepTyreDetails({
       vehicleReg: vehicleReg.toUpperCase(),
       vehicleMake,
       vehicleModel,
-      tyreSize: { width, aspect, rim },
+      tyreSize: { ...size },
       conditionAssessment: condition,
       tyrePhotoUrl: photoUrl,
       lockingNutStatus: lockingNut,
@@ -249,7 +480,7 @@ export function StepTyreDetails({
 
   return (
     <VStack gap={6} align="stretch">
-      <Box style={anim.fadeUp('0.5s')}>
+      <Box>
         <Text fontSize="2xl" fontWeight="700" mb={2} color={c.text}>
           Tell us about your tyres
         </Text>
@@ -259,7 +490,7 @@ export function StepTyreDetails({
       </Box>
 
       {/* Vehicle Registration with Lookup */}
-      <Box style={anim.fadeUp('0.5s', '0.1s')}>
+      <Box>
         <Text fontWeight="500" mb={2}>
           Vehicle Registration (optional)
         </Text>
@@ -326,7 +557,7 @@ export function StepTyreDetails({
       </Box>
 
       {/* Tyre Size */}
-      <Box style={anim.fadeUp('0.5s', '0.2s')}>
+      <Box>
         <Text fontWeight="500" mb={2}>
           Tyre Size
         </Text>
@@ -390,9 +621,9 @@ export function StepTyreDetails({
           )}
         </Box>
 
-        {sizeConfirm && (
+        {sizeNotice && (
           <Text fontSize="13px" color={c.accent} mb={2}>
-            Size set to {sizeConfirm}
+            {sizeNotice}
           </Text>
         )}
 
@@ -401,8 +632,8 @@ export function StepTyreDetails({
             <Input {...inputProps}
               size="lg"
               placeholder="205"
-              value={width}
-              onChange={(e) => setWidth(e.target.value.replace(/\D/g, ''))}
+              value={tyreSizeBoxText(size, 'width')}
+              onChange={(e) => editSizeBox('width', e.target.value)}
               maxLength={3}
               textAlign="center"
               aria-label="Tyre width"
@@ -418,8 +649,8 @@ export function StepTyreDetails({
             <Input {...inputProps}
               size="lg"
               placeholder="55"
-              value={aspect}
-              onChange={(e) => setAspect(e.target.value.replace(/\D/g, ''))}
+              value={tyreSizeBoxText(size, 'aspect')}
+              onChange={(e) => editSizeBox('aspect', e.target.value)}
               maxLength={2}
               textAlign="center"
               aria-label="Tyre aspect ratio"
@@ -435,9 +666,10 @@ export function StepTyreDetails({
             <Input {...inputProps}
               size="lg"
               placeholder="16"
-              value={rim}
-              onChange={(e) => setRim(e.target.value.replace(/\D/g, ''))}
-              maxLength={2}
+              value={tyreSizeBoxText(size, 'rim')}
+              onChange={(e) => editSizeBox('rim', e.target.value)}
+              // Two digits, and room for the C of a van size.
+              maxLength={3}
               textAlign="center"
               aria-label="Rim diameter"
             />
@@ -465,40 +697,13 @@ export function StepTyreDetails({
           {condition === 'repair' ? ' For a puncture repair you can leave it blank.' : ''}
         </Text>
 
-        {/* Popular sizes */}
-        {popularSizes.length > 0 && (
-          <Box mt={4}>
-            <Text fontSize="11px" color={c.muted} letterSpacing="0.1em" mb={2}>
-              POPULAR SIZES IN STOCK
-            </Text>
-            <HStack gap={2} flexWrap="wrap">
-              {popularSizes.map((ps) => (
-                <Box
-                  key={ps.size}
-                  as="button"
-                  px={3}
-                  py="6px"
-                  fontSize="13px"
-                  fontFamily="Inter, sans-serif"
-                  bg={c.surface}
-                  border="1px solid"
-                  borderColor={c.border}
-                  borderRadius="4px"
-                  color={c.text}
-                  _hover={{ borderColor: c.accent, color: c.accent }}
-                  transition="all 0.15s"
-                  onClick={() => fillSize(ps.size)}
-                >
-                  {ps.size}
-                </Box>
-              ))}
-            </HStack>
-          </Box>
-        )}
+        <TyreSizeGuide open={guideOpen} onToggle={() => setGuideOpen((open) => !open)} />
+        <TyreSizeHelp emergency={state.bookingType === 'emergency'} />
+        <PopularSizeChips sizes={popularSizes} current={size} onPick={fillSize} />
       </Box>
 
       {/* Condition Assessment */}
-      <Box style={anim.fadeUp('0.5s', '0.4s')}>
+      <Box>
         <Text fontWeight="500" mb={2}>
           What do your tyres need?
         </Text>
@@ -573,7 +778,7 @@ export function StepTyreDetails({
 
       {/* Quantity Selector */}
       {showQuantitySelector && (
-        <Box style={anim.fadeUp('0.5s', '0.42s')}>
+        <Box>
           <Text
             fontSize="13px"
             color={c.muted}
@@ -616,7 +821,7 @@ export function StepTyreDetails({
       )}
 
       {/* Locking Wheel Nuts */}
-      <Box style={anim.fadeUp('0.5s', '0.45s')}>
+      <Box>
         <Text
           fontSize="13px"
           color={c.muted}
@@ -708,8 +913,12 @@ export function StepTyreDetails({
               Please search for it before the appointment, or call us to discuss options.
             </Text>
             <Text fontSize="14px" mt={2}>
-              <a href="tel:01312877618" style={{ color: '#fc8181', fontWeight: 600 }} onClick={() => trackCallClick('booking_step_tyre_details_locking_nut')}>
-                0131 287 7618
+              <a
+                href={`tel:${BUSINESS_PHONE_TEL}`}
+                style={{ display: 'inline-flex', alignItems: 'center', minHeight: 48, color: '#fc8181', fontWeight: 600 }}
+                onClick={() => trackCallClick('booking_step_tyre_details_locking_nut')}
+              >
+                {BUSINESS_PHONE_DISPLAY}
               </a>
             </Text>
           </Box>
@@ -717,7 +926,7 @@ export function StepTyreDetails({
       </Box>
 
       {/* Photo Upload */}
-      <Box style={anim.fadeUp('0.5s', '0.5s')}>
+      <Box>
         <Text fontWeight="500" mb={2}>
           Photo of the tyre (optional)
         </Text>
@@ -807,6 +1016,7 @@ export function StepTyreDetails({
           {...outlineButtonProps}
           onClick={goToPrev}
           flex="1"
+          h="52px"
         >
           Back
         </Button>
@@ -816,6 +1026,7 @@ export function StepTyreDetails({
           disabled={!canContinue}
           aria-describedby={continueBlocker ? 'tyre-details-blocker' : undefined}
           flex="1"
+          h="52px"
         >
           Continue
         </Button>

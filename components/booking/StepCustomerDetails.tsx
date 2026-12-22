@@ -17,8 +17,8 @@ import {
 } from '@chakra-ui/react';
 import { useSession } from 'next-auth/react';
 import { SLOT_TAKEN_NOTICE, WizardState, WizardStep } from './types';
+import { BookingHelpLine } from './BookingHelpLine';
 import { colorTokens as c, inputProps, outlineButtonProps } from '@/lib/design-tokens';
-import { anim } from '@/lib/animations';
 import { API } from '@/lib/api-endpoints';
 import { EMAIL_REGEX, PHONE_DISPLAY_REGEX } from '@/lib/utils';
 import { getAdUserDataConsent, getStoredUtm } from '@/lib/hooks/useUtmCapture';
@@ -34,13 +34,13 @@ interface StepCustomerDetailsProps {
   goToStep?: (step: WizardStep) => void;
 }
 
-/** "205/55R16" from the wizard's size fields, or undefined when incomplete. */
+/** "205/55R16" from the wizard's size fields ("195/75R16C" for a van size), or undefined when incomplete. */
 function formatTyreSize(size: WizardState['tyreSize']): string | undefined {
   const width = size.width.trim();
   const aspect = size.aspect.trim();
   const rim = size.rim.trim();
   if (!width || !aspect || !rim) return undefined;
-  return `${width}/${aspect}R${rim}`.slice(0, 20);
+  return `${width}/${aspect}R${rim}${size.commercial === true ? 'C' : ''}`.slice(0, 20);
 }
 
 export function StepCustomerDetails({
@@ -207,7 +207,7 @@ export function StepCustomerDetails({
   const isLoggedIn = !!session?.user;
   return (
     <VStack gap={6} align="stretch">
-      <Box style={anim.fadeUp('0.5s')}>
+      <Box>
         <Text fontSize="2xl" fontWeight="700" mb={2} color={c.text}>
           Your details
         </Text>
@@ -244,7 +244,7 @@ export function StepCustomerDetails({
               Full name
               <Text as="span" color="red.500" ml={1}>*</Text>
             </Field.Label>
-            <Box style={anim.fadeUp('0.4s', '0.1s')}>
+            <Box>
             <Input {...inputProps}
               placeholder="John Smith"
               value={name}
@@ -264,7 +264,7 @@ export function StepCustomerDetails({
               Email address
               <Text as="span" color="red.500" ml={1}>*</Text>
             </Field.Label>
-            <Box style={anim.fadeUp('0.4s', '0.2s')} position="relative">
+            <Box position="relative">
             <Input {...inputProps}
               type="email"
               placeholder="john@example.com"
@@ -343,7 +343,7 @@ export function StepCustomerDetails({
               Phone number
               <Text as="span" color="red.500" ml={1}>*</Text>
             </Field.Label>
-            <Box style={anim.fadeUp('0.4s', '0.3s')}>
+            <Box>
             <Input {...inputProps}
               type="tel"
               placeholder="07123 456789"
@@ -405,6 +405,9 @@ export function StepCustomerDetails({
       {submitError && (
         <Box p={4} bg="rgba(239,68,68,0.1)" borderRadius="md" borderWidth="1px" borderColor="rgba(239,68,68,0.3)">
           <Text color="red.400">{submitError}</Text>
+          <Box mt={2}>
+            <BookingHelpLine step="customer_details" />
+          </Box>
         </Box>
       )}
 

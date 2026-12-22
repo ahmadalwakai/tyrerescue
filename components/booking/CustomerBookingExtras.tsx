@@ -287,7 +287,7 @@ export function FloatingWhatsAppButton({ refNumber, phone }: { refNumber: string
     <Box
       position="fixed"
       right="16px"
-      bottom="calc(20px + env(safe-area-inset-bottom, 0px))"
+      bottom="calc(20px + env(safe-area-inset-bottom, 0px) + var(--tr-cookie-h, 0px))"
       zIndex={60}
       display="flex"
       flexDirection="column"

@@ -7,23 +7,68 @@ import {
   Flex,
   SimpleGrid,
   Link as ChakraLink,
+  type LinkProps as ChakraLinkProps,
 } from '@chakra-ui/react';
 import Link from 'next/link';
 import { Nav } from '@/components/ui/Nav';
 import { Footer } from '@/components/ui/Footer';
 import { Breadcrumbs } from '@/components/ui/Breadcrumbs';
+import { EmergencyActions } from '@/components/conversion/EmergencyActions';
+import { StickyMobileEmergencyBar } from '@/components/conversion/StickyMobileEmergencyBar';
 import { colorTokens } from '@/lib/design-tokens';
-import { trackCallClick } from '@/lib/analytics/gtag';
+import { trackEmergencyBookingClick, type EmergencyConversionSource } from '@/lib/analytics/conversions';
+import { event, trackCallClick, trackWhatsAppClick } from '@/lib/analytics/gtag';
+import { EMERGENCY_BOOKING_HREF } from '@/lib/booking/emergency-link';
+import { buildWhatsAppHref } from '@/lib/contact/whatsapp-options';
 import type { ServiceSEO, Area } from '@/lib/areas';
 import type { City } from '@/lib/cities';
-import { services } from '@/lib/areas';
-import { cityContent } from '@/lib/data/cityContent';
-import { neighborhoodEnrichments } from '@/lib/data/neighborhoodEnrichment';
+import type { CityContent } from '@/lib/data/cityContent';
+import type { NeighborhoodEnrichment } from '@/lib/data/neighborhoodEnrichment';
 import type { FaqItem } from '@/lib/content/serviceCityFaq';
 import { availabilityTag, responseTimeForCity, responseTimeForCityName, responseTimeForPlace } from '@/lib/seo/response-time';
-import { WORKSHOP_ADDRESS_LABEL } from '@/lib/config/business-contact';
+import { BUSINESS_PHONE_DISPLAY, BUSINESS_PHONE_TEL, WORKSHOP_ADDRESS_LABEL } from '@/lib/config/business-contact';
 
 const c = colorTokens;
+const PHONE_HREF = `tel:${BUSINESS_PHONE_TEL}`;
+
+/**
+ * Hubs whose visitors need help now. Every Book action on them opens the wizard as an
+ * emergency job, and they carry their own bottom bar on phones, because FloatingContactBar
+ * hides the site-wide one on these two paths.
+ */
+const URGENT_SERVICE_SLUGS: ReadonlySet<string> = new Set(['emergency-tyre-fitting', 'puncture-repair']);
+
+/**
+ * For a link to the wizard's service chooser. The wizard records the start of a booking
+ * itself when the customer leaves the chooser, so only the button is recorded here.
+ */
+function trackChooserBookingClick(label: string): void {
+  event({ action: 'booking_cta_click', category: 'conversion', label });
+}
+
+type BookLinkProps = Omit<ChakraLinkProps, 'href' | 'onClick' | 'asChild'> & {
+  /** True on a hub whose visitors need help now. */
+  readonly urgent: boolean;
+  readonly label: EmergencyConversionSource;
+};
+
+/** A Book button lower down the page: an emergency job on an urgent hub, the service chooser elsewhere. */
+function BookLink({ urgent, label, children, ...look }: BookLinkProps) {
+  if (urgent) {
+    // A plain anchor, as in EmergencyActions: the full page load keeps the ad click that
+    // Google passes along in the link, which a client-side route change would drop.
+    return (
+      <ChakraLink {...look} href={EMERGENCY_BOOKING_HREF} onClick={() => trackEmergencyBookingClick(label)}>
+        {children}
+      </ChakraLink>
+    );
+  }
+  return (
+    <ChakraLink {...look} asChild>
+      <Link href="/book" onClick={() => trackChooserBookingClick(label)}>{children}</Link>
+    </ChakraLink>
+  );
+}
 
 const serviceDescriptions: Record<string, (city: string) => string> = {
   'mobile-tyre-fitting': (city) =>
@@ -38,17 +83,29 @@ function capitalize(slug: string) {
   return slug.split('-').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
 }
 
-export function ServiceCityContent({ service, city, areas, faqs = [], priceGuideHref }: {
+/** What a link to another service shows. */
+export type ServiceLink = Pick<ServiceSEO, 'slug' | 'name' | 'priceFrom'>;
+
+// The data files hold every city. The server page reads this city's part and passes it in,
+// so the browser is not sent the rest: do not import them here.
+export function ServiceCityContent({ service, city, areas, services, cityData, cityEnrichments, faqs = [], priceGuideHref }: {
   service: ServiceSEO;
   city: City;
   areas: Area[];
+  /** Every service, for the links to the same city's other pages. */
+  services: readonly ServiceLink[];
+  /** This city's own copy, when it has any. */
+  cityData?: CityContent;
+  /** This city's featured neighbourhoods, by area slug. */
+  cityEnrichments?: Record<string, NeighborhoodEnrichment>;
   faqs?: FaqItem[];
   /** The city's price page, when one exists. */
   priceGuideHref?: string;
 }) {
   const otherServices = services.filter((s) => s.slug !== service.slug);
-  const cityData = cityContent[city.slug];
   const hasUniqueContent = cityData && !cityData.uniqueIntro.startsWith('TODO');
+  const urgent = URGENT_SERVICE_SLUGS.has(service.slug);
+  const whatsappMessage = `Hi, I need ${service.name.toLowerCase()} in ${city.name}.`;
 
   if (process.env.NODE_ENV === 'development' && cityData && !hasUniqueContent) {
     console.warn(`City ${city.name} needs unique content`);
@@ -104,9 +161,12 @@ export function ServiceCityContent({ service, city, areas, faqs = [], priceGuide
             </Text>
 
             <Box className="hero-cta-panel" mt={10} maxW={{ md: '520px' }}>
+            {urgent ? (
+              <EmergencyActions source={`city_hero:${city.slug}`} whatsappMessage={whatsappMessage} />
+            ) : (
             <Flex gap={{ base: '14px', md: '16px' }} direction="column">
               <ChakraLink
-                href="tel:01312877618"
+                href={PHONE_HREF}
                 onClick={() => trackCallClick(`city_hero:${city.slug}`)}
                 className="hero-cta-call"
                 display="inline-flex"
@@ -131,8 +191,10 @@ export function ServiceCityContent({ service, city, areas, faqs = [], priceGuide
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
                 CALL NOW
               </ChakraLink>
+              {/* A plain anchor, for the reason given in BookLink. */}
               <ChakraLink
-                asChild
+                href={EMERGENCY_BOOKING_HREF}
+                onClick={() => trackEmergencyBookingClick(`city_hero_emergency:${city.slug}`)}
                 className="hero-cta-emergency"
                 w="100%"
                 h={{ base: '54px', md: '56px' }}
@@ -153,7 +215,7 @@ export function ServiceCityContent({ service, city, areas, faqs = [], priceGuide
                 _active={{ transform: 'scale(0.98)' }}
                 style={{ fontFamily: 'var(--font-display)' }}
               >
-                <Link href="/emergency">EMERGENCY CALLOUT</Link>
+                EMERGENCY CALLOUT
               </ChakraLink>
               <Flex direction={{ base: 'column', md: 'row' }} gap={{ base: '14px', md: '12px' }}>
                 <ChakraLink
@@ -179,10 +241,13 @@ export function ServiceCityContent({ service, city, areas, faqs = [], priceGuide
                   _active={{ transform: 'scale(0.98)' }}
                   style={{ fontFamily: 'var(--font-display)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }}
                 >
-                  <Link href="/book">SCHEDULE A FITTING</Link>
+                  <Link href="/book" onClick={() => trackChooserBookingClick(`city_hero_schedule:${city.slug}`)}>
+                    SCHEDULE A FITTING
+                  </Link>
                 </ChakraLink>
                 <ChakraLink
-                  href="https://wa.me/441312877618"
+                  href={buildWhatsAppHref(whatsappMessage)}
+                  onClick={() => trackWhatsAppClick(`city_hero:${city.slug}`)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="hero-cta-whatsapp"
@@ -212,6 +277,7 @@ export function ServiceCityContent({ service, city, areas, faqs = [], priceGuide
                 </ChakraLink>
               </Flex>
             </Flex>
+            )}
             </Box>
 
             <Flex mt={12} gap={{ base: 6, md: 0 }} wrap="wrap">
@@ -261,10 +327,8 @@ export function ServiceCityContent({ service, city, areas, faqs = [], priceGuide
 
               {/* Featured area cards (enrichment available) */}
               {(() => {
-                const cityEnrichments = neighborhoodEnrichments[city.slug];
-                const featuredAreas = cityEnrichments
-                  ? areas.filter((a) => cityEnrichments[a.slug])
-                  : [];
+                if (!cityEnrichments) return null;
+                const featuredAreas = areas.filter((a) => cityEnrichments[a.slug]);
                 if (featuredAreas.length === 0) return null;
                 return (
                   <Box mb={8}>
@@ -502,15 +566,16 @@ export function ServiceCityContent({ service, city, areas, faqs = [], priceGuide
                 </>
               ) : null}
             </Text>
-            <ChakraLink
-              asChild
+            <BookLink
+              urgent={urgent}
+              label={`city_cta_book:${city.slug}`}
               px={10} h="56px" display="inline-flex" alignItems="center" justifyContent="center"
               bg={c.accent} color={c.bg} fontSize="20px" letterSpacing="0.05em" borderRadius="4px"
               w={{ base: '100%', md: 'auto' }} _hover={{ opacity: 0.9 }}
               style={{ fontFamily: 'var(--font-display)' }}
             >
-              <Link href="/book">BOOK NOW</Link>
-            </ChakraLink>
+              BOOK NOW
+            </BookLink>
           </Container>
         </Box>
 
@@ -646,20 +711,22 @@ export function ServiceCityContent({ service, city, areas, faqs = [], priceGuide
               NEED {service.name.toUpperCase()} IN {city.name.toUpperCase()}?
             </Text>
             <ChakraLink
-              href="tel:01312877618"
+              href={PHONE_HREF}
               onClick={() => trackCallClick(`city_cta_main:${city.slug}`)}
               display="inline-block"
+              py={{ base: '3px', md: 0 }}
               fontSize={{ base: '28px', md: '48px' }}
               color={c.bg}
               mb={4}
               _hover={{ opacity: 0.7 }}
               style={{ fontFamily: 'var(--font-display)' }}
             >
-              CALL 0131 287 7618
+              {/* The number keeps an element of its own, where call tracking can swap it. */}
+              CALL <span>{BUSINESS_PHONE_DISPLAY}</span>
             </ChakraLink>
             <Flex direction={{ base: 'column', sm: 'row' }} gap={4} justify="center" mt={6}>
               <ChakraLink
-                href="tel:01312877618"
+                href={PHONE_HREF}
                 onClick={() => trackCallClick(`city_cta_button:${city.slug}`)}
                 px={8} py={4} bg={c.bg} color={c.accent}
                 fontSize="18px" letterSpacing="0.05em" borderRadius="4px"
@@ -670,8 +737,9 @@ export function ServiceCityContent({ service, city, areas, faqs = [], priceGuide
               >
                 CALL NOW
               </ChakraLink>
-              <ChakraLink
-                asChild
+              <BookLink
+                urgent={urgent}
+                label={`city_cta_book:${city.slug}`}
                 px={8} py={4} bg="transparent" color={c.bg}
                 fontSize="18px" letterSpacing="0.05em" borderRadius="4px"
                 borderWidth="2px" borderColor={c.bg}
@@ -680,13 +748,14 @@ export function ServiceCityContent({ service, city, areas, faqs = [], priceGuide
                 _hover={{ bg: 'rgba(10,10,10,0.1)' }}
                 style={{ fontFamily: 'var(--font-display)' }}
               >
-                <Link href="/book">BOOK ONLINE</Link>
-              </ChakraLink>
+                BOOK ONLINE
+              </BookLink>
             </Flex>
           </Container>
         </Box>
       </Box>
       <Footer />
+      {urgent && <StickyMobileEmergencyBar source={`city_sticky:${city.slug}`} />}
     </Box>
   );
 }

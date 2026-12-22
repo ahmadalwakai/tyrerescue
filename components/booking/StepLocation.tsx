@@ -5,6 +5,7 @@ import { Box, Flex, Text, Spinner, Input, Button } from '@chakra-ui/react';
 import mapboxgl from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
 import { WizardState } from './types';
+import { BookingHelpLine } from './BookingHelpLine';
 import { colorTokens as c } from '@/lib/design-tokens';
 import { inputProps } from '@/lib/design-tokens';
 import { trackCallClick } from '@/lib/analytics/gtag';
@@ -26,11 +27,13 @@ if (process.env.NEXT_PUBLIC_MAPBOX_TOKEN) {
   mapboxgl.accessToken = process.env.NEXT_PUBLIC_MAPBOX_TOKEN;
 }
 
-interface LocationValidation {
+export interface LocationValidation {
   valid: boolean;
   distanceMiles: number;
   estimatedMinutes?: number;
   message: string;
+  /** The check itself failed (rate limit, server or network): no verdict on the address. */
+  checkFailed?: boolean;
 }
 
 interface StepLocationProps {
@@ -38,6 +41,103 @@ interface StepLocationProps {
   updateState: (updates: Partial<WizardState>) => void;
   goToNext: () => void;
   goToPrev: () => void;
+  /** Emergency bookings: takes the customer to the service chooser to pick a time slot instead. */
+  onSwitchToScheduled?: () => void;
+}
+
+/** The address already saved in the booking, which was checked when it was saved. */
+function savedSelection(state: WizardState): { lat: number; lng: number; address: string } | null {
+  return state.lat && state.lng
+    ? { lat: state.lat, lng: state.lng, address: state.address }
+    : null;
+}
+
+function savedValidation(state: WizardState): LocationValidation | null {
+  return state.lat && state.lng && state.distanceMiles != null
+    ? { valid: true, distanceMiles: state.distanceMiles, message: '' }
+    : null;
+}
+
+function failedLocationCheck(message: string): LocationValidation {
+  return { valid: false, checkFailed: true, distanceMiles: 0, message };
+}
+
+/**
+ * Reads the answer of the address check. A rate limit or a server error is
+ * not a verdict on the address, so it must not be shown as "outside our
+ * booking area".
+ */
+export function readLocationCheck(status: number, ok: boolean, body: unknown): LocationValidation {
+  const verdict = body as LocationValidation | null | undefined;
+  if (!ok || typeof verdict?.valid !== 'boolean') {
+    return failedLocationCheck(
+      status === 429
+        ? 'Too many attempts. Please wait a minute and try again.'
+        : 'Unable to check this location right now. Please try again.',
+    );
+  }
+  return { ...verdict, checkFailed: false };
+}
+
+/**
+ * The red box under an address that did not pass the check. A check that
+ * could not be done says so and offers another go; only an address the check
+ * turned down is told it may be outside the booking area.
+ */
+export function LocationCheckProblem({
+  validation,
+  onRetry,
+}: {
+  validation: LocationValidation;
+  onRetry: () => void;
+}) {
+  return (
+    <Box
+      mt={3}
+      p={4}
+      bg="rgba(239,68,68,0.1)"
+      border="1px solid rgba(239,68,68,0.3)"
+      borderRadius="8px"
+    >
+      {validation.checkFailed ? (
+        <>
+          <Text fontSize="14px" color="red.400" style={{ fontFamily: 'var(--font-body)' }}>
+            {validation.message}
+          </Text>
+          <Button
+            onClick={onRetry}
+            mt={3}
+            h="48px"
+            px={5}
+            bg={c.accent}
+            borderRadius="6px"
+            color="#09090B"
+            fontSize="15px"
+            fontWeight={600}
+            fontFamily="var(--font-body)"
+            _hover={{ bg: c.accentHover }}
+          >
+            Try Again
+          </Button>
+          <Box mt={2}>
+            <BookingHelpLine step="location" lead="We can confirm availability by phone." />
+          </Box>
+        </>
+      ) : (
+        <>
+          <Text fontSize="14px" color="red.400" style={{ fontFamily: 'var(--font-body)' }}>
+            This address may be outside our current online booking area. We cover all of Scotland — call us to confirm availability for your location.
+          </Text>
+          <Text fontSize="13px" color="red.400" mt={1} style={{ fontFamily: 'var(--font-body)' }}>
+            Call us:{' '}
+            <a href="tel:01312877618" style={{ color: c.accent, textDecoration: 'none', fontWeight: 600 }} onClick={() => trackCallClick('booking_step_location_out_of_area')}>
+              0131 287 7618
+            </a>
+          </Text>
+        </>
+      )}
+    </Box>
+  );
 }
 
 export function StepLocation({
@@ -45,6 +145,7 @@ export function StepLocation({
   updateState,
   goToNext,
   goToPrev,
+  onSwitchToScheduled,
 }: StepLocationProps) {
   const [address, setAddress] = useState(state.address || '');
   const [suggestions, setSuggestions] = useState<MapboxFeature[]>([]);
@@ -57,27 +158,31 @@ export function StepLocation({
   const searchSequence = useRef(0);
   const [isLocating, setIsLocating] = useState(false);
   const [isValidating, setIsValidating] = useState(false);
-  const [validation, setValidation] = useState<LocationValidation | null>(
-    state.lat && state.lng && state.distanceMiles != null
-      ? { valid: true, distanceMiles: state.distanceMiles, message: '' }
-      : null,
-  );
+  const [validation, setValidation] = useState<LocationValidation | null>(() => savedValidation(state));
   const [geoError, setGeoError] = useState<string | null>(null);
   const [selectedLocation, setSelectedLocation] = useState<{
     lat: number;
     lng: number;
     address: string;
-  } | null>(
-    state.lat && state.lng
-      ? { lat: state.lat, lng: state.lng, address: state.address }
-      : null,
-  );
+  } | null>(() => savedSelection(state));
 
   const mapContainer = useRef<HTMLDivElement>(null);
   const map = useRef<mapboxgl.Map | null>(null);
   const marker = useRef<mapboxgl.Marker | null>(null);
   const searchTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mapInitialized = useRef(false);
+
+  // The emergency link opens this step before the wizard has read a saved
+  // booking. When the saved address arrives, show it the way it is shown to a
+  // customer who comes back to this step.
+  const savedLocationKey = `${state.address}|${state.lat}|${state.lng}|${state.distanceMiles}`;
+  const [shownLocationKey, setShownLocationKey] = useState(savedLocationKey);
+  if (shownLocationKey !== savedLocationKey) {
+    setShownLocationKey(savedLocationKey);
+    setAddress(state.address || '');
+    setSelectedLocation(savedSelection(state));
+    setValidation(savedValidation(state));
+  }
 
   // Initialize / update map when a location is confirmed
   useEffect(() => {
@@ -136,8 +241,8 @@ export function StepLocation({
       );
       mapInitialized.current = true;
 
-      // Defer marker until map fully loaded — prevents corner-position bug
-      // caused by fadeUp animation transforming the container during init
+      // Defer the marker until the map has loaded and measured its box.
+      // Built earlier, it was placed in the corner.
       m.once('load', () => {
         m.resize();
         buildMarker(m);
@@ -307,30 +412,19 @@ export function StepLocation({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ lat, lng, address: addr }),
       });
-      const data = await res.json();
-      // A rate limit or server error is not a verdict on the address; shown
-      // as one it read "outside our booking area".
-      if (!res.ok || typeof data?.valid !== 'boolean') {
-        setValidation({
-          valid: false,
-          distanceMiles: 0,
-          message: res.status === 429
-            ? 'Too many attempts. Please wait a minute and try again.'
-            : 'Unable to check this location right now. Please try again.',
-        });
-        return;
-      }
-      setValidation(data);
-      if (data.valid) setSelectedLocation({ lat, lng, address: addr });
+      const check = readLocationCheck(res.status, res.ok, await res.json());
+      setValidation(check);
+      if (check.valid) setSelectedLocation({ lat, lng, address: addr });
     } catch {
-      setValidation({
-        valid: false,
-        distanceMiles: 0,
-        message: 'Unable to validate location. Please try again.',
-      });
+      setValidation(failedLocationCheck('Unable to validate location. Please try again.'));
     } finally {
       setIsValidating(false);
     }
+  };
+
+  const retryValidation = () => {
+    if (!selectedLocation) return;
+    void validateLocation(selectedLocation.lat, selectedLocation.lng, selectedLocation.address);
   };
 
   const handleContinue = () => {
@@ -348,8 +442,36 @@ export function StepLocation({
 
   return (
     <Box>
+      {/* The emergency link skips the service chooser: say which service this is and offer the other. */}
+      {state.bookingType === 'emergency' && onSwitchToScheduled && (
+        <Flex wrap="wrap" align="center" columnGap={2} mb={1}>
+          <Text fontSize="13px" lineHeight="1.5" color={c.muted} style={{ fontFamily: 'var(--font-body)' }}>
+            Emergency callout: we send a fitter to you as quickly as possible.
+          </Text>
+          <Text
+            as="button"
+            display="inline-flex"
+            alignItems="center"
+            minH="48px"
+            fontSize="13px"
+            fontWeight="600"
+            color={c.accent}
+            bg="transparent"
+            border="none"
+            borderRadius="4px"
+            cursor="pointer"
+            textAlign="left"
+            _focusVisible={{ outline: `2px solid ${c.accent}`, outlineOffset: '2px' }}
+            style={{ fontFamily: 'var(--font-body)', textDecoration: 'underline', textUnderlineOffset: '3px' }}
+            onClick={onSwitchToScheduled}
+          >
+            Not urgent? Book a time slot instead
+          </Text>
+        </Flex>
+      )}
+
       {/* Header */}
-      <Box mb={6} style={{ animation: 'fadeUp 0.5s cubic-bezier(0.16,1,0.3,1) both' }}>
+      <Box mb={6}>
         <Flex justify="space-between" align="center" mb={2}>
           <Text
             fontSize="11px"
@@ -394,7 +516,7 @@ export function StepLocation({
 
       {/* Location button */}
       {!selectedLocation && (
-        <Box style={{ animation: 'fadeUp 0.5s cubic-bezier(0.16,1,0.3,1) 0.05s both' }}>
+        <Box>
           <Button
             variant="outline"
             onClick={useCurrentLocation}
@@ -553,23 +675,26 @@ export function StepLocation({
 
           {/* Search feedback: an error is never shown as "no results" */}
           {!isSearching && searchError && address.trim().length >= MIN_ADDRESS_QUERY_LENGTH && (
-            <Flex mt={2} gap={3} align="center" role="alert">
-              <Text fontSize="13px" color="red.400" style={{ fontFamily: 'var(--font-body)' }}>
-                {searchError}
-              </Text>
-              <Text
-                as="button"
-                fontSize="13px"
-                color={c.accent}
-                bg="transparent"
-                border="none"
-                cursor="pointer"
-                style={{ fontFamily: 'var(--font-body)' }}
-                onClick={() => { void searchAddress(address, postcodeScope); }}
-              >
-                Retry
-              </Text>
-            </Flex>
+            <>
+              <Flex mt={2} gap={3} align="center" role="alert">
+                <Text fontSize="13px" color="red.400" style={{ fontFamily: 'var(--font-body)' }}>
+                  {searchError}
+                </Text>
+                <Text
+                  as="button"
+                  fontSize="13px"
+                  color={c.accent}
+                  bg="transparent"
+                  border="none"
+                  cursor="pointer"
+                  style={{ fontFamily: 'var(--font-body)' }}
+                  onClick={() => { void searchAddress(address, postcodeScope); }}
+                >
+                  Retry
+                </Text>
+              </Flex>
+              <BookingHelpLine step="location" />
+            </>
           )}
           {!isSearching && !searchError && suggestions.length === 0 && searchedQuery && searchedQuery === address.trim() && (
             <Text fontSize="13px" color={c.muted} mt={2} role="status" style={{ fontFamily: 'var(--font-body)' }}>
@@ -618,7 +743,7 @@ export function StepLocation({
 
       {/* Selected address confirmation */}
       {selectedLocation && (
-        <Box style={{ animation: 'fadeUp 0.4s cubic-bezier(0.16,1,0.3,1) both' }}>
+        <Box>
           {/* Address card */}
           <Box
             bg={c.surface}
@@ -669,30 +794,14 @@ export function StepLocation({
           )}
 
           {validation && !isValidating && !validation.valid && (
-            <Box
-              mt={3}
-              p={4}
-              bg="rgba(239,68,68,0.1)"
-              border="1px solid rgba(239,68,68,0.3)"
-              borderRadius="8px"
-            >
-              <Text fontSize="14px" color="red.400" style={{ fontFamily: 'var(--font-body)' }}>
-                This address may be outside our current online booking area. We cover all of Scotland — call us to confirm availability for your location.
-              </Text>
-              <Text fontSize="13px" color="red.400" mt={1} style={{ fontFamily: 'var(--font-body)' }}>
-                Call us:{' '}
-                <a href="tel:01312877618" style={{ color: c.accent, textDecoration: 'none', fontWeight: 600 }} onClick={() => trackCallClick('booking_step_location_out_of_area')}>
-                  0131 287 7618
-                </a>
-              </Text>
-            </Box>
+            <LocationCheckProblem validation={validation} onRetry={retryValidation} />
           )}
         </Box>
       )}
 
       {/* Navigation buttons - only show when location selected */}
       {selectedLocation && (
-        <Flex gap={3} mt={5} style={{ animation: 'fadeUp 0.4s cubic-bezier(0.16,1,0.3,1) 0.1s both' }}>
+        <Flex gap={3} mt={5}>
           <Button
             variant="outline"
             onClick={goToPrev}

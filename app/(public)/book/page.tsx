@@ -60,19 +60,19 @@ interface BookSearchParams {
   sourceApp?: string;
   postcode?: string;
   vrm?: string;
-  size?: string;            // "205/55R16"
+  size?: string;            // "205/55R16", or "195/75R16C" for a van size
   service?: QuoteServiceKey;
   qty?: string;             // "1" | "2" | "4"
 }
 
-const SIZE_REGEX = /^(\d{3})\/(\d{2,3})R(\d{2})$/i;
+const SIZE_REGEX = /^(\d{3})\/(\d{2,3})R(\d{2})(C?)$/i;
 
 function parseSize(raw: string | undefined): TyreSize | null {
   if (!raw) return null;
   const match = SIZE_REGEX.exec(raw);
   if (!match) return null;
-  const [, width, aspect, rim] = match;
-  return { width, aspect, rim };
+  const [, width, aspect, rim, van] = match;
+  return van ? { width, aspect, rim, commercial: true } : { width, aspect, rim };
 }
 
 function mapServiceToBooking(
@@ -132,11 +132,19 @@ export default async function BookPage({
   const hasInitialState = Object.keys(initialState).length > 0;
   const initialStep = bookingType ? ('location' as const) : undefined;
 
+  // "Book online" on the emergency pages is /book?service=emergency and
+  // nothing else. A customer who comes back through it keeps an unfinished
+  // emergency booking. A link that carries details of its own starts afresh.
+  const carriesDetails = [params.postcode, params.vrm, params.size, params.qty].some(
+    (value) => value !== undefined,
+  );
+  const resumeEmergencyDraft = bookingType === 'emergency' && !carriesDetails;
+
   return (
     <BookingWizard
       initialState={hasInitialState ? initialState : undefined}
       initialStep={initialStep}
-      resumeDraft={!hasInitialState}
+      resumeDraft={resumeEmergencyDraft ? 'same-booking-type' : !hasInitialState}
       sourceApp={params.sourceApp === 'duke_street_tyres' ? 'duke_street_tyres' : brand.sourceApp}
     />
   );

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Box, Flex, Text, VStack } from '@chakra-ui/react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -19,16 +19,57 @@ import {
  */
 const HIDDEN_PREFIXES = ['/locate/'];
 
+const COOKIE_HEIGHT_VAR = '--tr-cookie-h';
+
+/**
+ * Keeps --tr-cookie-h on the html element equal to the banner's height, and puts it back
+ * to 0px when the returned function is called. The bars fixed to the bottom of the page
+ * sit that far up, so the banner cannot cover the Call and Book buttons.
+ */
+export function publishBannerHeight(banner: HTMLElement): () => void {
+  const root = document.documentElement;
+  let published = '';
+  const publish = () => {
+    // Some bars are lifted with a transform, and a transform is drawn exactly where it says:
+    // a lift that is not a whole number of screen pixels blurs their text. So the height is
+    // rounded to the nearest screen pixel, which is never more than half of one away. An
+    // exact half goes down, as it does when the browser draws the banner's top edge: rounded
+    // up, a hairline of the page would show between a bar and the banner.
+    const screenPixels = window.devicePixelRatio || 1;
+    const height = `${Math.ceil(banner.getBoundingClientRect().height * screenPixels - 0.5) / screenPixels}px`;
+    // Phones fire resize whenever the address bar slides in or out. Every element inherits
+    // this variable, so it is only written when the height really changed.
+    if (height === published) return;
+    published = height;
+    root.style.setProperty(COOKIE_HEIGHT_VAR, height);
+  };
+
+  publish();
+  const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(publish);
+  observer?.observe(banner);
+  window.addEventListener('resize', publish);
+  window.addEventListener('orientationchange', publish);
+
+  return () => {
+    observer?.disconnect();
+    window.removeEventListener('resize', publish);
+    window.removeEventListener('orientationchange', publish);
+    root.style.setProperty(COOKIE_HEIGHT_VAR, '0px');
+  };
+}
+
 export function getConsent(): ConsentData | null {
   return getStoredConsent();
 }
 
-function Toggle({ on, onToggle }: { on: boolean; onToggle: () => void }) {
+function Toggle({ on, onToggle, label }: { on: boolean; onToggle: () => void; label: string }) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={on}
+      aria-label={label}
+      className="cookie-consent-toggle"
       onClick={onToggle}
       style={{
         position: 'relative',
@@ -125,33 +166,54 @@ export function CookieBanner() {
     setExpanded(false);
   }, []);
 
+  // React hands this the banner when it is added to the page and null when it is removed,
+  // whatever the reason: a choice, a hidden page or the install prompt.
+  const stopPublishingHeight = useRef<(() => void) | null>(null);
+  const bannerRef = useCallback((banner: HTMLDivElement | null) => {
+    stopPublishingHeight.current?.();
+    stopPublishingHeight.current = banner ? publishBannerHeight(banner) : null;
+  }, []);
+
   if (!show || customerPromptOpen || HIDDEN_PREFIXES.some((p) => pathname.startsWith(p))) return null;
 
-  const btnBase: React.CSSProperties = {
+  // The look every button in the banner shares. The three first choices take their size
+  // from .cookie-consent-choice in app/globals.css, because it is smaller on phones.
+  const btnLook: React.CSSProperties = {
     fontFamily: 'var(--font-body)',
     fontSize: 13,
     fontWeight: 500,
     borderRadius: 6,
-    padding: '10px 20px',
     cursor: 'pointer',
-    minHeight: 48,
     border: `1px solid ${c.border}`,
     background: 'transparent',
     color: c.muted,
     transition: 'border-color 0.2s, background 0.2s',
   };
 
+  const btnBase: React.CSSProperties = {
+    ...btnLook,
+    padding: '10px 20px',
+    minHeight: 48,
+  };
+
   return (
     <Box
+      ref={bannerRef}
       className="cookie-consent-banner"
+      role="region"
+      aria-label="Cookie consent"
       position="fixed"
       bottom={0}
       left={0}
       right={0}
       zIndex={200}
       bg={c.card}
-      borderTop={`2px solid ${c.border}`}
-      p={{ base: '16px', md: '24px' }}
+      borderTopStyle="solid"
+      borderTopColor={c.border}
+      borderTopWidth={{ base: '1px', md: '2px' }}
+      px={{ base: '12px', md: '24px' }}
+      pt={{ base: '12px', md: '24px' }}
+      pb={{ base: 'calc(12px + env(safe-area-inset-bottom, 0px))', md: '24px' }}
     >
       {!expanded ? (
         <Flex
@@ -160,33 +222,50 @@ export function CookieBanner() {
           justify="space-between"
           align="center"
           flexWrap="wrap"
-          gap={3}
+          gap={{ base: '4px', md: 3 }}
         >
-          <Box flex={1} minW="200px">
+          {/* On phones the title runs into the message as one small block, which keeps the
+              banner short. The block has the text's own font and size so that each line is
+              exactly one line-height tall. */}
+          <Box
+            flex={1}
+            minW="200px"
+            fontSize={{ mdDown: '12.5px' }}
+            lineHeight={{ mdDown: '1.25' }}
+            style={{ fontFamily: 'var(--font-body)' }}
+          >
             <Text
+              display={{ mdDown: 'inline' }}
+              mr={{ mdDown: '4px' }}
               color={c.text}
-              fontSize="14px"
+              fontSize={{ base: '12.5px', md: '14px' }}
               fontWeight="600"
               style={{ fontFamily: 'var(--font-body)' }}
             >
               {bannerTitle}
-            </Text>
+            </Text>{' '}
             <Text
+              display={{ mdDown: 'inline' }}
               color={c.muted}
-              fontSize="13px"
+              fontSize={{ base: '12.5px', md: '13px' }}
               mt="2px"
               style={{ fontFamily: 'var(--font-body)' }}
             >
               {bannerMessage}{' '}
-              <Link href="/cookie-policy" style={{ color: c.accent, textDecoration: 'underline' }}>
+              <Link
+                href="/cookie-policy"
+                className="cookie-consent-link"
+                style={{ color: c.accent, textDecoration: 'underline' }}
+              >
                 Learn more
               </Link>
             </Text>
           </Box>
-          <Flex gap={2} flexWrap="wrap">
+          <Flex className="cookie-consent-choices" gap={2} flexWrap="wrap">
             <button
               type="button"
-              style={btnBase}
+              className="cookie-consent-choice"
+              style={btnLook}
               onMouseEnter={(e) => { e.currentTarget.style.borderColor = c.accent; }}
               onMouseLeave={(e) => { e.currentTarget.style.borderColor = c.border; }}
               onClick={() => setExpanded(true)}
@@ -195,7 +274,8 @@ export function CookieBanner() {
             </button>
             <button
               type="button"
-              style={btnBase}
+              className="cookie-consent-choice"
+              style={btnLook}
               onMouseEnter={(e) => { e.currentTarget.style.borderColor = c.accent; }}
               onMouseLeave={(e) => { e.currentTarget.style.borderColor = c.border; }}
               onClick={() => saveConsent(false, false)}
@@ -204,8 +284,9 @@ export function CookieBanner() {
             </button>
             <button
               type="button"
+              className="cookie-consent-choice cookie-consent-choice-filled"
               style={{
-                ...btnBase,
+                ...btnLook,
                 background: c.accent,
                 color: '#09090B',
                 border: 'none',
@@ -271,6 +352,7 @@ export function CookieBanner() {
                 </Text>
               </Box>
               <Toggle
+                label="Analytics cookies"
                 on={preferences.analytics}
                 onToggle={() => setPreferences((p) => ({ ...p, analytics: !p.analytics }))}
               />
@@ -287,6 +369,7 @@ export function CookieBanner() {
                 </Text>
               </Box>
               <Toggle
+                label="Marketing cookies"
                 on={preferences.marketing}
                 onToggle={() => setPreferences((p) => ({ ...p, marketing: !p.marketing }))}
               />

@@ -5,6 +5,7 @@ import { Box, VStack, HStack, Text, Button, Spinner } from '@chakra-ui/react';
 import mapboxgl from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
 import { WizardState } from './types';
+import { BookingHelpLine } from './BookingHelpLine';
 import { colorTokens as c } from '@/lib/design-tokens';
 import { trackCallClick } from '@/lib/analytics/gtag';
 import { API } from '@/lib/api-endpoints';
@@ -250,7 +251,7 @@ export function StepEligibility({
   // Loading state
   if (loading) {
     return (
-      <VStack py={16} gap={4} style={{ animation: 'fadeUp 0.5s cubic-bezier(0.16,1,0.3,1) both' }}>
+      <VStack py={16} gap={4}>
         <Box
           w="48px"
           h="48px"
@@ -259,7 +260,7 @@ export function StepEligibility({
           display="flex"
           alignItems="center"
           justifyContent="center"
-          style={{ animation: 'pulseGlow 2s infinite' }}
+          _motionSafe={{ animation: 'pulseGlow 2s infinite' }}
         >
           <Spinner size="md" color={c.bg} />
         </Box>
@@ -281,7 +282,7 @@ export function StepEligibility({
   // Error state
   if (error) {
     return (
-      <VStack py={12} gap={4} style={{ animation: 'fadeUp 0.5s cubic-bezier(0.16,1,0.3,1) both' }}>
+      <VStack py={12} gap={4}>
         <Box
           p={4}
           bg="rgba(239,68,68,0.1)"
@@ -297,6 +298,7 @@ export function StepEligibility({
           <Text color={c.muted} fontSize="sm" mb={3}>
             {error}
           </Text>
+          <BookingHelpLine step="eligibility" lead="We can confirm availability by phone." />
         </Box>
         <HStack gap={3}>
           <Button variant="outline" onClick={goToPrev} borderColor={c.border} color={c.text}>
@@ -313,7 +315,7 @@ export function StepEligibility({
   // Not eligible
   if (result && !result.eligible) {
     return (
-      <VStack py={12} gap={5} style={{ animation: 'fadeUp 0.5s cubic-bezier(0.16,1,0.3,1) both' }}>
+      <VStack py={12} gap={5}>
         <Text
           fontSize={{ base: '28px', md: '40px' }}
           fontWeight="700"
@@ -352,7 +354,7 @@ export function StepEligibility({
 
   // Eligible — show route map, ETA, acceptance window
   return (
-    <VStack py={8} gap={6} style={{ animation: 'fadeUp 0.5s cubic-bezier(0.16,1,0.3,1) both' }}>
+    <VStack py={8} gap={6}>
       <Text
         fontSize={{ base: '28px', md: '40px' }}
         fontWeight="700"
@@ -409,7 +411,7 @@ export function StepEligibility({
         borderColor={c.accent}
         borderRadius="8px"
         textAlign="center"
-        style={{ animation: 'neonHeartbeat 2s ease-in-out infinite' }}
+        _motionSafe={{ animation: 'neonHeartbeat 2s ease-in-out infinite' }}
       >
         <Text
           fontSize={{ base: '36px', md: '52px' }}
@@ -492,7 +494,7 @@ export function StepEligibility({
           letterSpacing="0.05em"
           fontFamily="var(--font-display)"
           _hover={{ bg: c.accentHover }}
-          style={{ animation: 'btnPulse 2s ease-in-out 0.5s infinite' }}
+          _motionSafe={{ animation: 'btnPulse 2s ease-in-out 0.5s infinite' }}
         >
           CONTINUE {'\u2192'}
         </Button>

@@ -1,6 +1,8 @@
 import { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { getAreasForCity, getServiceBySlug } from '@/lib/areas';
+import { getAreasForCity, getServiceBySlug, services } from '@/lib/areas';
+import { cityContent } from '@/lib/data/cityContent';
+import { neighborhoodEnrichments } from '@/lib/data/neighborhoodEnrichment';
 import { getCityBySlug } from '@/lib/cities';
 import { ServiceCityContent } from '@/components/seo/ServiceCityContent';
 import { JsonLd } from '@/components/seo/JsonLd';
@@ -72,6 +74,9 @@ export default async function ServiceCityPage({ params }: { params: Promise<{ se
         service={service}
         city={city}
         areas={areas}
+        services={services.map(({ slug, name, priceFrom }) => ({ slug, name, priceFrom }))}
+        cityData={cityContent[city.slug]}
+        cityEnrichments={neighborhoodEnrichments[city.slug]}
         faqs={faqs}
         priceGuideHref={priceCitySlugs.includes(city.slug) ? `/mobile-tyre-fitting-${city.slug}-price` : undefined}
       />

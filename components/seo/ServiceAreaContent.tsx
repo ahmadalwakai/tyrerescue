@@ -15,7 +15,11 @@ import { Footer } from '@/components/ui/Footer';
 import { Breadcrumbs } from '@/components/ui/Breadcrumbs';
 import { AIOptimizedSection } from '@/components/seo/AIOptimizedSection';
 import { colorTokens } from '@/lib/design-tokens';
-import { trackCallClick } from '@/lib/analytics/gtag';
+import { trackEmergencyBookingClick } from '@/lib/analytics/conversions';
+import { event, trackCallClick, trackWhatsAppClick } from '@/lib/analytics/gtag';
+import { EMERGENCY_BOOKING_HREF } from '@/lib/booking/emergency-link';
+import { BUSINESS_PHONE_DISPLAY, BUSINESS_PHONE_TEL } from '@/lib/config/business-contact';
+import { buildWhatsAppHref } from '@/lib/contact/whatsapp-options';
 import type { ServiceSEO, Area } from '@/lib/areas';
 import { services } from '@/lib/areas';
 import type { City } from '@/lib/cities';
@@ -23,6 +27,15 @@ import type { NeighborhoodEnrichment } from '@/lib/data/neighborhoodEnrichment';
 import type { FaqItem } from '@/lib/content/serviceCityFaq';
 
 const c = colorTokens;
+const PHONE_HREF = `tel:${BUSINESS_PHONE_TEL}`;
+
+/**
+ * For a link to the wizard's service chooser. The wizard records the start of a booking
+ * itself when the customer leaves the chooser, so only the button is recorded here.
+ */
+function trackChooserBookingClick(label: string): void {
+  event({ action: 'booking_cta_click', category: 'conversion', label });
+}
 
 export function ServiceAreaContent({ service, city, area, allCityAreas, enrichment, faqs }: { service: ServiceSEO; city: City; area: Area; allCityAreas: Area[]; enrichment?: NeighborhoodEnrichment; faqs: FaqItem[] }) {
   const areaResponse = responseTimeForPlace({ postcode: area.postcode, citySlug: city.slug });
@@ -35,6 +48,7 @@ export function ServiceAreaContent({ service, city, area, allCityAreas, enrichme
     .slice(0, 6);
 
   const otherServices = services.filter((s) => s.slug !== service.slug);
+  const whatsappMessage = `Hi, I need ${service.name.toLowerCase()} in ${area.name}, ${city.name}.`;
 
   return (
     <Box minH="100vh" display="flex" flexDirection="column" bg={c.bg}>
@@ -88,7 +102,7 @@ export function ServiceAreaContent({ service, city, area, allCityAreas, enrichme
             <Box className="hero-cta-panel" mt={10} maxW={{ md: '520px' }}>
             <Flex gap={{ base: '14px', md: '16px' }} direction="column">
               <ChakraLink
-                href="tel:01312877618"
+                href={PHONE_HREF}
                 onClick={() => trackCallClick(`area_hero:${area.slug}`)}
                 className="hero-cta-call"
                 display="inline-flex"
@@ -113,8 +127,11 @@ export function ServiceAreaContent({ service, city, area, allCityAreas, enrichme
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
                 CALL NOW
               </ChakraLink>
+              {/* A plain anchor, as in EmergencyActions: the full page load keeps the ad click that
+                  Google passes along in the link, which a client-side route change would drop. */}
               <ChakraLink
-                asChild
+                href={EMERGENCY_BOOKING_HREF}
+                onClick={() => trackEmergencyBookingClick(`area_hero_emergency:${area.slug}`)}
                 className="hero-cta-emergency"
                 w="100%"
                 h={{ base: '54px', md: '56px' }}
@@ -135,7 +152,7 @@ export function ServiceAreaContent({ service, city, area, allCityAreas, enrichme
                 _active={{ transform: 'scale(0.98)' }}
                 style={{ fontFamily: 'var(--font-display)' }}
               >
-                <Link href="/emergency">EMERGENCY CALLOUT</Link>
+                EMERGENCY CALLOUT
               </ChakraLink>
               <Flex direction={{ base: 'column', md: 'row' }} gap={{ base: '14px', md: '12px' }}>
                 <ChakraLink
@@ -161,10 +178,13 @@ export function ServiceAreaContent({ service, city, area, allCityAreas, enrichme
                   _active={{ transform: 'scale(0.98)' }}
                   style={{ fontFamily: 'var(--font-display)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }}
                 >
-                  <Link href="/book">SCHEDULE A FITTING</Link>
+                  <Link href="/book" onClick={() => trackChooserBookingClick(`area_hero_schedule:${area.slug}`)}>
+                    SCHEDULE A FITTING
+                  </Link>
                 </ChakraLink>
                 <ChakraLink
-                  href="https://wa.me/441312877618"
+                  href={buildWhatsAppHref(whatsappMessage)}
+                  onClick={() => trackWhatsAppClick(`area_hero:${area.slug}`)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="hero-cta-whatsapp"
@@ -428,7 +448,7 @@ export function ServiceAreaContent({ service, city, area, allCityAreas, enrichme
               w={{ base: '100%', md: 'auto' }} _hover={{ opacity: 0.9 }}
               style={{ fontFamily: 'var(--font-display)' }}
             >
-              <Link href="/book">BOOK NOW</Link>
+              <Link href="/book" onClick={() => trackChooserBookingClick(`area_cta_book:${area.slug}`)}>BOOK NOW</Link>
             </ChakraLink>
           </Container>
         </Box>
@@ -536,20 +556,22 @@ export function ServiceAreaContent({ service, city, area, allCityAreas, enrichme
               NEED A TYRE FITTER IN {area.name.toUpperCase()}?
             </Text>
             <ChakraLink
-              href="tel:01312877618"
+              href={PHONE_HREF}
               onClick={() => trackCallClick(`area_cta_main:${area.slug}`)}
               display="inline-block"
+              py={{ base: '3px', md: 0 }}
               fontSize={{ base: '28px', md: '48px' }}
               color={c.bg}
               mb={4}
               _hover={{ opacity: 0.7 }}
               style={{ fontFamily: 'var(--font-display)' }}
             >
-              CALL 0131 287 7618
+              {/* The number keeps an element of its own, where call tracking can swap it. */}
+              CALL <span>{BUSINESS_PHONE_DISPLAY}</span>
             </ChakraLink>
             <Flex direction={{ base: 'column', sm: 'row' }} gap={4} justify="center" mt={6}>
               <ChakraLink
-                href="tel:01312877618"
+                href={PHONE_HREF}
                 onClick={() => trackCallClick(`area_cta_button:${area.slug}`)}
                 px={8} py={4} bg={c.bg} color={c.accent}
                 fontSize="18px" letterSpacing="0.05em" borderRadius="4px"
@@ -570,7 +592,7 @@ export function ServiceAreaContent({ service, city, area, allCityAreas, enrichme
                 _hover={{ bg: 'rgba(10,10,10,0.1)' }}
                 style={{ fontFamily: 'var(--font-display)' }}
               >
-                <Link href="/book">BOOK ONLINE</Link>
+                <Link href="/book" onClick={() => trackChooserBookingClick(`area_cta_book:${area.slug}`)}>BOOK ONLINE</Link>
               </ChakraLink>
             </Flex>
           </Container>

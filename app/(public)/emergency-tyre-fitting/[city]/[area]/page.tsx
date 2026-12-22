@@ -93,7 +93,7 @@ export default async function EmergencyTyreFittingLocalPage({ params }: Emergenc
         <EmergencyHero
           area={serviceArea}
           headline={`Emergency tyre fitting in ${location}`}
-          copy={`Flat tyre in ${location}? Tyre Rescue dispatches mobile tyre fitters across all of Scotland${areaResponse.roundTheClock ? `, 24/7 in ${ROUND_THE_CLOCK_AREA}` : ''}, with emergency callout from \u00a349. ${areaResponse.sentence}`}
+          copy={`Flat tyre in ${location}? Tyre Rescue dispatches mobile tyre fitters across all of Scotland${areaResponse.roundTheClock ? `, 24/7 in ${ROUND_THE_CLOCK_AREA}` : ''}, with emergency callout from \u00a349.`}
         />
         <EmergencyTrustBar />
         <EmergencyServiceCards />

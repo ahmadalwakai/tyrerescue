@@ -30,12 +30,14 @@ import { StepSchedule } from './StepSchedule';
 import { StepPricing } from './StepPricing';
 import { StepCustomerDetails } from './StepCustomerDetails';
 import type { StepPaymentProps } from './StepPayment';
+import { BookingHelpLine } from './BookingHelpLine';
 import { QuoteLoadingScreen, useQuoteLoader } from './QuoteLoadingScreen';
 
 const noopOnQuoteLoaderReady = () => {};
 import { colorTokens as c } from '@/lib/design-tokens';
 import { trackBookingStart, trackBookingStepError, trackBookingStepView, trackCallClick } from '@/lib/analytics/gtag';
 import { getBrandBySourceApp, type CustomerBrandConfig } from '@/lib/config/site';
+import { BOOKING_DRAFT_KEY } from '@/lib/booking/draft-key';
 
 const StepPayment = dynamic<StepPaymentProps>(
   () => import('./StepPayment').then((mod) => mod.StepPayment),
@@ -45,7 +47,7 @@ const StepPayment = dynamic<StepPaymentProps>(
 // ── Draft persistence ────────────────────────────────────
 // localStorage key for durable cross-session persistence.
 // Schema is versioned so stale drafts are safely discarded.
-export const BOOKING_DRAFT_KEY = 'tyrerescue_booking_draft';
+export { BOOKING_DRAFT_KEY };
 const DRAFT_VERSION = 1;
 
 /** Fields that must NEVER be persisted (secrets, transient IDs) */
@@ -61,7 +63,7 @@ const bookingNavLinks = [
   { label: 'Contact', href: '/contact' },
 ];
 
-interface DraftEnvelope {
+export interface DraftEnvelope {
   version: number;
   state: WizardState;
   currentStep: WizardStep;
@@ -86,7 +88,7 @@ function saveDraft(storageKey: string, state: WizardState, currentStep: WizardSt
   }
 }
 
-function loadDraft(storageKey: string): DraftEnvelope | null {
+export function loadDraft(storageKey: string): DraftEnvelope | null {
   try {
     const raw = localStorage.getItem(storageKey);
     if (!raw) return null;
@@ -110,6 +112,111 @@ function loadDraft(storageKey: string): DraftEnvelope | null {
 export function clearBookingDraft(storageKey = BOOKING_DRAFT_KEY) {
   try { localStorage.removeItem(storageKey); } catch { /* noop */ }
   try { sessionStorage.removeItem('tyrerescue_booking_wizard'); } catch { /* noop */ }
+}
+
+// ── Draft resume ─────────────────────────────────────────
+
+/**
+ * What the wizard does with a saved draft when it opens.
+ * - true: carry on with it (plain /book).
+ * - false: ignore it, because the link carries its own details.
+ * - 'same-booking-type': carry on with it only if it is the kind of booking
+ *   the link asks for. The emergency "Book online" link uses this, so a
+ *   customer who comes back keeps what they typed.
+ */
+export type DraftResumeMode = boolean | 'same-booking-type';
+
+/** A draft saved this recently reopens at the step the customer left. */
+export const RESUME_AT_SAVED_STEP_MS = 30 * 60 * 1000;
+
+export interface DraftResumePlan {
+  /** State to start from, or null to keep the state the page gave. */
+  state: WizardState | null;
+  /** Step to open, or null to keep the step the page gave. */
+  step: WizardStep | null;
+}
+
+const KEEP_PAGE_ENTRY: DraftResumePlan = { state: null, step: null };
+
+// The Stripe client secret is never saved, so a restored payment step has
+// nothing to show. Reopen the details step instead: Continue there resumes
+// the same booking and payment.
+function reopenableStep(step: WizardStep): WizardStep {
+  return step === 'payment' ? 'customer-details' : step;
+}
+
+/**
+ * Decides, as the wizard opens, whether to carry on with a saved draft and at
+ * which step. `draft` is what loadDraft returned, so a draft of another
+ * version or more than 24 hours old has already become null.
+ */
+export function planDraftResume({
+  mode,
+  entryState,
+  entryStep,
+  draft,
+  now,
+}: {
+  mode: DraftResumeMode;
+  /** The state and step the page asked for, from the link's parameters. */
+  entryState?: Partial<WizardState>;
+  entryStep?: WizardStep;
+  draft: DraftEnvelope | null;
+  /** Epoch ms. */
+  now: number;
+}): DraftResumePlan {
+  if (!mode || !draft) return KEEP_PAGE_ENTRY;
+
+  if (mode === true) {
+    // If the caller passed explicit initialState (e.g. bookingType), those
+    // fields take priority over the stale draft so that entry intent is
+    // never hijacked by an old session.
+    const state = { ...initialWizardState, ...draft.state, ...entryState };
+
+    // Only restore the draft's currentStep when:
+    // 1. No explicit initialStep was given by the page, AND
+    // 2. The draft's booking intent is compatible with this entry:
+    //    - If the page declared a bookingType → draft must match it
+    //    - If no bookingType declared (e.g. /book) → draft must NOT be
+    //      emergency (prevents stale emergency sessions from hijacking
+    //      the scheduled entry).
+    const draftTypeMatchesEntry = entryState?.bookingType
+      ? draft.state.bookingType === entryState.bookingType
+      : draft.state.bookingType !== 'emergency';
+    const restoreStep = !entryStep && draft.currentStep && draftTypeMatchesEntry;
+    return { state, step: restoreStep ? reopenableStep(draft.currentStep) : null };
+  }
+
+  // A link that also carries an address, a registration, a tyre size or a
+  // quantity is a new request. The page never sends one here; if it did, it
+  // would start afresh as such links always have.
+  const wantedType = entryState?.bookingType;
+  const linkOnlyChoosesService = Object.keys(entryState ?? {}).every(
+    (key) => key === 'bookingType' || key === 'serviceType',
+  );
+  if (!wantedType || !linkOnlyChoosesService || draft.state?.bookingType !== wantedType) {
+    return KEEP_PAGE_ENTRY;
+  }
+
+  // The customer's own answers win over the link's defaults (its service type).
+  const state: WizardState = { ...initialWizardState, ...entryState, ...draft.state };
+  const atLinkStep: DraftResumePlan = { state, step: entryStep ?? null };
+
+  // An older draft keeps its answers but starts again where the link opens,
+  // so the availability check and the price are worked out afresh.
+  const savedRecently = now - draft.updatedAt <= RESUME_AT_SAVED_STEP_MS;
+  if (!savedRecently) return atLinkStep;
+
+  const route = getStepsForBookingType(state.bookingType, state.serviceType).map((step) => step.key);
+  const saved = route.indexOf(reopenableStep(draft.currentStep));
+  // The link has already answered the steps before its own, and a step that is
+  // not on this route (index -1) has no way forward.
+  if (saved <= (entryStep ? route.indexOf(entryStep) : -1)) return atLinkStep;
+  // Every step after the address needs the customer's position: without it the
+  // availability check never starts and no price can be worked out.
+  if (saved > route.indexOf('location') && !(state.lat && state.lng)) return atLinkStep;
+
+  return { state, step: route[saved] };
 }
 
 // ── Step Indicator ───────────────────────────────────────
@@ -190,10 +297,10 @@ function StepIndicator({ steps, currentStep }: StepIndicatorProps) {
                 mx="auto"
                 mb={1}
                 aria-current={isActive ? 'step' : undefined}
+                _motionSafe={isActive ? { animation: 'indicatorPulse 2s ease-in-out infinite' } : undefined}
                 style={{
                   transition: 'background 0.3s ease, transform 0.3s ease',
                   transform: isActive ? 'scale(1.15)' : 'scale(1)',
-                  animation: isActive ? 'indicatorPulse 2s ease-in-out infinite' : undefined,
                 }}
               >
                 {isCompleted ? '\u2713' : step.number}
@@ -461,7 +568,7 @@ function BookingTopBar({ onBack, brand }: BookingTopBarProps) {
 export interface BookingWizardProps {
   initialStep?: WizardStep;
   initialState?: Partial<WizardState>;
-  resumeDraft?: boolean;
+  resumeDraft?: DraftResumeMode;
   sourceApp?: string;
   headingLevel?: 1 | 2;
 }
@@ -492,33 +599,19 @@ export function BookingWizard({
   // Restore state from localStorage on mount (fall back to sessionStorage for migration)
   useEffect(() => {
     const entry = initialStateRef.current;
-    const shouldResumeDraft = resumeDraftRef.current;
-    const draft = shouldResumeDraft ? loadDraft(bookingDraftKey) : null;
-    if (draft) {
-      // If the caller passed explicit initialState (e.g. bookingType), those
-      // fields take priority over the stale draft so that entry intent is
-      // never hijacked by an old session.
-      const merged = { ...initialWizardState, ...draft.state, ...entry };
-      setState(merged);
+    const resumeMode = resumeDraftRef.current;
+    const draft = resumeMode ? loadDraft(bookingDraftKey) : null;
+    const plan = planDraftResume({
+      mode: resumeMode,
+      entryState: entry,
+      entryStep: initialStep,
+      draft,
+      now: Date.now(),
+    });
+    if (plan.state) setState(plan.state);
+    if (plan.step) setCurrentStep(plan.step);
 
-      // Only restore the draft's currentStep when:
-      // 1. No explicit initialStep was given by the page, AND
-      // 2. The draft's booking intent is compatible with this entry:
-      //    - If the page declared a bookingType → draft must match it
-      //    - If no bookingType declared (e.g. /book) → draft must NOT be
-      //      emergency (prevents stale emergency sessions from hijacking
-      //      the scheduled entry).
-      const draftTypeMatchesEntry = entry?.bookingType
-        ? draft.state.bookingType === entry.bookingType
-        : draft.state.bookingType !== 'emergency';
-
-      if (!initialStep && draft.currentStep && draftTypeMatchesEntry) {
-        // The Stripe client secret is never saved, so a restored payment step
-        // has nothing to show. Reopen the details step instead: Continue there
-        // resumes the same booking and payment.
-        setCurrentStep(draft.currentStep === 'payment' ? 'customer-details' : draft.currentStep);
-      }
-    } else if (shouldResumeDraft) {
+    if (!draft && resumeMode === true) {
       // One-time migration: check old sessionStorage key
       try {
         const old = sessionStorage.getItem('tyrerescue_booking_wizard');
@@ -592,6 +685,12 @@ export function BookingWizard({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
+  // The emergency link opens past the service chooser. This takes a customer
+  // who is not in a hurry back to it, with their address and answers kept.
+  const switchToScheduled = useCallback(() => {
+    goToStep('service-type');
+  }, [goToStep]);
+
   const goToNext = useCallback(() => {
     const steps = getStepsForBookingType(flowRef.current.bookingType, flowRef.current.serviceType);
     const currentIndex = steps.findIndex(s => s.key === currentStep);
@@ -664,6 +763,7 @@ export function BookingWizard({
   }, [quoteLoaderVisible, state.quoteId, state.breakdown, markQuoteSettled]);
 
   const steps = getStepsForBookingType(state.bookingType, state.serviceType);
+  const onSwitchToScheduled = state.bookingType === 'emergency' ? switchToScheduled : undefined;
 
   const renderStep = () => {
     switch (currentStep) {
@@ -684,6 +784,7 @@ export function BookingWizard({
             updateState={updateState}
             goToNext={goToNext}
             goToPrev={goToPrev}
+            onSwitchToScheduled={onSwitchToScheduled}
           />
         );
 
@@ -736,6 +837,7 @@ export function BookingWizard({
             goToPrev={goToPrev}
             goToStep={goToStep}
             onQuoteSettled={quoteLoader.apiDone}
+            onSwitchToScheduled={onSwitchToScheduled}
           />
         );
 
@@ -758,6 +860,9 @@ export function BookingWizard({
               <Text color="red.400">
                 Missing payment information. Please go back and try again.
               </Text>
+              <Box mt={3}>
+                <BookingHelpLine step="payment" />
+              </Box>
             </Box>
           );
         }
@@ -802,11 +907,10 @@ export function BookingWizard({
               borderWidth="1px"
               borderColor={c.border}
               aria-live="polite"
-              // `backwards`, not `both`: a transform kept after the animation
-              // makes this card the containing block for the cart bar and the
-              // special-order dialog (position: fixed), so they were drawn
-              // inside the card instead of on the screen.
-              style={{ animation: 'stepEnter 0.4s cubic-bezier(0.16,1,0.3,1) backwards' }}
+              // No entrance animation and no transform here. A fade hides a step
+              // that is already on the page, and a transform makes this card the
+              // containing block for the cart bar and the special-order dialog
+              // (position: fixed), which were then drawn inside the card.
             >
               {renderStep()}
             </Box>

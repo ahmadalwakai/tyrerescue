@@ -1,0 +1,250 @@
+.actions {
+  --ea-bg: #09090b;
+  --ea-surface: #18181b;
+  --ea-card: #27272a;
+  --ea-border: #3f3f46;
+  --ea-accent: #f97316;
+  --ea-accent-hover: #ea580c;
+  --ea-text: #fafafa;
+  --ea-muted: #a1a1aa;
+  --ea-lead-min: 72px;
+  --ea-second-min: 64px;
+  --ea-pad-y: 12px;
+  --ea-pad-x: 14px;
+  --ea-icon: 40px;
+  --ea-lead-title: 30px;
+  --ea-second-title: 18px;
+  --ea-number: 23px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  box-sizing: border-box;
+  font-family: var(--font-body), Arial, sans-serif;
+  line-height: 1.35;
+  text-align: left;
+}
+
+.actions[data-size='compact'] {
+  --ea-lead-min: 60px;
+  --ea-second-min: 56px;
+  --ea-pad-y: 8px;
+  --ea-pad-x: 12px;
+  --ea-icon: 36px;
+  --ea-lead-title: 26px;
+  --ea-second-title: 17px;
+  --ea-number: 21px;
+}
+
+/* The two links sit side by side only when both fit: each wraps to a full row of its own
+   in a narrow column, on any screen, and min-content keeps the number from being cut. */
+.pair {
+  align-self: stretch;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.action {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: min-content;
+  padding: var(--ea-pad-y) var(--ea-pad-x);
+  border: 2px solid transparent;
+  border-radius: 14px;
+  text-decoration: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform .2s cubic-bezier(.2, .8, .2, 1), background-color .2s ease, border-color .2s ease;
+}
+
+.action > * { position: relative; z-index: 1; }
+
+.lead {
+  flex: 1.25 1 290px;
+  min-height: var(--ea-lead-min);
+  padding-top: calc(var(--ea-pad-y) + 2px);
+  padding-bottom: calc(var(--ea-pad-y) + 2px);
+  border-color: var(--ea-accent);
+  background-color: var(--ea-accent);
+  color: var(--ea-bg);
+}
+
+.second {
+  flex: 1 1 232px;
+  min-height: var(--ea-second-min);
+  border-color: var(--ea-text);
+  background-color: var(--ea-surface);
+  color: var(--ea-text);
+}
+
+.iconBox {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--ea-icon);
+  height: var(--ea-icon);
+  border: 1px solid currentColor;
+  border-radius: 11px;
+}
+
+.iconBox svg { display: block; }
+
+.body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.title {
+  display: block;
+  font-family: var(--font-display), sans-serif;
+  font-size: var(--ea-second-title);
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: .02em;
+}
+
+.lead .title { font-size: var(--ea-lead-title); }
+
+.note {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-wrap: balance;
+}
+
+.lead .note { font-size: 13px; font-weight: 600; }
+.second .note { color: var(--ea-muted); }
+
+/* Call: the title and its note share the first row and the number takes the second.
+   The note drops under the title when the row is too narrow for both. */
+.call .body { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 1px 8px; }
+.call .title { order: 1; }
+.call .note { order: 2; }
+
+.number {
+  display: block;
+  flex: 0 0 100%;
+  order: 3;
+  font-size: var(--ea-number);
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -.01em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.arrow { display: grid; flex: none; place-items: center; margin-left: auto; }
+.arrow svg { display: block; }
+
+/* The recurring light band of the lead action. It is decoration: the link under it is
+   fully painted from the first frame. */
+.lead::before,
+.action::after {
+  content: '';
+  position: absolute;
+  inset: -25% -50%;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateX(-60%);
+}
+
+.lead::before { background: linear-gradient(110deg, transparent 42%, rgba(255, 250, 243, .36) 50%, transparent 58%); }
+.action::after { background: linear-gradient(110deg, transparent 40%, rgba(250, 250, 250, .12) 50%, transparent 60%); }
+.lead::after { background: linear-gradient(110deg, transparent 40%, rgba(255, 250, 243, .34) 50%, transparent 60%); }
+
+.action:focus-visible { outline: 3px solid var(--ea-accent); outline-offset: 3px; }
+.lead:focus-visible { outline-color: var(--ea-text); }
+
+.action:active { transform: scale(.98); transition-duration: .1s; }
+.lead:active { border-color: var(--ea-accent-hover); background-color: var(--ea-accent-hover); }
+.second:active { background-color: var(--ea-card); }
+
+.whatsapp {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 48px;
+  padding: 0 2px;
+  border-radius: 6px;
+  color: var(--ea-muted);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-decoration: underline;
+  text-decoration-color: var(--ea-border);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.whatsapp:focus-visible { outline: 3px solid var(--ea-accent); outline-offset: 2px; color: var(--ea-text); }
+.whatsapp:active { color: var(--ea-text); text-decoration-color: currentColor; }
+
+/* The narrowest phones: slightly smaller, so the pair still fits inside a padded card. */
+@media (max-width: 359px) {
+  .actions { --ea-pad-x: 12px; --ea-icon: 36px; --ea-number: 21px; }
+}
+
+@media (min-width: 560px) {
+  .actions { --ea-lead-min: 88px; --ea-second-min: 88px; }
+  .actions[data-size='compact'] { --ea-lead-min: 76px; --ea-second-min: 76px; }
+}
+
+@media (hover: hover) {
+  .lead:hover { border-color: var(--ea-accent-hover); background-color: var(--ea-accent-hover); }
+  .second:hover { background-color: var(--ea-card); }
+  .whatsapp:hover { color: var(--ea-text); text-decoration-color: currentColor; }
+}
+
+@keyframes leadCue {
+  0% { transform: translateX(-60%); opacity: 0; }
+  4% { opacity: .85; }
+  16%, 100% { transform: translateX(60%); opacity: 0; }
+}
+
+/* The phone icon moves for the first 12% of a 7s cycle and is still for the rest. */
+@keyframes callRing {
+  0%, 12%, 100% { transform: rotate(0) scale(1); }
+  2.5% { transform: rotate(-8deg) scale(1.04); }
+  5.5% { transform: rotate(8deg) scale(1.04); }
+  8% { transform: rotate(-4deg) scale(1.02); }
+  10.5% { transform: rotate(2deg) scale(1.01); }
+}
+
+@keyframes hoverSheen {
+  0% { transform: translateX(-60%); opacity: 0; }
+  25% { opacity: .8; }
+  100% { transform: translateX(60%); opacity: 0; }
+}
+
+/* The band passes at 1s, 8s, 15s and the phone rings at 4.5s, 11.5s, so the two take turns. */
+@media (prefers-reduced-motion: no-preference) {
+  .lead::before { animation: leadCue 7s ease-out 1s infinite; }
+  .lead:focus-visible::before { animation-play-state: paused; visibility: hidden; }
+  .call .iconBox svg { animation: callRing 7s ease-in-out 4.5s infinite; }
+}
+
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+  .action:hover { transform: translateY(-2px); }
+  .action:hover:active { transform: scale(.98); }
+  .action:hover::after { animation: hoverSheen .8s ease-out both; }
+  .lead:hover::before { animation-play-state: paused; visibility: hidden; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .action { transition: none; }
+  .action:active { transform: none; }
+  .lead::before,
+  .action::after { display: none; }
+}

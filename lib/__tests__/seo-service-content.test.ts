@@ -1,11 +1,14 @@
 import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { load } from 'cheerio';
+import { load, type CheerioAPI } from 'cheerio';
 import { describe, expect, it, vi } from 'vitest';
 import ServiceCityPage, { generateMetadata as cityMetadata } from '@/app/(public)/[service]/[city]/page';
 import ServiceAreaPage, { generateMetadata as areaMetadata } from '@/app/(public)/[service]/[city]/[area]/page';
 import { services } from '@/lib/areas';
+import { EMERGENCY_BOOKING_HREF } from '@/lib/booking/emergency-link';
 import { cities } from '@/lib/cities';
+import { BUSINESS_PHONE_DISPLAY, BUSINESS_PHONE_TEL } from '@/lib/config/business-contact';
+import { buildWhatsAppHref } from '@/lib/contact/whatsapp-options';
 import { RESPONSE_TIMES, availabilityTag, responseTimeForCity } from '@/lib/seo/response-time';
 import { getServiceCityFaqs } from '@/lib/content/serviceCityFaq';
 
@@ -31,7 +34,12 @@ vi.mock('next/link', () => ({
 vi.mock('@/components/ui/Nav', () => ({ Nav: () => null }));
 vi.mock('@/components/ui/Footer', () => ({ Footer: () => null }));
 vi.mock('@/components/ui/Breadcrumbs', () => ({ Breadcrumbs: () => null }));
-vi.mock('@/lib/analytics/gtag', () => ({ trackCallClick: () => undefined }));
+vi.mock('@/lib/analytics/gtag', () => ({
+  event: () => undefined,
+  trackBookingStart: () => undefined,
+  trackCallClick: () => undefined,
+  trackWhatsAppClick: () => undefined,
+}));
 
 type FaqSchema = {
   '@type': string;
@@ -122,5 +130,109 @@ describe('visible and structured service FAQs', () => {
     expect(priceAnswer.split(service.priceFrom)).toHaveLength(2);
     expect(priceAnswer).not.toMatch(/starts from (Fitting|Callout|Repair) from/);
     expect(priceAnswer).not.toContain('tyre price plus the cost');
+  });
+});
+
+describe('city hub and area page actions', () => {
+  const TEL = `tel:${BUSINESS_PHONE_TEL}`;
+  // The shared Book and Call pair, and the shared bar for phones, as they mark themselves.
+  const PAIR = '[data-lead][data-size]';
+  const BAR = '.sticky-cta-bar';
+  const urgentServices = services.filter((service) => service.slug === 'emergency-tyre-fitting' || service.slug === 'puncture-repair');
+  const scheduledServices = services.filter((service) => !urgentServices.includes(service));
+
+  const renderCity = async (service: string, city: string) =>
+    load(renderToStaticMarkup(await ServiceCityPage({ params: Promise.resolve({ service, city }) })));
+  const renderArea = async (service: string, city: string, area: string) =>
+    load(renderToStaticMarkup(await ServiceAreaPage({ params: Promise.resolve({ service, city, area }) })));
+
+  const hrefsIn = ($: CheerioAPI, scope: string) =>
+    $(scope).find('a[href]').toArray().map((link) => $(link).attr('href'));
+  /** The links that book, call or open WhatsApp, in page order. */
+  const actionLinks = ($: CheerioAPI) => $('a[href]').toArray()
+    .map((link) => ({ href: $(link).attr('href') ?? '', text: $(link).text().replace(/\s+/g, ' ').trim() }))
+    .filter(({ href }) => /^(?:tel:|https:\/\/wa\.me\/|\/book(?:[/?#]|$)|\/emergency(?:[/?#]|$))/.test(href));
+
+  it('treats the emergency and puncture hubs as the ones for urgent help', () => {
+    expect(urgentServices.map((service) => service.slug)).toEqual(['emergency-tyre-fitting', 'puncture-repair']);
+    expect(scheduledServices.map((service) => service.slug)).toEqual(['mobile-tyre-fitting']);
+  });
+
+  it.each(urgentServices)('opens every $slug hub with Book and Call, and adds one bar for phones', async (service) => {
+    for (const city of cities) {
+      const $ = await renderCity(service.slug, city.slug);
+      const message = `Hi, I need ${service.name.toLowerCase()} in ${city.name}.`;
+
+      // The pair sits in the hero: after the h1 and before the first section heading.
+      expect($(PAIR), city.slug).toHaveLength(1);
+      expect($(`h1, h2, ${PAIR}`).toArray().findIndex((node) => $(node).is(PAIR)), city.slug).toBe(1);
+      expect(hrefsIn($, PAIR), city.slug).toEqual([EMERGENCY_BOOKING_HREF, TEL, buildWhatsAppHref(message)]);
+      expect($(PAIR).text(), city.slug).toContain(BUSINESS_PHONE_DISPLAY);
+
+      expect($(BAR), city.slug).toHaveLength(1);
+      expect(hrefsIn($, BAR), city.slug).toEqual([EMERGENCY_BOOKING_HREF, TEL]);
+
+      // No Book button opens the service chooser or another landing page first.
+      const actions = actionLinks($);
+      expect(actions.filter(({ href }) => href.startsWith('/')).map(({ href }) => href), city.slug)
+        .toEqual([EMERGENCY_BOOKING_HREF, EMERGENCY_BOOKING_HREF, EMERGENCY_BOOKING_HREF, EMERGENCY_BOOKING_HREF]);
+      const texts = actions.map(({ text }) => text);
+      for (const replaced of ['EMERGENCY CALLOUT', 'SCHEDULE A FITTING', 'WHATSAPP US']) {
+        expect(texts, city.slug).not.toContain(replaced);
+      }
+      expect(texts, city.slug)
+        .toEqual(expect.arrayContaining(['BOOK NOW', `CALL ${BUSINESS_PHONE_DISPLAY}`, 'CALL NOW', 'BOOK ONLINE']));
+    }
+  });
+
+  it.each(scheduledServices)('keeps the four hero buttons on every $slug hub', async (service) => {
+    for (const city of cities) {
+      const $ = await renderCity(service.slug, city.slug);
+      expect($(PAIR), city.slug).toHaveLength(0);
+      expect($(BAR), city.slug).toHaveLength(0);
+      expect(actionLinks($), city.slug).toEqual([
+        { href: TEL, text: 'CALL NOW' },
+        { href: EMERGENCY_BOOKING_HREF, text: 'EMERGENCY CALLOUT' },
+        { href: '/book', text: 'SCHEDULE A FITTING' },
+        { href: buildWhatsAppHref(`Hi, I need ${service.name.toLowerCase()} in ${city.name}.`), text: 'WHATSAPP US' },
+        { href: '/book', text: 'BOOK NOW' },
+        { href: TEL, text: `CALL ${BUSINESS_PHONE_DISPLAY}` },
+        { href: TEL, text: 'CALL NOW' },
+        { href: '/book', text: 'BOOK ONLINE' },
+      ]);
+    }
+  });
+
+  it.each(services)('sends the emergency button of the $slug Govan page straight to the booking wizard', async (service) => {
+    const $ = await renderArea(service.slug, 'glasgow', 'govan');
+    expect($(BAR)).toHaveLength(0);
+    expect(actionLinks($)).toEqual([
+      { href: TEL, text: 'CALL NOW' },
+      { href: EMERGENCY_BOOKING_HREF, text: 'EMERGENCY CALLOUT' },
+      { href: '/book', text: 'SCHEDULE A FITTING' },
+      { href: buildWhatsAppHref(`Hi, I need ${service.name.toLowerCase()} in Govan, Glasgow.`), text: 'WHATSAPP US' },
+      { href: '/book', text: 'BOOK NOW' },
+      { href: TEL, text: `CALL ${BUSINESS_PHONE_DISPLAY}` },
+      { href: TEL, text: 'CALL NOW' },
+      { href: '/book', text: 'BOOK ONLINE' },
+    ]);
+  });
+
+  it.each(services)('shows the number in each $slug call link in an element of its own', async (service) => {
+    for (const $ of [await renderCity(service.slug, 'glasgow'), await renderArea(service.slug, 'glasgow', 'govan')]) {
+      const callLinks = $('a[href^="tel:"]').toArray();
+      expect(callLinks.every((link) => $(link).attr('href') === TEL)).toBe(true);
+
+      const showingNumber = callLinks.filter((link) => $(link).text().includes(BUSINESS_PHONE_DISPLAY));
+      expect(showingNumber.length).toBeGreaterThan(0);
+      for (const link of showingNumber) {
+        // Call tracking swaps the digits only in an element that holds nothing but the number.
+        const alone = $(link).find('*').toArray().filter((node) => {
+          const contents = $(node).contents().toArray();
+          return contents.length === 1 && contents[0].type === 'text' && $(node).text() === BUSINESS_PHONE_DISPLAY;
+        });
+        expect(alone, $(link).text()).toHaveLength(1);
+      }
+    }
   });
 });

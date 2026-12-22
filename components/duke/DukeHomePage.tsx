@@ -1569,7 +1569,7 @@ function WhatsAppFab() {
       placeItems="center"
       position="fixed"
       right={6}
-      bottom={6}
+      bottom="calc(24px + var(--tr-cookie-h, 0px))"
       zIndex={1100}
       w="64px"
       h="64px"
@@ -1593,7 +1593,9 @@ function StickyCallBar() {
       position="fixed"
       left={0}
       right={0}
-      bottom={0}
+      // Sits on top of the cookie banner while that is on screen. At bottom 0 it covered the
+      // banner's buttons, so the banner could not be answered on a phone.
+      bottom="var(--tr-cookie-h, 0px)"
       zIndex={1100}
       h="64px"
       pb="env(safe-area-inset-bottom)"

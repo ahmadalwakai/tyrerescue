@@ -1,3 +1,4 @@
+import { BOOKING_DRAFT_KEY } from '@/lib/booking/draft-key';
 import { BUSINESS_PHONE_DISPLAY, BUSINESS_PHONE_TEL, BUSINESS_WHATSAPP_DIGITS } from './business-contact';
 
 /** Single source of truth for the canonical production URL. */
@@ -33,7 +34,7 @@ export const CUSTOMER_BRANDS = {
     phoneDisplay: BUSINESS_PHONE_DISPLAY,
     phoneTel: BUSINESS_PHONE_TEL,
     whatsappPhone: BUSINESS_WHATSAPP_DIGITS,
-    bookingDraftKey: 'tyrerescue_booking_draft',
+    bookingDraftKey: BOOKING_DRAFT_KEY,
   },
   duke_street_tyres: {
     key: 'duke_street_tyres',

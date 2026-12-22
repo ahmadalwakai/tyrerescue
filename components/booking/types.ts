@@ -5,6 +5,8 @@
  */
 
 import type { PricingBreakdown } from '@/lib/pricing-engine';
+import { parseTyreSize } from '@/lib/inventory/tyre-size';
+import { parseTyreSizeInput } from '@/lib/tyre-size-input';
 
 export type { PricingBreakdown };
 
@@ -20,6 +22,12 @@ export interface TyreSize {
   width: string;
   aspect: string;
   rim: string;
+  /**
+   * True when the customer gave a van size, the kind marked with a C after the
+   * rim ("195/75 R16C"). The three fields above stay digits only. Left out for
+   * a car size and in any draft saved before this field existed.
+   */
+  commercial?: boolean;
 }
 
 export interface SelectedTyre {
@@ -245,6 +253,61 @@ export function tyreDetailsBlocker(
     return blank ? null : 'Finish the tyre size, or clear it to continue without one.';
   }
   return 'Enter your tyre size to continue. It is printed on the side of the tyre, for example 205/55 R16.';
+}
+
+/** The three boxes the tyre details step takes a size in. */
+export type TyreSizeBox = 'width' | 'aspect' | 'rim';
+
+const TYRE_SIZE_BOX_DIGITS: Record<TyreSizeBox, number> = { width: 3, aspect: 2, rim: 2 };
+
+/**
+ * A size picked from stock ("205/55/R16", "195/75/R16C") as the three boxes
+ * hold it: digits in each box, and the van flag for a C size. Null for a label
+ * the boxes cannot hold: one that cannot be read, or a size with no profile
+ * such as "155/R13".
+ */
+export function tyreSizeFromLabel(label: string): TyreSize | null {
+  const read = parseTyreSizeInput(label);
+  const parsed = parseTyreSize(read.ok ? read.size : label);
+  if (!parsed.valid || parsed.size.aspect < 10) return null;
+  const { width, aspect, rim, isCommercial } = parsed.size;
+  const size: TyreSize = { width: String(width), aspect: String(aspect), rim: String(rim) };
+  return isCommercial ? { ...size, commercial: true } : size;
+}
+
+/**
+ * A size box edited by hand: digits only, as many as the box holds.
+ *
+ * A hand edit drops the van flag, so a C picked with one size is never carried
+ * over to numbers the customer then types. The rim box is the exception while
+ * a C still follows its number, which is how a van tyre is marked and how the
+ * box shows one (see tyreSizeBoxText).
+ */
+export function editTyreSizeBox(size: TyreSize, box: TyreSizeBox, typed: string): TyreSize {
+  const next: TyreSize = { width: size.width, aspect: size.aspect, rim: size.rim };
+  next[box] = typed.replace(/\D/g, '').slice(0, TYRE_SIZE_BOX_DIGITS[box]);
+  return box === 'rim' && /\d\s*C/i.test(typed) ? { ...next, commercial: true } : next;
+}
+
+/** What a size box shows. The rim box carries the C of a van size. */
+export function tyreSizeBoxText(size: TyreSize, box: TyreSizeBox): string {
+  return box === 'rim' && size.commercial === true && size.rim ? `${size.rim}C` : size[box];
+}
+
+/** "195/75/R16C", the way stock is labelled, or null until all three boxes have something in them. */
+export function tyreSizeText(size: TyreSize): string | null {
+  if (!size.width || !size.aspect || !size.rim) return null;
+  return `${size.width}/${size.aspect}/R${size.rim}${size.commercial === true ? 'C' : ''}`;
+}
+
+/** The same tyre: the same three numbers and the same van flag. */
+export function isSameTyreSize(a: TyreSize, b: TyreSize): boolean {
+  return (
+    a.width === b.width &&
+    a.aspect === b.aspect &&
+    a.rim === b.rim &&
+    (a.commercial === true) === (b.commercial === true)
+  );
 }
 
 export type WizardStep = 
